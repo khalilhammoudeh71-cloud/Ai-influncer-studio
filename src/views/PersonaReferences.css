@@ -68,3 +68,21 @@
   .persona-reference-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 12px; }
   .persona-reference-controls > select { font-size: 16px; }
 }
+
+.persona-reference-controls > .persona-reference-render {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+.persona-reference-render:hover { background: rgb(255 255 255 / 6%); color: #e7c477; }
+.persona-reference-render:disabled { opacity: .5; cursor: default; }
+.persona-reference-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }

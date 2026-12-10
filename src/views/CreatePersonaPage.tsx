@@ -1,3 +1,6 @@
+import ReferenceAngleDialog from '../components/ReferenceAngleDialog';
+import { approveRenderedReference } from '../../shared/referenceAngle';
+import type { IdentityReference } from '../../shared/personaIdentitySet';
 import CompanyModelSelect from '../components/CompanyModelSelect';
 import './PersonaReferences.css';
 import { DEFAULT_IMAGE_MODEL_ID } from '../../shared/mediaDefaults';
@@ -340,6 +343,7 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
   const [imageTab, setImageTab] = useState<'upload' | 'ai' | 'wizard'>('upload');
   const [referenceImages, setReferenceImages] = useState<string[]>([]);
   const [identityDetails, setIdentityDetails] = useState<Record<string,{view:IdentityView;approved:boolean}>>({});
+  const [angleReference, setAngleReference] = useState<{image:string;view:IdentityView}|null>(null);
   const [identityReviews, setIdentityReviews] = useState<Record<string,{checking?:boolean;message:string}>>({});
   const identityReviewTokens = useRef<Record<string,string>>({});
   const currentIdentityImages = useRef(referenceImages);
@@ -368,6 +372,20 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
       if(identityReviewTokens.current[image]!==reviewToken)return;
       setIdentityReviews(prev=>({...prev,[image]:{message:error instanceof Error?error.message:'Reference check failed. Try again.'}}));
     }
+  };
+
+  const addRenderedReference = async (candidate:IdentityReference) => {
+    const anchor=referenceImages[0];
+    const source=angleReference?.image;
+    if(!source || !referenceImages.includes(source))throw new Error('The source reference changed. Close this preview and choose a photo again.');
+    if(!identityDetails[anchor]?.approved)throw new Error('Approve your primary reference photo before adding an angle.');
+    const persisted=await persistPersonaReferenceImages([anchor,candidate.image],editingPersona?.id || 'identity-draft');
+    const approved=await approveRenderedReference({...candidate,image:persisted[1]},()=>api.personaIdentity.review(persisted[0],persisted[1]));
+    if(currentIdentityImages.current[0]!==anchor || !currentIdentityImages.current.includes(source))throw new Error('The source reference changed. Close this preview and try again.');
+    setReferenceImages(prev=>prev.includes(approved.image)?prev:[...prev,approved.image]);
+    setIdentityDetails(prev=>({...prev,[approved.image]:{view:approved.view,approved:true}}));
+    setIdentityReviews(prev=>({...prev,[approved.image]:{message:'Rendered view checked and approved.'}}));
+    toast.success('Approved angle added. Save changes to keep it.');
   };
 
   const [aiImagePrompt, setAiImagePrompt] = useState('');
@@ -1521,6 +1539,15 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
 
   return (
     <div ref={studioTopRef} className="relative min-w-0 text-[#F5F1E8] p-4 sm:p-6 lg:p-10 pb-[calc(96px+env(safe-area-inset-bottom))] sm:pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-10">
+      {angleReference&&<ReferenceAngleDialog source={angleReference.image} view={angleReference.view} onClose={()=>setAngleReference(null)}
+        onApprove={addRenderedReference}
+        render={async request=>{
+          const [source]=await persistPersonaReferenceImages([request.imageBase64],editingPersona?.id || 'identity-draft');
+          const response=await authFetch('/api/angle-image',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...request,imageBase64:source})});
+          const result=await response.json();
+          if(!response.ok)throw new Error(result.error || 'Could not render this angle. Try again.');
+          return result;
+        }}/>}
       <div className="relative z-10 max-w-[1300px] mx-auto space-y-8">
 
         {/* ── HEADER BAR ── */}
@@ -1957,6 +1984,11 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
                     <select disabled={isSaving} aria-label={`Reference ${idx+1} photo view`} value={identityDetails[imgUrl]?.view || (idx===0?'front':'other')} onChange={e=>setIdentityDetails(prev=>({...prev,[imgUrl]:{view:e.target.value as IdentityView,approved:prev[imgUrl]?.approved===true}}))}>
                       {IDENTITY_VIEWS.map(view=><option key={view} value={view}>{({'front':'Front face','three-quarter':'Three-quarter','profile':'Side profile','full-body':'Full body','expression':'Expression','other':'Other view'})[view]}</option>)}
                     </select>
+                    <button type="button" className="persona-reference-render" disabled={isSaving || identityReviews[imgUrl]?.checking}
+                      aria-label={`Render angle from reference ${idx+1}`} title="Render an angle preview"
+                      onClick={()=>setAngleReference({image:imgUrl,view:identityDetails[imgUrl]?.view || (idx===0?'front':'other')})}>
+                      <Wand2 size={15} aria-hidden="true" />
+                    </button>
                     <button type="button" aria-label={`${identityDetails[imgUrl]?.approved?'Remove approval from':'Check and approve'} reference ${idx+1}`} aria-pressed={identityDetails[imgUrl]?.approved===true} disabled={identityReviews[imgUrl]?.checking || isSaving} onClick={()=>approveIdentityReference(imgUrl,idx)} className="persona-reference-approve" title={identityDetails[imgUrl]?.approved?'Remove approval':idx===0?'Check photo quality and approve as the primary reference':'Check photo quality and identity match'}>
                       {identityReviews[imgUrl]?.checking ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}
                       <span>{identityReviews[imgUrl]?.checking?'Checking':identityDetails[imgUrl]?.approved?'Approved':'Approve'}</span>

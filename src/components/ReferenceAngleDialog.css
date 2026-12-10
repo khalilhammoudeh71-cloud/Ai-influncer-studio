@@ -1,0 +1,22 @@
+.reference-angle-dialog { width: min(760px, calc(100vw - 32px)); max-height: 90dvh; margin: auto; padding: 24px; overflow-y: auto; border: 1px solid #454140; border-radius: 16px; background: #19191c; color: #f5f1e8; }
+.reference-angle-dialog::backdrop { background: rgb(0 0 0 / 75%); }
+.reference-angle-dialog header { display: flex; align-items: start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.reference-angle-dialog h2 { margin: 0; font-size: 22px; font-weight: 600; }
+.reference-angle-dialog header p { margin: 6px 0 0; color: #c4c4cc; font-size: 14px; }
+.reference-angle-dialog button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid #555259; border-radius: 8px; background: transparent; color: #f5f1e8; font-size: 13px; cursor: pointer; }
+.reference-angle-dialog button:hover { background: #29282d; }
+.reference-angle-dialog button:disabled { opacity: .45; cursor: default; }
+.reference-angle-comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.reference-angle-comparison figure { min-width: 0; margin: 0; }
+.reference-angle-comparison img, .reference-angle-placeholder { display: flex; width: 100%; height: clamp(180px, 38dvh, 360px); object-fit: contain; background: #101012; border-radius: 8px; }
+.reference-angle-placeholder { align-items: center; justify-content: center; flex-direction: column; gap: 12px; padding: 16px; text-align: center; color: #c4c4cc; font-size: 14px; }
+.reference-angle-comparison figcaption { margin-top: 8px; color: #c4c4cc; font-size: 12px; }
+.reference-angle-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 24px; }
+.reference-angle-actions label { display: flex; flex: 1; min-width: 180px; flex-direction: column; gap: 6px; font-size: 12px; color: #c4c4cc; }
+.reference-angle-actions select { min-height: 44px; width: 100%; padding: 8px; border: 1px solid #555259; border-radius: 8px; background: #232225; color: #f5f1e8; font-size: 14px; }
+.reference-angle-actions .reference-angle-confirm { border-color: #e7c477; background: #e7c477; color: #17130a; font-weight: 600; }
+.reference-angle-actions .reference-angle-confirm:hover { background: #f2d58d; }
+.reference-angle-note { margin: 16px 0 0; color: #b8b8c2; font-size: 12px; line-height: 1.6; }
+.reference-angle-error { margin: 12px 0 0; color: #fecaca; font-size: 14px; line-height: 1.5; }
+.reference-angle-dialog :is(button,select):focus-visible { outline: 2px solid #e7c477; outline-offset: 3px; }
+@media(max-width: 540px) { .reference-angle-dialog { padding: 16px; } .reference-angle-dialog h2 { font-size: 20px; } .reference-angle-comparison { gap: 10px; } .reference-angle-actions label { flex-basis: 100%; } .reference-angle-actions button { flex: 1; } .reference-angle-actions select { font-size: 16px; } }
