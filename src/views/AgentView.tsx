@@ -4306,7 +4306,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                 <button
                   type="button"
                   onClick={() => sendMessage()}
-                  disabled={isSending || reviewingResult || pendingDocumentUploads > 0 || (!inputText.trim() && attachments.length === 0)}
+                  disabled={isSending || pendingDocumentUploads > 0 || (!inputText.trim() && attachments.length === 0)}
                   className="min-w-24 justify-center rounded-xl bg-[#E7C477] px-4 py-2.5 text-sm font-bold text-[#17130A] shadow-[0_8px_24px_rgba(231,196,119,0.16)] transition-colors hover:bg-[#F2D58D] disabled:pointer-events-none disabled:opacity-40 flex items-center gap-2 shrink-0 cursor-pointer sm:min-w-28 sm:px-5"
                 >
                   <span>{interactionMode === 'plan' ? 'Ask' : 'Send'}</span>
