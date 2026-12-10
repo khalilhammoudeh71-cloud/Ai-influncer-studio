@@ -1,4 +1,4 @@
-export type CompanyModel={id:string;name:string;provider?:string;company?:string;disabled?:boolean;description?:string;detail?:string;documentation?:string};
+export type CompanyModel={id:string;name:string;provider?:string;company?:string;disabled?:boolean;nsfw?:boolean;description?:string;detail?:string;documentation?:string};
 const known:[string,RegExp][]=[
  ['OpenAI',/openai|gpt[ -]?image|gpt[ -]?\d|chatgpt|dall[ -]?e|^o[134](?:[-\s]|$)|tts-1|\bsora\b/],
  ['Google / Gemini',/google|gemini|nano[ -]?banana|imagen|\bveo\b/],

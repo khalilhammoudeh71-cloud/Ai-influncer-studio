@@ -6,8 +6,8 @@ import './CompanyModelSelect.css';
 function text(node:ReactNode):string{return Children.toArray(node).map(child=>isValidElement<{children?:ReactNode}>(child)?text(child.props.children):String(child)).join('')}
 export function companyOptions(children:ReactNode,provider?:string):CompanyModel[]{
  return Children.toArray(children).flatMap(child=>{
-  if(!isValidElement<{children?:ReactNode;value?:string|number;disabled?:boolean;label?:string}>(child))return[];
-  if(child.type==='option')return[{id:String(child.props.value??text(child.props.children)),name:text(child.props.children).replace(/^\d+\.\s*/,''),disabled:child.props.disabled,provider:/all models|latest|text.to.video|image.to.video|video.to.video/i.test(provider||'')?undefined:provider}];
+  if(!isValidElement<{children?:ReactNode;value?:string|number;disabled?:boolean;label?:string;'data-nsfw'?:boolean}>(child))return[];
+  if(child.type==='option')return[{id:String(child.props.value??text(child.props.children)),name:text(child.props.children).replace(/^\d+\.\s*/,''),disabled:child.props.disabled,nsfw:child.props['data-nsfw']===true,provider:/all models|latest|text.to.video|image.to.video|video.to.video/i.test(provider||'')?undefined:provider}];
   return companyOptions(child.props.children,child.type==='optgroup'?child.props.label:provider);
  });
 }
@@ -21,7 +21,7 @@ export default function CompanyModelSelect({children,items,value,defaultValue,on
  const label=pickerLabel||props['aria-label']||props.title||'Choose model';
  const defaults=choices.filter(m=>m.id===''&&!m.disabled||/^(default|auto|automatic)$/i.test(m.id)||/^default\b|^.*automatic\b/i.test(m.name));
  const defaultIds=new Set(defaults.map(m=>m.id));
- const groups=groupCompanyModels(choices.filter(m=>!(m.id===''&&m.disabled)&&!defaultIds.has(m.id)&&`${m.name} ${m.provider||''} ${modelCompany(m)} ${m.description||''}`.toLowerCase().includes(query.toLowerCase())));
+ const groups=groupCompanyModels(choices.filter(m=>!(m.id===''&&m.disabled)&&!defaultIds.has(m.id)&&`${m.name} ${m.provider||''} ${modelCompany(m)} ${m.description||''} ${m.nsfw?'NSFW':''}`.toLowerCase().includes(query.toLowerCase())));
  const active=groups.find(g=>g.company===company)||groups[0];
  useEffect(()=>{if(open){setCompany(current&&!defaultIds.has(current.id)?modelCompany(current):'');setQuery('');dialog.current?.showModal()}return()=>{dialog.current?.close()}},[open]);
  useEffect(()=>{if(modelList.current)modelList.current.scrollTop=0},[active?.company,query]);
@@ -35,7 +35,7 @@ export default function CompanyModelSelect({children,items,value,defaultValue,on
    {defaults.length>0&&<div className="company-model-defaults">{defaults.map(m=><button type="button" key={m.id} disabled={m.disabled} aria-pressed={selected===m.id} onClick={()=>choose(m)}><span>{m.name}</span>{selected===m.id&&<Check size={16}/>}</button>)}</div>}
    <div className="company-model-columns">
     <nav aria-label="Model companies">{groups.map(g=><button type="button" key={g.company} aria-pressed={active?.company===g.company} onClick={()=>setCompany(g.company)}>{g.company}<span>{g.models.length}</span></button>)}</nav>
-    <section ref={modelList} aria-label={active?`${active.company} models`:'Models'}><h3>{active?.company||'Models'}</h3>{active?.models.map(m=><article key={m.id}><button type="button" aria-label={m.name} disabled={m.disabled} aria-pressed={selected===m.id} onClick={()=>choose(m)}><span>{m.name}</span>{selected===m.id&&<Check size={16}/>}<small>{m.detail||m.provider||''}{m.disabled?' · Unavailable':''}</small>{m.description&&<p>{m.description}</p>}</button>{m.documentation&&<a href={m.documentation} target="_blank" rel="noopener noreferrer">Provider details</a>}</article>)}{!active&&<p className="company-model-empty">No matching models.</p>}</section>
+    <section ref={modelList} aria-label={active?`${active.company} models`:'Models'}><h3>{active?.company||'Models'}</h3>{active?.models.map(m=><article key={m.id}><button type="button" aria-label={m.nsfw ? `${m.name} · NSFW` : m.name} disabled={m.disabled} aria-pressed={selected===m.id} onClick={()=>choose(m)}><span>{m.name}{m.nsfw && <span className="company-model-nsfw">NSFW</span>}</span>{selected===m.id&&<Check size={16}/>}<small>{m.detail||m.provider||''}{m.disabled?' · Unavailable':''}</small>{m.description&&<p>{m.description}</p>}</button>{m.documentation&&<a href={m.documentation} target="_blank" rel="noopener noreferrer">Provider details</a>}</article>)}{!active&&<p className="company-model-empty">No matching models.</p>}</section>
    </div>
   </dialog>,document.body)}
  </>;

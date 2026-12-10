@@ -1886,8 +1886,8 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
           <label className="image-studio-model-select" htmlFor="image-model"><span>Model</span>
             <CompanyModelSelect id="image-model" value={imageModelChoice} disabled={modelsLoading} onChange={e=>{setImageModelChoice(e.target.value);setSelectedModel(resolveImageModelChoice(models,e.target.value));}}>
               <option value="default">Default</option>
-              <optgroup label="Latest OpenAI, Gemini & Seedream">{imageModelOptions.latest.map(model=><option key={model.id} value={model.id}>{model.name}{model.provider?` · ${model.provider}`:''}</option>)}</optgroup>
-              <optgroup label="All models">{imageModelOptions.other.map(model=><option key={model.id} value={model.id}>{model.name}{model.provider?` · ${model.provider}`:''}</option>)}</optgroup>
+              <optgroup label="Latest OpenAI, Gemini & Seedream">{imageModelOptions.latest.map(model=><option key={model.id} value={model.id} data-nsfw={model.nsfw}>{model.name}{model.provider?` · ${model.provider}`:''}</option>)}</optgroup>
+              <optgroup label="All models">{imageModelOptions.other.map(model=><option key={model.id} value={model.id} data-nsfw={model.nsfw}>{model.name}{model.provider?` · ${model.provider}`:''}</option>)}</optgroup>
             </CompanyModelSelect>
           </label>
           <div className="image-studio-composition">
