@@ -430,7 +430,6 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   const [selectedOutfit, setSelectedOutfit] = useState(OUTFITS[0]);
   const [selectedFraming, setSelectedFraming] = useState(FRAMING[0]);
   const [selectedMood, setSelectedMood] = useState(MOODS[0]);
-  const [imageResult, setImageResult] = useState<GenerateImageResult | null>(null);
   const [multiResults, setMultiResults] = useState<GenerateImageResult[]>([]);
   const [selectedVariation, setSelectedVariation] = useState(0);
   const [imageCount, setImageCount] = useState(1);
@@ -617,16 +616,6 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         accountLocalStorage.setItem('ai_influencer_feed_history', JSON.stringify(generatedFeed.slice(0, 60)));
       }
     } catch (e) {}
-  }, [generatedFeed]);
-
-  useEffect(() => {
-    if (generatedFeed.length > 0 && !imageResult) {
-      const latest = generatedFeed[0];
-      setImageResult({ imageUrl: latest.imageUrl, model: latest.model, promptUsed: latest.promptUsed });
-      setImageHistory([{ imageUrl: latest.imageUrl, model: latest.model, promptUsed: latest.promptUsed, label: latest.label || 'Generated' }]);
-      setActiveHistoryIndex(0);
-      setFocusedEntryId(latest.id);
-    }
   }, [generatedFeed]);
 
   useEffect(() => {
@@ -1137,7 +1126,6 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     if (!selectedModel) return;
     setIsGenerating(true);
     setGlobalError(null);
-    setImageResult(null);
     setMultiResults([]);
     setSelectedVariation(0);
     setImageHistory([]);
@@ -1193,7 +1181,6 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         setFocusedEntryId(entries[0].id);
         setMultiResults(result);
         setSelectedVariation(0);
-        setImageResult(result[0]);
         const version: ImageVersion = { imageUrl: result[0].imageUrl, model: result[0].model, promptUsed: result[0].promptUsed || imagePrompt || '', label: 'Variation 1' };
         setImageHistory([version]);
         setActiveHistoryIndex(0);
@@ -1224,7 +1211,6 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         };
         setGeneratedFeed(prev => [entry, ...prev]);
         setFocusedEntryId(entry.id);
-        setImageResult(result);
         const version: ImageVersion = { imageUrl: result.imageUrl, model: result.model, promptUsed: result.promptUsed || imagePrompt || '', label: 'Original' };
         setImageHistory([version]);
         setActiveHistoryIndex(0);
@@ -1257,7 +1243,6 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     try {
       const data = await editImage(activeVersion.imageUrl, editPrompt, selectedEditModel, editAdditionalImage || undefined);
       const newResult = { imageUrl: data.imageUrl, model: data.model, promptUsed: editPrompt };
-      setImageResult(newResult);
       const editLabel = `Edit ${imageHistory.filter(v => v.label.startsWith('Edit')).length + 1}`;
       const version: ImageVersion = { imageUrl: data.imageUrl, model: data.model, promptUsed: editPrompt, label: editLabel };
       const newHistory = [...imageHistory, version];
@@ -1285,7 +1270,6 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     try {
       const data = await upscaleImage(activeVersion.imageUrl, selectedUpscaleModel);
       const newResult = { imageUrl: data.imageUrl, model: data.model, promptUsed: activeVersion.promptUsed };
-      setImageResult(newResult);
       const upscaleLabel = `Upscale ${imageHistory.filter(v => v.label.startsWith('Upscale')).length + 1}`;
       const version: ImageVersion = { imageUrl: data.imageUrl, model: data.model, promptUsed: activeVersion.promptUsed, label: upscaleLabel };
       const newHistory = [...imageHistory, version];
@@ -2135,7 +2119,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         </section>
         <section className="image-studio-results" aria-label="Your photos">
 
-          <div className="image-studio-canvas" aria-busy={busy}>
+          <div className="image-studio-canvas" data-empty={!activeVersion && !busy} aria-busy={busy}>
             {activeVersion && !busy && <button type="button" className="image-studio-enlarge" aria-label="Enlarge image" title="Enlarge image" onClick={()=>setLightboxImageUrl(activeVersion.imageUrl)}><Maximize2 size={18} aria-hidden="true"/></button>}
             {busy ? <div className="image-studio-empty" role="status"><Loader2 size={32} className="animate-spin"/><h3>{isProcessing ? 'Updating your photo…' : 'Creating your photo…'}</h3><p>You can stay here while we bring your idea to life.</p></div>
               : activeVersion ? <img src={activeVersion.imageUrl} alt="Your generated photo" />
@@ -2194,7 +2178,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
 
 
         {/* ── INTERMEDIATE SECTION: Variation History Stream Thumbnails ── */}
-        {activeVersion && generatedFeed.length > 0 && (
+        {generatedFeed.length > 0 && (
           <div className="space-y-2 bg-[#0E0E10] border border-white/10 p-3.5 rounded-2xl">
             <span className="text-xs font-bold text-[#F2D58D] uppercase tracking-wider block">Recent creations</span>
             <div className="flex gap-2.5 overflow-x-auto pb-1 scrollbar-hide select-none">
@@ -2207,7 +2191,6 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
                     key={entry.id}
                     onClick={() => {
                       setFocusedEntryId(entry.id);
-                      setImageResult({ imageUrl: entry.imageUrl, model: entry.model, promptUsed: entry.promptUsed });
                       setImageHistory([{ imageUrl: entry.imageUrl, model: entry.model, promptUsed: entry.promptUsed, label: entry.label }]);
                       setActiveHistoryIndex(0);
                       setPostAction(null);
