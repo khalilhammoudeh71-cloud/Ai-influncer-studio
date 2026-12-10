@@ -1902,7 +1902,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
           </div>
 
           <div>
-            <button type="button" className="image-studio-upload" onClick={()=>setReferencePickerOpen(true)}><Plus size={16} aria-hidden="true"/> Add a reference <span>(optional)</span></button>
+            <button type="button" className="image-studio-upload" onClick={()=>setReferencePickerOpen(true)}><Plus size={16} aria-hidden="true"/> Add references <span>(optional)</span></button>
             {refImages.length > 0 && <div className="image-studio-references">{refImages.map(ref => <div key={ref.id}><img src={ref.url} alt={ref.name} /><button type="button" aria-label={`Remove ${ref.name}`} onClick={() => setRefImages(prev => prev.filter(r => r.id!==ref.id))}><X size={14}/></button></div>)}</div>}
           </div>
 
@@ -3281,7 +3281,19 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
       )}
 
       {primaryReferenceOpen && selectedReferencePersona && <PersonaPrimaryReferenceDialog key={selectedReferencePersona.id} persona={selectedReferencePersona} onClose={()=>setPrimaryReferenceOpen(false)} onSaved={updated=>{setPersonas(previous=>previous.map(p=>p.id===updated.id?updated:p));}} />}
-      {referencePickerOpen&&<CarouselImageDialog purpose="reference" format="instagram" personaPhotos={[activePersona.referenceImage,activePersona.avatar,...(activePersona.additionalReferenceImages||[])].filter((u):u is string=>!!u)} libraryPhotos={(activePersona.visualLibrary||[]).map(i=>i.url)} onChoose={url=>{if(url)setRefImages(prev=>prev.some(i=>i.url===url)?prev:[...prev,{id:crypto.randomUUID(),url,name:'Persona reference'}]);setReferencePickerOpen(false)}} onClose={()=>setReferencePickerOpen(false)}/>}
+      {referencePickerOpen&&<CarouselImageDialog purpose="reference" format="instagram" personaPhotos={[activePersona.referenceImage,activePersona.avatar,...(activePersona.additionalReferenceImages||[])].filter((u):u is string=>!!u)} libraryPhotos={(activePersona.visualLibrary||[]).map(i=>i.url)} onUploadReferences={photos=>{
+        setRefImages(prev=>{
+          const seen=new Set(prev.map(photo=>photo.url));
+          const next=[...prev];
+          for(const photo of photos){
+            if(seen.has(photo.url))continue;
+            seen.add(photo.url);
+            next.push({...photo,id:crypto.randomUUID()});
+          }
+          return next;
+        });
+        setReferencePickerOpen(false);
+      }} onChoose={url=>{if(url)setRefImages(prev=>prev.some(i=>i.url===url)?prev:[...prev,{id:crypto.randomUUID(),url,name:'Persona reference'}]);setReferencePickerOpen(false)}} onClose={()=>setReferencePickerOpen(false)}/>}
       <AssetPickerModal
         isOpen={isCreateAssetPickerOpen}
         onClose={() => setIsCreateAssetPickerOpen(false)}
