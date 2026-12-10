@@ -82,7 +82,7 @@
 .image-studio-prompt{gap:6px}
 .image-studio-prompt>label{font-size:14px}
 .image-studio-prompt textarea{height:180px;min-height:180px;font-size:13px;line-height:1.6;padding:10px}
-.image-studio-composition{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.image-studio-composition{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,.8fr);gap:8px;align-items:end}
 .image-studio-composition label{min-width:0;font-size:12px}
 .image-studio-composition select{min-width:0;font-size:12px;min-height:36px;padding:7px;margin-top:4px}
 .image-studio-model{display:flex;align-items:center;gap:8px;min-height:36px;padding:7px 9px;background:var(--bg-input);border:1px solid var(--border-default);border-radius:10px;text-align:left;font-size:12px}
@@ -161,4 +161,20 @@
   .image-studio-prompt textarea { height: 104px; min-height: 104px; }
   .image-studio-actions { flex-wrap: wrap; }
   .image-studio-actions > button { flex-basis: 45%; }
+}
+
+.image-studio-composition .image-studio-model-select {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.image-studio-composition .image-studio-model-select > span {
+  color: inherit;
+  font-weight: inherit;
+}
+
+.image-studio-composition .image-studio-model-select > .company-model-trigger {
+  min-height: 36px;
 }

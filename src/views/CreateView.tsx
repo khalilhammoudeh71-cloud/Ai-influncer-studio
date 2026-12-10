@@ -1869,7 +1869,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
           <div className="image-studio-persona">
             {selectedReferencePersona ? <button type="button" className="image-studio-persona-photo" onClick={()=>setPrimaryReferenceOpen(true)} aria-label="Change reference photo" title="Change reference photo">{reference ? <img src={reference} alt=""/> : <UserRound size={24}/>}<span>Change</span></button> : <UserRound aria-hidden="true" size={24}/> }
             <div>
-              <label htmlFor="image-persona">Who's in your photo?</label>
+              <label htmlFor="image-persona" className="sr-only">Who's in your photo?</label>
               <select id="image-persona" value={refPersonaId} onChange={e => { const id=e.target.value; setRefPersonaId(id); setLocalPersonaId(id); onSelectPersona(id==='none'?'empty':id); }}>
                 <option value="none">Create without a persona</option>
                 {personas.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -1883,21 +1883,23 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
             <textarea id="image-description" value={imagePrompt} onChange={e => setImagePrompt(e.target.value)} placeholder="describe your scene here" />
 
           </div>
+          <div className="image-studio-composition">
           <label className="image-studio-model-select" htmlFor="image-model"><span>Model</span>
-            <CompanyModelSelect id="image-model" value={imageModelChoice} disabled={modelsLoading} onChange={e=>{setImageModelChoice(e.target.value);setSelectedModel(resolveImageModelChoice(models,e.target.value));}}>
+            <CompanyModelSelect id="image-model" aria-label="Model" value={imageModelChoice} disabled={modelsLoading} onChange={e=>{setImageModelChoice(e.target.value);setSelectedModel(resolveImageModelChoice(models,e.target.value));}}>
               <option value="default">Default</option>
               <optgroup label="Latest OpenAI, Gemini & Seedream">{imageModelOptions.latest.map(model=><option key={model.id} value={model.id} data-nsfw={model.nsfw}>{model.name}{model.provider?` · ${model.provider}`:''}</option>)}</optgroup>
               <optgroup label="All models">{imageModelOptions.other.map(model=><option key={model.id} value={model.id} data-nsfw={model.nsfw}>{model.name}{model.provider?` · ${model.provider}`:''}</option>)}</optgroup>
             </CompanyModelSelect>
           </label>
-          <div className="image-studio-composition">
           <label className="image-studio-field" htmlFor="image-shape">Photo shape
             <select id="image-shape" value={selectedAspectRatio} onChange={e => setSelectedAspectRatio(e.target.value)}>
               {[...ASPECT_RATIO_OPTIONS, {value:'4:3',label:'Landscape (4:3)'}].map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </label>
-          <label className="image-studio-field" htmlFor="image-angle">Angle
-            <select id="image-angle" value={imageAngle} onChange={e=>setImageAngle(e.target.value as ImageCameraAngle)}>{IMAGE_CAMERA_ANGLES.map(angle=><option key={angle.id} value={angle.id}>{angle.label}</option>)}</select>
+          <label className="image-studio-field" htmlFor="image-resolution">Resolution
+            <select id="image-resolution" value={selectedResolution} onChange={e => setSelectedResolution(e.target.value)}>
+              {resolutionOpts.map(o => <option key={o.value} value={o.value}>{o.value.toUpperCase()}</option>)}
+            </select>
           </label>
           </div>
 
@@ -1914,7 +1916,9 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
               <ExpressionControls value={expression} intensity={expressionIntensity} onChange={setExpression} onIntensityChange={setExpressionIntensity} />
               <button type="button" onClick={() => handleEnhanceField(imagePrompt, setImagePrompt, 'imagePrompt')} disabled={!imagePrompt.trim() || !!enhancingField}><Wand2 size={16}/> {enhancingField === 'imagePrompt' ? 'Improving description…' : 'Help improve my description'}</button>
               <div className="image-studio-settings">
-                <label>Photo quality<select value={selectedResolution} onChange={e => setSelectedResolution(e.target.value)}>{resolutionOpts.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
+                <label className="image-studio-field" htmlFor="image-angle">Angle
+                <select id="image-angle" value={imageAngle} onChange={e=>setImageAngle(e.target.value as ImageCameraAngle)}>{IMAGE_CAMERA_ANGLES.map(angle=><option key={angle.id} value={angle.id}>{angle.label}</option>)}</select>
+                </label>
                 <label>Number of photos<select value={imageCount} onChange={e => setImageCount(Number(e.target.value))}>{[1,2,3,4].map(n => <option key={n} value={n}>{n} {n===1?'photo':'photos'}</option>)}</select></label>
               </div>
               <button type="button" onClick={() => setStyleOptionsOpen(!styleOptionsOpen)} aria-expanded={styleOptionsOpen}>Style presets</button>
