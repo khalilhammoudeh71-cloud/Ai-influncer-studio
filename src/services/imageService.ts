@@ -253,9 +253,10 @@ export async function generate3DModel(prompt: string, modelId: string, sourceIma
 export async function generateImage(params: GenerateImageParams): Promise<GenerateImageResult | GenerateImageResult[]> {
   const { persona, modelId, imageWeight, count, ...restParams } = params;
 
+  const personaId = persona.id === 'none' || persona.id === 'empty' ? undefined : persona.id;
   const payload = {
     modelId,
-    personaId: persona.id,
+    personaId,
     personaName: persona.name,
     niche: persona.niche,
     tone: persona.tone,
@@ -268,7 +269,7 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
   };
 
   const { studioImageJob } = await import('./mediaJobService');
-  return studioImageJob(persona.id, payload);
+  return studioImageJob(personaId, payload);
 }
 
 async function padImageForExtend(sourceBase64: string, prompt: string): Promise<string> {
