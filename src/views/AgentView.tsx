@@ -1,3 +1,4 @@
+import './AgentComposer.css';
 import { AgentTaskResult } from '../components/AgentTaskResult';
 import { isTaskDocument, type GeneralTaskResult } from '../../shared/agentGeneralTask';
 import { AgentIdeaCard } from '../components/AgentIdeaCard';
@@ -744,6 +745,28 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   const [webpageUrlInput, setWebpageUrlInput] = useState('');
   const [showWebpageUrlModal, setShowWebpageUrlModal] = useState(false);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
+  const [composerMenuSpace, setComposerMenuSpace] = useState(320);
+  const composerToolsRef = useRef<HTMLDivElement>(null);
+  const composerToolsButtonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!isPlusMenuOpen) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!composerToolsRef.current?.contains(event.target as Node)) setIsPlusMenuOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setIsPlusMenuOpen(false);
+        composerToolsButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [isPlusMenuOpen]);
   const [pendingApprovals, setPendingApprovals] = useState<{
     id: string;
     type: 'image' | 'video' | 'voice' | 'plan' | 'revenue';
@@ -4124,53 +4147,31 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
             />
 
             {/* Bottom Row Action Toolbar (Plus Menu on Left, Send on Right) */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/10 relative">
+            <div className="agent-composer-toolbar">
               
               {/* Left Row Controls */}
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" disabled={isSending || pendingDocumentUploads > 0} aria-pressed={generalTaskMode} onClick={() => setGeneralTaskMode(value => !value)}
-                  title="Read documents, calculate, research and prepare downloadable files"
-                  className={`flex min-h-10 items-center rounded-xl border px-3 text-xs font-semibold disabled:opacity-50 ${generalTaskMode ? 'border-[#E7C477]/60 bg-[#E7C477]/10 text-[#E7C477]' : 'border-white/15 text-zinc-300'}`}>
-                  General task{pendingDocumentUploads ? ' · reading file…' : generalTaskMode ? ' · on' : ''}
-                </button>
-                <button type="button" disabled={isSending} onClick={() => void sendMessage(
-                  inputText.trim() || 'Pitch fresh, relatable short-form reel ideas for my selected persona or project.',
-                  'reel-ideas',
-                )} className="flex min-h-10 items-center rounded-xl border border-[#E7C477]/35 px-3 text-xs font-semibold text-[#E7C477] disabled:opacity-50">
-                  Reel ideas
-                </button>
-                {currentExchangeMessages.length>0&&<button type="button" onClick={()=>setComposerExpanded(value=>!value)} aria-label={composerExpanded?'Compact prompt':'Expand prompt'} title="Expand prompt to change Plan / Build mode or write a longer brief" className="flex min-h-10 items-center rounded-xl border border-white/10 px-3 text-xs text-[#E7C477]">{composerExpanded?'Compact':'Expand'}</button>}
-                <label
-                  htmlFor="draft-room-file-input"
-                  className="flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-zinc-300 transition-colors hover:border-[#E7C477]/30 hover:text-[#F2D58D]"
-                >
-                  <Paperclip size={15} /> Attach
-                  <input
-                    id="draft-room-file-input"
-                    type="file"
-                    ref={fileInputRef}
-                    accept="image/*,video/*,audio/*,.pdf,.txt,.md,.csv,.json"
-                    multiple
-                    onChange={handleFileUpload}
-                    className="sr-only"
-                  />
-                </label>
-
-                {/* Research menu */}
-                <div className="relative">
+                <input id="draft-room-file-input" type="file" ref={fileInputRef}
+                  accept="image/*,video/*,audio/*,.pdf,.txt,.md,.csv,.json" multiple
+                  onChange={handleFileUpload} disabled={pendingDocumentUploads > 0} className="sr-only" />
+                <div className="relative" ref={composerToolsRef}
+                  onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setIsPlusMenuOpen(false); }}>
                   <button
                     type="button"
-                    onClick={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
-                    className={`h-10 rounded-xl border px-3 flex items-center gap-2 transition-all cursor-pointer ${
-                      isPlusMenuOpen || deepResearchActive || socialResearchActive || webpageResearchActive
-                        ? 'bg-amber-500/25 border-amber-400 text-amber-300 shadow-amber-500/20'
-                        : 'bg-white/5 border-white/10 text-zinc-300 hover:text-white hover:bg-white/10 hover:border-white/20'
-                    }`}
-                    aria-label="Add attachments and research tools"
+                    onClick={event => {
+                      const consoleTop = event.currentTarget.closest('.agent-console')?.getBoundingClientRect().top || 0;
+                      setComposerMenuSpace(Math.max(44, event.currentTarget.getBoundingClientRect().top - Math.max(0, consoleTop) - 16));
+                      setIsPlusMenuOpen(value => !value);
+                    }}
+                    ref={composerToolsButtonRef}
+                    className="agent-composer-tools-toggle"
+                    aria-label="Composer options"
                     aria-expanded={isPlusMenuOpen}
-                    title="Choose a research mode"
+                    aria-controls="agent-composer-options"
+                    data-active={generalTaskMode || deepResearchActive || socialResearchActive || webpageResearchActive || undefined}
+                    title="Composer options"
                   >
-                    <Globe size={15} /> <span className="text-xs font-semibold">Research</span>
+                    <Plus size={21} aria-hidden="true" />
                   </button>
 
                   {/* Plus Action Popup Menu */}
@@ -4181,12 +4182,28 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: 10, scale: 0.95 }}
                         transition={{ duration: 0.15 }}
-                        className="absolute bottom-12 left-0 w-72 bg-[#1C1C20] border border-amber-500/40 rounded-2xl p-2 shadow-2xl backdrop-blur-2xl z-50 space-y-1"
+                        id="agent-composer-options"
+                        role="group" aria-label="Composer options"
+                        className="agent-composer-options"
+                        style={{ maxHeight: `min(420px, 55dvh, ${composerMenuSpace}px)` }}
                       >
-                        <div className="px-3 py-1.5 text-[10px] font-black uppercase text-zinc-500 tracking-wider">
-                          Research modes
-                        </div>
+                        <button type="button" disabled={isSending || pendingDocumentUploads > 0} aria-pressed={generalTaskMode} onClick={() => { setGeneralTaskMode(value => !value); setIsPlusMenuOpen(false); }}
+                          title="Read documents, calculate, research and prepare downloadable files"
+                          className={`flex min-h-10 items-center rounded-xl border px-3 text-xs font-semibold disabled:opacity-50 ${generalTaskMode ? 'border-[#E7C477]/60 bg-[#E7C477]/10 text-[#E7C477]' : 'border-white/15 text-zinc-300'}`}>
+                          General task{pendingDocumentUploads ? ' · reading file…' : generalTaskMode ? ' · on' : ''}
+                        </button>
+                        <button type="button" disabled={isSending} onClick={() => { setIsPlusMenuOpen(false); void sendMessage(
+                          inputText.trim() || 'Pitch fresh, relatable short-form reel ideas for my selected persona or project.',
+                          'reel-ideas',
+                        ); }} className="flex min-h-10 items-center rounded-xl border border-[#E7C477]/35 px-3 text-xs font-semibold text-[#E7C477] disabled:opacity-50">
+                          Reel ideas
+                        </button>
+                        {currentExchangeMessages.length>0&&<button type="button" onClick={()=>{setComposerExpanded(value=>!value);setIsPlusMenuOpen(false);}} aria-label={composerExpanded?'Compact prompt':'Expand prompt'} title="Expand prompt to change Plan / Build mode or write a longer brief" className="flex min-h-10 items-center rounded-xl border border-white/10 px-3 text-xs text-[#E7C477]">{composerExpanded?'Compact':'Expand'}</button>}
+                        <button type="button" disabled={pendingDocumentUploads > 0} onClick={() => { fileInputRef.current?.click(); setIsPlusMenuOpen(false); }}>
+                          <Paperclip size={16} aria-hidden="true" /> Attach files
+                        </button>
 
+                        <div className="agent-composer-options-divider" />
                         {/* 2. Deep Web Research */}
                         <button
                           type="button"
@@ -4196,6 +4213,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                             setIsPlusMenuOpen(false);
                             toast(next ? '🌐 Deep Web Research Activated' : 'Web Search Standard Mode');
                           }}
+                          aria-pressed={deepResearchActive}
                           className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                             deepResearchActive
                               ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
@@ -4223,6 +4241,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                             setIsPlusMenuOpen(false);
                             toast(next ? '📱 Social Media Research Activated' : 'Social Trend Standard Mode');
                           }}
+                          aria-pressed={socialResearchActive}
                           className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                             socialResearchActive
                               ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
@@ -4280,15 +4299,14 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                   disabled={isSending}
                   aria-label="Start voice call with Super Agent"
                   title="Start a live voice call"
-                  className="flex h-10 items-center justify-center gap-2 rounded-xl border border-[#E7C477]/35 bg-[#E7C477]/10 px-3 text-xs font-bold text-[#F2D58D] transition-colors hover:border-[#E7C477]/60 hover:bg-[#E7C477]/15 disabled:pointer-events-none disabled:opacity-40 sm:px-4 sm:text-sm"
+                  className="agent-composer-phone"
                 >
-                  <PhoneCall size={16} />
-                  <span>Voice call</span>
+                  <PhoneCall size={20} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => sendMessage()}
-                  disabled={isSending || pendingDocumentUploads > 0 || (!inputText.trim() && attachments.length === 0)}
+                  disabled={isSending || reviewingResult || pendingDocumentUploads > 0 || (!inputText.trim() && attachments.length === 0)}
                   className="min-w-24 justify-center rounded-xl bg-[#E7C477] px-4 py-2.5 text-sm font-bold text-[#17130A] shadow-[0_8px_24px_rgba(231,196,119,0.16)] transition-colors hover:bg-[#F2D58D] disabled:pointer-events-none disabled:opacity-40 flex items-center gap-2 shrink-0 cursor-pointer sm:min-w-28 sm:px-5"
                 >
                   <span>{interactionMode === 'plan' ? 'Ask' : 'Send'}</span>

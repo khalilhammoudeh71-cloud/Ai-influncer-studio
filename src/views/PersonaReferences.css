@@ -1,0 +1,70 @@
+.persona-reference-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  align-items: start;
+  gap: 16px;
+  padding-top: 8px;
+}
+
+.persona-reference-card > img {
+  height: auto;
+  aspect-ratio: 4 / 5;
+}
+
+.persona-reference-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-top: 1px solid rgb(255 255 255 / 8%);
+}
+
+.persona-reference-controls > select {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 20px 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background-color: transparent;
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+.persona-reference-controls > .persona-reference-approve {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #e7c477;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.persona-reference-approve:hover { background: rgb(231 196 119 / 8%); }
+.persona-reference-approve[aria-pressed="true"] { color: #a7f3d0; }
+.persona-reference-approve:disabled { opacity: .5; cursor: default; }
+.persona-reference-controls > :focus-visible,
+.persona-reference-feedback > summary:focus-visible {
+  outline: 2px solid #e7c477;
+  outline-offset: 2px;
+}
+
+.persona-reference-feedback { padding: 0 12px 8px; color: #f2d58d; font-size: 12px; }
+.persona-reference-feedback > summary { min-height: 32px; padding-block: 6px; cursor: pointer; }
+.persona-reference-feedback > p { margin: 4px 0; color: #cbd5e1; line-height: 1.5; overflow-wrap: anywhere; }
+
+@media (max-width: 640px) {
+  .persona-reference-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 12px; }
+  .persona-reference-controls > select { font-size: 16px; }
+}

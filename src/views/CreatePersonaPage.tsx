@@ -1,4 +1,5 @@
 import CompanyModelSelect from '../components/CompanyModelSelect';
+import './PersonaReferences.css';
 import { DEFAULT_IMAGE_MODEL_ID } from '../../shared/mediaDefaults';
 import { IDENTITY_VIEWS, type IdentityView } from '../../shared/personaIdentitySet';
 import { VoiceModelPicker } from '../components/VoiceModelPicker';
@@ -1907,12 +1908,12 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
 
           {/* Photo Gallery Grid */}
           {referenceImages.length > 0 && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 pt-2">
+            <div className="persona-reference-grid">
               {referenceImages.map((imgUrl, idx) => (
                 <div
                   key={idx}
                   className={cn(
-                    "group relative rounded-xl overflow-hidden border bg-black/40",
+                    "persona-reference-card group relative rounded-xl overflow-hidden border bg-black/40",
                     idx === 0 ? "border-[#E7C477] ring-2 ring-[#E7C477]/20" : "border-white/10"
                   )}
                 >
@@ -1952,17 +1953,22 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
                       <Trash2 size={12} />
                     </button>
                   </div>
-                  <div className="space-y-2 p-2.5">
-                    <label className="block text-[10px] text-slate-300">Photo view
-                      <select disabled={isSaving} aria-label={`Reference ${idx+1} photo view`} value={identityDetails[imgUrl]?.view || (idx===0?'front':'other')} onChange={e=>setIdentityDetails(prev=>({...prev,[imgUrl]:{view:e.target.value as IdentityView,approved:prev[imgUrl]?.approved===true}}))} className="mt-1 w-full rounded-lg border border-white/15 bg-[#17171b] px-2 py-2 text-xs text-white">
-                        {IDENTITY_VIEWS.map(view=><option key={view} value={view}>{({'front':'Front face','three-quarter':'Three-quarter','profile':'Side profile','full-body':'Full body','expression':'Expression','other':'Other view'})[view]}</option>)}
-                      </select>
-                    </label>
-                    <button type="button" aria-label={`${identityDetails[imgUrl]?.approved?'Unapprove':'Approve'} reference ${idx+1}`} aria-pressed={identityDetails[imgUrl]?.approved===true} disabled={identityReviews[imgUrl]?.checking || isSaving} onClick={()=>approveIdentityReference(imgUrl,idx)} className={`w-full min-h-10 rounded-lg border px-2 py-2 text-[10px] font-semibold disabled:opacity-50 ${identityDetails[imgUrl]?.approved?'border-emerald-400/40 bg-emerald-400/10 text-emerald-200':'border-white/20 text-white'}`}>
-                      {identityReviews[imgUrl]?.checking?'Checking…':identityDetails[imgUrl]?.approved?'Approved · remove approval':idx===0?'Approve as identity anchor':'Check & approve identity'}
+                  <div className="persona-reference-controls">
+                    <select disabled={isSaving} aria-label={`Reference ${idx+1} photo view`} value={identityDetails[imgUrl]?.view || (idx===0?'front':'other')} onChange={e=>setIdentityDetails(prev=>({...prev,[imgUrl]:{view:e.target.value as IdentityView,approved:prev[imgUrl]?.approved===true}}))}>
+                      {IDENTITY_VIEWS.map(view=><option key={view} value={view}>{({'front':'Front face','three-quarter':'Three-quarter','profile':'Side profile','full-body':'Full body','expression':'Expression','other':'Other view'})[view]}</option>)}
+                    </select>
+                    <button type="button" aria-label={`${identityDetails[imgUrl]?.approved?'Remove approval from':'Check and approve'} reference ${idx+1}`} aria-pressed={identityDetails[imgUrl]?.approved===true} disabled={identityReviews[imgUrl]?.checking || isSaving} onClick={()=>approveIdentityReference(imgUrl,idx)} className="persona-reference-approve" title={identityDetails[imgUrl]?.approved?'Remove approval':idx===0?'Check photo quality and approve as the primary reference':'Check photo quality and identity match'}>
+                      {identityReviews[imgUrl]?.checking ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}
+                      <span>{identityReviews[imgUrl]?.checking?'Checking':identityDetails[imgUrl]?.approved?'Approved':'Approve'}</span>
                     </button>
-                    {identityReviews[imgUrl]?.message && <p role="status" className="text-[10px] leading-relaxed text-slate-300">{identityReviews[imgUrl].message}</p>}
                   </div>
+                  <span className="sr-only" role="status">{identityReviews[imgUrl]?.message}</span>
+                  {identityReviews[imgUrl]?.message && !identityReviews[imgUrl]?.checking && !identityDetails[imgUrl]?.approved && (
+                    <details className="persona-reference-feedback">
+                      <summary>Check needs attention</summary>
+                      <p>{identityReviews[imgUrl].message}</p>
+                    </details>
+                  )}
                 </div>
               ))}
             </div>
