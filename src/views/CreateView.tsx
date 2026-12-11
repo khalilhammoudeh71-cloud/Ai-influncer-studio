@@ -527,6 +527,9 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   const [selectedVideoDuration, setSelectedVideoDuration] = useState(5);
   const [selectedVideoResolution, setSelectedVideoResolution] = useState('720p');
   const [modelsLoading, setModelsLoading] = useState(true);
+  const [modelCatalogError, setModelCatalogError] = useState(false);
+  const [modelCatalogRequest, setModelCatalogRequest] = useState(0);
+
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -932,25 +935,31 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   const activeVersion = imageHistory[activeHistoryIndex] || null;
 
   useEffect(() => {
+    let current = true;
+    setModelsLoading(true);
+    setModelCatalogError(false);
     fetchAllModelTypes()
       .then(({ models: m, editModels: em, upscaleModels: um, videoModels: vm }) => {
+        if (!current) return;
+        if (!m.length && !vm.length) throw new Error('No creation models are available.');
         setModels(m);
         setEditModels(em);
         setUpscaleModels(um);
         setVideoModels(vm);
-        const preferred = pickDefaultImageModel(m);
-        if (preferred) setSelectedModel(preferred.id);
+        setSelectedModel(existing => m.some(model => model.id === existing) ? existing : pickDefaultImageModel(m)?.id || '');
         if (em.length > 0) setSelectedEditModel(em[0].id);
         if (um.length > 0) setSelectedUpscaleModel(um[0].id);
         const preferredVideo = pickDefaultVideoModelForType(vm, 'text-to-video');
-        if (preferredVideo) setSelectedVideoModel(preferredVideo.id);
-        setGlobalError(null);
+        if (preferredVideo) setSelectedVideoModel(existing => vm.some(model => model.id === existing) ? existing : preferredVideo.id);
       })
       .catch(() => {
-        // Suppress transient API error if models are available
+        if (current) setModelCatalogError(true);
       })
-      .finally(() => setModelsLoading(false));
-  }, []);
+      .finally(() => {
+        if (current) setModelsLoading(false);
+      });
+    return () => { current = false; };
+  }, [modelCatalogRequest]);
 
   useEffect(() => {
     if (isPro) return;
@@ -3004,6 +3013,13 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
             : 'image'}
           onSelectCapability={handleSelectCapability}
         />
+      )}
+
+      {modelCatalogError && (mode === 'image' || mode === 'video') && (
+        <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-100">
+          <p>Couldn’t load the model list. Retry without losing your draft.</p>
+          <button type="button" className="btn-gold-secondary rounded-lg px-3 py-2" onClick={() => setModelCatalogRequest(version => version + 1)}>Retry loading models</button>
+        </div>
       )}
 
       {globalError && !globalError.includes('Failed query:') && !globalError.includes('DrizzleQueryError') && (

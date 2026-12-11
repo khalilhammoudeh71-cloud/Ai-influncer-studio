@@ -1,5 +1,8 @@
 import { authFetch, type PersonaMediaQualityReport, type PersonaMediaRequest, type PersonaMediaResult } from './imageService';
 import { compressForUpload } from '../utils/imageProcessing';
+import { persistMediaStringsForPlayback } from './workspaceMediaService';
+
+import { prepareStudioVideoSource } from './studioVideoSource';
 
 export type MediaJobKind = 'image' | 'video' | 'edit' | 'upscale' | 'avatar';
 export type MediaJobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled';
@@ -50,6 +53,7 @@ function notifyMediaJobsChanged() {
 }
 
 async function readJobResponse(response: Response): Promise<{ job?: MediaJob; error?: string }> {
+  if (response.status === 413) return { error: 'The media is too large to send. Try a smaller source file.' };
   const contentType = response.headers.get('content-type');
   if (!contentType?.includes('application/json')) {
     return { error: `Media job request failed (${response.status})` };
@@ -226,6 +230,9 @@ export async function studioImageJob(personaClientId: string | undefined, reques
 
 export async function studioVideoJob(personaClientId: string | undefined, request: Record<string, unknown>) {
   const compactRequest = await compressRequestImages({ ...request, requestMode: 'studio' });
+  if (typeof compactRequest.sourceVideo === 'string') {
+    compactRequest.sourceVideo = await prepareStudioVideoSource(compactRequest.sourceVideo, persistMediaStringsForPlayback);
+  }
   const job = await createAndRunMediaJob('video', personaClientId, compactRequest);
   if (!job.result?.url) throw new Error(job.error || 'Video generation failed');
   return { videoUrl: job.result.url, model: job.result.model || String(request.modelId || ''),sceneImageUrl:job.result.sceneImageUrl,sceneVerified:job.result.sceneVerified };
