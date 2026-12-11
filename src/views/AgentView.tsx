@@ -624,6 +624,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   const [historySaving,setHistorySaving] = useState(false);
   const [historySaveFailed,setHistorySaveFailed] = useState(false);
   const effectiveSelectedPersonaId = propSelectedPersonaId;
+  const hasSavedPersonaForBackground = personas.some(p => p.id === effectiveSelectedPersonaId && p.id !== 'empty');
   const [inputText, setInputText] = useState('');
   const [composerExpanded,setComposerExpanded] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -1995,25 +1996,11 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
         ...(m.generalTask ? { taskContext: { status: m.generalTask.status, plan: m.generalTask.plan, trace: m.generalTask.trace, checks: m.generalTask.checks } } : {}),
       }));
 
-      let authHeader: Record<string, string> = {};
-      try {
-        const { supabase } = await import('../lib/supabase');
-        const sessionRes = await supabase.auth.getSession();
-        const token = sessionRes?.data?.session?.access_token;
-        if (token) authHeader = { 'Authorization': `Bearer ${token}` };
-      } catch (e) {
-        console.warn('Could not load auth headers for agent chat:', e);
-      }
-
-      // For text chat, we always call /api/agent/chat
-      const chatEndpoint = '/api/agent/chat';
-
-      const res = await fetch(chatEndpoint, {
+      // The authorization middleware rejects expired sessions before planning starts.
+      // Use the shared authenticated fetch to refresh and retry that rejection once.
+      const res = await authFetch('/api/agent/chat', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...authHeader
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
           messages: workspaceBrief.trim() ? [{role:'user',content:projectBriefContext(workspaceBrief)}, ...history] : history,
           previousDraft: [...messages].reverse().find(m=>m.campaign)?.campaign ? (()=>{const previous=[...messages].reverse().find(m=>m.campaign)!;return {campaign:previous.campaign,suggestedSteps:previous.execSteps||previous.suggestedSteps};})() : undefined,
@@ -2534,6 +2521,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     if (!targetMsg || !targetMsg.execSteps || targetMsg.isExecuting || runningPlans.current.has(messageId)) return;
     const executableSteps = productionStepsForExecution(targetMsg.execSteps, clonedVoiceId);
     if(supportsBackground(executableSteps) && !targetMsg.execSteps.some(s=>['success','done'].includes(s.status))){
+      if(!hasSavedPersonaForBackground){toast.error('Select a saved persona to run this plan.');return;}
       if(!approval){toast('Review the plan cost and set an allowance before starting.');return;}
       runningPlans.current.add(messageId);
       try{
@@ -3783,7 +3771,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
         <div className="agent-console flex-1 min-h-0 flex flex-col p-3 sm:p-5 overflow-y-auto overscroll-contain">
           <div className="agent-draft-shell w-full max-w-5xl mx-auto flex-1 min-h-0 flex flex-col gap-3">
 
-            {/* Current exchange only. Older saved messages stay out of the workspace. */}
+            {/* Keep the current exchange and plans the user can still act on. */}
             {currentExchangeMessages.length > 0 && (
             <div className="agent-messages order-1 flex-1 min-h-32 overflow-y-auto rounded-2xl border border-white/[0.07] bg-[#161618]/85 p-4 sm:p-5 space-y-5 custom-scrollbar">
                 {currentExchangeMessages.map((msg) => (
@@ -4012,7 +4000,11 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                                 className="min-h-11 rounded-lg border border-[#E7C477]/50 px-3 text-sm font-semibold text-[#E7C477]">Resume saved plan</button>)}
                           {backgroundError && msg.backgroundRunId && <p role="status" className="text-sm text-amber-200">{backgroundError}. Your saved plan may still be running.</p>}
                           {!msg.backgroundRunId && msg.execSteps && <p className="text-xs text-zinc-400">{supportsBackground(msg.execSteps)?'Runs in the background after approval.':'Keep this page open while this plan runs.'}</p>}
-                          {msg.status === 'clarifying' && !msg.isExecuting && (supportsBackground(msg.execSteps || []) ? <AgentPlanApproval steps={productionStepsForExecution(msg.execSteps || [], clonedVoiceId)} onApprove={approval=>void runPipeline(msg.id,msg,approval)} /> :
+                          {msg.status === 'clarifying' && !msg.isExecuting && (supportsBackground(msg.execSteps || []) ? (
+                            hasSavedPersonaForBackground
+                              ? <AgentPlanApproval steps={productionStepsForExecution(msg.execSteps || [], clonedVoiceId)} onApprove={approval=>void runPipeline(msg.id,msg,approval)} />
+                              : <p role="status" className="text-sm text-amber-200">Select a saved persona to run this plan. Your draft is saved.</p>
+                          ) :
                             <button
                               type="button"
                               onClick={() => runPipeline(msg.id, msg)}

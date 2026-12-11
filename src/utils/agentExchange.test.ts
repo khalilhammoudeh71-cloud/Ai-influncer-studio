@@ -12,3 +12,17 @@ test('copy-only campaign revision reuses completed approved media without paying
  assert.equal(reuseCampaignAssets(revised,previous,'Generate a new cup image'),undefined);
  assert.equal(reuseCampaignAssets([...revised,...revised],previous,'Do not regenerate images'),undefined);
 });
+
+test('saved background runs can be inspected when there is no local chat', () => {
+ const running = {id:'running',role:'model',backgroundRunId:'running',backgroundStatus:'running'};
+ const failed = {id:'failed',role:'model',backgroundRunId:'failed',backgroundStatus:'failed'};
+ const completed = {id:'completed',role:'model',backgroundRunId:'completed',backgroundStatus:'succeeded'};
+ const latest = {...completed,id:'latest',backgroundRunId:'latest'};
+ assert.deepEqual(visibleAgentExchange([running,failed,completed,latest]).map(m=>m.id),['running','failed','latest']);
+});
+
+test('a newer request leaves older actionable runs visible without duplicating the previous draft', () => {
+ const paused = {id:'pause',role:'model',campaign:{title:'Cup'},backgroundRunId:'pause',backgroundStatus:'paused'};
+ const all = [{id:'brief',role:'user'},paused,{id:'other-request',role:'user'},{id:'failure',role:'model',planningFailed:true}];
+ assert.deepEqual(visibleAgentExchange(all).map(m=>m.id),['pause','other-request','failure']);
+});

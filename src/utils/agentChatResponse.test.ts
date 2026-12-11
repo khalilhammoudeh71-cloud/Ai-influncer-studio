@@ -13,3 +13,7 @@ test('a successful response retains the validated steps',async()=>{
   const data=await readAgentChatResponse(new Response(JSON.stringify({text:'Review this.',suggestedSteps:[{type:'generate_image',params:{prompt:'A blue cup'}}]})));
   assert.equal(data.suggestedSteps.length,1);
 });
+
+test('a persistent authentication failure advises signing back in without claiming execution', async () => {
+ await assert.rejects(readAgentChatResponse(new Response('Unauthorized',{status:401})),/sign-in expired.*No actions were started/i);
+});
