@@ -47,7 +47,7 @@ test('presents abandoned running work as awaiting automatic recovery', () => {
   assert.equal(job.error, null);
 });
 
-test('persists chat media jobs into the persona library without duplicating studio jobs', () => {
+test('preserves account-scoped Library photos for chat and Studio, including all image variations', () => {
   const assets = mediaJobLibraryAssets('job-1', 'persona-1', 'image', {
     prompt: 'window portrait',
   }, {
@@ -58,9 +58,11 @@ test('persists chat media jobs into the persona library without duplicating stud
   assert.equal(assets[0].clientId, 'media-job-job-1-0');
   assert.equal(assets[0].personaClientId, 'persona-1');
   assert.equal(assets[0].mediaType, 'image');
-  assert.equal(mediaJobLibraryAssets('job-2', 'persona-1', 'image', {
-    requestMode: 'studio',
-  }, {
-    url: 'https://example.com/result.jpg',
-  }).length, 0);
+  const studio=mediaJobLibraryAssets('job-2', null, 'image', {requestMode:'studio'}, {
+    images:[{imageUrl:'https://example.com/1.jpg'},{imageUrl:'https://example.com/2.jpg'}],
+  });
+  assert.deepEqual(studio.map(a=>[a.clientId,a.personaClientId]),[['media-job-job-2-0','none'],['media-job-job-2-1','none']]);
+  assert.equal(mediaJobLibraryAssets('job-3','p1','edit',{requestMode:'studio'},{url:'https://example.com/edit.png'}).length,1);
+  assert.equal(mediaJobLibraryAssets('job-4','p1','video',{requestMode:'studio'},{url:'https://example.com/video.mp4'}).length,0);
+  assert.equal(mediaJobLibraryAssets('job-5','p1','image',{requestMode:'studio'},{}).length,0);
 });

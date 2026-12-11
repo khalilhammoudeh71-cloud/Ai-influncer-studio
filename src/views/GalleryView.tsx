@@ -13,6 +13,9 @@ import toast from 'react-hot-toast';
 import { upscaleImage } from '../services/imageService';
 import { cn } from '../utils/cn';
 import { accountLocalStorage, accountSessionStorage } from '../utils/accountStorage';
+import { UNASSIGNED_LIBRARY_ID } from '../../shared/studioLibrary';
+import { buildStudioLibrary, libraryMediaKey, parseLegacyLibrary, usableLibraryImage, type StudioLibraryItem as GalleryItem } from '../utils/studioLibrary';
+import { STUDIO_LIBRARY_CHANGE, useStudioLibraryRecords } from '../services/studioLibraryService';
 
 interface GalleryViewProps {
   personas: Persona[];
@@ -21,10 +24,7 @@ interface GalleryViewProps {
   onPersonasChange?: (personas: Persona[]) => void;
 }
 
-interface GalleryItem extends GeneratedImage {
-  personaId: string;
-  personaName: string;
-}
+type MediaFilter = 'all' | 'image' | 'references' | 'generated' | 'video' | 'favorites';
 
 type SortMode = 'newest' | 'oldest' | 'persona' | 'type';
 
@@ -39,7 +39,7 @@ function getDisplayPrompt(prompt: string) {
 
 export default function GalleryView({ personas, activePersona, nav, onPersonasChange }: GalleryViewProps) {
   const [filterPersonaId, setFilterPersonaId] = useState<string>('all');
-  const [filterType, setFilterType] = useState<'all' | 'image' | 'video' | 'favorites'>('all');
+  const [filterType, setFilterType] = useState<MediaFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedItem, setSelectedItem] = useState<GalleryItem | null>(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -72,30 +72,34 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
     setCtxMenu({ x: e.clientX, y: e.clientY, item });
   }, []);
 
-  // Flatten all visual libraries
-  const allMedia = useMemo(() => {
-    const media: GalleryItem[] = [];
-    personas.forEach(p => {
-      if (p.visualLibrary && p.visualLibrary.length > 0) {
-        p.visualLibrary.forEach(item => {
-          media.push({ ...item, personaId: p.id, personaName: p.name });
-        });
-      }
-    });
-    return media;
-  }, [personas]);
+  const {records, legacy, loading, error} = useStudioLibraryRecords();
+  const [removedIds, setRemovedIds] = useState<Set<string>>(() => new Set());
+  const allMedia = useMemo(() => buildStudioLibrary(personas, records, legacy)
+    .filter(item => !removedIds.has(item.id)), [personas, records, legacy, removedIds]);
+  const personaCounts = useMemo(() => {
+    const counts = new Map<string,number>();
+    allMedia.forEach(item => counts.set(item.personaId,(counts.get(item.personaId)||0)+1));
+    return counts;
+  }, [allMedia]);
+  const personaGroups = [
+    ...personas.map(p=>({id:p.id,name:p.name,avatar:p.avatar})),
+    ...(personaCounts.has(UNASSIGNED_LIBRARY_ID)?[{id:UNASSIGNED_LIBRARY_ID,name:'No persona',avatar:''}]:[]),
+  ];
 
   // Apply filters + sort
   const filteredMedia = useMemo(() => {
     let result = allMedia.filter(item => {
       const matchPersona = filterPersonaId === 'all' || item.personaId === filterPersonaId;
-      const isVideo = item.mediaType === 'video';
+      const isImage = !item.mediaType || item.mediaType === 'image';
+      const query = searchQuery.trim().toLowerCase();
       const matchType =
         filterType === 'all' ? true :
         filterType === 'favorites' ? favorites.has(item.id) :
-        filterType === 'image' ? !isVideo :
-        filterType === 'video' ? isVideo : true;
-      const matchSearch = !searchQuery || item.prompt.toLowerCase().includes(searchQuery.toLowerCase());
+        filterType === 'image' ? isImage :
+        filterType === 'references' ? item.source !== 'generated' :
+        filterType === 'generated' ? isImage && item.source === 'generated' :
+        filterType === 'video' ? item.mediaType === 'video' : true;
+      const matchSearch = !query || `${item.personaName} ${item.prompt}`.toLowerCase().includes(query);
       return matchPersona && matchType && matchSearch;
     });
 
@@ -127,10 +131,19 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
   };
 
   const handleDelete = async (item: GalleryItem) => {
+    if (item.source === 'profile') return;
     if (!window.confirm(`Delete this ${item.mediaType === 'video' ? 'video' : 'image'}? This cannot be undone.`)) return;
     setDeletingId(item.id);
     try {
-      await api.images.delete(item.personaId, item.id);
+      if (item.storage === 'library') await api.images.delete(item.storagePersonaId, item.id);
+      const urlKey=libraryMediaKey(item.url);
+      const cacheKey='ai_influencer_gallery';
+      const cached=parseLegacyLibrary(accountLocalStorage.getItem(cacheKey));
+      const remaining=cached.filter(entry=>libraryMediaKey(entry.url)!==urlKey ||
+        (entry.personaId && entry.personaId!==item.personaId));
+      if (remaining.length!==cached.length) accountLocalStorage.setItem(cacheKey,JSON.stringify(remaining));
+      setRemovedIds(previous=>new Set([...previous,item.id]));
+      window.dispatchEvent(new Event(STUDIO_LIBRARY_CHANGE));
       // Remove from the persona locally
       if (onPersonasChange) {
         const updated = personas.map(p => {
@@ -293,7 +306,7 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
               <span className="gradient-text">Library</span>
             </h1>
             <p className="text-[var(--text-tertiary)] text-sm mt-1.5 font-medium">
-              {allMedia.length} creations across {personas.filter(p => p.visualLibrary?.length).length} personas
+              {loading && !allMedia.length ? 'Loading saved images…' : `${allMedia.length} items · reference photos and creations`}
             </p>
           </div>
 
@@ -303,7 +316,7 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-tertiary)]" />
               <input
                 type="text"
-                placeholder="Search prompts..."
+                placeholder="Search Library…" aria-label="Search Library"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 className="bg-[var(--bg-elevated)] border border-[var(--border-default)] rounded-xl pl-9 pr-4 py-2 text-sm text-white placeholder-[var(--text-muted)] focus:ring-2 focus:ring-[var(--accent-primary)] outline-none w-[180px]"
@@ -406,19 +419,20 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
                 : "bg-[#18181B] border-white/10 text-zinc-300 hover:border-white/30"
             )}
           >
-            <span>All Personas</span>
+            <span>All</span>
             <span className={cn("text-[10px] px-1.5 py-0.2 rounded-full", filterPersonaId === 'all' ? "bg-black/20" : "bg-white/10")}>
               {allMedia.length}
             </span>
           </button>
 
-          {personas.map(p => {
-            const count = p.visualLibrary?.length || 0;
+          {personaGroups.map(p => {
+            const count = personaCounts.get(p.id) || 0;
             const isSelected = filterPersonaId === p.id;
             return (
               <button
                 key={p.id}
                 onClick={() => setFilterPersonaId(p.id)}
+                aria-pressed={isSelected}
                 className={cn(
                   "px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all border flex items-center gap-2 cursor-pointer",
                   isSelected
@@ -443,12 +457,15 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
           {[
             { id: 'all', label: 'All', count: allMedia.length },
             { id: 'image', label: 'Images', count: allMedia.filter(i => !i.mediaType || i.mediaType === 'image').length },
+            { id: 'references', label: 'References', count: allMedia.filter(i => i.source !== 'generated').length },
+            { id: 'generated', label: 'Generated images', count: allMedia.filter(i => i.source === 'generated' && (!i.mediaType || i.mediaType === 'image')).length },
             { id: 'video', label: 'Videos', count: allMedia.filter(i => i.mediaType === 'video').length },
             { id: 'favorites', label: '❤️ Favorites', count: allMedia.filter(i => favorites.has(i.id)).length },
           ].map(tab => (
             <button
               key={tab.id}
-              onClick={() => setFilterType(tab.id as any)}
+              onClick={() => setFilterType(tab.id as MediaFilter)}
+              aria-pressed={filterType===tab.id}
               className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all border flex items-center gap-1.5 cursor-pointer ${
                 filterType === tab.id
                   ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-[#161108] shadow-md'
@@ -464,8 +481,10 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
         </div>
       </header>
 
-      {/* #5 Beautiful empty state */}
-      {allMedia.length === 0 ? (
+      {error && <p role="status" className="mb-4 text-sm text-amber-200">{error}</p>}
+      {loading && allMedia.length===0 ? (
+        <div role="status" className="flex items-center justify-center gap-2 py-16 text-sm text-zinc-400"><Loader2 size={16} className="animate-spin"/>Loading your Library…</div>
+      ) : allMedia.length === 0 ? (
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -480,7 +499,7 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
             <div>
               <h3 className="text-2xl font-extrabold text-white mb-2">Your library starts here</h3>
               <p className="text-[var(--text-tertiary)] text-sm max-w-sm mx-auto leading-relaxed">
-                After generating an image or video, choose Save to Library to keep it here.
+                Add a reference photo or generate an image in Studio. Photos appear here under their persona, or under No persona.
               </p>
             </div>
             <motion.button
@@ -518,6 +537,8 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
           <AnimatePresence>
             {filteredMedia.map(item => {
               const isVideo = item.mediaType === 'video';
+              const isProfile = item.source === 'profile';
+              const label = item.source === 'generated' ? (isVideo ? 'Video' : 'Generated') : 'Reference';
               const isFav = favorites.has(item.id);
               const isSelected = selectedIds.has(item.id);
               return (
@@ -564,17 +585,13 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
                   {isVideo ? (
                     <video src={item.url} className="w-full h-full object-cover" />
                   ) : (
-                    <img
-                      src={item.url}
-                      alt=""
-                      className="w-full h-full object-cover"
-                      loading="lazy"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=600&auto=format&fit=crop';
-                      }}
-                    />
+                    <>
+                      <div className="absolute inset-0 grid place-content-center gap-2 text-center text-xs text-zinc-400"><ImageIcon className="mx-auto" size={22}/>Image unavailable</div>
+                      {usableLibraryImage(item.url)&&<img src={item.url} alt={item.prompt || label} className="relative w-full h-full object-cover" loading="lazy" onError={e=>{e.currentTarget.hidden=true;}}/>}
+                    </>
                   )}
 
+                  <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-black/75 px-2 py-1 text-[10px] font-semibold text-white">{label}</span>
                   {/* Overlay */}
                   <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-3">
                     <div className="flex justify-between items-start">
@@ -596,14 +613,14 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
                         >
                           <Download className="w-3 h-3" />
                         </button>
-                        <button
+                        {!isProfile&&<button
                           onClick={(e) => { e.stopPropagation(); handleDelete(item); }}
                           aria-label={`Delete ${isVideo ? 'video' : 'image'}`}
                           disabled={deletingId === item.id}
                           className="p-1.5 bg-black/50 hover:bg-rose-600 rounded-lg text-white transition-colors disabled:opacity-50"
                         >
                           {deletingId === item.id ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
-                        </button>
+                        </button>}
                       </div>
                     </div>
                     <p className="text-xs text-white line-clamp-2 leading-snug">
@@ -710,7 +727,7 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
                 </div>
 
                 <div className="mb-4">
-                  <span className="text-[10px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider mb-2 block">Prompt</span>
+                  <span className="text-[10px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider mb-2 block">{selectedItem.source==='generated'?'Prompt':'Reference photo'}</span>
                   <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-xl">
                     <p className="text-sm text-white/90 leading-relaxed">{getDisplayPrompt(selectedItem.prompt)}</p>
                   </div>
@@ -748,7 +765,7 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
                 <div className="mb-4">
                   <span className="text-[10px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider block mb-1">Model</span>
                   <span className="inline-block px-2 py-1 bg-[var(--bg-surface)] rounded text-xs text-white">
-                    {selectedItem.model || 'Unknown model'}
+                    {selectedItem.source==='profile'?'Persona profile':selectedItem.source==='upload'?'Uploaded image':selectedItem.model || 'Unknown model'}
                   </span>
                 </div>
 
@@ -774,14 +791,14 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
                       <Pencil className="w-4 h-4" /> Edit selected image
                     </button>
                   )}
-                  <button
+                  {selectedItem.source!=='profile' ? <button
                     onClick={() => handleDelete(selectedItem)}
                     disabled={deletingId === selectedItem.id}
                     className="w-full py-2.5 rounded-xl font-bold text-sm bg-rose-600/20 hover:bg-rose-600/40 text-rose-400 border border-rose-500/20 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
                   >
                     {deletingId === selectedItem.id ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
                     Delete
-                  </button>
+                  </button> : <p className="text-xs text-zinc-400">Manage this photo in the persona profile.</p>}
                 </div>
               </div>
             </motion.div>
@@ -827,12 +844,12 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
             >
               <ImageIcon size={14} /> View Details
             </div>
-            <div
+            {ctxMenu.item.source!=='profile'&&<div
               className="context-menu-item danger"
               onClick={() => { handleDelete(ctxMenu.item); closeCtxMenu(); }}
             >
               <Trash2 size={14} /> Delete
-            </div>
+            </div>}
           </motion.div>
         )}
       </AnimatePresence>

@@ -846,6 +846,18 @@ router.delete('/personas/:clientId', async (req: AuthenticatedRequest, res: Resp
   }
 });
 
+// The Library includes saved work made without a persona, scoped to this account.
+router.get('/library/images', async (req: AuthenticatedRequest, res: Response) => {
+  if (!db) return res.status(503).json({ error: 'Library storage is unavailable' });
+  try {
+    const images = await db.select().from(generatedImages).where(eq(generatedImages.userId, req.user.id));
+    res.set('Cache-Control', 'private, no-store');
+    return res.json(images.map((row: typeof generatedImages.$inferSelect) => ({ ...imageToClient(row), personaId: row.personaClientId })));
+  } catch {
+    return res.status(500).json({ error: 'Could not load your Library' });
+  }
+});
+
 router.get('/personas/:personaClientId/images', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const imgs = await db.select().from(generatedImages).where(

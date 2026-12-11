@@ -8,6 +8,9 @@ import CompanyModelSelect from '../components/CompanyModelSelect';
 import {imageModelMenu,resolveImageModelChoice} from '../../shared/imageModelMenu';
 import {IMAGE_CAMERA_ANGLES,withCameraAngle,type ImageCameraAngle} from '../../shared/imageCameraAngle';
 import PersonaPrimaryReferenceDialog from '../components/PersonaPrimaryReferenceDialog';
+import { REFERENCE_UPLOAD_MODEL, UNASSIGNED_LIBRARY_ID } from '../../shared/studioLibrary';
+import { buildStudioLibrary, libraryMediaKey, referenceUploadId, usableLibraryImage } from '../utils/studioLibrary';
+import { STUDIO_LIBRARY_CHANGE, useStudioLibraryRecords } from '../services/studioLibraryService';
 import './ImageStudio.css';
 import ExpressionControls from '../components/ExpressionControls';
 import {EXPRESSIONS,withExpression,type ExpressionId,type ExpressionIntensity} from '../../shared/personaExpression';
@@ -541,6 +544,18 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   const [activeQuickStyle, setActiveQuickStyle] = useState<string | null>(null);
   const [styleOptionsOpen, setStyleOptionsOpen] = useState(false);
   const [referencePickerOpen,setReferencePickerOpen]=useState(false);
+  const {records: referenceRows, legacy: referenceHistory, loading: referenceLoading, error: referenceError} = useStudioLibraryRecords(referencePickerOpen);
+  const referenceGroups = useMemo(() => {
+    if (!referencePickerOpen) return [];
+    const groups = new Map<string, {id:string; name:string; photos:string[]}>();
+    for (const item of buildStudioLibrary(personas, referenceRows, referenceHistory)) {
+      if ((item.mediaType && item.mediaType !== 'image') || !usableLibraryImage(item.url)) continue;
+      const group = groups.get(item.personaId) || {id:item.personaId, name:item.personaName, photos:[]};
+      group.photos.push(item.url);
+      groups.set(group.id, group);
+    }
+    return Array.from(groups.values()).sort((a,b)=>a.name.localeCompare(b.name));
+  }, [personas, referenceRows, referenceHistory, referencePickerOpen]);
   const [primaryReferenceOpen,setPrimaryReferenceOpen]=useState(false);
   const [personaPickerOpen, setPersonaPickerOpen] = useState(false);
   const [selectedAspectRatio, setSelectedAspectRatio] = useState('1:1');
@@ -1106,13 +1121,11 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   const saveMediaToLibrary = async (media: GeneratedImage) => {
     setSaved(false);
     setGlobalError(null);
-    if (!personas.some(p => p.id === persona.id)) {
-      setGlobalError('Choose a persona before saving to their library. You can also download the image directly.');
-      return;
-    }
+    const group = personas.some(p=>p.id===activePersona.id) ? activePersona.id : UNASSIGNED_LIBRARY_ID;
     try {
-      const persisted = await api.images.create(persona.id, media);
-      setPersonas(prev => prev.map(p => p.id === persona.id
+      const persisted = await api.images.create(group, media);
+      window.dispatchEvent(new Event(STUDIO_LIBRARY_CHANGE));
+      setPersonas(prev => prev.map(p => p.id === group
         ? { ...p, visualLibrary: [...(p.visualLibrary || []), persisted] }
         : p));
       setSaved(true);
@@ -1195,7 +1208,8 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
               prompt: r.promptUsed || imagePrompt || '',
               timestamp: now,
               model: r.model || selectedModel,
-              mediaType: 'image'
+              mediaType: 'image',
+              personaId: activePersona.id,
             });
           });
           accountLocalStorage.setItem('ai_influencer_gallery', JSON.stringify(gallery.slice(0, 100)));
@@ -1224,7 +1238,8 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
             prompt: result.promptUsed || imagePrompt || '',
             timestamp: now,
             model: result.model || selectedModel,
-            mediaType: 'image'
+            mediaType: 'image',
+            personaId: activePersona.id,
           });
           accountLocalStorage.setItem('ai_influencer_gallery', JSON.stringify(gallery.slice(0, 100)));
         } catch (e) {}
@@ -3285,19 +3300,32 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
       )}
 
       {primaryReferenceOpen && selectedReferencePersona && <PersonaPrimaryReferenceDialog key={selectedReferencePersona.id} persona={selectedReferencePersona} onClose={()=>setPrimaryReferenceOpen(false)} onSaved={updated=>{setPersonas(previous=>previous.map(p=>p.id===updated.id?updated:p));}} />}
-      {referencePickerOpen&&<CarouselImageDialog purpose="reference" format="instagram" personaPhotos={[activePersona.referenceImage,activePersona.avatar,...(activePersona.additionalReferenceImages||[])].filter((u):u is string=>!!u)} libraryPhotos={(activePersona.visualLibrary||[]).map(i=>i.url)} onUploadReferences={photos=>{
-        setRefImages(prev=>{
-          const seen=new Set(prev.map(photo=>photo.url));
-          const next=[...prev];
-          for(const photo of photos){
-            if(seen.has(photo.url))continue;
-            seen.add(photo.url);
-            next.push({...photo,id:crypto.randomUUID()});
-          }
-          return next;
+      {referencePickerOpen&&<CarouselImageDialog referenceGroups={referenceGroups} uploadGroup={activePersona.name || 'No persona'} loading={referenceLoading} libraryError={referenceError} purpose="reference" format="instagram" personaPhotos={[activePersona.referenceImage,activePersona.avatar,...(activePersona.additionalReferenceImages||[])].filter((u):u is string=>!!u)} libraryPhotos={(activePersona.visualLibrary||[]).map(i=>i.url)} onUploadReferences={async photos=>{
+        const group = personas.some(p=>p.id===activePersona.id) ? activePersona.id : UNASSIGNED_LIBRARY_ID;
+        const unique = [...new Map(photos.map(photo=>[photo.url, photo])).values()];
+        const finished: {id:string;url:string;name:string}[]=[];
+        const savedRows: GeneratedImage[]=[];
+        const uploadedKeys=new Set<string>();
+        let failures=0;
+        for (const photo of unique) {
+          try {
+            // The image API stores the pixels privately before creating the Library record.
+            const saved=await api.images.create(group,{id:await referenceUploadId(group,photo.url),url:photo.url,prompt:photo.name,timestamp:Date.now(),mediaType:'image',model:REFERENCE_UPLOAD_MODEL});
+            const key=libraryMediaKey(saved.url);
+            if (!uploadedKeys.has(key)) finished.push({id:saved.id,url:usableLibraryImage(saved.url)?saved.url:photo.url,name:photo.name});
+            if (!uploadedKeys.has(key)) savedRows.push(saved);
+            uploadedKeys.add(key);
+          } catch { failures++; }
+        }
+        if (savedRows.length) setPersonas(current=>current.map(p=>p.id===group?{...p,visualLibrary:[...savedRows,...(p.visualLibrary||[]).filter(i=>!savedRows.some(s=>s.id===i.id))]}:p));
+        setRefImages(current=>{
+          const seen=new Set(current.map(i=>libraryMediaKey(i.url)));
+          return [...current,...finished.filter(i=>{const key=libraryMediaKey(i.url);if(seen.has(key))return false;seen.add(key);return true;})];
         });
+        if (finished.length) window.dispatchEvent(new Event(STUDIO_LIBRARY_CHANGE));
+        if (failures) throw new Error(`${failures} of ${unique.length} photos could not be saved. Try those files again.`);
         setReferencePickerOpen(false);
-      }} onChoose={url=>{if(url)setRefImages(prev=>prev.some(i=>i.url===url)?prev:[...prev,{id:crypto.randomUUID(),url,name:'Persona reference'}]);setReferencePickerOpen(false)}} onClose={()=>setReferencePickerOpen(false)}/>}
+      }} onChoose={url=>{if(url)setRefImages(prev=>prev.some(i=>libraryMediaKey(i.url)===libraryMediaKey(url))?prev:[...prev,{id:crypto.randomUUID(),url,name:'Library reference'}]);setReferencePickerOpen(false)}} onClose={()=>setReferencePickerOpen(false)}/>}
       <AssetPickerModal
         isOpen={isCreateAssetPickerOpen}
         onClose={() => setIsCreateAssetPickerOpen(false)}

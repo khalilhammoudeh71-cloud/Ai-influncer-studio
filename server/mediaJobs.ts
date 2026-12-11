@@ -1,3 +1,4 @@
+import { isLibraryImageJob, UNASSIGNED_LIBRARY_ID } from '../shared/studioLibrary';
 export const MEDIA_JOB_STALE_AFTER_MS = 90 * 1000;
 
 export type MediaJobKind = 'image' | 'video' | 'edit' | 'upscale' | 'avatar';
@@ -106,7 +107,6 @@ export function mediaJobLibraryAssets(
   request: Record<string, any>,
   output: Record<string, any>,
 ) {
-  if (!personaClientId || request.requestMode === 'studio') return [];
   const prompt = String(output.promptUsed || request.prompt || request.script || '').trim();
   const mediaType = kind === 'video' || kind === 'avatar' || output.type === 'video' ? 'video' : 'image';
   const model = output.model || request.modelId || request.imageModelId || request.videoModelId || null;
@@ -120,14 +120,19 @@ export function mediaJobLibraryAssets(
       ? [{ url: output.url, model, prompt, mediaType }]
       : [];
 
-  return results.map((result, index) => ({
+  return results.flatMap((result, index) => {
+    // Photos belong in the Library even in Studio or without a persona.
+    // Keep existing manual-save behavior for Studio videos.
+    if (!isLibraryImageJob(kind, result.mediaType) && (!personaClientId || request.requestMode === 'studio')) return [];
+    return [{
     clientId: `media-job-${jobId}-${index}`,
-    personaClientId,
+    personaClientId: personaClientId || UNASSIGNED_LIBRARY_ID,
     url: result.url,
     prompt: result.prompt,
     timestamp,
     isFavorite: false,
     model: result.model,
     mediaType: result.mediaType,
-  }));
+    }];
+  });
 }

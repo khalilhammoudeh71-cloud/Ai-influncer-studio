@@ -266,6 +266,12 @@ export const api = {
     analyzeFace: (id: string, referenceImage?: string) => requestWithBody<{ faceDescriptor: string }>(`/personas/${encodeURIComponent(id)}/analyze-face`, { referenceImage }),
   },
 
+  library: {
+    list: async () => (await resolvePersonaMediaFromStorage(
+      await request<Array<GeneratedImage & { personaId: string }>>('/library/images'),
+    )),
+  },
+
   images: {
     listByPersona: async (personaId: string) =>
       Promise.all((await request<GeneratedImage[]>(`/personas/${encodeURIComponent(personaId)}/images`)).map(resolvePersonaMediaFromStorage)),
