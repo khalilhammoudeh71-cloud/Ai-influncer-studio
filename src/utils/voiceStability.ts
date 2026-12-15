@@ -151,10 +151,12 @@ export function getVoiceTurnCommitDelay(
   if (INTERRUPT_PREFIX.test(clean)) return 90;
 
   const terminalPunctuation = options.hasTerminalPunctuation ?? /[.!?؟]["')\]]?$/.test(clean);
-  if (terminalPunctuation) return options.source === 'realtime' ? 90 : 160;
-  if (/(?:^|\s)(?:بس|لأنه|لأنو|يعني|أو|إذا|إنه|انو|بدي|بدّي|مع|عن|بدون|مثلا|مثلاً)$/.test(clean) || OPEN_ENDED_TURN_ENDING.test(clean) || OPEN_ENDED_PHRASE.test(clean)) {
+  const clause = clean.replace(/[.!?,;:…؟،؛"')\]]+$/, '').trimEnd();
+  if (/(?:^|\s)(?:بس|لأنه|لأنو|يعني|أو|إذا|إنه|انو|بدي|بدّي|مع|عن|بدون|مثلا|مثلاً)$/.test(clause) || OPEN_ENDED_TURN_ENDING.test(clause) || OPEN_ENDED_PHRASE.test(clause)) {
     return options.source === 'realtime' ? 700 : 900;
   }
+
+  if (terminalPunctuation) return options.source === 'realtime' ? 90 : 160;
 
   const words = normalizeVoiceWords(clean);
   if (words.length <= 2) return options.source === 'realtime' ? 260 : 380;

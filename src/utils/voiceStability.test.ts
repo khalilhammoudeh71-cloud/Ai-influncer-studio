@@ -50,6 +50,8 @@ test('commits complete voice turns quickly but gives unfinished thoughts breathi
   assert.equal(getVoiceTurnCommitDelay('Yes, that works.', {
     source: 'realtime',
   }), 90);
+  assert.equal(getVoiceTurnCommitDelay('I was thinking.', { source: 'realtime' }), 700);
+  assert.equal(getVoiceTurnCommitDelay('كنت بدي أحكيلك بس…', { source: 'realtime' }), 700);
   assert.equal(getVoiceTurnCommitDelay('I was thinking', {
     source: 'realtime',
   }), 700);

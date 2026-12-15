@@ -1525,8 +1525,8 @@ export default function AssistantView({ personas, persona: propActivePersona, on
           token: tokenData.token,
           modelId: 'scribe_v2_realtime',
           commitStrategy: CommitStrategy.VAD,
-          // Leave room for pauses within a phrase before verifying the completed audio.
-          vadSilenceThresholdSecs: 0.85,
+          // The transcript-aware grace period below gives unfinished clauses more time.
+          vadSilenceThresholdSecs: 0.65,
           vadThreshold: 0.42,
           minSpeechDurationMs: 160,
           minSilenceDurationMs: 140,
