@@ -19,4 +19,4 @@ export class VoiceRecheck {
   finish(controller: AbortController) { if (this.pending?.controller === controller) this.pending = undefined; }
   reset() { this.interrupt(); this.pending = undefined; }
 }
-export const audioRecheckEnabled = (saved: string | null) => saved !== 'off';
+export const audioRecheckEnabled = (saved: string | null) => saved === 'on';

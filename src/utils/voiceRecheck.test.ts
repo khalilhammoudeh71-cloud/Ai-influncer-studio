@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { VoiceRecheck, audioRecheckEnabled } from './voiceRecheck';
 import { VoiceAudioBuffer, wavDataUrl } from './voiceAudioCapture';
-test('accuracy defaults on; only an explicit off disables it',()=>{
- for(const saved of [null,'','on','invalid'])assert.equal(audioRecheckEnabled(saved),true);
+test('speech recheck is opt-in and preserves explicit preferences',()=>{
+ assert.equal(audioRecheckEnabled('on'),true);
+ for(const saved of [null,'','invalid'])assert.equal(audioRecheckEnabled(saved),false);
  assert.equal(audioRecheckEnabled('off'),false);
 });
 test('continued speech cancels the stale result while retaining opening words and audio',()=>{
