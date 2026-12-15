@@ -252,7 +252,7 @@ export function takeSpeakableSpeechChunk(
   }
 
   if (options.firstChunk) {
-    const clause = normalized.match(/^([\s\S]{20,110}?[,;،؛:\u2014\u2013])(?=\s|$)/);
+    const clause = normalized.match(/^([\s\S]{15,110}?[,;،؛:\u2014\u2013])(?=\s|$)/);
     if (clause) {
       return {
         chunk: clause[1].trim(),

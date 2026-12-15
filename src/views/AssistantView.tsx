@@ -1,3 +1,4 @@
+import { inferVoiceEmotion, type VoiceEmotion } from '../../shared/voiceDelivery';
 import CompanyModelSelect from '../components/CompanyModelSelect';
 import { enforceGreetingLanguage } from '../../shared/personaGreeting';
 import { PersonaControls, ControlSelect, SpeechAccuracySetting } from '../components/PersonaControls';
@@ -2414,14 +2415,15 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         toast.error(message, { id: 'persona-voice-unavailable', duration: 7000 });
       };
 
-      const synthesizeSpeechSegment = async (segment: string): Promise<HTMLAudioElement | undefined> => {
+      let turnEmotion: VoiceEmotion = 'neutral';
+      const synthesizeSpeechSegment = async (segment: string, emotion: VoiceEmotion): Promise<HTMLAudioElement | undefined> => {
         if (terminalTtsError) return undefined;
         try {
           const isEleven = targetVoiceRouting.voiceModel.startsWith('eleven');
           const response = await authFetch('/api/generate-speech', {
             method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,
             body:JSON.stringify({activePersona,text:segment,voiceId:targetVoiceRouting.voiceId,voiceReference:targetVoiceRouting.voiceReference,
-              engine:isEleven?'elevenlabs':targetVoiceRouting.voiceModel,speechModel:targetVoiceRouting.voiceModel,stream:isEleven}),
+              engine:isEleven?'elevenlabs':targetVoiceRouting.voiceModel,speechModel:targetVoiceRouting.voiceModel,stream:isEleven,emotion}),
           });
           if(isEleven && targetVoiceRouting.voiceId) return await createStreamingSpeech(response,targetVoiceRouting.voiceId,controller.signal);
           const data=await response.json();
@@ -2435,7 +2437,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         }
       };
 
-      const playPreparedSegment = async (segment: string, audioPromise: Promise<HTMLAudioElement | undefined>, playbackAttempt = 0): Promise<void> => {
+      const playPreparedSegment = async (segment: string, audioPromise: Promise<HTMLAudioElement | undefined>, emotion: VoiceEmotion, playbackAttempt = 0): Promise<void> => {
         const preparedAudio = await audioPromise.catch(() => undefined);
         if (!preparedAudio || controller.signal.aborted || callTurnId !== callTurnIdRef.current || !isCallActiveRef.current) return;
 
@@ -2485,7 +2487,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         // A temporary CDN/audio-element failure should not silently remove the
         // final phrase. Re-synthesize and replay that phrase once.
         if (!playedToEnd && !playbackStarted && !playbackBlocked && !terminalTtsError && playbackAttempt === 0 && !controller.signal.aborted && callTurnId === callTurnIdRef.current) {
-          await playPreparedSegment(segment, synthesizeSpeechSegment(segment), 1);
+          await playPreparedSegment(segment, synthesizeSpeechSegment(segment, emotion), emotion, 1);
         }
       };
 
@@ -2515,8 +2517,11 @@ export default function AssistantView({ personas, persona: propActivePersona, on
           });
           return;
         }
-        const audioPromise = synthesizeSpeechSegment(cleanSegment);
-        streamingPlayback = streamingPlayback.then(() => playPreparedSegment(cleanSegment, audioPromise));
+        const inferredEmotion = inferVoiceEmotion(cleanSegment);
+        if (inferredEmotion !== 'neutral') turnEmotion = inferredEmotion;
+        const emotion = targetVoiceRouting.voiceModel.startsWith('eleven') ? turnEmotion : inferredEmotion;
+        const audioPromise = synthesizeSpeechSegment(cleanSegment, emotion);
+        streamingPlayback = streamingPlayback.then(() => playPreparedSegment(cleanSegment, audioPromise, emotion));
       };
 
       const flushSpeechBuffer = () => {

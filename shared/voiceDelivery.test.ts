@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import { buildVoiceDelivery } from './voiceDelivery';
+import { buildVoiceDelivery, inferVoiceEmotion } from './voiceDelivery';
 test('personality matching offsets saved voice controls only when enabled and keeps likeness unchanged',()=>{
  const persona={voiceStability:70,voiceLikeness:94,voiceStyleExaggeration:0,voiceSpeakingSpeed:.85,personalityTraits:['High-Energy'],personalitySettings:{voiceEnabled:true,intensities:{'High-Energy':'strong' as const}}};
  const before=JSON.stringify(persona);
@@ -25,7 +25,7 @@ test('neutral delivery preserves saved settings including zero',()=>{
 });
 test('provider tags are never spoken by Turbo and emotion adjusts the explicit base without changing the script',()=>{
  const d=buildVoiceDelivery('elevenlabs','eleven_turbo_v2_5','You did it!',{}, {speed:1.1,stability:.7},'excited');
- assert.equal(d.text,'You did it!');assert.equal(d.settings.speed,1.1400000000000001);assert.equal(d.settings.stability,.6499999999999999);
+ assert.equal(d.text,'You did it!');assert.equal(d.settings.speed,1.1400000000000001);assert.ok(Math.abs(d.settings.stability-.58)<1e-9);assert.equal(d.settings.style,.16);
 });
 test('v3 uses emotional tags and quantized stability, with no unsupported numeric speed',()=>{
  const d=buildVoiceDelivery('elevenlabs','eleven_v3','You did it!',{voiceStability:62,voiceSpeakingSpeed:.9},undefined,'excited');
@@ -49,4 +49,11 @@ test('Arabic v3 delivery carries selected dialect without rewriting words or lea
 test('direct ElevenLabs model selections keep provider controls and v3 stability constraints',()=>{
  const delivery=buildVoiceDelivery('eleven_v3','eleven_v3','مرحبا',{voiceStability:72},undefined,'neutral');
  assert.equal(delivery.settings.stability,.5);assert.equal(delivery.settings.similarity_boost,.88);
+});
+
+test('recognizes emotional cues in Arabic while leaving ordinary phrasing neutral', () => {
+ assert.equal(inferVoiceEmotion('ألف مبروك، خبر حلو!'), 'excited');
+ assert.equal(inferVoiceEmotion('سَلامتك، خدي وقتك.'), 'comforting');
+ assert.equal(inferVoiceEmotion('عم بمزح معك.'), 'playful');
+ assert.equal(inferVoiceEmotion('بدي أحكي معك عن بكرا.'), 'neutral');
 });

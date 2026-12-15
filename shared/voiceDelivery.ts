@@ -8,6 +8,10 @@ export type DeliveryPersona = {callPreferences?:import('./voiceCallPreferences')
 const clamp=(n:number,lo:number,hi:number)=>Math.min(hi,Math.max(lo,n));
 const finite=(n:unknown,fallback:number)=>typeof n==='number'&&Number.isFinite(n)?n:fallback;
 export function inferVoiceEmotion(text:string):VoiceEmotion {
+ const arabic = text.replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآ]/g, 'ا');
+ if (/(?:^|[^\p{L}])(?:سلامتك|(?:خد|خذ|خدي) وقتك|انا معك|ولا يهمك)(?!\p{L})/u.test(arabic)) return 'comforting';
+ if (/(?:^|[^\p{L}])(?:مبروك|يا سلام|الف مبروك)(?!\p{L})/u.test(arabic)) return 'excited';
+ if (/(?:^|[^\p{L}])(?:مسكتك|عم بمزح|بمزح معك)(?!\p{L})/u.test(arabic)) return 'playful';
  if(/\b(?:i(?:’|'| a)?m here|one step at a time|take your time|sorry|overwhelmed|don.t have to)\b/i.test(text))return 'comforting';
  if(/\b(?:you did it|wonderful news|congratulations|so excited|can.t wait)\b/i.test(text))return 'excited';
  if(/\b(?:your secret|teasing|playful|caught you|look at you)\b/i.test(text))return 'playful';
@@ -16,7 +20,7 @@ export function inferVoiceEmotion(text:string):VoiceEmotion {
 export function buildVoiceDelivery(provider:string,model:string,text:string,persona:DeliveryPersona={},overrides?:Record<string,number|undefined>,emotion?:VoiceEmotion) {
  if(['eleven_v3','eleven_flash_v2_5','eleven_turbo_v2_5','eleven_multilingual_v2'].includes(provider))provider='elevenlabs';
  const mood=emotion&&['neutral','comforting','excited','playful'].includes(emotion)?emotion:inferVoiceEmotion(text);
- const offsets={neutral:[0,0,0],comforting:[-.04,.02,0],excited:[.04,-.05,.04],playful:[.02,-.04,.03]}[mood];
+ const offsets={neutral:[0,0,0],comforting:[-.07,-.04,.08],excited:[.04,-.12,.16],playful:[.02,-.09,.12]}[mood];
  // The opt-in personality adjustments are relative to the caller's saved or
  // preview controls, so toggling them off restores that base exactly.
  const personality=personalityDelivery(persona);

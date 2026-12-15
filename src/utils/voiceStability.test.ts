@@ -165,3 +165,13 @@ test('starts Arabic speech at a natural comma or semicolon', () => {
     });
   }
 });
+
+test('starts a short complete opening phrase without splitting a one-word filler', () => {
+  assert.deepEqual(takeSpeakableSpeechChunk("I'm here for you, take your time", { firstChunk: true }), {
+    chunk: "I'm here for you,",
+    remainder: 'take your time',
+  });
+  assert.deepEqual(takeSpeakableSpeechChunk('Okay, take your time', { firstChunk: true }), {
+    remainder: 'Okay, take your time',
+  });
+});
