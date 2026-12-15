@@ -1,3 +1,5 @@
+import { claimSpokenImageMediaJob, definitiveSpokenPrimaryUnavailable, EXACT_SPOKEN_IMAGE, SPOKEN_IMAGE_FALLBACK, SPOKEN_IMAGE_JOB_PREFIX, SPOKEN_IMAGE_PRIMARY, SPOKEN_IMAGE_RECEIPT_PREFIX, shouldTrySpokenImageFallback, SpokenImageError, spokenImageJobId, spokenImageQuoteWithinLimit, verifySpokenImageJob } from './spokenImageJob';
+import { studioVoiceRecording, transcribeStudioRecording, VoiceRecordingError } from './voiceRecognition';
 import { requestedExpression } from '../shared/personaExpression';
 import { prepareVerifiedScene, type VerifiedScene } from './verifiedScene';
 import { assessReferenceQuality, identityExampleFile, REFERENCE_QUALITY_PROMPT, type ReferenceQuality } from './identityReferenceQuality';
@@ -23,7 +25,7 @@ import { frontierModel } from './frontierModels';
 import { mediaJobAttemptWhere } from './mediaJobLease';
 import { runProviderCandidates } from './providerFailover';
 import { generationRoutes } from '../shared/modelRouting';
-import { directImageModels, getDirectImageModel, directImageOptions, shouldUseAdultImageFallback } from './openai-image-models';
+import { directImageModels, getDirectImageModel, directImageOptions, isTokenBilledDirectImageModel, shouldUseAdultImageFallback } from './openai-image-models';
 import {SEQUENCE_STYLES,validateSequence} from '../shared/carouselSequence';
 import { validateCarousel } from '../shared/carousel';
 import { buildPersonalityInstructions, personalityDelivery } from '../shared/personality';
@@ -75,7 +77,7 @@ import {
 import { isPublicApiPath } from './publicApiPaths';
 import { getSocialChannelAnalysis, getSocialTrends, isSocialIntelligenceConfigured } from './social-intelligence';
 import stripeRoutes, { handleStripeWebhook } from './stripe-routes';
-import { requireAuth, isCreatorUser, AuthenticatedRequest } from './auth';
+import { requireAuth, isCreatorUser, bypassesInternalCredits, AuthenticatedRequest } from './auth';
 import { finalizeGenerationCredits, reserveGenerationCredits, type GenerationReservation } from './creditBilling';
 import { createGenerationQuote, creditsFromProviderCost, type GenerationKind, type GenerationQuote } from './creditPricing';
 import { db } from './db';
@@ -1042,7 +1044,7 @@ async function calculateGenerationQuote(
       } else if (modelId === 'replit:gpt-image-1' || !!getDirectImageModel(modelId)) {
         provider = 'OpenAI';
         providerCostUsd = 0.04;
-        quoteSource = modelId.includes('gpt-image-2.5-') ? 'configured-openai-estimate' : 'model-catalog';
+        quoteSource = isTokenBilledDirectImageModel(modelId) ? 'configured-openai-estimate' : 'model-catalog';
       } else if (modelId.startsWith('google:')) {
         provider = 'Google';
         providerCostUsd = Number(process.env.GOOGLE_IMAGE_PROVIDER_COST_USD) || 0.04;
@@ -1597,7 +1599,7 @@ async function generateWithDirectOpenAI(prompt: string, referenceImage?: string 
   if (images.length > 0) {
     const imageFiles = await Promise.all(images.map(async (img, i) => {
       try {
-        if (modelId.includes('gpt-image-2.5-')) {
+        if (isTokenBilledDirectImageModel(modelId)) {
           const resolved = await resolveImageToDataUrl(img);
           const { mimeType, data } = stripDataPrefix(resolved);
           return toFile(Buffer.from(data, 'base64'), `reference_${i}.${mimeType.includes('png') ? 'png' : 'jpg'}`, { type: mimeType });
@@ -5230,6 +5232,7 @@ async function bindSavedGenerationIdentity(req: any, kind: 'image' | 'video' | '
 }
 
 const generateImageHandler = async (req: any, res: any) => {
+  const exactSpokenImage = Boolean(req[EXACT_SPOKEN_IMAGE]);
   let identityParticipants: MediaPersonaContext[] = [];
   const verifiedQualities:MediaQualityReport[]=[];
   try { identityParticipants = await bindSavedGenerationIdentity(req, 'image'); }
@@ -5255,6 +5258,7 @@ const generateImageHandler = async (req: any, res: any) => {
 
   const isAdultPrompt = isNsfwPromptText(fullPromptText, (rest as any).allowNsfw) || ((rest as any).niche || '').toLowerCase().includes('adult');
   if (shouldUseAdultImageFallback(modelId, isAdultPrompt)) {
+    if (exactSpokenImage) return res.status(422).json({ error: 'The selected image model cannot handle this request.' });
     console.log('[Model Cascade] NSFW/Adult prompt detected — routing fallback to Wavespeed ByteDance Seedream 5.0 Pro');
     modelId = 'wavespeed:bytedance/seedream-v5.0-pro';
   }
@@ -5280,6 +5284,10 @@ const generateImageHandler = async (req: any, res: any) => {
   if (!req[INTERNAL_MEDIA_QUALITY_RETRY] || activeGenerationContext()?.runId) {
     try {
       const quote = await calculateGenerationQuote(modelId, 'image', count, { resolution: (rest as any).resolution });
+      if (exactSpokenImage) {
+        if (quote.quoteSource === 'configured-fallback') throw new Error('Current pricing for that image model is unavailable.');
+        spokenImageQuoteWithinLimit(quote.credits, process.env.PERSONA_VOICE_IMAGE_MAX_CREDITS);
+      }
       creditReservation = await reserveGenerationCredits({
         userId: authReq.user.id,
         email: authReq.user.email,
@@ -5386,6 +5394,7 @@ const generateImageHandler = async (req: any, res: any) => {
       const isExplicit = Boolean((req.body as any).allowNsfw) || isNsfwModel(prompt) || ['nsfw', 'uncensored', 'nude', 'naked', 'erotic', 'lingerie', 'underwear', 'lewd', 'adult'].some(k => prompt.toLowerCase().includes(k));
       
       if (isExplicit) {
+        if (exactSpokenImage) throw new Error('The selected image model cannot handle this request.');
         console.log('[generate-image] NSFW detected for Wiro model — automatically routing to Wavespeed uncensored engine');
         const wavespeedModels = await fetchWavespeedModels();
         const fallbackModel = wavespeedModels.find(m => (m.id.includes('seedream') || m.id.includes('flux')) && !m.editApiPath) || wavespeedModels[0];
@@ -5395,6 +5404,7 @@ const generateImageHandler = async (req: any, res: any) => {
         try {
           await fetchProviderCatalog();
           const liveWiroModel = discoveredCatalogModel(modelId);
+          if (exactSpokenImage && !liveWiroModel) throw new Error('The selected Seedream model is no longer available.');
           if (liveWiroModel) assertReferenceModel(Boolean(referenceImage), liveWiroModel);
           const resolvedRef = referenceImage ? await resolveImageToDataUrl(referenceImage) : undefined;
           const wiroPayload: Record<string, unknown> = liveWiroModel
@@ -5418,7 +5428,7 @@ const generateImageHandler = async (req: any, res: any) => {
           imageUrls = [generatedUrl];
           modelName = liveWiroModel?.name || WIRO_CURATED_MODELS.find(m => m.id === modelId)?.name || `Wiro (${rawWiroId})`;
         } catch (wiroErr) {
-          if(activeGenerationContext()?.runId)throw wiroErr;
+          if(exactSpokenImage || activeGenerationContext()?.runId)throw wiroErr;
           console.warn('[Wiro Error - Auto Falling back to Runware]:', wiroErr);
           try {
             const runwareGen = await generateWithRunware({
@@ -5457,7 +5467,7 @@ const generateImageHandler = async (req: any, res: any) => {
         imageUrls = generated;
         modelName = discoveredCatalogModel(modelId)?.name || RUNWARE_CURATED_MODELS.find(m => m.id === modelId)?.name || `Runware (${runwareModelId})`;
       } catch (runwareErr) {
-        if(activeGenerationContext()?.runId)throw runwareErr;
+        if(exactSpokenImage || activeGenerationContext()?.runId)throw runwareErr;
         console.warn('[Runware Error - Auto Falling back to Wavespeed]:', runwareErr);
         const wavespeedModels = await fetchWavespeedModels();
         const fallbackModel = wavespeedModels.find(m => (m.id.includes('seedream') || m.id.includes('flux')) && !m.editApiPath) || wavespeedModels.find(m => !m.editApiPath) || wavespeedModels[0];
@@ -5549,6 +5559,7 @@ const generateImageHandler = async (req: any, res: any) => {
       modelName = atlasModel?.name || atlasModelId;
     } else if (modelId.startsWith('google:')) {
       if (isAdultPrompt) {
+        if (exactSpokenImage) throw new Error('The selected image model cannot handle this request.');
         console.log('[generate-image] Adult/NSFW content detected for Google model — redirecting to Wavespeed ByteDance Seedream 5.0 Pro');
         modelName = 'ByteDance Seedream 5.0 Pro (Wavespeed)';
         imageUrls = [await generateWithWavespeed('/bytedance/seedream-v5.0-pro', undefined, undefined, prompt, referenceImage, imageWeight, false, aspectRatio, additionalImages)];
@@ -5574,6 +5585,7 @@ const generateImageHandler = async (req: any, res: any) => {
       const wavespeedModels = await fetchWavespeedModels();
       let modelInfo = wavespeedModels.find(m => m.id === modelId);
       if (!modelInfo) {
+        if (exactSpokenImage) throw new Error('The selected image model is no longer available.');
         console.warn(`[generate-image] Model ${modelId} not found in catalog — auto-fallback to Wavespeed ByteDance Seedream 5.0 Pro`);
         imageUrls = [await generateWithWavespeed('/bytedance/seedream-v5.0-pro', '/bytedance/seedream-v5.0-pro/edit', 'images', prompt, referenceImage, imageWeight, false, aspectRatio, additionalImages)];
         modelName = 'ByteDance Seedream 5.0 Pro';
@@ -5584,6 +5596,7 @@ const generateImageHandler = async (req: any, res: any) => {
           if (baseId !== modelId) {
             const baseModel = wavespeedModels.find(m => m.id === baseId);
             if (baseModel?.editApiPath) {
+              if (exactSpokenImage) throw new Error('The selected model variant does not support persona references.');
               console.log('[generate-image] Model has no ref support — switching from', modelId, 'to', baseId);
               modelInfo = baseModel;
             }
@@ -5612,7 +5625,7 @@ const generateImageHandler = async (req: any, res: any) => {
             imageUrls = [await generateWithWavespeed(modelInfo.apiPath, modelInfo.editApiPath, modelInfo.editImageField, prompt, referenceImage, imageWeight, modelInfo.editHasStrengthControl, aspectRatio, additionalImages)];
           }
         } catch (wsErr: any) {
-          if(activeGenerationContext()?.runId)throw wsErr;
+          if(exactSpokenImage || activeGenerationContext()?.runId)throw wsErr;
           console.warn(`[generate-image] Primary Wavespeed model (${modelInfo.name}) failed:`, wsErr?.message || wsErr);
           console.log('[generate-image] Initiating automatic fallback cascade: 1. Qwen 3.0 Pro -> 2. GPT Image 2 -> 3. Nano Banana Pro');
 
@@ -5688,6 +5701,9 @@ const generateImageHandler = async (req: any, res: any) => {
   } catch (err) {
     console.error('[generate-image] Error:', err instanceof Error ? err.message : err);
     await finalizeGenerationCredits(creditReservation, { ok: false, error: err instanceof Error ? err.message : 'Image generation failed' });
+    if (exactSpokenImage && rawModelId === SPOKEN_IMAGE_PRIMARY && definitiveSpokenPrimaryUnavailable(err)) {
+      return res.status(404).json({ error: 'GPT Image 2.6 Sunburst is unavailable.', definitiveModelUnavailable: true });
+    }
     return res.status(500).json({
       error: err instanceof Error ? err.message : 'Image generation failed',
     });
@@ -6573,7 +6589,7 @@ async function runJsonGenerationHandler(
   req: any,
   body: Record<string, unknown>,
 ): Promise<{ status: number; payload: any }> {
-  if ((handler === generateImageHandler || handler === generateVideoHandler) && !req.__providerRouting && Number(body.count || 1) === 1) {
+  if ((handler === generateImageHandler || handler === generateVideoHandler) && !req.__providerRouting && !req[EXACT_SPOKEN_IMAGE] && Number(body.count || 1) === 1) {
     let candidates: ModelInfo[] = [];
     try {
       const [wave, venice, atlas, catalog] = await Promise.all([
@@ -6658,6 +6674,10 @@ async function generatePersonaImageWithQuality(
     };
   }
 
+  if ((req as any)[EXACT_SPOKEN_IMAGE]) {
+    return { generation: { status: 422, payload: { error: identityReviewFailure(firstQuality) } },
+      imageUrl: undefined, quality: firstQuality, qualityRetried: false };
+  }
   const expectedNames = participants.map(persona => persona.name || 'Saved persona');
   const retryPrompt = buildMediaQualityRetryPrompt(prompt, expectedNames, firstQuality);
   const retryBody = {
@@ -6830,6 +6850,7 @@ const personaMediaHandler = async (req: AuthenticatedRequest, res: any) => {
           participants: participantNames,
           quality,
           qualityRetried,
+          ...((req as any)[EXACT_SPOKEN_IMAGE] && generation.payload?.definitiveModelUnavailable === true ? { definitiveModelUnavailable: true } : {}),
         });
       }
       return res.json({
@@ -8849,6 +8870,17 @@ async function executeMediaJob(jobId: string, userId: string, user: any, request
   if (!job || job.cancelRequested || job.status === 'succeeded' || job.status === 'canceled') return;
   if (job.status === 'running' && !isMediaJobStale(job.updatedAt)) return;
 
+  const exactVoiceJob = job.id.startsWith(SPOKEN_IMAGE_JOB_PREFIX);
+  if (exactVoiceJob && job.attempt > 0) {
+    if (job.status === 'running') {
+      await db.update(mediaJobs).set({ status: 'failed', stage: 'Needs attention', progress: 100,
+        error: 'This spoken image job was interrupted. Say a new command to start another image.',
+        completedAt: new Date(), updatedAt: new Date() })
+        .where(and(mediaJobAttemptWhere(jobId, userId, job.attempt, false), eq(mediaJobs.updatedAt, job.updatedAt)));
+    }
+    return;
+  }
+
   const kind = job.kind as MediaJobKind;
   const storedRequest = parseMediaJobJson(job.request);
   if (!storedRequest) {
@@ -8863,8 +8895,8 @@ async function executeMediaJob(jobId: string, userId: string, user: any, request
     return;
   }
 
-  const useFallback = Boolean(!job.agentRunId && (requestedFallback || job.usedFallback) && job.fallbackModelId);
-  const executionRequest = useFallback
+  let useFallback = exactVoiceJob ? job.usedFallback : Boolean(!job.agentRunId && (requestedFallback || job.usedFallback) && job.fallbackModelId);
+  let executionRequest = useFallback && job.fallbackModelId
     ? withMediaJobModel(kind, storedRequest, job.fallbackModelId!)
     : storedRequest;
   const startedAt = new Date();
@@ -8908,15 +8940,30 @@ async function executeMediaJob(jobId: string, userId: string, user: any, request
   }, 10_000);
 
   try {
-    const generationPromise = withGenerationContext({jobId,attempt:running.attempt,runId:job.agentRunId||undefined}, () => runJsonGenerationHandler(
-      mediaJobHandler(kind, executionRequest),
-      detachedMediaRequest(user || { id: userId, email: '' }),
-      { ...executionRequest, ...(job.personaClientId ? { personaId: job.personaClientId } : {}) },
+    const generationRequest = detachedMediaRequest(user || { id: userId, email: '' });
+    if (exactVoiceJob) Object.assign(generationRequest, { [EXACT_SPOKEN_IMAGE]: true });
+    const generate = (request: Record<string, any>) => withGenerationContext({jobId,attempt:running.attempt,runId:job.agentRunId||undefined}, () => runJsonGenerationHandler(
+      mediaJobHandler(kind, request),
+      generationRequest,
+      { ...request, ...(job.personaClientId ? { personaId: job.personaClientId } : {}) },
     ));
+    const generationPromise = generate(executionRequest);
     // The provider promise may still settle after a cancellation race. Keep a
     // rejection handler attached so it never becomes an unhandled rejection.
     void generationPromise.catch(() => undefined);
-    const generation = await Promise.race([generationPromise, cancellation]);
+    let generation = await Promise.race([generationPromise, cancellation]);
+    if (exactVoiceJob && !useFallback && shouldTrySpokenImageFallback(job.modelId, job.fallbackModelId, generation)) {
+      const [claimedFallback] = await db.update(mediaJobs).set({
+        modelId: SPOKEN_IMAGE_FALLBACK, usedFallback: true, stage: 'GPT Image 2.6 unavailable. Starting Seedream 5.5.',
+        updatedAt: new Date(),
+      }).where(ownsAttempt()).returning({ id: mediaJobs.id });
+      if (!claimedFallback) return;
+      executionRequest = withMediaJobModel(kind, executionRequest, SPOKEN_IMAGE_FALLBACK);
+      useFallback = true;
+      const fallbackPromise = generate(executionRequest);
+      void fallbackPromise.catch(() => undefined);
+      generation = await Promise.race([fallbackPromise, cancellation]);
+    }
     const output = mediaJobOutput(kind, generation.payload, executionRequest);
     if (generation.status >= 400 || !output) {
       const message = generation.payload?.message || generation.payload?.error || `${kind} generation failed`;
@@ -8937,7 +8984,7 @@ async function executeMediaJob(jobId: string, userId: string, user: any, request
       error: null,
       progress: 100,
       stage: 'Completed',
-      modelId: output.model || mediaJobModelId(kind, executionRequest),
+      modelId: exactVoiceJob ? mediaJobModelId(kind, executionRequest) : output.model || mediaJobModelId(kind, executionRequest),
       usedFallback: useFallback || /fallback|failover/i.test(output.model || ''),
       updatedAt: new Date(),
       completedAt: new Date(),
@@ -8982,7 +9029,7 @@ async function executeMediaJob(jobId: string, userId: string, user: any, request
 
     const status = Number((error as any)?.status) || 500;
     const message = error instanceof Error ? error.message : `${kind} generation failed`;
-    const fallback = !useFallback && isRetryableMediaJobFailure(status, message)
+    const fallback = !exactVoiceJob && !useFallback && isRetryableMediaJobFailure(status, message)
       ? fallbackModelForJob(kind, mediaJobModelId(kind, executionRequest))
       : null;
     await db.update(mediaJobs).set({
@@ -9011,6 +9058,91 @@ function scheduleMediaJobExecution(jobId: string, userId: string, user: any, use
     if (process.env.VERCEL) console.warn('[media-jobs] Could not register waitUntil:', error);
   }
 }
+
+async function spokenImageCatalog() {
+  const [wave, catalog] = await Promise.all([fetchWavespeedModels(), fetchProviderCatalog()]);
+  const capabilityModels = mergeModels(getAllModels(wave), catalog.models);
+  // These generation paths preserve persona image references and let the
+  // job suppress model substitution. Other catalog entries stay available in Image Studio.
+  return capabilityModels.filter(model =>
+    (Boolean(getDirectImageModel(model.id)) && Boolean(OPENAI_DIRECT_KEY)) ||
+    (model.id.startsWith('wavespeed:') && Boolean(WAVESPEED_API_KEY) && wave.some(candidate => candidate.id === model.id)) ||
+    (model.id.startsWith('fal:') && catalog.models.some(candidate => candidate.id === model.id)) ||
+    (model.id === SPOKEN_IMAGE_FALLBACK && Boolean(WIRO_API_KEY && WIRO_API_SECRET) && catalog.models.some(candidate => candidate.id === model.id)));
+}
+
+// Read-only readiness check for preview smoke tests and model availability.
+app.get('/api/persona/spoken-image/options', async (_req: AuthenticatedRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const limit = Number(process.env.PERSONA_VOICE_IMAGE_MAX_CREDITS);
+  try {
+    const models = (await spokenImageCatalog()).filter(model => [SPOKEN_IMAGE_PRIMARY, SPOKEN_IMAGE_FALLBACK].includes(model.id));
+    return res.json({ enabled: Boolean(db) && Number.isInteger(limit) && limit > 0,
+      models: models.map(({ id, name }) => ({ id, name })), surfaces: ['persona-chat', 'super-agent'], transport: 'studio-call' });
+  } catch { return res.status(503).json({ error: 'Could not verify the spoken-image model catalog.' }); }
+});
+
+app.post('/api/persona/spoken-image', async (req: AuthenticatedRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!db) return res.status(503).json({ error: 'Media job storage is unavailable.' });
+  const controller = new AbortController();
+  const onClose = () => { if (!res.writableEnded) controller.abort(); };
+  res.on('close', onClose);
+  try {
+    spokenImageQuoteWithinLimit(1, process.env.PERSONA_VOICE_IMAGE_MAX_CREDITS);
+    const { personaId, finalizedTurn, prompt, requestedModel, audio, surface, conversationId } = req.body || {};
+    const isAgent = surface === 'super-agent';
+    if (isAgent && (typeof conversationId !== 'string' || !/^[a-z0-9_-]{1,80}$/i.test(conversationId))) {
+      return res.status(400).json({ error: 'A Super Agent conversation is required.' });
+    }
+    const persona = personaId ? (await readPersonasForUser(req.user.id)).find(item => item.id === personaId) : undefined;
+    if ((!isAgent || personaId) && !persona) return res.status(404).json({ error: 'This persona is unavailable in your account.' });
+    const bytes = studioVoiceRecording(audio);
+    if (bytes.length > 44 + 16000 * 2 * 30) throw new SpokenImageError(400, 'Repeat the image command in one short turn.');
+    const jobId = spokenImageJobId(req.user.id, bytes.subarray(44));
+    const stateKey = SPOKEN_IMAGE_RECEIPT_PREFIX + jobId;
+    const findJob = async () => {
+      const [job] = await db.select().from(mediaJobs).where(and(eq(mediaJobs.id, jobId), eq(mediaJobs.userId, req.user.id)));
+      return job;
+    };
+    const acknowledge = (job: any, status: number) => {
+      const stored = job && parseMediaJobJson(job.request);
+      if (!job || job.personaClientId !== (persona?.id || null) || (stored?.spokenConversationId ?? null) !== (isAgent ? conversationId : null)) {
+        return res.status(409).json({ error: 'That recorded turn already had an image job.' });
+      }
+      return res.status(status).json({ job: publicMediaJob(job), modelName: (job.usedFallback && stored?.spokenFallbackName) || stored?.spokenModelName || job.modelId });
+    };
+    const prior = await findJob();
+    if (prior) return acknowledge(prior, 200);
+    const [receipt] = await db.select({ key: workspaceStates.stateKey }).from(workspaceStates)
+      .where(and(eq(workspaceStates.userId, req.user.id), eq(workspaceStates.stateKey, stateKey)));
+    if (receipt) return res.status(409).json({ error: 'That recorded turn already had an image job.' });
+    const verified = await verifySpokenImageJob({ requireReferences: Boolean(persona), finalizedTurn, prompt, requestedModel }, {
+      transcribe: () => transcribeStudioRecording(bytes, persona ?? {}, controller.signal),
+      catalog: spokenImageCatalog,
+      authorizeSpend: async model => {
+        const quote = await calculateGenerationQuote(model.id, 'image', 1);
+        if (quote.quoteSource === 'configured-fallback') throw new SpokenImageError(503, 'Current pricing for that image model is unavailable.');
+        spokenImageQuoteWithinLimit(quote.credits, process.env.PERSONA_VOICE_IMAGE_MAX_CREDITS);
+        if (!bypassesInternalCredits(req.user.email)) {
+          const [owner] = await db.select({ credits: users.credits }).from(users).where(eq(users.id, req.user.id));
+          if ((owner?.credits ?? 0) < quote.credits) throw new SpokenImageError(403, 'You don’t have enough credits for that exact image model.');
+        }
+      },
+    });
+    if (controller.signal.aborted) return;
+    const created = await claimSpokenImageMediaJob(db, {
+      jobId, owner: req.user.id, personaId: persona?.id, conversationId: isAgent ? conversationId : undefined, verified,
+    });
+    if (!created) return acknowledge(await findJob(), 200);
+    scheduleMediaJobExecution(jobId, req.user.id, req.user);
+    return acknowledge(created, 202);
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    if (error instanceof SpokenImageError || error instanceof VoiceRecordingError) return res.status(error.status).json({ error: error.message });
+    return res.status(503).json({ error: 'Could not verify or queue that spoken image request. Check Jobs before repeating it.' });
+  } finally { res.off('close', onClose); }
+});
 
 app.post('/api/media-jobs', async (req: AuthenticatedRequest, res) => {
   if (!db) return res.status(503).json({ error: 'Media job storage is unavailable' });
@@ -9146,11 +9278,14 @@ app.post('/api/media-jobs/:jobId/run', async (req: AuthenticatedRequest, res) =>
   if (!job) return res.status(404).json({ error: 'Media job not found' });
   if (job.status === 'succeeded') return res.json({ job: publicMediaJob(job) });
   if (job.status === 'canceled') return res.status(409).json({ error: 'This media job was canceled', job: publicMediaJob(job) });
+  if (job.id.startsWith(SPOKEN_IMAGE_JOB_PREFIX) && job.attempt > 0 && job.status !== 'running') {
+    return res.status(409).json({ error: 'Say a new image command to authorize another attempt.', job: publicMediaJob(job) });
+  }
   if (job.status === 'running' && !isMediaJobStale(job.updatedAt)) {
     return res.status(202).json({ job: publicMediaJob(job) });
   }
 
-  const useFallback = Boolean(req.body?.useFallback && job.fallbackModelId);
+  const useFallback = job.id.startsWith(SPOKEN_IMAGE_JOB_PREFIX) ? job.usedFallback : Boolean(req.body?.useFallback && job.fallbackModelId);
   const [queued] = await db.update(mediaJobs).set({
     status: 'queued',
     error: null,

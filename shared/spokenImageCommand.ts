@@ -1,0 +1,36 @@
+export type SpokenImageCommand =
+  | { kind: 'none' }
+  | { kind: 'clarify' }
+  | { kind: 'image'; prompt: string; requestedModel: string | null };
+
+const imperative = /^(?:(?:hey studio|studio|يا ستوديو)[,،:]?\s+)?(?:please\s+)?(?:(?:generate|create|make|render|take)\s+(?:me\s+)?(?:(?:an?|one)\s+)?(?:image|photo|picture)|(?:اعمل(?:ي)?|اعملي|أنشئ|انشئ|ولّد|ولد|صمّم|صمم|صوّر|صور)\s+صورة)(?=\s|[,،.:!?؟]|$)/iu;
+const directive = /\s+(?:using|use|via|with\s+(?:the\s+)?(?:image\s+)?model|باستخدام|بموديل|بالموديل|على\s+موديل)\s+(?:(?:the\s+)?(?:image\s+)?model\s*[:=]?\s+)?(.+)$/iu;
+
+export function spokenImageCommand(value: unknown): SpokenImageCommand {
+  if (typeof value !== 'string' || value.length > 1600) return { kind: 'none' };
+  const text = value.trim().replace(/\s+/g, ' ');
+  const opening = imperative.exec(text);
+  if (!opening) return { kind: 'none' };
+  if (/[?؟]/u.test(text) || /\b(?:do not|don['’]t|never|maybe|if|or|instead|but|another|two|three|four|redo|and then|and (?:publish|post|send|upload|generate|make|create|render|edit))\b|(?:^|\s)(?:لا|يمكن|أو|او|بدل)(?=\s|$)/iu.test(text)) return { kind: 'clarify' };
+  const details = text.slice(opening[0].length);
+  const match = directive.exec(details);
+  if (!match && /(?:\b(?:using|use|via|model)\b|باستخدام|بموديل|بالموديل|على\s+موديل)\s*[:=]?\s*$/iu.test(details)) return { kind: 'clarify' };
+  const prompt = (match ? details.slice(0, match.index) : details).trim().replace(/^(?:of|showing|عن|لـ)\s+/iu, '').replace(/^[,،:\s]+|[,،.!\s]+$/gu, '');
+  const requestedModel = match ? match[1].trim().replace(/^["'“]+|["'”!.,،]+$/gu, '').trim() : null;
+  if (prompt.length < 3 || /^(?:it|this|that|now|right now|as discussed|we discussed|the one we discussed|هلأ|هلا|هاي|هيك)$/iu.test(prompt) || (match && !requestedModel) || (requestedModel?.length || 0) > 100) return { kind: 'clarify' };
+  return { kind: 'image', prompt, requestedModel };
+}
+
+const comparable = (value: string) => value.normalize('NFKC').toLowerCase()
+  .replace(/[^\p{L}\p{N}.]+/gu, ' ').replace(/\s+/g, ' ').trim();
+
+export function sameSpokenImageCommand(a: Extract<SpokenImageCommand, { kind: 'image' }>, b: Extract<SpokenImageCommand, { kind: 'image' }>) {
+  return comparable(a.prompt) === comparable(b.prompt) && comparable(a.requestedModel || '') === comparable(b.requestedModel || '');
+}
+
+export function resolveSpokenImageModel<T extends { id: string; name: string; provider?: string }>(value: string, catalog: T[]) {
+  const name = comparable(value);
+  const exact = catalog.filter(model => [model.id, model.name, `${model.provider || ''} ${model.name}`].some(alias => comparable(alias) === name));
+  const matches = [...new Map(exact.map(model => [model.id, model])).values()];
+  return matches.length === 1 ? matches[0] : undefined;
+}

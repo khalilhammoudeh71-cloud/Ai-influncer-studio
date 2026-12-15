@@ -1,3 +1,4 @@
+import { SPOKEN_IMAGE_RECEIPT_PREFIX } from './spokenImageJob';
 import { runGeneralTask } from './agentGeneralTask';
 import { collectTaskDocuments, loadStoredTaskDocument } from './agentTaskDocuments';
 import { needsCreativeReview, reviewCreativeDraft } from './agentCreativeReview';
@@ -550,6 +551,7 @@ function workspaceStateToClient(row: typeof workspaceStates.$inferSelect) {
 function isValidWorkspaceStateKey(value: unknown): value is string {
   return typeof value === 'string'
     && value.length > 0
+    && !value.startsWith(SPOKEN_IMAGE_RECEIPT_PREFIX)
     && value.length <= 180
     && /^[a-zA-Z0-9:_-]+$/.test(value);
 }
@@ -557,7 +559,7 @@ function isValidWorkspaceStateKey(value: unknown): value is string {
 router.get('/workspace-state', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const rows = await db.select().from(workspaceStates).where(eq(workspaceStates.userId, req.user.id));
-    res.json(rows.map(workspaceStateToClient));
+    res.json(rows.filter((row: typeof workspaceStates.$inferSelect) => !row.stateKey.startsWith(SPOKEN_IMAGE_RECEIPT_PREFIX)).map(workspaceStateToClient));
   } catch (err) {
     console.error('[API] GET /workspace-state error:', err);
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load workspace state' });

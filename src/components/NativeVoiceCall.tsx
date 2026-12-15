@@ -14,9 +14,9 @@ import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage } from '../utils/accountStorage';
 import { summarizeVoiceMetrics } from '../utils/voiceCallMetrics';
 
-type Props = { openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
+type Props = { showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
 type VoiceOptions = { voice: string; voiceName: string; voiceAccent?: string; personaName?: string; eviVersion?: string };
-export function NativeVoiceCall({ openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
+export function NativeVoiceCall({ showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
   const [open, setOpen] = useState(false), [status, setStatus] = useState('idle'), [error, setError] = useState(''), [muted, setMuted] = useState(false);
   const [speechModel,setSpeechModel]=useState('eleven_flash_v2_5');
   const [provider, setProvider] = useState<NativeProvider>('elevenlabs');
@@ -191,6 +191,7 @@ export function NativeVoiceCall({ openRequest=0,hideTrigger=false,initialPrefere
         <div className="shrink-0"><p className="text-xs text-[#E7C477] mb-2">Direct provider call · provider recognition</p><h2 id="voice-call-title" className="text-2xl font-semibold">{options?.personaName && provider === 'elevenlabs' ? `Call ${options.personaName}` : 'Voice call'}</h2>
           {!active && <p className="text-sm text-zinc-400 mt-2">The provider receives your microphone audio and recognizes your words. Studio speech recheck does not apply. The transcript joins this chat.</p>}</div>
         <div className="min-h-0 overflow-y-auto overscroll-contain space-y-4 pr-1">
+        {showSpokenImageNotice && <p className="text-xs text-zinc-400">Use the main Studio voice call with Speaker Lock for spoken image commands. Direct provider calls are for conversation.</p>}
         {!active && <>
         <label className="block text-sm text-zinc-300">Call provider<CompanyModelSelect aria-label="Call provider" value={provider} disabled={active} onChange={event => { setProvider(event.target.value as NativeProvider); rememberSetting(`native-call-provider_${personaId || 'super-agent'}`, event.target.value); setOptions(null); setError(''); setLabel(''); }} className={fieldClass}>
           <option value="elevenlabs">ElevenLabs · persona voice</option><option value="openai">OpenAI Realtime · provider voice</option><option value="hume">Hume EVI · provider voice</option>

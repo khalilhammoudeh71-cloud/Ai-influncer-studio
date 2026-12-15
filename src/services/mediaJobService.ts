@@ -97,7 +97,7 @@ export async function getMediaJob(jobId: string): Promise<MediaJob> {
   return data.job;
 }
 
-export async function waitForMediaJob(jobId: string, initialJob?: MediaJob): Promise<MediaJob> {
+export async function waitForMediaJob(jobId: string, initialJob?: MediaJob, onProgress?: (job: MediaJob) => void): Promise<MediaJob> {
   const deadline = Date.now() + 45 * 60 * 1000;
   let job = initialJob || await getMediaJob(jobId);
   while (job.status === 'queued' || job.status === 'running') {
@@ -108,6 +108,7 @@ export async function waitForMediaJob(jobId: string, initialJob?: MediaJob): Pro
     }
     await new Promise(resolve => setTimeout(resolve, 2500));
     job = await getMediaJob(jobId);
+    onProgress?.(job);
     notifyMediaJobsChanged();
   }
   if (job.status === 'failed' || job.status === 'canceled') {
@@ -276,4 +277,16 @@ export async function talkingAvatarJob(personaClientId: string | undefined, requ
   const job = await createAndRunMediaJob('avatar', personaClientId, { ...request, portraitImage });
   if (!job.result?.url) throw new Error(job.error || 'Talking avatar generation failed');
   return { videoUrl: job.result.url, model: job.result.model || String(request.model || 'Talking Avatar'),sceneImageUrl:job.result.sceneImageUrl,sceneVerified:job.result.sceneVerified };
+}
+
+export async function startSpokenPersonaImage(input: {
+  personaId?: string; surface?: 'super-agent'; conversationId?: string; finalizedTurn: string; prompt: string; requestedModel: string | null; audio: string;
+}, signal: AbortSignal) {
+  const response = await authFetch('/api/persona/spoken-image', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal,
+  });
+  const data = await readJobResponse(response) as { job?: MediaJob; modelName?: string; error?: string };
+  if (!response.ok || !data.job) throw new Error(data.error || 'Could not verify or queue that spoken image.');
+  notifyMediaJobsChanged();
+  return { job: data.job, modelName: data.modelName || data.job.modelId || 'the selected model' };
 }

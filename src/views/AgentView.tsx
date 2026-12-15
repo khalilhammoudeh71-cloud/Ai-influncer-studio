@@ -1,3 +1,8 @@
+import { SpokenImageCallHelp } from '../components/SpokenImageCallHelp';
+import { spokenImageCommand } from '../../shared/spokenImageCommand';
+import { spokenImageQueued, spokenImageFinished, SPOKEN_IMAGE_EXAMPLE, SPOKEN_IMAGE_FALLBACK_STATUS, SPOKEN_IMAGE_SPEAKER_REQUIRED } from '../utils/spokenImageStatus';
+import { VoiceAudioBuffer, wavDataUrl } from '../utils/voiceAudioCapture';
+import { extractVoiceFeatureVector, isEnrolledSpeaker, parseVoiceIdentityProfile, VOICE_IDENTITY_STORAGE_KEY } from '../utils/voiceIdentity';
 import './AgentComposer.css';
 import { AgentTaskResult } from '../components/AgentTaskResult';
 import { isTaskDocument, type GeneralTaskResult } from '../../shared/agentGeneralTask';
@@ -84,7 +89,7 @@ import VoiceCloneStudioModal from '../components/VoiceCloneStudioModal';
 import { api } from '../services/apiService';
 import { generatePersonaPlan } from '../utils/personaEngine';
 import { generateImage, upscaleImage, authFetch } from '../services/imageService';
-import { editImageJob, talkingAvatarJob, requestPersonaMediaJob } from '../services/mediaJobService';
+import { editImageJob, talkingAvatarJob, requestPersonaMediaJob, startSpokenPersonaImage, waitForMediaJob } from '../services/mediaJobService';
 import { cn } from '../utils/cn';
 import { trimAudioBase64To10Sec } from '../utils/audioUtils';
 import { canAutoRun, restoreConversation, imagePersona, requireOutput, previousImage, taskContext } from '../utils/agentWorkspace';
@@ -129,6 +134,7 @@ interface Message {
   planningFailed?: boolean;
   reelIdeas?: { ideas: ReelIdea[]; pick: number; reason: string };
   nativeVoicePlan?: boolean;
+  spokenImage?: { jobId?: string; model?: string; url?: string; pending?: boolean };
   campaign?: AgentCampaign;
   backgroundRunId?: string;
   backgroundStatus?: string;
@@ -631,7 +637,10 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   const [pendingDocumentUploads, setPendingDocumentUploads] = useState(0);
   const [generalTaskMode, setGeneralTaskMode] = useState(false);
   const [messages, setMessages] = useState<Message[]>(() => restoreConversation(accountLocalStorage.getItem(keys.history)));
+  const viewMounted = useRef(false);
+  useEffect(() => { viewMounted.current = true; return () => { viewMounted.current = false; }; }, []);
   const currentExchangeMessages = visibleAgentExchange(messages);
+  const latestVoiceImage = messages.slice().reverse().find(message => message.spokenImage);
 
   const clearAllConversationHistory = async () => {
     setHistorySaving(true);
@@ -1184,6 +1193,11 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   const lastVoiceDispatchAtRef = useRef(0);
   const voiceSenderRef = useRef<(text: string) => void>(() => {});
   const activeVoiceMessageRef = useRef<string | null>(null);
+  const voiceImageAudio = useRef<VoiceAudioBuffer | null>(null);
+  const voiceImageSpeechStart = useRef(0);
+  const lastVoiceImageTurnEnd = useRef(0);
+  const voiceImageFeatures = useRef<{ at: number; vector: number[] }[]>([]);
+  const voiceImageVerification = useRef<AbortController | null>(null);
 
   // Acoustic energy corroborates non-echo transcripts; it never interrupts alone.
   useEffect(() => {
@@ -1203,9 +1217,23 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
         if (disposed) return;
         const analyser = context.createAnalyser();
         analyser.fftSize = 512;
-        context.createMediaStreamSource(stream).connect(analyser);
+        const source = context.createMediaStreamSource(stream);
+        source.connect(analyser);
+        const captureContext = context;
+        void (async () => {
+          await captureContext.audioWorklet.addModule('/voice-capture.worklet.js');
+          if (disposed) return;
+          const capture = new AudioWorkletNode(captureContext, 'voice-capture');
+          const ring = new VoiceAudioBuffer(captureContext.sampleRate);
+          voiceImageAudio.current = ring;
+          capture.port.onmessage = ({ data }) => { if (!disposed && !audioPlayingRef.current) ring.push(data); };
+          const silence = captureContext.createGain();
+          silence.gain.value = 0;
+          source.connect(capture).connect(silence).connect(captureContext.destination);
+        })().catch(() => {});
         const data = new Uint8Array(analyser.frequencyBinCount);
         let aboveSince = 0;
+        let lastMeasured = 0;
         const tick = () => {
           if (disposed) return;
           analyser.getByteFrequencyData(data);
@@ -1215,6 +1243,13 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
           for (let i = first; i <= last; i++) sum += data[i];
           const energy = sum / ((last - first + 1) * 255);
           const now = performance.now();
+          if (energy > 0.07 && !audioPlayingRef.current && now - lastMeasured >= 45) {
+            lastMeasured = now;
+            const at = Date.now();
+            voiceImageSpeechStart.current ||= at;
+            const vector = extractVoiceFeatureVector(data, context!.sampleRate, analyser.fftSize);
+            if (vector) voiceImageFeatures.current = [...voiceImageFeatures.current.filter(value => value.at >= at - 30000), { at, vector }];
+          }
           if (energy > 0.12) {
             aboveSince ||= now;
             if (now - aboveSince >= 120) voiceEnergyUntilRef.current = Date.now() + 750;
@@ -1234,6 +1269,10 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
       stream?.getTracks().forEach(track => track.stop());
       if (context && context.state !== 'closed') void context.close().catch(() => {});
       voiceEnergyUntilRef.current = 0;
+      voiceImageAudio.current = null;
+      voiceImageSpeechStart.current = 0;
+      voiceImageFeatures.current = [];
+      voiceImageVerification.current?.abort();
     };
   }, [isLiveVoiceCallActive, effectiveSelectedPersonaId]);
 
@@ -1274,6 +1313,57 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
 
   const speechDebounceTimerRef = useRef<any>(null);
   const voiceCallBusyRef = useRef(false);
+
+  async function handleSpokenAgentImage(spokenText: string, command: ReturnType<typeof spokenImageCommand>, audio?: string) {
+    const owner = getActiveStorageUserId();
+    if (!owner) return;
+    const write = (record: Message) => {
+      if (owner !== getActiveStorageUserId()) return;
+      const add = (previous: Message[]) => previous.some(message => message.id === record.id)
+        ? previous.map(message => message.id === record.id ? record : message) : [...previous.slice(-99), record];
+      if (viewMounted.current) setMessages(add);
+      else accountLocalStorage.setItem(keys.history, JSON.stringify(add(restoreConversation(accountLocalStorage.getItem(keys.history)))));
+    };
+    const id = crypto.randomUUID();
+    setMessages(previous => [...previous.slice(-99), { id: `${id}:user`, role: 'user', content: spokenText }]);
+    setInputText('');
+    const notice = (content: string) => write({ id, role: 'model', content, spokenImage: {} });
+    if (command.kind !== 'image') { notice(SPOKEN_IMAGE_EXAMPLE); return; }
+    if (!audio) { notice(SPOKEN_IMAGE_SPEAKER_REQUIRED); return; }
+
+    const controller = new AbortController();
+    voiceImageVerification.current?.abort();
+    voiceImageVerification.current = controller;
+    write({ id, role: 'model', content: 'Verifying your spoken image request…', spokenImage: { pending: true } });
+    try {
+      const { job, modelName } = await startSpokenPersonaImage({
+        surface: 'super-agent', conversationId: projectId, personaId: effectiveSelectedPersonaId === 'empty' ? undefined : effectiveSelectedPersonaId,
+        finalizedTurn: spokenText, prompt: command.prompt, requestedModel: command.requestedModel, audio,
+      }, controller.signal);
+      if (voiceImageVerification.current === controller) voiceImageVerification.current = null;
+      const status = (content: string, pending: boolean, model = modelName, url?: string) => write({
+        id, role: 'model', content, spokenImage: { jobId: job.id, pending, model, url },
+        ...(url ? { execSteps: [{ type: 'generate_image', params: { prompt: command.prompt, model }, status: 'success' as const, jobId: job.id, resultUrl: url }] } : {}),
+      });
+      status(spokenImageQueued(job, modelName), true);
+      let fallback = job.usedFallback;
+      const done = await waitForMediaJob(job.id, job, next => {
+        if (next.usedFallback && !fallback && (next.status === 'queued' || next.status === 'running')) {
+          fallback = true;
+          status(SPOKEN_IMAGE_FALLBACK_STATUS, true);
+        }
+      });
+      if (!done.result?.url) throw new Error('The image job did not return a result.');
+      const actual = done.result.model || modelName;
+      status(spokenImageFinished(done, actual), false, actual, done.result.url);
+    } catch (error) {
+      notice(error instanceof Error && error.name === 'AbortError'
+        ? 'Image verification stopped. Check Jobs if the request had already been accepted.'
+        : error instanceof Error ? error.message : 'Could not finish that image. Check Jobs.');
+    } finally {
+      if (voiceImageVerification.current === controller) voiceImageVerification.current = null;
+    }
+  }
 
   // ─── REBUILT: Standalone voice message sender (separate from sendMessage) ─────
   const sendVoiceMessage = async (spokenText: string) => {
@@ -1568,7 +1658,19 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     }
   };
 
-  voiceSenderRef.current = text => { void sendVoiceMessage(text); };
+  voiceSenderRef.current = text => {
+    const end = Date.now();
+    const start = Math.max(lastVoiceImageTurnEnd.current, voiceImageSpeechStart.current - 350);
+    lastVoiceImageTurnEnd.current = end;
+    voiceImageSpeechStart.current = 0;
+    const command = spokenImageCommand(text);
+    if (command.kind === 'none') { void sendVoiceMessage(text); return; }
+    const profile = parseVoiceIdentityProfile(accountLocalStorage.getItem(VOICE_IDENTITY_STORAGE_KEY));
+    const vectors = voiceImageFeatures.current.filter(value => value.at >= start && value.at <= end).map(value => value.vector);
+    const matched = profile?.enabled && isEnrolledSpeaker(profile, vectors) === true;
+    const recording = matched && start > 0 && end - start <= 30000 ? voiceImageAudio.current?.wavSince(start, end) : undefined;
+    void handleSpokenAgentImage(text, command, recording ? wavDataUrl(recording) : undefined);
+  };
 
   // ─── Speech Recognition ──────────────────────────────────────────────────────
   const isStartingRecRef = useRef(false);
@@ -1715,6 +1817,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     isLiveVoiceCallActiveRef.current = true;
     lastDispatchedTextRef.current = '';
     pendingSpeechRef.current = '';
+    lastVoiceImageTurnEnd.current = Date.now();
     recentAgentSpeechRef.current = { text: '', until: 0 };
     toast.success('Live Voice Call Active — Speak naturally with Super Agent');
     restartSpeechRecognition();
@@ -1724,6 +1827,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     setIsLiveVoiceCallActive(false);
     pendingSpeechRef.current = '';
     isLiveVoiceCallActiveRef.current = false;
+    voiceImageVerification.current?.abort();
     stopAllAgentAudio();
     if (speechDebounceTimerRef.current) {
       clearTimeout(speechDebounceTimerRef.current);
@@ -3537,7 +3641,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                 >
                   <Mic size={14} /> {isListening ? 'Stop dictation' : 'Dictate'}
                 </button>
-                <NativeVoiceCall personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages}
+                <NativeVoiceCall showSpokenImageNotice personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages}
                   onMessage={message=>setMessages(previous=>previous.some(item=>item.id===message.id)?previous.map(item=>item.id===message.id?{...item,content:message.content}:item):[...previous,message])}
                   onPlan={data=>setMessages(previous=>[...previous,{id:crypto.randomUUID(),role:'model',content:data.text||'Studio plan ready for review.',nativeVoicePlan:true,status:'clarifying',suggestedSteps:normalizeAgentSteps(data.suggestedSteps),execSteps:normalizeAgentSteps(data.suggestedSteps).map(step=>({...step,status:'pending' as const}))}])}/>
                 <SpeechEnginePilot personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages} model={voiceLlmModel}
@@ -3742,6 +3846,12 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
             }}>
               {isUserSpeaking ? 'Listening...' : isAgentSpeakingState ? 'Speaking...' : 'Connected'}
             </div>
+
+            <SpokenImageCallHelp superAgent />
+            {latestVoiceImage && <div role="status" className="w-full max-w-sm rounded-xl border border-white/10 p-3 text-sm text-zinc-200">
+              <p>{latestVoiceImage.content}</p>
+              {latestVoiceImage.spokenImage?.url && <img src={latestVoiceImage.spokenImage.url} alt="Image generated during this call" className="mt-2 mx-auto max-h-28 rounded object-contain" />}
+            </div>}
 
             {/* End Call Button */}
             <button

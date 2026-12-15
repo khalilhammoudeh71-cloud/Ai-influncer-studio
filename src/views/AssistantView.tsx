@@ -1,4 +1,7 @@
+import { SpokenImageCallHelp } from '../components/SpokenImageCallHelp';
 import { inferVoiceEmotion, type VoiceEmotion } from '../../shared/voiceDelivery';
+import { spokenImageQueued, spokenImageFinished, SPOKEN_IMAGE_EXAMPLE, SPOKEN_IMAGE_FALLBACK_STATUS, SPOKEN_IMAGE_SPEAKER_REQUIRED } from '../utils/spokenImageStatus';
+import { spokenImageCommand } from '../../shared/spokenImageCommand';
 import CompanyModelSelect from '../components/CompanyModelSelect';
 import { enforceGreetingLanguage } from '../../shared/personaGreeting';
 import { PersonaControls, ControlSelect, SpeechAccuracySetting } from '../components/PersonaControls';
@@ -24,7 +27,7 @@ import { Send, Bot, ChevronDown, ImageIcon, Video, Loader2, AlertCircle, Camera,
 import { motion, AnimatePresence } from 'framer-motion';
 import { Persona, NavActions, RelationshipState } from '../types';
 import { ModelInfo, authFetch, fetchAllModelTypes, textToSpeech } from '../services/imageService';
-import { requestPersonaMediaJob, talkingAvatarJob, type MediaJob } from '../services/mediaJobService';
+import { requestPersonaMediaJob, startSpokenPersonaImage, talkingAvatarJob, waitForMediaJob, type MediaJob } from '../services/mediaJobService';
 import { cn } from '../utils/cn';
 import { api } from '../services/apiService';
 import toast from 'react-hot-toast';
@@ -40,7 +43,7 @@ import VoiceNoteBubble from '../components/VoiceNoteBubble';
 import PersonaAvatar from '../components/PersonaAvatar';
 import MediaJobCenter from '../components/MediaJobCenter';
 import { getCreatorProfile } from '../utils/creatorProfile';
-import { accountLocalStorage } from '../utils/accountStorage';
+import { accountLocalStorage, getActiveStorageUserId } from '../utils/accountStorage';
 import {
   archiveConversationRecords,
   clearConversationHistory,
@@ -1348,6 +1351,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     }
 
     const identityProfile = voiceIdentityProfileRef.current;
+    let matchedSpeaker = false;
     if (identityProfile?.enabled) {
       const candidateVectors = voiceFeatureFramesRef.current
         .filter(frame => frame.at >= utteranceStartedAt - 120 && frame.at <= Date.now() + 120)
@@ -1355,6 +1359,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       const score = scoreVoiceIdentity(identityProfile, candidateVectors);
       setLastSpeakerMatchScore(score);
       const enrolledSpeaker = isEnrolledSpeaker(identityProfile, candidateVectors);
+      matchedSpeaker = enrolledSpeaker === true;
       if (enrolledSpeaker === false) {
         setIgnoredSpeakerCount(count => count + 1);
         setLiveUserSpeech('');
@@ -1380,7 +1385,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     const acceptAudio=()=>{voiceRecheckRef.current.finish(verification);lastCapturedTurnRef.current=now;};
     const verifiedPersonaId=activePersona.id;
     const stillCurrent=()=>activePersonaIdRef.current===verifiedPersonaId&&!verification.signal.aborted&&isCallActiveRef.current&&!isMutedRef.current&&verificationRef.current===verification;
-    if(accurateTranscriptionRef.current) {
+    if(accurateTranscriptionRef.current && spokenImageCommand(rawTranscript).kind === 'none') {
       setVerifyingSpeech(true);setTranscriptionNotice('');
       try {
         if(now-pending.start>44000)throw new Error('That phrase was long. Check the transcript before sending.');
@@ -1440,6 +1445,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       rawTranscript,
       speechStartedAt,
       transcriptCommittedAt,
+      imageRecording: matchedSpeaker ? audio : undefined,
     });
   }
 
@@ -2265,6 +2271,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       rawTranscript?: string;
       speechStartedAt?: number;
       transcriptCommittedAt?: number;
+      imageRecording?: string;
     },
   ) => {
     const text = (overrideText || callInput).trim();
@@ -2335,7 +2342,6 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     setCallInput('');
 
     const sentCallAttachment = chatAttachment;
-    const callRevisionSource = getAttachmentRevisionSource(sentCallAttachment);
     setChatAttachment(null);
     
     const userMsg: CallTranscriptItem & { attachment?: typeof sentCallAttachment } = {
@@ -2363,6 +2369,91 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       ...(sentCallAttachment ? { attachment: sentCallAttachment } : {}),
     }]);
     
+    const rawTurn = voiceMeta?.rawTranscript || text;
+    const command = spokenImageCommand(rawTurn);
+    const oldMediaDraft = resolveVoiceMediaDraft(text, updatedHistory);
+    const needsImageClarification = oldMediaDraft.type === 'image'
+      && (oldMediaDraft.status === 'ready' || oldMediaDraft.status === 'waiting')
+      && !isConversationalMediaMention(text);
+    if (command.kind !== 'none' || needsImageClarification) {
+      clearTimeout(watchdogTimer);
+      voiceCallBusyRef.current = false;
+      setCallStatus('listening');
+      restartSpeechRecognition();
+      const owner = getActiveStorageUserId();
+      const callEpoch = voiceSessionEpochRef.current;
+      const sameAccount = () => !!owner && owner === getActiveStorageUserId();
+      const sameCall = () => sameAccount() && activePersonaIdRef.current === activePersona.id
+        && isCallActiveRef.current && callEpoch === voiceSessionEpochRef.current;
+      const publish = (item: CallTranscriptItem, keep = true) => {
+        if (!sameAccount()) return;
+        if (sameCall()) setCallTranscript(previous => {
+          const existing = previous.some(row => row.id === item.id);
+          return existing ? previous.map(row => row.id === item.id ? item : row) : [...previous, item];
+        });
+        if (!keep) return;
+        const record = { ...item, type: item.type === 'image' ? 'image' as const : 'text' as const, timestamp: new Date(), source: 'voice' as const };
+        if (activePersonaIdRef.current === activePersona.id) appendConversationMessages([record]);
+        else {
+          const history = mergeConversationUiRecords(loadHistory(activePersona.id) as ConversationRecord[], [record] as ConversationRecord[]) as ChatMessage[];
+          saveHistory(activePersona.id, history);
+          archiveConversationRecords(activePersona.id, [record] as ConversationRecord[]);
+        }
+      };
+      const announce = (id: string, content: string, speak = true) => {
+        publish({ id, role: 'persona', type: 'text', content });
+        if (speak && sameCall() && callTurnId === callTurnIdRef.current) void playTTS(content);
+      };
+      if (command.kind !== 'image') {
+        announce(uid(), SPOKEN_IMAGE_EXAMPLE);
+        return;
+      }
+      if (!voiceMeta?.imageRecording) {
+        announce(uid(), SPOKEN_IMAGE_SPEAKER_REQUIRED);
+        return;
+      }
+
+      const requestController = new AbortController();
+      activeCallAbortControllerRef.current = requestController;
+      const checking = uid();
+      publish({ id: checking, role: 'persona', type: 'loading', content: 'Verifying your spoken image request…' }, false);
+      const removeChecking = () => {
+        if (sameCall()) setCallTranscript(previous => previous.filter(item => item.id !== checking));
+        if (activeCallAbortControllerRef.current === requestController) activeCallAbortControllerRef.current = null;
+      };
+      void startSpokenPersonaImage({
+        personaId: activePersona.id, finalizedTurn: rawTurn, prompt: command.prompt,
+        requestedModel: command.requestedModel, audio: voiceMeta.imageRecording,
+      }, requestController.signal).then(async ({ job, modelName }) => {
+        removeChecking();
+        const statusId = `${job.id}:status`;
+        const accepted = spokenImageQueued(job, modelName);
+        if (job.status === 'queued' || job.status === 'running') announce(statusId, accepted);
+        let fallback = job.usedFallback;
+        try {
+          const done = await waitForMediaJob(job.id, job, next => {
+            if (next.usedFallback && !fallback && (next.status === 'queued' || next.status === 'running')) {
+              fallback = true;
+              announce(statusId, SPOKEN_IMAGE_FALLBACK_STATUS, false);
+            }
+          });
+          if (!done.result?.url) throw new Error('The image job did not return a result.');
+          const actual = done.result.model || modelName;
+          announce(statusId, spokenImageFinished(done, actual), false);
+          const imageId = `${job.id}:image`;
+          publish({ id: imageId, role: 'persona', type: 'image', content: done.result.url,
+            prompt: command.prompt, modelId: done.modelId || undefined, modelName: actual, participants: done.result.participants });
+          if (sameCall()) setActiveCallMedia({ type: 'image', url: done.result.url, prompt: command.prompt, messageId: imageId });
+        } catch (error) {
+          announce(statusId, error instanceof Error ? error.message : 'Could not finish that image. Check Jobs.', false);
+        }
+      }).catch(error => {
+        removeChecking();
+        if (error?.name !== 'AbortError') announce(uid(), error?.message || 'Could not verify that image request.');
+      });
+      return;
+    }
+
     setCallStatus('thinking');
 
     try {
@@ -2628,22 +2719,15 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       // The user's deterministic request—not a model-suggested action—owns
       // whether the client may spend money and create media.
       const voiceMediaConversationOnly = isConversationalMediaMention(text);
-      const voiceImageRevisionCandidate = resolveImageRevisionContext(text, updatedHistory, callRevisionSource);
       const voiceMediaDraft = resolveVoiceMediaDraft(text, updatedHistory);
       const incompleteVoiceMediaRequest = voiceMediaDraft.status === 'ready'
         ? undefined
         : detectIncompleteMediaCreationRequest(text);
-      const executableVoiceMediaIntent = !voiceMediaConversationOnly && voiceMediaDraft.status === 'ready'
-        ? voiceMediaDraft.type
-        : !voiceMediaConversationOnly && voiceMediaDraft.status === 'none' && voiceImageRevisionCandidate.isRevision
-          ? resolveExecutableMediaCreationRequest(text, { hasImageRevision: true })
-          : undefined;
-      const isVoiceImageIntent = executableVoiceMediaIntent === 'image';
-      const isVoiceVideoIntent = executableVoiceMediaIntent === 'video';
+      const isVoiceVideoIntent = !voiceMediaConversationOnly && voiceMediaDraft.status === 'ready' && voiceMediaDraft.type === 'video';
 
       let reply = data.text || data.reply || "Mm—what's up?";
-      if ((isVoiceImageIntent || isVoiceVideoIntent) && (/^(?:generating|creating|rendering|loading|producing|processing|taking)\s+(?:image|photo|video|picture|visual|content|look|selfie)/i.test(reply) || /^take a look at this (?:image|photo|picture)/i.test(reply))) {
-        reply = voiceMediaReply('start',isVoiceVideoIntent?'video':'image',text,updatedHistory);
+      if (isVoiceVideoIntent && (/^(?:generating|creating|rendering|loading|producing|processing|taking)\s+(?:image|photo|video|picture|visual|content|look|selfie)/i.test(reply) || /^take a look at this (?:image|photo|picture)/i.test(reply))) {
+        reply = voiceMediaReply('start','video',text,updatedHistory);
       }
       const personaMsg = { id: uid(), role: 'persona' as const, type: 'text' as const, content: reply };
       
@@ -2668,8 +2752,8 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         // still-underspecified request while we ask the user for details.
         setActiveCallMedia(null);
       }
-      if (isVoiceImageIntent || isVoiceVideoIntent) {
-        const mediaType = isVoiceImageIntent ? 'image' as const : 'video' as const;
+      if (isVoiceVideoIntent) {
+        const mediaType = 'video' as const;
         setActiveCallMedia(null);
         const loadingMsgId = uid();
         const callGenerationLabel = voiceMediaReply('loading',mediaType,text,updatedHistory);
@@ -2680,22 +2764,17 @@ export default function AssistantView({ personas, persona: propActivePersona, on
           content: callGenerationLabel,
         }]);
         const exactMediaRequest = voiceMediaDraft.prompt || String(data.action?.prompt || text).trim();
-        const rawMediaPrompt = exactMediaRequest || `${activePersona.name}, ${activePersona.niche}, ${mediaType === 'image' ? 'photorealistic portrait' : 'cinematic motion video clip'}`;
+        const rawMediaPrompt = exactMediaRequest || `${activePersona.name}, ${activePersona.niche}, cinematic motion video clip`;
         const modelSelection = resolveMediaModelFromPrompt(
           rawMediaPrompt,
-          mediaType === 'image' ? editModels : videoModels,
+          videoModels,
           mediaType,
         );
         const mediaPrompt = modelSelection.prompt;
-        const imageRevision = mediaType === 'image'
-          ? resolveImageRevisionContext(mediaPrompt, updatedHistory, callRevisionSource)
-          : { isRevision: false, prompt: mediaPrompt, source: undefined, rootPrompt: undefined, revisionHistory: undefined };
-        const requestPrompt = imageRevision.prompt;
+        const requestPrompt = mediaPrompt;
         const requestedModelId = modelSelection.explicit && modelSelection.matched
           ? modelSelection.modelId
-          : mediaType === 'image'
-            ? imageRevision.source?.modelId || selectedEditModelId || DEFAULT_IMAGE_MODEL_ID
-            : selectedVideoModelId || DEFAULT_VIDEO_MODEL_ID;
+          : selectedVideoModelId || DEFAULT_VIDEO_MODEL_ID;
         const extraImages = [
           sentCallAttachment?.type === 'image' && !sentCallAttachment.sourceMessageId ? sentCallAttachment.base64 : undefined,
           !sentCallAttachment && lastUploadedReference ? lastUploadedReference : undefined,
@@ -2709,12 +2788,11 @@ export default function AssistantView({ personas, persona: propActivePersona, on
               type: mediaType,
               persona: activePersona,
               prompt: requestPrompt,
-              imageModelId: mediaType === 'image' ? requestedModelId : selectedEditModelId || DEFAULT_IMAGE_MODEL_ID,
-              videoModelId: mediaType === 'video' ? requestedModelId : selectedVideoModelId || DEFAULT_VIDEO_MODEL_ID,
+              imageModelId: selectedEditModelId || DEFAULT_IMAGE_MODEL_ID,
+              videoModelId: requestedModelId,
               aspectRatio: '9:16',
               allowNsfw: true,
               strictFidelity: strictMediaFidelity,
-              revisionImage: imageRevision.isRevision ? imageRevision.source?.content : undefined,
               additionalImages: extraImages.length > 0 ? extraImages : undefined,
               creatorProfile: creator,
             });
@@ -2730,12 +2808,9 @@ export default function AssistantView({ personas, persona: propActivePersona, on
             type: mediaType,
             content: result.url!,
             prompt: requestPrompt,
-            rootPrompt: mediaType === 'image' ? imageRevision.rootPrompt || mediaPrompt : undefined,
-            revisionHistory: mediaType === 'image' ? imageRevision.revisionHistory || [] : undefined,
-            parentMediaId: imageRevision.isRevision ? imageRevision.source?.id : undefined,
             participants: result.participants,
             modelId: requestedModelId,
-            modelName: result.model || imageRevision.source?.modelName,
+            modelName: result.model,
           };
           const resultMessage = { id: uid(), role: 'persona' as const, type: 'text' as const, content: resultText };
           setActiveCallMedia({ type: mediaType, url: result.url!, prompt: requestPrompt, messageId: mediaMessage.id });
@@ -3963,7 +4038,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               <button type="button" onClick={()=>{setControlsTab('voice');setShowEngineSettings(true);}} className="flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-medium text-zinc-200 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477]"><SlidersHorizontal size={16}/>Settings / Controls</button>
               <button type="button" aria-label="New conversation" title="New conversation · keep saved history" disabled={isCallActive || isGenerating} onClick={()=>void resetConversation(activePersona)} className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477] disabled:opacity-40"><Plus size={17}/></button>
               <button type="button" aria-label="Delete conversation" title="Delete conversation history" disabled={isCallActive || isGenerating} onClick={()=>{if(window.confirm('Delete this persona’s conversation history? Saved memories and voice settings will stay.')) clearHistory();}} className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-400 hover:bg-rose-500/10 hover:text-rose-300 focus-visible:ring-2 focus-visible:ring-[#E7C477] disabled:opacity-40"><Trash2 size={17}/></button>
-              <NativeVoiceCall hideTrigger openRequest={nativeCallRequest} initialPreferences={callPreferences} initialModel={selectedVoiceEngine} personaId={activePersona.id} disabled={isCallActive} memories={loadPersonaMemories(activePersona.id)} history={messages}
+              <NativeVoiceCall hideTrigger showSpokenImageNotice openRequest={nativeCallRequest} initialPreferences={callPreferences} initialModel={selectedVoiceEngine} personaId={activePersona.id} disabled={isCallActive} memories={loadPersonaMemories(activePersona.id)} history={messages}
                 onMessage={message=>setMessages(previous=>previous.some(item=>item.id===message.id)?previous.map(item=>item.id===message.id?{...item,content:message.content}:item):[...previous,{...message,role:message.role==='user'?'user':'persona',type:'text',timestamp:new Date(),source:'voice'}])}
                 onPlan={data=>setMessages(previous=>[...previous,{id:crypto.randomUUID(),role:'persona',content:(data.text||'Studio plan ready.')+'\n'+(data.suggestedSteps||[]).map((step:any,index:number)=>`${index+1}. ${String(step.description||step.type||'Proposed task').replace(/_/g,' ')}`).join('\n')+'\nProposed only. Open Super Agent to review and execute studio actions.',type:'text',timestamp:new Date(),source:'voice'}])}/>
               {/* Live Voice Call Button */}
@@ -4927,7 +5002,8 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               </div>
 
 
-              {transcriptionNotice && <div role="status" className="w-full max-w-2xl shrink-0 rounded-xl border border-amber-400/25 bg-amber-400/5 px-3 py-2 text-xs text-amber-200">{transcriptionNotice} {pendingVoiceConfirmation && <button type="button" onClick={() => handleSendCallMessage()} className="ml-2 underline">Send text below</button>}</div>}
+              <SpokenImageCallHelp />
+              {transcriptionNotice && <div role="status"  className="w-full max-w-2xl shrink-0 rounded-xl border border-amber-400/25 bg-amber-400/5 px-3 py-2 text-xs text-amber-200">{transcriptionNotice} {pendingVoiceConfirmation && <button type="button" onClick={() => handleSendCallMessage()} className="ml-2 underline">Send text below</button>}</div>}
               {/* Pulsing Glowing Avatar */}
               <div className={cn("relative flex flex-col items-center justify-center transition-all duration-300", activeCallMedia ? "w-12 h-12" : "w-16 h-16")}>
                 {/* Outer Glow Pulse Rings */}
