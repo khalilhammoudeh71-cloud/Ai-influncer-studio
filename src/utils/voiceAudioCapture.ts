@@ -1,9 +1,9 @@
 export class VoiceAudioBuffer {
   private frames: { samples: Float32Array; end: number }[] = [];
-  constructor(readonly sampleRate: number) {}
+  constructor(readonly sampleRate: number, private readonly retentionMs = 45000) {}
   push(samples: Float32Array, end = Date.now()) {
     this.frames.push({ samples, end });
-    this.frames = this.frames.filter(f => f.end >= end - 45000);
+    this.frames = this.frames.filter(f => f.end >= end - this.retentionMs);
   }
   clear() { this.frames = []; }
   wavSince(start: number, end = Date.now()): Uint8Array | undefined {
