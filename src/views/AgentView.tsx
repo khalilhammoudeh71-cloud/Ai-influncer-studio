@@ -1005,9 +1005,6 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
         toast.success('Microphone active... Speak now!');
       };
       
-      rec.onaudiostart = () => {
-        if (liveVoiceRecRef.current === rec) setMicrophoneStatus('Microphone ready');
-      };
       rec.onresult = (e: any) => {
         const text = e.results[0][0].transcript;
         setInputText(prev => (prev ? prev + ' ' + text : text));
@@ -1705,8 +1702,15 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
       rec.interimResults = true;
       rec.lang = recognitionLanguage(personas.find(p => p.id === effectiveSelectedPersonaId) || {}).browser;
 
+      let startupTimer: ReturnType<typeof setTimeout> | undefined;
+      const markMicrophoneReady = () => {
+        clearTimeout(startupTimer);
+        if (liveVoiceRecRef.current === rec) setMicrophoneStatus('Microphone ready');
+      };
+      rec.onaudiostart = markMicrophoneReady;
       rec.onresult = (e: any) => {
         if (liveVoiceRecRef.current !== rec) return;
+        markMicrophoneReady();
         
         let finalText = '';
         let interimText = '';
