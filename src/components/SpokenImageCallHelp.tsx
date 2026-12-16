@@ -34,6 +34,6 @@ export function SpokenImageCallHelp({ draft, dismiss }: { draft: SpokenImageDraf
 
   return <details className="w-full max-w-sm text-xs text-zinc-400">
     <summary className="cursor-pointer">Generate an image by voice</summary>
-    <p className="mt-2">Say “Generate an image of a sunset by the sea,” review the request, and tap Generate.</p>
+    <p className="mt-2">Say or type “Generate an image of a sunset by the sea,” then review the request and tap Generate.</p>
   </details>;
 }

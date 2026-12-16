@@ -1005,6 +1005,9 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
         toast.success('Microphone active... Speak now!');
       };
       
+      rec.onaudiostart = () => {
+        if (liveVoiceRecRef.current === rec) setMicrophoneStatus('Microphone ready');
+      };
       rec.onresult = (e: any) => {
         const text = e.results[0][0].transcript;
         setInputText(prev => (prev ? prev + ' ' + text : text));
@@ -1148,6 +1151,9 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   const liveVoiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const liveVoiceRecRef = useRef<any>(null);
   const [callDuration, setCallDuration] = useState(0);
+  const [callInput, setCallInput] = useState('');
+  const [microphoneStatus, setMicrophoneStatus] = useState('Connecting microphone…');
+  const microphoneNeedsRetry = useRef(false);
   const [isUserSpeaking, setIsUserSpeaking] = useState(false);
   const [isAgentSpeakingState, setIsAgentSpeakingState] = useState(false);
   
@@ -1650,7 +1656,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   const isStartingRecRef = useRef(false);
 
   const restartSpeechRecognition = () => {
-    if (!isLiveVoiceCallActiveRef.current || isStartingRecRef.current) return;
+    if (!isLiveVoiceCallActiveRef.current || isStartingRecRef.current || microphoneNeedsRetry.current) return;
     isStartingRecRef.current = true;
 
     // Rate-limiting to prevent CPU lockups & rapid restart loops
@@ -1688,6 +1694,8 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
       isStartingRecRef.current = false;
+      setMicrophoneStatus('This browser does not support speech recognition.');
+      microphoneNeedsRetry.current = true;
       return;
     }
 
@@ -1752,6 +1760,17 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
       rec.onerror = (e: any) => {
         if (liveVoiceRecRef.current !== rec) return;
         console.warn('[Voice] Recognition error:', e.error);
+        if (['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported', 'network'].includes(e.error)) {
+          microphoneNeedsRetry.current = true;
+          setIsUserSpeaking(false);
+          setMicrophoneStatus(
+            e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Microphone access is blocked.' :
+            e.error === 'audio-capture' ? 'No microphone input was available.' :
+            e.error === 'language-not-supported' ? 'Speech recognition does not support this language.' :
+            'Speech recognition could not connect.',
+          );
+          return;
+        }
         if (e.error !== 'no-speech' && e.error !== 'aborted') {
           setTimeout(() => {
             if (isLiveVoiceCallActiveRef.current && liveVoiceRecRef.current === rec) {
@@ -1774,12 +1793,15 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
         }
       };
 
-      rec.start();
       liveVoiceRecRef.current = rec;
+      rec.start();
       isStartingRecRef.current = false;
       console.log('[Voice] 🎤 Speech recognition started');
     } catch (err) {
+      liveVoiceRecRef.current = null;
       isStartingRecRef.current = false;
+      microphoneNeedsRetry.current = true;
+      setMicrophoneStatus('Could not start speech recognition.');
       console.warn('[Voice] Failed to start recognition:', err);
     }
   };
@@ -1792,12 +1814,15 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     lastDispatchedTextRef.current = '';
     pendingSpeechRef.current = '';
     recentAgentSpeechRef.current = { text: '', until: 0 };
-    toast.success('Live Voice Call Active — Speak naturally with Super Agent');
+    setCallInput('');
+    setMicrophoneStatus('Connecting microphone…');
+    microphoneNeedsRetry.current = false;
     restartSpeechRecognition();
   };
 
   const stopLiveVoiceCall = () => {
     setVoiceImageDraft(null);
+    setCallInput('');
     setIsLiveVoiceCallActive(false);
     pendingSpeechRef.current = '';
     isLiveVoiceCallActiveRef.current = false;
@@ -3813,14 +3838,32 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
             </div>
 
             {/* Status Text */}
-            <div style={{
+            <div role="status" style={{
               fontSize: 14, fontWeight: 700, letterSpacing: 1.5,
               color: isUserSpeaking ? '#22c55e' : isAgentSpeakingState ? '#E7C477' : 'rgba(255,255,255,0.35)',
               textTransform: 'uppercase',
             }}>
-              {isUserSpeaking ? 'Listening...' : isAgentSpeakingState ? 'Speaking...' : 'Connected'}
+              {isUserSpeaking ? 'Listening...' : isAgentSpeakingState ? 'Speaking...' : microphoneStatus}
             </div>
 
+            {microphoneNeedsRetry.current && <button type="button" className="text-sm text-amber-200 underline" onClick={() => {
+              microphoneNeedsRetry.current = false;
+              setMicrophoneStatus('Connecting microphone…');
+              restartSpeechRecognition();
+            }}>Retry microphone</button>}
+            <form className="flex w-full max-w-sm gap-2" onSubmit={event => {
+              event.preventDefault();
+              const text = callInput.trim();
+              if (!text) return;
+              setCallInput('');
+              voiceSenderRef.current(text);
+            }}>
+              <input aria-label="Message during Super Agent call" placeholder="Type a message…" value={callInput}
+                onChange={event => setCallInput(event.target.value)}
+                className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black/30 px-3 py-2 text-sm text-white" />
+              <button type="submit" disabled={!callInput.trim()}
+                className="rounded-xl bg-white/10 px-3 py-2 text-sm text-white disabled:opacity-40">Send</button>
+            </form>
             <SpokenImageCallHelp draft={voiceImageDraft} dismiss={() => setVoiceImageDraft(null)} />
             {latestVoiceImage && <div role="status" className="w-full max-w-sm rounded-xl border border-white/10 p-3 text-sm text-zinc-200">
               <p>{latestVoiceImage.content}</p>
