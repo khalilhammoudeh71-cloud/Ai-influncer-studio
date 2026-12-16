@@ -79,7 +79,21 @@ export async function enrollQwenVoice(config: Config, owner: string, persona: st
       input: { action: 'create', target_model: QWEN_VOICE_MODEL, preferred_name: name, audio: { data: audio } } }),
     redirect: 'error', signal: AbortSignal.timeout(25000),
   });
-  if (!response.ok) throw new QwenVoiceError(502, 'Qwen did not confirm enrollment. Check Model Studio before trying again.');
+  if (!response.ok) {
+    const failure = await response.json().catch(() => null);
+    const code = typeof failure?.code === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,59}$/.test(failure.code)
+      ? failure.code : undefined;
+    const reference = code ? `${response.status}, ${code}` : String(response.status);
+    let guidance = 'Check Model Studio before trying again.';
+    if (response.status === 401 || response.status === 403) {
+      guidance = 'Check that the Singapore workspace key has access to Qwen voice enrollment.';
+    } else if (response.status === 402 || code === 'Arrearage' || code === 'AllocationQuota.FreeTierOnly') {
+      guidance = 'Check Model Studio billing and model quota.';
+    } else if (code?.startsWith('Audio.')) {
+      guidance = 'Try a short recording with clear, continuous speech and no background music.';
+    }
+    throw new QwenVoiceError(502, `Alibaba Cloud rejected voice enrollment (${reference}). ${guidance}`);
+  }
   const voice = (await response.json()).output?.voice;
   if (!isVoiceId(voice)) throw new QwenVoiceError(502, 'Qwen did not return a usable voice ID. Check Model Studio before trying again.');
   return { voice, name, model: QWEN_VOICE_MODEL, region: QWEN_VOICE_REGION, proof: voiceProof(config, owner, persona, voice) };
