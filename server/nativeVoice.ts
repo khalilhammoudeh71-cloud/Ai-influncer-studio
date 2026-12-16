@@ -1,3 +1,4 @@
+import { GrokVoiceError, grokVoiceKey, issueGrokVoiceToken, listGrokVoices } from './grokNativeVoice';
 import { enrollQwenVoice, qwenAnswerSdp, qwenVoiceConfig, QwenVoiceError, verifyQwenVoice } from './qwenNativeVoice';
 import { QWEN_VOICE_MODEL } from '../shared/qwenVoice';
 import { dialectContext } from './dialectTeaching';
@@ -82,6 +83,29 @@ export function createNativeVoiceRouter(deps: { readPersonas(userId: string): Pr
     if(!persona) throw new Error('This persona is not available in your account.');
     return persona;
   }
+  router.get('/grok/voices', async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({ voices: await listGrokVoices(grokVoiceKey(req.user.id)) });
+    } catch (error) {
+      if (error instanceof GrokVoiceError) return res.status(error.status).json({ error: error.message });
+      res.status(503).json({ error: 'Could not load saved Grok voices. Retry the voice list.' });
+    }
+  });
+  router.post('/grok/session', async (req: AuthenticatedRequest, res) => {
+    try {
+      const key = grokVoiceKey(req.user.id);
+      const persona = await owned(req);
+      const instructions = nativeInstructions(persona, req.body.memories, req.body.preferences)
+        + await dialectContext(req.user.id)
+        + (persona ? pronunciationContext(await pronunciationRules(req.user.id, persona.id, req.body.preferences)) : '');
+      const token = await issueGrokVoiceToken(key, req.body.voice);
+      res.json({ ...token, personaName: persona?.name || 'Super Agent', modelName: 'Grok Voice', instructions,
+        tools: [STUDIO_VOICE_TOOL], history: nativeHistory(req.body.history) });
+    } catch (error) {
+      if (error instanceof GrokVoiceError) return res.status(error.status).json({ error: error.message });
+      res.status(400).json({ error: 'Could not prepare Grok Direct. Check persona access and retry.' });
+    }
+  });
   router.post('/qwen/enroll', async (req: AuthenticatedRequest, res) => {
     try {
       const config = qwenVoiceConfig(req.user.id);

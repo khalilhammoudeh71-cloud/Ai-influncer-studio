@@ -1,0 +1,278 @@
+import { GROK_PCM_RATE, GROK_REALTIME_URL } from '../../shared/grokVoice';
+import { CallTranscript } from './callTranscript';
+import { PCM_CAPTURE_WORKLET } from './pcmCaptureWorklet';
+import type { NativeCallCallbacks } from './nativeVoiceCall';
+
+type GrokSession = {
+  token: string;
+  voice: string;
+  instructions: string;
+  tools: unknown[];
+  history: { role: 'user' | 'assistant'; content: string }[];
+};
+
+export class GrokNativeCall {
+  private controller = new AbortController();
+  private socket?: WebSocket;
+  private context?: AudioContext;
+  private stream?: MediaStream;
+  private capture?: AudioWorkletNode;
+  private timeout?: ReturnType<typeof setTimeout>;
+  private sources = new Set<AudioBufferSourceNode>();
+  private nextAudio = 0;
+  private responseId?: string;
+  private interruptedId?: string;
+  private blocked = false;
+  private ready = false;
+  private waiting = false;
+  private turnStarted?: number;
+  private transcript: CallTranscript;
+  private toolCalls = new Set<string>();
+  private pendingTools = 0;
+  private transcriptParts = new Map<string, string>();
+
+  constructor(private callbacks: NativeCallCallbacks) {
+    this.transcript = new CallTranscript(callbacks.message, callbacks.preview);
+  }
+
+  private send(event: object) {
+    if (!this.controller.signal.aborted && this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify(event));
+    }
+  }
+
+  async start(authenticate: (signal: AbortSignal) => Promise<GrokSession>) {
+    const signal = this.controller.signal;
+    try {
+      const context = this.context = new AudioContext({ sampleRate: GROK_PCM_RATE });
+      await context.resume();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      if (signal.aborted) { stream.getTracks().forEach(track => track.stop()); return; }
+      this.stream = stream;
+      this.timeout = setTimeout(() => this.fail(`Grok connection timed out.`), 30000);
+
+      const workletUrl = URL.createObjectURL(new Blob([PCM_CAPTURE_WORKLET], { type: 'application/javascript' }));
+      try { await context.audioWorklet.addModule(workletUrl); }
+      finally { URL.revokeObjectURL(workletUrl); }
+      if (signal.aborted) return;
+      const session = await authenticate(signal);
+      if (signal.aborted) return;
+
+      const socket = this.socket = new WebSocket(GROK_REALTIME_URL, ['xai-client-secret.' + session.token]);
+      const capture = this.capture = new AudioWorkletNode(context, 'native-pcm-capture');
+      context.createMediaStreamSource(stream).connect(capture);
+      const silence = context.createGain();
+      silence.gain.value = 0;
+      capture.connect(silence).connect(context.destination);
+      capture.port.onmessage = ({ data }) => {
+        if (!this.ready) return;
+        if (socket.bufferedAmount > 256000) { this.fail(`Grok microphone streaming fell behind. Reconnect to retry.`); return; }
+        const audio = btoa(String.fromCharCode(...new Uint8Array(data)));
+        this.send({ type: 'input_audio_buffer.append', audio });
+      };
+      socket.onopen = () => {
+        const format = { type: 'audio/pcm', rate: context.sampleRate };
+        this.send({ type: 'session.update', session: {
+          voice: session.voice, instructions: session.instructions, tools: session.tools,
+          turn_detection: { type: 'server_vad' }, audio: { input: { format, transcription: { model: 'grok-transcribe' } }, output: { format } },
+        } });
+      };
+      socket.onmessage = ({ data }) => {
+        if (signal.aborted) return;
+        try {
+          const event = JSON.parse(data);
+          if (event.type === 'session.updated' && !this.ready) {
+            if (event.session?.voice !== session.voice) { this.fail(`Grok did not confirm the selected custom voice.`); return; }
+            for (const turn of session.history || []) this.send({ type: 'conversation.item.create', item: {
+              type: 'message', role: turn.role, content: [{ type: turn.role === 'user' ? 'input_text' : 'output_text', text: turn.content }],
+            } });
+            clearTimeout(this.timeout);
+            this.ready = true;
+            this.callbacks.state('listening');
+            this.callbacks.metric({ event: 'connected', source: 'client-control', at: performance.now() });
+          } else {
+            this.receive(event);
+          }
+        } catch { this.fail(`Grok sent an invalid call event.`); }
+      };
+      socket.onerror = () => this.fail(`Could not connect to Grok. Check voice access and retry.`);
+      socket.onclose = () => this.fail('Grok disconnected. Reconnect to continue.');
+    } catch (error) {
+      this.fail(error instanceof Error ? error.message : `Could not start Grok.`);
+    }
+  }
+
+  private receive(event: any) {
+    switch (event.type) {
+      case 'error':
+        if (event.error?.code !== 'response_cancel_not_active') this.fail(`Grok rejected the call configuration or an event. Check the saved voice and retry.`);
+        break;
+      case 'input_audio_buffer.speech_started':
+        this.stopReply();
+        break;
+      case 'input_audio_buffer.speech_stopped':
+        this.turnStarted = performance.now();
+        this.waiting = true;
+        this.callbacks.state('thinking');
+        break;
+      case 'conversation.item.input_audio_transcription.completed':
+        if (typeof event.transcript === 'string') this.transcript.receive(event.item_id, 'user', event.transcript);
+        break;
+      case 'response.created':
+        this.responseId = event.response?.id;
+        this.blocked = false;
+        this.waiting = true;
+        this.callbacks.state('thinking');
+        break;
+      case 'response.output_audio.delta':
+      case 'response.audio.delta':
+        if (!this.isInterrupted(event.response_id)) this.play(event.delta);
+        break;
+      case 'response.output_audio_transcript.delta':
+      case 'response.audio_transcript.delta': {
+        const id = event.item_id || this.responseId || 'reply';
+        if (!this.isInterrupted(event.response_id) && typeof event.delta === 'string') {
+          const text = (this.transcriptParts.get(id) || '') + event.delta;
+          this.transcriptParts.set(id, text);
+          this.transcript.receive(id, 'model', text, false);
+        }
+        break;
+      }
+      case 'response.output_audio_transcript.done':
+      case 'response.audio_transcript.done':
+        if (!this.isInterrupted(event.response_id) && typeof event.transcript === 'string') {
+          const id = event.item_id || this.responseId || 'reply';
+          this.transcriptParts.delete(id);
+          this.transcript.receive(id, 'model', event.transcript);
+        }
+        break;
+      case 'response.function_call_arguments.done':
+        if (!this.isInterrupted(event.response_id)) void this.handleTool(event);
+        break;
+      case 'response.done':
+        this.completeResponse(event.response?.id);
+        break;
+    }
+  }
+
+  private completeResponse(id?: string) {
+    if (this.isInterrupted(id)) return;
+    for (const [item, text] of this.transcriptParts) this.transcript.receive(item, 'model', text);
+    this.transcriptParts.clear();
+    this.waiting = this.pendingTools > 0;
+    this.finishPlayback();
+  }
+
+  private isInterrupted(id?: string) {
+    return this.blocked || Boolean(id && id === this.interruptedId);
+  }
+
+  private async handleTool(event: { call_id: string; name: string; arguments: string; response_id?: string }) {
+    if (event.name !== 'ask_studio' || !event.call_id || this.toolCalls.has(event.call_id)) return;
+    this.toolCalls.add(event.call_id);
+    this.pendingTools++;
+    this.waiting = true;
+    let result: unknown;
+    try { result = await this.callbacks.tool(event.name, event.arguments, this.controller.signal); }
+    catch { result = { error: 'Studio request failed.' }; }
+    this.pendingTools--;
+    if (this.controller.signal.aborted || this.isInterrupted(event.response_id)) return;
+    this.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: event.call_id, output: JSON.stringify(result) } });
+    this.send({ type: 'response.create' });
+  }
+
+  private play(base64: string, sampleRate?: number) {
+    const context = this.context;
+    if (!context) return;
+    const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+    if (bytes.length < 2 || bytes.length % 2) return;
+    const buffer = context.createBuffer(1, bytes.length / 2, sampleRate || context.sampleRate);
+    const samples = buffer.getChannelData(0);
+    const pcm = new DataView(bytes.buffer);
+    for (let i = 0; i < samples.length; i++) samples[i] = pcm.getInt16(i * 2, true) / 32768;
+
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    this.sources.add(source);
+    const at = this.nextAudio > context.currentTime ? this.nextAudio : context.currentTime;
+    this.nextAudio = at + buffer.duration;
+    source.onended = () => { source.disconnect(); this.sources.delete(source); this.finishPlayback(); };
+    source.start(at);
+    this.callbacks.state('speaking');
+    if (this.turnStarted !== undefined) {
+      const now = performance.now();
+      this.callbacks.metric({ event: 'turn_to_audio_scheduled', source: 'client-control', at: now, ms: now - this.turnStarted });
+      this.turnStarted = undefined;
+    }
+  }
+
+  private finishPlayback() {
+    if (!this.waiting && !this.sources.size && this.ready) {
+      this.transcript.finish();
+      this.callbacks.state('listening');
+    }
+  }
+
+  private clearAudio() {
+    for (const source of this.sources) {
+      source.onended = null;
+      source.stop();
+      source.disconnect();
+    }
+    this.sources.clear();
+    this.nextAudio = 0;
+  }
+
+  private stopReply() {
+    this.interruptedId = this.responseId;
+    this.blocked = true;
+    this.waiting = false;
+    this.clearAudio();
+    this.transcript.interrupt();
+    this.transcriptParts.clear();
+    this.finishPlayback();
+  }
+
+  interrupt() {
+    if (this.waiting && this.responseId) this.send({ type: 'response.cancel', response_id: this.responseId });
+    this.stopReply();
+  }
+
+  mute(muted: boolean) {
+    this.stream?.getAudioTracks().forEach(track => { track.enabled = !muted; });
+  }
+
+  sendText(value: string) {
+    const text = value.trim();
+    if (!this.ready || this.waiting || this.sources.size || !text || text.length > 4000) return false;
+    this.blocked = false;
+    this.waiting = true;
+    this.turnStarted = performance.now();
+    this.transcript.receive(crypto.randomUUID(), 'user', text);
+    this.send({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
+    this.send({ type: 'response.create' });
+    this.callbacks.state('thinking');
+    return true;
+  }
+
+  private fail(message: string) {
+    if (this.controller.signal.aborted) return;
+    this.callbacks.error(message);
+    this.end();
+  }
+
+  end() {
+    if (this.controller.signal.aborted) return;
+    this.controller.abort();
+    this.ready = false;
+    clearTimeout(this.timeout);
+    this.socket?.close();
+    if (this.capture) { this.capture.port.onmessage = null; this.capture.disconnect(); }
+    this.stream?.getTracks().forEach(track => track.stop());
+    this.clearAudio();
+    this.transcript.interrupt();
+    void this.context?.close().catch(() => undefined);
+    this.callbacks.state('idle');
+  }
+}
