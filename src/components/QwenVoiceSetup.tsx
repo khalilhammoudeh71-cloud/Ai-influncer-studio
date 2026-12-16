@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { QWEN_VOICE_MODEL, QWEN_VOICE_REGION, QWEN_WAV_MAX_BYTES, qwenVoiceStorageKey, type QwenVoiceBinding } from '../../shared/qwenVoice';
+import { QWEN_VOICE_MODEL, QWEN_VOICE_REGION, qwenVoiceStorageKey, type QwenVoiceBinding } from '../../shared/qwenVoice';
+import { CLONE_MEDIA_MAX_ORIGINAL_BYTES, cropVoiceReference } from '../utils/audioUtils';
 import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage, getActiveStorageUserId } from '../utils/accountStorage';
 
@@ -36,21 +37,21 @@ export function QwenVoiceSetup(props: { personaId: string; onSave?(voice: QwenVo
   async function enroll() {
     if (enrolling.current || pending || !file || !consent) return;
     if (!/^[A-Za-z0-9_]{1,16}$/.test(name.trim())) { setStatus('Use 1–16 letters, numbers, or underscores for the voice name.'); return; }
-    if (file.size > QWEN_WAV_MAX_BYTES || !file.name.toLowerCase().endsWith('.wav')) {
-      setStatus('Choose a WAV file under 3 MiB.');
+    if (file.size > CLONE_MEDIA_MAX_ORIGINAL_BYTES || !/\.(wav|mp3|m4a|mp4)$/i.test(file.name)) {
+      setStatus('Choose a WAV, MP3, M4A, or MP4 file up to 20 MiB.');
       return;
     }
     const owner = getActiveStorageUserId();
     enrolling.current = true;
     setBusy(true);
-    setStatus(`Enrolling with Alibaba Cloud Model Studio…`);
+    setStatus('Preparing the recording on this device…');
+    const localUrl = URL.createObjectURL(file);
     try {
-      const audio = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).replace(/^data:[^;]+;/, 'data:audio/wav;'));
-        reader.onerror = () => reject(new Error('Could not read the recording.'));
-        reader.readAsDataURL(file);
-      });
+      const sample = await cropVoiceReference({ name: file.name, base64: localUrl }, 60)
+        .catch(() => { throw new Error('Could not read this audio track. Use an MP3 or WAV export if your browser cannot decode the file.'); });
+      if (sample.duration < 3) throw new Error('Choose a recording with at least 3 seconds of audio.');
+      setStatus(sample.cropped ? 'Enrolling the first 60 seconds with Alibaba Cloud…' : 'Enrolling with Alibaba Cloud Model Studio…');
+      const audio = sample.base64;
       const authHeaders = await getAuthHeaders();
       if (getActiveStorageUserId() !== owner) return;
       const response = await fetch(`/api/native-voice/qwen/enroll`, {
@@ -67,7 +68,7 @@ export function QwenVoiceSetup(props: { personaId: string; onSave?(voice: QwenVo
       save(data);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not confirm enrollment. Check the provider console before retrying.');
-    } finally { enrolling.current = false; setBusy(false); }
+    } finally { URL.revokeObjectURL(localUrl); enrolling.current = false; setBusy(false); }
   }
 
 
@@ -76,8 +77,8 @@ export function QwenVoiceSetup(props: { personaId: string; onSave?(voice: QwenVo
     <div className="mt-3 space-y-3">
       <p>Alibaba Cloud processes this recording in Singapore. Enrollment and calls may incur provider charges.</p>
       <label className="block">Qwen voice name<input value={name} maxLength={16} onChange={e => setName(e.target.value)} disabled={busy} className="mt-1 block w-full rounded-lg border border-white/20 bg-zinc-800 p-2 text-white" /></label>
-      <label className="block">Authorized recording<input ref={fileInput} type="file" accept=".wav,audio/wav" onChange={e => { setFile(e.target.files?.[0] || null); setConsent(false); }} disabled={busy} className="mt-1 block w-full" /></label>
-      <p className="text-xs">Use a 3–60 second mono 24 kHz, 16-bit PCM WAV under 3 MiB. Aim for 10–20 seconds of clear speech.</p>
+      <label className="block">Authorized recording<input ref={fileInput} type="file" accept=".wav,.mp3,.m4a,.mp4,audio/wav,audio/mpeg,audio/mp4,video/mp4" onChange={e => { setFile(e.target.files?.[0] || null); setConsent(false); }} disabled={busy} className="mt-1 block w-full" /></label>
+      <p className="text-xs">Choose a WAV, MP3, M4A, or MP4 up to 20 MiB with at least 3 seconds of audio. Studio uses the first 60 seconds. Aim for 10–20 seconds of clear speech.</p>
       <label className="flex items-start gap-2"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} disabled={busy} />I am the speaker or have the speaker’s permission to send this recording to Alibaba Cloud and clone and use their voice.</label>
       {pending ? <button type="button" onClick={() => { try { save(pending); } catch { setStatus('Could not save the enrolled voice on this device.'); } }} className="min-h-11 text-[#E7C477] underline">Retry saving Qwen voice</button>
         : <button type="button" onClick={() => void enroll()} disabled={busy || !file || !consent || !name.trim()} className="min-h-11 rounded-lg border border-[#E7C477]/40 px-3 text-[#E7C477] disabled:opacity-50">Enroll Qwen voice</button>}
