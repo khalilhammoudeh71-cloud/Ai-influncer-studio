@@ -4039,6 +4039,10 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               <NativeVoiceCall hideTrigger showSpokenImageNotice openRequest={nativeCallRequest} initialPreferences={callPreferences} initialModel={selectedVoiceEngine} personaId={activePersona.id} disabled={isCallActive} memories={loadPersonaMemories(activePersona.id)} history={messages}
                 onMessage={message=>setMessages(previous=>previous.some(item=>item.id===message.id)?previous.map(item=>item.id===message.id?{...item,content:message.content}:item):[...previous,{...message,role:message.role==='user'?'user':'persona',type:'text',timestamp:new Date(),source:'voice'}])}
                 onPlan={data=>setMessages(previous=>[...previous,{id:crypto.randomUUID(),role:'persona',content:(data.text||'Studio plan ready.')+'\n'+(data.suggestedSteps||[]).map((step:any,index:number)=>`${index+1}. ${String(step.description||step.type||'Proposed task').replace(/_/g,' ')}`).join('\n')+'\nProposed only. Open Super Agent to review and execute studio actions.',type:'text',timestamp:new Date(),source:'voice'}])}/>
+              <button type="button" disabled={isCallActive} onClick={() => setNativeCallRequest(value => value + 1)}
+                className="min-h-11 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-medium text-zinc-200 hover:bg-white/10 disabled:opacity-40">
+                Call models
+              </button>
               {/* Live Voice Call Button */}
               <motion.button
                 whileHover={{ scale: 1.02 }}
