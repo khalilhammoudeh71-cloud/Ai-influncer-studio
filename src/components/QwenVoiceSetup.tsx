@@ -5,7 +5,7 @@ import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage, getActiveStorageUserId } from '../utils/accountStorage';
 
 const QWEN_SOURCE_MAX_BYTES = 100 * 1024 * 1024;
-const QWEN_SAMPLE_MAX_SECONDS = 20;
+const QWEN_SAMPLE_MAX_SECONDS = 19;
 
 export function readQwenVoice(personaId?: string): QwenVoiceBinding | null {
   try {
@@ -81,7 +81,7 @@ export function QwenVoiceSetup(props: { personaId: string; onSave?(voice: QwenVo
       <p>Alibaba Cloud processes this recording in Singapore. Enrollment and calls may incur provider charges.</p>
       <label className="block">Qwen voice name<input value={name} maxLength={16} onChange={e => setName(e.target.value)} disabled={busy} className="mt-1 block w-full rounded-lg border border-white/20 bg-zinc-800 p-2 text-white" /></label>
       <label className="block">Authorized recording<input ref={fileInput} type="file" accept=".wav,.mp3,.m4a,.mp4,.mov,audio/wav,audio/mpeg,audio/mp4,video/mp4,video/quicktime" onChange={e => { setFile(e.target.files?.[0] || null); setConsent(false); }} disabled={busy} className="mt-1 block w-full" /></label>
-      <p className="text-xs">Choose a WAV, MP3, M4A, MP4, or MOV up to 100 MiB with at least 3 seconds of audio. Studio sends only the first 20 seconds of audio to Alibaba Cloud. Start with clear speech.</p>
+      <p className="text-xs">Choose a WAV, MP3, M4A, MP4, or MOV up to 100 MiB with at least 3 seconds of audio. Studio sends only the first {QWEN_SAMPLE_MAX_SECONDS} seconds of audio to Alibaba Cloud. Start with clear speech.</p>
       <label className="flex items-start gap-2"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} disabled={busy} />I am the speaker or have the speaker’s permission to send this recording to Alibaba Cloud and clone and use their voice.</label>
       {pending ? <button type="button" onClick={() => { try { save(pending); } catch { setStatus('Could not save the enrolled voice on this device.'); } }} className="min-h-11 text-[#E7C477] underline">Retry saving Qwen voice</button>
         : <button type="button" onClick={() => void enroll()} disabled={busy || !file || !consent || !name.trim()} className="min-h-11 rounded-lg border border-[#E7C477]/40 px-3 text-[#E7C477] disabled:opacity-50">Enroll Qwen voice</button>}
