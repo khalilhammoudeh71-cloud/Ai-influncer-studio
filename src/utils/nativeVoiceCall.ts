@@ -9,6 +9,13 @@ export interface NativeCallCallbacks {
   tool(name: string, args: string, signal: AbortSignal): Promise<unknown>;
   error(message: string): void;
 }
+export function openAIHistoryEvent(message: { role: 'user' | 'assistant'; content: string }) {
+  return { type: 'conversation.item.create', item: {
+    type: 'message', role: message.role,
+    content: [{ type: message.role === 'user' ? 'input_text' : 'output_text', text: message.content }],
+  } };
+}
+
 export class OpenAINativeCall {
   private closed=false;
   private pc: RTCPeerConnection | null=null;
@@ -71,7 +78,7 @@ export class OpenAINativeCall {
       dc.onmessage=e=>{if(!this.closed){try{void this.receive(JSON.parse(e.data));}catch{this.fail('Invalid realtime event.');}}};
       dc.onopen=()=>{
         if(this.closed)return;
-        for(const m of data.history || []) this.send({type:'conversation.item.create',item:{type:'message',role:m.role,content:[{type:m.role==='user'?'input_text':'text',text:m.content}]}});
+        for(const message of data.history || []) this.send(openAIHistoryEvent(message));
         clearTimeout(this.connectTimeout);this.callbacks.state('listening');this.metric('connected','client-control');
       };
       dc.onclose=()=>{if(!this.closed)this.fail('Call disconnected. Your text conversation is saved; reconnect to continue.');};

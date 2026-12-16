@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { OpenAINativeCall } from './nativeVoiceCall';
+import { OpenAINativeCall, openAIHistoryEvent } from './nativeVoiceCall';
 test('typed OpenAI input enters the same session once and waits for the reply',()=>{
  const sent:any[]=[],messages:any[]=[];
  const call=new OpenAINativeCall({state:()=>{},message:m=>messages.push(m),metric:()=>{},error:()=>{},tool:async()=>({})});
@@ -48,4 +48,12 @@ test('microphone denial returns idle and does not mint provider credentials',asy
  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{mediaDevices:{getUserMedia:async()=>{throw new Error('Permission denied')}}}});
  const call=new OpenAINativeCall({state:s=>states.push(s),message:()=>{},metric:()=>{},error:s=>errors.push(s),tool:async()=>({})});
  await call.start(async()=>{auth++;return {}});assert.equal(auth,0);assert.equal(states.at(-1),'idle');assert.match(errors[0],/denied/);
+});
+
+test('OpenAI call history uses the Realtime message type for each role', () => {
+  assert.deepEqual(openAIHistoryEvent({ role: 'assistant', content: 'Earlier reply' }), {
+    type: 'conversation.item.create',
+    item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Earlier reply' }] },
+  });
+  assert.equal(openAIHistoryEvent({ role: 'user', content: 'Earlier request' }).item.content[0].type, 'input_text');
 });
