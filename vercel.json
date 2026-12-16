@@ -1,7 +1,7 @@
 {
   "version": 2,
   "framework": "vite",
-  "buildCommand": "npm run vercel-build",
+  "buildCommand": "node scripts/check-preview-flare.mjs && npm run vercel-build",
   "outputDirectory": "dist",
   "functions": {
     "api/index.mjs": {
