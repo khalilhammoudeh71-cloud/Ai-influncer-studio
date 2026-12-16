@@ -46,12 +46,14 @@ if (process.env.VERCEL_ENV === 'preview' &&
   }
 }
 
-// Check session setup once on the direct-call preview build. No audio is sent.
+// Check session setup on explicit preview verification builds. No audio is sent.
+const verifyNewRealtimeKey = process.env.VERCEL_GIT_COMMIT_MESSAGE === 'Verify the dedicated Preview Realtime key';
 if (process.env.VERCEL_ENV === 'preview' &&
     process.env.VERCEL_GIT_COMMIT_REF === 'codex/spoken-image-release' &&
-    process.env.VERCEL_GIT_COMMIT_MESSAGE === 'Add Super Agent native speech model options') {
+    (verifyNewRealtimeKey || process.env.VERCEL_GIT_COMMIT_MESSAGE === 'Add Super Agent native speech model options')) {
   const openai = async () => {
-    const key = process.env.OPENAI_REALTIME_API_KEY || process.env.Openai_api_key || process.env.OPENAI_API_KEY;
+    const key = verifyNewRealtimeKey ? process.env.OPENAI_REALTIME_API_KEY :
+      process.env.OPENAI_REALTIME_API_KEY || process.env.Openai_api_key || process.env.OPENAI_API_KEY;
     if (!key) { console.log('[preview voice check] OpenAI key missing.'); return; }
     for (const model of ['gpt-realtime-2.1', 'gpt-realtime-2.1-mini', 'gpt-realtime-1.5']) {
       try {
@@ -101,5 +103,5 @@ if (process.env.VERCEL_ENV === 'preview' &&
       });
     } catch { console.log('[preview voice check] Gemini session request did not complete.'); }
   };
-  await Promise.all([openai(), gemini()]);
+  await Promise.all([openai(), ...(verifyNewRealtimeKey ? [] : [gemini()])]);
 }
