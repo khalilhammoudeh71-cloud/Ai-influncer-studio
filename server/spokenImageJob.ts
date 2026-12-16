@@ -1,7 +1,6 @@
 import { mediaJobs, workspaceStates } from '../shared/schema';
 import { createHash } from 'node:crypto';
-import { resolveSpokenImageModel, sameSpokenImageCommand, spokenImageCommand } from '../shared/spokenImageCommand';
-import { requiresTranscriptConfirmation } from '../shared/transcriptionQuality';
+import { resolveSpokenImageModel, spokenImageCommand } from '../shared/spokenImageCommand';
 
 export const SPOKEN_IMAGE_JOB_PREFIX = 'spoken-image-';
 export const SPOKEN_IMAGE_RECEIPT_PREFIX = 'server-spoken-image:';
@@ -24,7 +23,6 @@ type Model = { id: string; name: string; provider?: string; hasReferenceImage?: 
 export async function verifySpokenImageJob(input: {
   requireReferences?: boolean; finalizedTurn: unknown; prompt: unknown; requestedModel: unknown;
 }, deps: {
-  transcribe(): Promise<{ text?: string; logprobs?: { logprob: number }[] }>;
   catalog(): Promise<Model[]>;
   authorizeSpend(model: Model): Promise<void>;
 }) {
@@ -35,28 +33,22 @@ export async function verifySpokenImageJob(input: {
   if (original.kind !== 'image' || input.prompt !== original.prompt || input.requestedModel !== original.requestedModel) {
     throw new SpokenImageError(400, 'Say one complete image command with a scene and the exact model name.');
   }
-  const transcript = await deps.transcribe();
-  const verified = spokenImageCommand(transcript.text);
-  if (!Array.isArray(transcript.logprobs) || !transcript.logprobs.some(token => Number.isFinite(token?.logprob)) ||
-    requiresTranscriptConfirmation(transcript, String(input.finalizedTurn)) || verified.kind !== 'image' || !sameSpokenImageCommand(original, verified)) {
-    throw new SpokenImageError(422, 'I couldn’t verify the scene and model from that audio. Please repeat the full image command.');
-  }
   const catalog = (await deps.catalog()).filter(model => input.requireReferences === false || model.hasReferenceImage || model.hasEditVariant);
-  if (verified.requestedModel) {
-    const selected = verified.requestedModel.trim().toLowerCase();
+  if (original.requestedModel) {
+    const selected = original.requestedModel.trim().toLowerCase();
     const alias = ['gpt 2.6', 'gpt image 2.6', 'gpt 2.6 flare'].includes(selected) ? SPOKEN_IMAGE_PRIMARY
-      : selected === 'seedream 5.5' ? SPOKEN_IMAGE_FALLBACK : verified.requestedModel;
+      : selected === 'seedream 5.5' ? SPOKEN_IMAGE_FALLBACK : original.requestedModel;
     const model = resolveSpokenImageModel(alias, catalog);
-    if (!model) throw new SpokenImageError(422, `“${verified.requestedModel}” is unavailable, ambiguous, or does not support persona references. Say the full model name shown in Image Studio.`);
+    if (!model) throw new SpokenImageError(422, `“${original.requestedModel}” is unavailable, ambiguous, or does not support persona references. Say the full model name shown in Image Studio.`);
     await deps.authorizeSpend(model);
-    return { model, prompt: verified.prompt, fallback: undefined, usedFallback: false };
+    return { model, prompt: original.prompt, fallback: undefined, usedFallback: false };
   }
   const primary = catalog.find(model => model.id === SPOKEN_IMAGE_PRIMARY);
   const fallback = catalog.find(model => model.id === SPOKEN_IMAGE_FALLBACK);
   const model = primary ?? fallback;
   if (!model) throw new SpokenImageError(422, 'The default image models are unavailable. Say the exact name of another supported model.');
   await deps.authorizeSpend(model);
-  return { model, prompt: verified.prompt, fallback: primary ? fallback : undefined, usedFallback: !primary };
+  return { model, prompt: original.prompt, fallback: primary ? fallback : undefined, usedFallback: !primary };
 }
 
 export function definitiveSpokenPrimaryUnavailable(error: unknown) {
@@ -71,8 +63,8 @@ export function shouldTrySpokenImageFallback(modelId: string | null, fallbackMod
     && failure.status === 404 && failure.payload?.definitiveModelUnavailable === true;
 }
 
-export function spokenImageJobId(owner: string, pcm: Uint8Array) {
-  return SPOKEN_IMAGE_JOB_PREFIX + createHash('sha256').update(JSON.stringify([owner])).update(pcm).digest('hex');
+export function spokenImageJobId(owner: string, confirmationId: string) {
+  return SPOKEN_IMAGE_JOB_PREFIX + createHash('sha256').update(JSON.stringify([owner])).update(confirmationId).digest('hex');
 }
 
 export function claimSpokenImageMediaJob(database: any, input: {

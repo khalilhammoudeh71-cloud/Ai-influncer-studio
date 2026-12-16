@@ -1,6 +1,6 @@
-import { SpokenImageCallHelp } from '../components/SpokenImageCallHelp';
+import { createSpokenImageDraft, SpokenImageCallHelp, type SpokenImageDraft } from '../components/SpokenImageCallHelp';
 import { inferVoiceEmotion, type VoiceEmotion } from '../../shared/voiceDelivery';
-import { spokenImageQueued, spokenImageFinished, SPOKEN_IMAGE_EXAMPLE, SPOKEN_IMAGE_BATCH, SPOKEN_IMAGE_FALLBACK_STATUS, SPOKEN_IMAGE_SPEAKER_REQUIRED } from '../utils/spokenImageStatus';
+import { spokenImageQueued, spokenImageFinished, SPOKEN_IMAGE_EXAMPLE, SPOKEN_IMAGE_BATCH, SPOKEN_IMAGE_FALLBACK_STATUS } from '../utils/spokenImageStatus';
 import { spokenImageCommand } from '../../shared/spokenImageCommand';
 import CompanyModelSelect from '../components/CompanyModelSelect';
 import { enforceGreetingLanguage } from '../../shared/personaGreeting';
@@ -831,6 +831,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   const verificationRef=useRef<AbortController|null>(null);
   const voiceRecheckRef = useRef(new VoiceRecheck());
   const voiceSessionEpochRef = useRef(0);
+  const [voiceImageDraft, setVoiceImageDraft] = useState<SpokenImageDraft | null>(null);
   const acousticSpeechStartRef = useRef<number|null>(null);
   const activePersonaIdRef = useRef(activePersona.id);
   activePersonaIdRef.current = activePersona.id;
@@ -1351,7 +1352,6 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     }
 
     const identityProfile = voiceIdentityProfileRef.current;
-    let matchedSpeaker = false;
     if (identityProfile?.enabled) {
       const candidateVectors = voiceFeatureFramesRef.current
         .filter(frame => frame.at >= utteranceStartedAt - 120 && frame.at <= Date.now() + 120)
@@ -1359,7 +1359,6 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       const score = scoreVoiceIdentity(identityProfile, candidateVectors);
       setLastSpeakerMatchScore(score);
       const enrolledSpeaker = isEnrolledSpeaker(identityProfile, candidateVectors);
-      matchedSpeaker = enrolledSpeaker === true;
       if (enrolledSpeaker === false) {
         setIgnoredSpeakerCount(count => count + 1);
         setLiveUserSpeech('');
@@ -1445,7 +1444,6 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       rawTranscript,
       speechStartedAt,
       transcriptCommittedAt,
-      imageRecording: matchedSpeaker ? audio : undefined,
     });
   }
 
@@ -2271,7 +2269,6 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       rawTranscript?: string;
       speechStartedAt?: number;
       transcriptCommittedAt?: number;
-      imageRecording?: string;
     },
   ) => {
     const text = (overrideText || callInput).trim();
@@ -2404,53 +2401,53 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         publish({ id, role: 'persona', type: 'text', content });
         if (speak && sameCall() && callTurnId === callTurnIdRef.current) void playTTS(content);
       };
+      setVoiceImageDraft(null);
       if (command.kind !== 'image') {
         announce(uid(), command.kind === 'clarify' && command.reason === 'count' ? SPOKEN_IMAGE_BATCH : SPOKEN_IMAGE_EXAMPLE);
         return;
       }
-      if (!voiceMeta?.imageRecording) {
-        announce(uid(), SPOKEN_IMAGE_SPEAKER_REQUIRED);
-        return;
-      }
-
-      const requestController = new AbortController();
-      activeCallAbortControllerRef.current = requestController;
-      const checking = uid();
-      publish({ id: checking, role: 'persona', type: 'loading', content: 'Verifying your spoken image request…' }, false);
-      const removeChecking = () => {
-        if (sameCall()) setCallTranscript(previous => previous.filter(item => item.id !== checking));
-        if (activeCallAbortControllerRef.current === requestController) activeCallAbortControllerRef.current = null;
+      const submit = (confirmationId: string) => {
+        setVoiceImageDraft(null);
+        const requestController = new AbortController();
+        activeCallAbortControllerRef.current = requestController;
+        const checking = uid();
+        publish({ id: checking, role: 'persona', type: 'loading', content: 'Queueing your image…' }, false);
+        const removeChecking = () => {
+          if (sameCall()) setCallTranscript(previous => previous.filter(item => item.id !== checking));
+          if (activeCallAbortControllerRef.current === requestController) activeCallAbortControllerRef.current = null;
+        };
+        void startSpokenPersonaImage({
+          surface: 'persona-chat', personaId: activePersona.id, finalizedTurn: rawTurn, prompt: command.prompt,
+          requestedModel: command.requestedModel, confirmationId,
+        }, requestController.signal).then(async ({ job, modelName }) => {
+          removeChecking();
+          const statusId = `${job.id}:status`;
+          const accepted = spokenImageQueued(job, modelName);
+          if (job.status === 'queued' || job.status === 'running') announce(statusId, accepted);
+          let fallback = job.usedFallback;
+          try {
+            const done = await waitForMediaJob(job.id, job, next => {
+              if (next.usedFallback && !fallback && (next.status === 'queued' || next.status === 'running')) {
+                fallback = true;
+                announce(statusId, SPOKEN_IMAGE_FALLBACK_STATUS, false);
+              }
+            });
+            if (!done.result?.url) throw new Error('The image job did not return a result.');
+            const actual = done.result.model || modelName;
+            announce(statusId, spokenImageFinished(done, actual), false);
+            const imageId = `${job.id}:image`;
+            publish({ id: imageId, role: 'persona', type: 'image', content: done.result.url,
+              prompt: command.prompt, modelId: done.modelId || undefined, modelName: actual, participants: done.result.participants });
+            if (sameCall()) setActiveCallMedia({ type: 'image', url: done.result.url, prompt: command.prompt, messageId: imageId });
+          } catch (error) {
+            announce(statusId, error instanceof Error ? error.message : 'Could not finish that image. Check Jobs.', false);
+          }
+        }).catch(error => {
+          removeChecking();
+          if (error?.name !== 'AbortError') announce(uid(), error?.message || 'Could not verify that image request.');
+        });
       };
-      void startSpokenPersonaImage({
-        personaId: activePersona.id, finalizedTurn: rawTurn, prompt: command.prompt,
-        requestedModel: command.requestedModel, audio: voiceMeta.imageRecording,
-      }, requestController.signal).then(async ({ job, modelName }) => {
-        removeChecking();
-        const statusId = `${job.id}:status`;
-        const accepted = spokenImageQueued(job, modelName);
-        if (job.status === 'queued' || job.status === 'running') announce(statusId, accepted);
-        let fallback = job.usedFallback;
-        try {
-          const done = await waitForMediaJob(job.id, job, next => {
-            if (next.usedFallback && !fallback && (next.status === 'queued' || next.status === 'running')) {
-              fallback = true;
-              announce(statusId, SPOKEN_IMAGE_FALLBACK_STATUS, false);
-            }
-          });
-          if (!done.result?.url) throw new Error('The image job did not return a result.');
-          const actual = done.result.model || modelName;
-          announce(statusId, spokenImageFinished(done, actual), false);
-          const imageId = `${job.id}:image`;
-          publish({ id: imageId, role: 'persona', type: 'image', content: done.result.url,
-            prompt: command.prompt, modelId: done.modelId || undefined, modelName: actual, participants: done.result.participants });
-          if (sameCall()) setActiveCallMedia({ type: 'image', url: done.result.url, prompt: command.prompt, messageId: imageId });
-        } catch (error) {
-          announce(statusId, error instanceof Error ? error.message : 'Could not finish that image. Check Jobs.', false);
-        }
-      }).catch(error => {
-        removeChecking();
-        if (error?.name !== 'AbortError') announce(uid(), error?.message || 'Could not verify that image request.');
-      });
+      setVoiceImageDraft(createSpokenImageDraft(command.prompt, command.requestedModel, sameCall, submit));
       return;
     }
 
@@ -3333,6 +3330,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       try { activeCallAbortControllerRef.current.abort(); } catch {}
       activeCallAbortControllerRef.current = null;
     }
+    setVoiceImageDraft(null);
     setIsCallActive(false);
     setActiveCallMedia(null);
     isCallActiveRef.current = false;
@@ -5002,7 +5000,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               </div>
 
 
-              <SpokenImageCallHelp />
+              <SpokenImageCallHelp draft={voiceImageDraft} dismiss={() => setVoiceImageDraft(null)} />
               {transcriptionNotice && <div role="status"  className="w-full max-w-2xl shrink-0 rounded-xl border border-amber-400/25 bg-amber-400/5 px-3 py-2 text-xs text-amber-200">{transcriptionNotice} {pendingVoiceConfirmation && <button type="button" onClick={() => handleSendCallMessage()} className="ml-2 underline">Send text below</button>}</div>}
               {/* Pulsing Glowing Avatar */}
               <div className={cn("relative flex flex-col items-center justify-center transition-all duration-300", activeCallMedia ? "w-12 h-12" : "w-16 h-16")}>

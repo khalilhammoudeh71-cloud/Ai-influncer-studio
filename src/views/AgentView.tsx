@@ -1,8 +1,6 @@
-import { SpokenImageCallHelp } from '../components/SpokenImageCallHelp';
+import { createSpokenImageDraft, SpokenImageCallHelp, type SpokenImageDraft } from '../components/SpokenImageCallHelp';
 import { spokenImageCommand } from '../../shared/spokenImageCommand';
-import { spokenImageQueued, spokenImageFinished, SPOKEN_IMAGE_EXAMPLE, SPOKEN_IMAGE_BATCH, SPOKEN_IMAGE_FALLBACK_STATUS, SPOKEN_IMAGE_SPEAKER_REQUIRED } from '../utils/spokenImageStatus';
-import { VoiceAudioBuffer, wavDataUrl } from '../utils/voiceAudioCapture';
-import { extractVoiceFeatureVector, isEnrolledSpeaker, parseVoiceIdentityProfile, VOICE_IDENTITY_STORAGE_KEY } from '../utils/voiceIdentity';
+import { spokenImageQueued, spokenImageFinished, SPOKEN_IMAGE_EXAMPLE, SPOKEN_IMAGE_BATCH, SPOKEN_IMAGE_FALLBACK_STATUS } from '../utils/spokenImageStatus';
 import './AgentComposer.css';
 import { AgentTaskResult } from '../components/AgentTaskResult';
 import { isTaskDocument, type GeneralTaskResult } from '../../shared/agentGeneralTask';
@@ -1193,10 +1191,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   const lastVoiceDispatchAtRef = useRef(0);
   const voiceSenderRef = useRef<(text: string) => void>(() => {});
   const activeVoiceMessageRef = useRef<string | null>(null);
-  const voiceImageAudio = useRef<VoiceAudioBuffer | null>(null);
-  const voiceImageSpeechStart = useRef(0);
-  const lastVoiceImageTurnEnd = useRef(0);
-  const voiceImageFeatures = useRef<{ at: number; vector: number[] }[]>([]);
+  const [voiceImageDraft, setVoiceImageDraft] = useState<SpokenImageDraft | null>(null);
   const voiceImageVerification = useRef<AbortController | null>(null);
 
   // Acoustic energy corroborates non-echo transcripts; it never interrupts alone.
@@ -1219,21 +1214,8 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
         analyser.fftSize = 512;
         const source = context.createMediaStreamSource(stream);
         source.connect(analyser);
-        const captureContext = context;
-        void (async () => {
-          await captureContext.audioWorklet.addModule('/voice-capture.worklet.js');
-          if (disposed) return;
-          const capture = new AudioWorkletNode(captureContext, 'voice-capture');
-          const ring = new VoiceAudioBuffer(captureContext.sampleRate);
-          voiceImageAudio.current = ring;
-          capture.port.onmessage = ({ data }) => { if (!disposed && !audioPlayingRef.current) ring.push(data); };
-          const silence = captureContext.createGain();
-          silence.gain.value = 0;
-          source.connect(capture).connect(silence).connect(captureContext.destination);
-        })().catch(() => {});
         const data = new Uint8Array(analyser.frequencyBinCount);
         let aboveSince = 0;
-        let lastMeasured = 0;
         const tick = () => {
           if (disposed) return;
           analyser.getByteFrequencyData(data);
@@ -1243,13 +1225,6 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
           for (let i = first; i <= last; i++) sum += data[i];
           const energy = sum / ((last - first + 1) * 255);
           const now = performance.now();
-          if (energy > 0.07 && !audioPlayingRef.current && now - lastMeasured >= 45) {
-            lastMeasured = now;
-            const at = Date.now();
-            voiceImageSpeechStart.current ||= at;
-            const vector = extractVoiceFeatureVector(data, context!.sampleRate, analyser.fftSize);
-            if (vector) voiceImageFeatures.current = [...voiceImageFeatures.current.filter(value => value.at >= at - 30000), { at, vector }];
-          }
           if (energy > 0.12) {
             aboveSince ||= now;
             if (now - aboveSince >= 120) voiceEnergyUntilRef.current = Date.now() + 750;
@@ -1269,9 +1244,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
       stream?.getTracks().forEach(track => track.stop());
       if (context && context.state !== 'closed') void context.close().catch(() => {});
       voiceEnergyUntilRef.current = 0;
-      voiceImageAudio.current = null;
-      voiceImageSpeechStart.current = 0;
-      voiceImageFeatures.current = [];
+      setVoiceImageDraft(null);
       voiceImageVerification.current?.abort();
     };
   }, [isLiveVoiceCallActive, effectiveSelectedPersonaId]);
@@ -1314,7 +1287,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   const speechDebounceTimerRef = useRef<any>(null);
   const voiceCallBusyRef = useRef(false);
 
-  async function handleSpokenAgentImage(spokenText: string, command: ReturnType<typeof spokenImageCommand>, audio?: string) {
+  async function handleSpokenAgentImage(spokenText: string, command: ReturnType<typeof spokenImageCommand>, confirmationId?: string) {
     const owner = getActiveStorageUserId();
     if (!owner) return;
     const write = (record: Message) => {
@@ -1329,16 +1302,16 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     setInputText('');
     const notice = (content: string) => write({ id, role: 'model', content, spokenImage: {} });
     if (command.kind !== 'image') { notice(command.kind === 'clarify' && command.reason === 'count' ? SPOKEN_IMAGE_BATCH : SPOKEN_IMAGE_EXAMPLE); return; }
-    if (!audio) { notice(SPOKEN_IMAGE_SPEAKER_REQUIRED); return; }
+    if (!confirmationId) return;
 
     const controller = new AbortController();
     voiceImageVerification.current?.abort();
     voiceImageVerification.current = controller;
-    write({ id, role: 'model', content: 'Verifying your spoken image request…', spokenImage: { pending: true } });
+    write({ id, role: 'model', content: 'Queueing your image…', spokenImage: { pending: true } });
     try {
       const { job, modelName } = await startSpokenPersonaImage({
         surface: 'super-agent', conversationId: projectId, personaId: effectiveSelectedPersonaId === 'empty' ? undefined : effectiveSelectedPersonaId,
-        finalizedTurn: spokenText, prompt: command.prompt, requestedModel: command.requestedModel, audio,
+        finalizedTurn: spokenText, prompt: command.prompt, requestedModel: command.requestedModel, confirmationId,
       }, controller.signal);
       if (voiceImageVerification.current === controller) voiceImageVerification.current = null;
       const status = (content: string, pending: boolean, model = modelName, url?: string) => write({
@@ -1659,17 +1632,18 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   };
 
   voiceSenderRef.current = text => {
-    const end = Date.now();
-    const start = Math.max(lastVoiceImageTurnEnd.current, voiceImageSpeechStart.current - 350);
-    lastVoiceImageTurnEnd.current = end;
-    voiceImageSpeechStart.current = 0;
     const command = spokenImageCommand(text);
     if (command.kind === 'none') { void sendVoiceMessage(text); return; }
-    const profile = parseVoiceIdentityProfile(accountLocalStorage.getItem(VOICE_IDENTITY_STORAGE_KEY));
-    const vectors = voiceImageFeatures.current.filter(value => value.at >= start && value.at <= end).map(value => value.vector);
-    const matched = profile?.enabled && isEnrolledSpeaker(profile, vectors) === true;
-    const recording = matched && start > 0 && end - start <= 30000 ? voiceImageAudio.current?.wavSince(start, end) : undefined;
-    void handleSpokenAgentImage(text, command, recording ? wavDataUrl(recording) : undefined);
+    setVoiceImageDraft(null);
+    if (command.kind !== 'image') { void handleSpokenAgentImage(text, command); return; }
+    const owner = getActiveStorageUserId();
+    setVoiceImageDraft(createSpokenImageDraft(command.prompt, command.requestedModel,
+      () => !!owner && owner === getActiveStorageUserId() && isLiveVoiceCallActiveRef.current,
+      confirmationId => {
+        setVoiceImageDraft(null);
+        void handleSpokenAgentImage(text, command, confirmationId);
+      },
+    ));
   };
 
   // ─── Speech Recognition ──────────────────────────────────────────────────────
@@ -1817,13 +1791,13 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     isLiveVoiceCallActiveRef.current = true;
     lastDispatchedTextRef.current = '';
     pendingSpeechRef.current = '';
-    lastVoiceImageTurnEnd.current = Date.now();
     recentAgentSpeechRef.current = { text: '', until: 0 };
     toast.success('Live Voice Call Active — Speak naturally with Super Agent');
     restartSpeechRecognition();
   };
 
   const stopLiveVoiceCall = () => {
+    setVoiceImageDraft(null);
     setIsLiveVoiceCallActive(false);
     pendingSpeechRef.current = '';
     isLiveVoiceCallActiveRef.current = false;
@@ -3847,7 +3821,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
               {isUserSpeaking ? 'Listening...' : isAgentSpeakingState ? 'Speaking...' : 'Connected'}
             </div>
 
-            <SpokenImageCallHelp superAgent />
+            <SpokenImageCallHelp draft={voiceImageDraft} dismiss={() => setVoiceImageDraft(null)} />
             {latestVoiceImage && <div role="status" className="w-full max-w-sm rounded-xl border border-white/10 p-3 text-sm text-zinc-200">
               <p>{latestVoiceImage.content}</p>
               {latestVoiceImage.spokenImage?.url && <img src={latestVoiceImage.spokenImage.url} alt="Image generated during this call" className="mt-2 mx-auto max-h-28 rounded object-contain" />}

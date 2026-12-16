@@ -1,5 +1,4 @@
 import { claimSpokenImageMediaJob, definitiveSpokenPrimaryUnavailable, EXACT_SPOKEN_IMAGE, SPOKEN_IMAGE_FALLBACK, SPOKEN_IMAGE_JOB_PREFIX, SPOKEN_IMAGE_PRIMARY, SPOKEN_IMAGE_RECEIPT_PREFIX, shouldTrySpokenImageFallback, SpokenImageError, spokenImageJobId, spokenImageQuoteWithinLimit, verifySpokenImageJob } from './spokenImageJob';
-import { studioVoiceRecording, transcribeStudioRecording, VoiceRecordingError } from './voiceRecognition';
 import { requestedExpression } from '../shared/personaExpression';
 import { prepareVerifiedScene, type VerifiedScene } from './verifiedScene';
 import { assessReferenceQuality, identityExampleFile, REFERENCE_QUALITY_PROMPT, type ReferenceQuality } from './identityReferenceQuality';
@@ -9084,7 +9083,7 @@ app.get('/api/persona/spoken-image/options', async (_req: AuthenticatedRequest, 
   } catch { return res.status(503).json({ error: 'Could not verify the spoken-image model catalog.' }); }
 });
 
-app.post('/api/persona/spoken-image', async (req: AuthenticatedRequest, res) => {
+app.post('/api/persona/spoken-image/confirm', async (req: AuthenticatedRequest, res) => {
   res.setHeader('Cache-Control', 'no-store');
   if (!db) return res.status(503).json({ error: 'Media job storage is unavailable.' });
   const controller = new AbortController();
@@ -9092,9 +9091,13 @@ app.post('/api/persona/spoken-image', async (req: AuthenticatedRequest, res) => 
   res.on('close', onClose);
   try {
     spokenImageQuoteWithinLimit(1, process.env.PERSONA_VOICE_IMAGE_MAX_CREDITS);
-    const { personaId, finalizedTurn, prompt, requestedModel, audio, surface, conversationId } = req.body || {};
+    const { personaId, finalizedTurn, prompt, requestedModel, confirmationId, surface, conversationId } = req.body || {};
     if (process.env.VERCEL_ENV === 'preview') {
       throw new SpokenImageError(503, 'Spoken-image dispatch is disabled in this preview.');
+    }
+    if ((surface !== 'persona-chat' && surface !== 'super-agent') ||
+      typeof confirmationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(confirmationId)) {
+      throw new SpokenImageError(400, 'Confirm the image request from the call.');
     }
     const isAgent = surface === 'super-agent';
     if (isAgent && (typeof conversationId !== 'string' || !/^[a-z0-9_-]{1,80}$/i.test(conversationId))) {
@@ -9102,9 +9105,7 @@ app.post('/api/persona/spoken-image', async (req: AuthenticatedRequest, res) => 
     }
     const persona = personaId ? (await readPersonasForUser(req.user.id)).find(item => item.id === personaId) : undefined;
     if ((!isAgent || personaId) && !persona) return res.status(404).json({ error: 'This persona is unavailable in your account.' });
-    const bytes = studioVoiceRecording(audio);
-    if (bytes.length > 44 + 16000 * 2 * 30) throw new SpokenImageError(400, 'Repeat the image command in one short turn.');
-    const jobId = spokenImageJobId(req.user.id, bytes.subarray(44));
+    const jobId = spokenImageJobId(req.user.id, confirmationId.toLowerCase());
     const stateKey = SPOKEN_IMAGE_RECEIPT_PREFIX + jobId;
     const findJob = async () => {
       const [job] = await db.select().from(mediaJobs).where(and(eq(mediaJobs.id, jobId), eq(mediaJobs.userId, req.user.id)));
@@ -9113,7 +9114,7 @@ app.post('/api/persona/spoken-image', async (req: AuthenticatedRequest, res) => 
     const acknowledge = (job: any, status: number) => {
       const stored = job && parseMediaJobJson(job.request);
       if (!job || job.personaClientId !== (persona?.id || null) || (stored?.spokenConversationId ?? null) !== (isAgent ? conversationId : null)) {
-        return res.status(409).json({ error: 'That recorded turn already had an image job.' });
+        return res.status(409).json({ error: 'That confirmation already has an image job.' });
       }
       return res.status(status).json({ job: publicMediaJob(job), modelName: (job.usedFallback && stored?.spokenFallbackName) || stored?.spokenModelName || job.modelId });
     };
@@ -9121,9 +9122,8 @@ app.post('/api/persona/spoken-image', async (req: AuthenticatedRequest, res) => 
     if (prior) return acknowledge(prior, 200);
     const [receipt] = await db.select({ key: workspaceStates.stateKey }).from(workspaceStates)
       .where(and(eq(workspaceStates.userId, req.user.id), eq(workspaceStates.stateKey, stateKey)));
-    if (receipt) return res.status(409).json({ error: 'That recorded turn already had an image job.' });
+    if (receipt) return res.status(409).json({ error: 'That confirmation already has an image job.' });
     const verified = await verifySpokenImageJob({ requireReferences: Boolean(persona), finalizedTurn, prompt, requestedModel }, {
-      transcribe: () => transcribeStudioRecording(bytes, persona ?? {}, controller.signal),
       catalog: spokenImageCatalog,
       authorizeSpend: async model => {
         const quote = await calculateGenerationQuote(model.id, 'image', 1);
@@ -9144,7 +9144,7 @@ app.post('/api/persona/spoken-image', async (req: AuthenticatedRequest, res) => 
     return acknowledge(created, 202);
   } catch (error) {
     if (controller.signal.aborted) return;
-    if (error instanceof SpokenImageError || error instanceof VoiceRecordingError) return res.status(error.status).json({ error: error.message });
+    if (error instanceof SpokenImageError) return res.status(error.status).json({ error: error.message });
     return res.status(503).json({ error: 'Could not verify or queue that spoken image request. Check Jobs before repeating it.' });
   } finally { res.off('close', onClose); }
 });

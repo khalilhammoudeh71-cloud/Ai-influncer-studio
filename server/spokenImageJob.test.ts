@@ -12,8 +12,8 @@ function request(finalizedTurn = phrase) {
   return { finalizedTurn, prompt: command.prompt, requestedModel: command.requestedModel };
 }
 
-function dependencies(text = phrase, models = [primary, fallback]) {
-  return { transcribe: async () => ({ text, logprobs: [{ logprob: -.1 }] }), catalog: async () => models, authorizeSpend: async () => {} };
+function dependencies(models = [primary, fallback]) {
+  return { catalog: async () => models, authorizeSpend: async () => {} };
 }
 
 test('speculation, questions, incomplete phrases, and multi-action plans cannot authorize an image', () => {
@@ -25,12 +25,11 @@ test('speculation, questions, incomplete phrases, and multi-action plans cannot 
   assert.deepEqual(spokenImageCommand('اعملي صورة عن البحر باستخدام Seedream 5.5'), { kind: 'image', prompt: 'البحر', requestedModel: 'Seedream 5.5' });
 });
 
-test('requires audio-confirmed agreement with the finalized turn, scene and explicit model', async () => {
+test('the approved scene and exact model must match the spoken request', async () => {
   const command = phrase + ' using Seedream 5.5';
-  assert.equal((await verifySpokenImageJob(request(command), dependencies(command))).model.id, fallback.id);
-  await assert.rejects(verifySpokenImageJob(request(command), dependencies(phrase + ' using GPT 2.6')), /couldn’t verify/);
-  await assert.rejects(verifySpokenImageJob({ ...request(command), prompt: 'A different scene' }, dependencies(command)), /complete image command/);
-  await assert.rejects(verifySpokenImageJob(request(command), { ...dependencies(command), transcribe: async () => ({ text: command, logprobs: [] }) }), /couldn’t verify/);
+  assert.equal((await verifySpokenImageJob(request(command), dependencies())).model.id, fallback.id);
+  await assert.rejects(verifySpokenImageJob({ ...request(command), prompt: 'A different scene' }, dependencies()), /complete image command/);
+  await assert.rejects(verifySpokenImageJob({ ...request(command), requestedModel: 'GPT 2.6' }, dependencies()), /complete image command/);
 });
 
 test('defaults prefer exact GPT 2.6 Flare and only the verified Seedream 5.5 fallback', async () => {
@@ -38,20 +37,20 @@ test('defaults prefer exact GPT 2.6 Flare and only the verified Seedream 5.5 fal
   assert.equal(normal.model.id, primary.id);
   assert.equal(normal.fallback?.id, fallback.id);
   assert.equal(normal.usedFallback, false);
-  const missing = await verifySpokenImageJob(request(), dependencies(phrase, [fallback]));
+  const missing = await verifySpokenImageJob(request(), dependencies([fallback]));
   assert.equal(missing.model.id, fallback.id);
   assert.equal(missing.usedFallback, true);
   const explicit = phrase + ' using GPT 2.6';
   const flare = phrase + ' using GPT Image 2.6 Flare';
-  assert.equal((await verifySpokenImageJob(request(flare), dependencies(flare))).model.id, 'openai:gpt-image-2.6-flare');
+  assert.equal((await verifySpokenImageJob(request(flare), dependencies())).model.id, 'openai:gpt-image-2.6-flare');
   const sunburst = phrase + ' using GPT Image 2.6 Sunburst';
-  await assert.rejects(verifySpokenImageJob(request(sunburst), dependencies(sunburst)), /unavailable/);
-  const resolved = await verifySpokenImageJob(request(explicit), dependencies(explicit));
+  await assert.rejects(verifySpokenImageJob(request(sunburst), dependencies()), /unavailable/);
+  const resolved = await verifySpokenImageJob(request(explicit), dependencies());
   assert.equal(resolved.model.id, primary.id);
   assert.equal(resolved.fallback, undefined);
-  await assert.rejects(verifySpokenImageJob(request(explicit), dependencies(explicit, [fallback])), /unavailable/);
+  await assert.rejects(verifySpokenImageJob(request(explicit), dependencies([fallback])), /unavailable/);
   const ambiguous = phrase + ' using Shared Model';
-  await assert.rejects(verifySpokenImageJob(request(ambiguous), dependencies(ambiguous, [
+  await assert.rejects(verifySpokenImageJob(request(ambiguous), dependencies([
     { ...primary, name: 'Shared Model' }, { ...fallback, name: 'Shared Model' },
   ])), /ambiguous/);
 });
@@ -80,11 +79,11 @@ test('fallback requires a definitive primary model failure, never timeout, polic
   assert.equal(definitiveSpokenPrimaryUnavailable({ status: 404, code: 'model_not_found', message: 'The model does not exist' }), true);
 });
 
-test('same recorded turn uses the same receipt across reconnects and conversation surfaces', () => {
-  const audio = new Uint8Array([42, 51, 61]);
-  assert.equal(spokenImageJobId('owner', audio), spokenImageJobId('owner', Uint8Array.from(audio)));
-  assert.notEqual(spokenImageJobId('other', audio), spokenImageJobId('owner', audio));
-  assert.notEqual(spokenImageJobId('owner', new Uint8Array([42, 51, 62])), spokenImageJobId('owner', audio));
+test('same confirmation uses one receipt across retries and conversation surfaces', () => {
+  const confirmationId = '0ed0edc1-a43f-4885-81cc-246164be4f30';
+  assert.equal(spokenImageJobId('owner', confirmationId), spokenImageJobId('owner', confirmationId));
+  assert.notEqual(spokenImageJobId('other', confirmationId), spokenImageJobId('owner', confirmationId));
+  assert.notEqual(spokenImageJobId('owner', '95133797-0d87-4cc8-8b43-31f4a2d014b1'), spokenImageJobId('owner', confirmationId));
 });
 
 test('concurrent verified requests claim one job, and an erased job cannot replay its turn', { skip: !process.env.PGLITE_MODULE }, async () => {
@@ -102,7 +101,7 @@ test('concurrent verified requests claim one job, and an erased job cannot repla
       );`);
     const database = drizzle(pg);
     const verified = await verifySpokenImageJob(request(), dependencies());
-    const jobId = spokenImageJobId('owner', Uint8Array.from([11, 22, 33]));
+    const jobId = spokenImageJobId('owner', '0ed0edc1-a43f-4885-81cc-246164be4f30');
     const persona = { jobId, owner: 'owner', personaId: 'rawan', verified };
     const agent = { jobId, owner: 'owner', conversationId: 'project', verified };
     const results = await Promise.all([claimSpokenImageMediaJob(database, persona), claimSpokenImageMediaJob(database, agent)]);
@@ -111,7 +110,7 @@ test('concurrent verified requests claim one job, and an erased job cannot repla
     assert.deepEqual(one, [{ id: jobId }]);
     await pg.exec('DELETE FROM media_jobs');
     assert.equal(await claimSpokenImageMediaJob(database, agent), undefined);
-    const next = { ...agent, jobId: spokenImageJobId('owner', Uint8Array.from([11, 22, 34])) };
+    const next = { ...agent, jobId: spokenImageJobId('owner', '95133797-0d87-4cc8-8b43-31f4a2d014b1') };
     await pg.exec("ALTER TABLE media_jobs ADD CONSTRAINT fixture_failure CHECK (kind <> 'image')");
     await assert.rejects(claimSpokenImageMediaJob(database, next));
     await pg.exec('ALTER TABLE media_jobs DROP CONSTRAINT fixture_failure');
@@ -129,7 +128,7 @@ test('spoken output counts are clarified instead of billed as a single image', a
     'اعملي ثلاث صور عن البحر']) {
     assert.deepEqual(spokenImageCommand(phrase), { kind: 'clarify', reason: 'count' });
     await assert.rejects(verifySpokenImageJob({ finalizedTurn: phrase, prompt: 'the sea', requestedModel: null }, {
-      ...dependencies(), transcribe: async () => { throw new Error('Count rejection should occur before transcription'); },
+      ...dependencies(), catalog: async () => { throw new Error('Count rejection should occur before model lookup'); },
     }), /one image/);
   }
   assert.equal(spokenImageCommand('Generate one image of three birds by the sea').kind, 'image');

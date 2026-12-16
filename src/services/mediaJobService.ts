@@ -280,9 +280,9 @@ export async function talkingAvatarJob(personaClientId: string | undefined, requ
 }
 
 export async function startSpokenPersonaImage(input: {
-  personaId?: string; surface?: 'super-agent'; conversationId?: string; finalizedTurn: string; prompt: string; requestedModel: string | null; audio: string;
+  personaId?: string; surface: 'super-agent' | 'persona-chat'; conversationId?: string; finalizedTurn: string; prompt: string; requestedModel: string | null; confirmationId: string;
 }, signal: AbortSignal) {
-  const response = await authFetch('/api/persona/spoken-image', {
+  const response = await authFetch('/api/persona/spoken-image/confirm', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal,
   });
   const data = await readJobResponse(response) as { job?: MediaJob; modelName?: string; error?: string };
