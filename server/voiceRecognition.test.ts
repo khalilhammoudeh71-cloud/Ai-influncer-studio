@@ -22,3 +22,22 @@ test('verification sends real audio, permits language switches, and never forwar
 }));
 
 test('audio verification cannot be biased by previous persona dialogue',()=>{const prompt=transcriptionPrompt({personalitySettings:{language:'ar',dialect:'jordanian-syrian'}},[{role:'persona',content:'UNRELATED_OLD_REPLY'},{role:'user',content:'OLD_REQUEST'}]);assert.doesNotMatch(prompt,/UNRELATED_OLD_REPLY|OLD_REQUEST/);assert.match(prompt,/verbatim/);});
+
+test('Super Agent can transcribe without a persona and still rejects an unowned persona', async () => fixture(async (base, requests) => {
+  const ring = new VoiceAudioBuffer(16000);
+  ring.push(new Float32Array(4000).fill(0.1), 1000);
+  const audio = wavDataUrl(ring.wavSince(750, 1000)!);
+  const post = (body: object) => fetch(base + '/verify', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  assert.equal((await post({ surface: 'super-agent', personaId: 'other', audio })).status, 404);
+  assert.equal(requests.length, 0);
+  const response = await post({ surface: 'super-agent', audio });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).text, 'بدي قهوة');
+  assert.equal(requests.length, 1);
+  const long = new VoiceAudioBuffer(16000);
+  long.push(new Float32Array(16000 * 17).fill(0.1), 17000);
+  assert.equal((await post({ surface: 'super-agent', audio: wavDataUrl(long.wavSince(0, 17000)!) })).status, 400);
+  assert.equal(requests.length, 1);
+}));

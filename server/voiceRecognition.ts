@@ -28,8 +28,9 @@ export function studioVoiceRecording(audio: unknown) {
   return bytes;
 }
 
-export async function transcribeStudioRecording(bytes: Buffer<ArrayBuffer>, persona: any, signal?: AbortSignal, fetcher = fetch) {
-   const key=process.env.OPENAI_API_KEY||process.env.Openai_api_key||process.env.openai_api_key||process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+export async function transcribeStudioRecording(bytes: Buffer<ArrayBuffer>, persona: any, signal?: AbortSignal, fetcher = fetch, superAgent = false) {
+   const agentKey = superAgent && (process.env.Openai_api_key || process.env.openai_api_key);
+   const key=agentKey||process.env.OPENAI_API_KEY||process.env.Openai_api_key||process.env.openai_api_key||process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
    if(!key)throw new VoiceRecordingError(503, 'Audio verification is unavailable. Check the transcript before sending.');
    const form=new FormData();form.set('file',new Blob([bytes],{type:'audio/wav'}),'utterance.wav');form.set('model','gpt-4o-transcribe');form.set('response_format','json');form.append('include[]','logprobs');form.set('prompt',transcriptionPrompt(persona, undefined));
    const response=await fetcher('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:`Bearer ${key}`},body:form,signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000)});
@@ -44,12 +45,14 @@ export function createVoiceRecognitionRouter(readPersonas:(owner:string)=>Promis
  router.post('/verify',async(req:AuthenticatedRequest,res)=>{
   const controller=new AbortController();const onClose=()=>{if(!res.writableEnded)controller.abort();};res.on('close',onClose);
   try {
-   const {audio,personaId,context,draft,preferences}=req.body||{};
+   const {audio,personaId,draft,preferences}=req.body||{};
+   const superAgent = req.body?.surface === 'super-agent';
    if(typeof audio!=='string'||audio.length>2800000||!/^data:audio\/wav;base64,[A-Za-z0-9+/]+=*$/.test(audio))return res.status(400).json({error:'A short microphone recording is required.'});
-   const persona=req.body?.dictation===true&&!personaId?{personalitySettings:{language:'ar',dialect:'jordanian-syrian'}}:(await readPersonas(req.user.id)).find(p=>p.id===personaId);
+   const persona=superAgent&&!personaId?{}:req.body?.dictation===true&&!personaId?{personalitySettings:{language:'ar',dialect:'jordanian-syrian'}}:(await readPersonas(req.user.id)).find(p=>p.id===personaId);
    if(!persona)return res.status(404).json({error:'Persona unavailable.'});
    const bytes=studioVoiceRecording(audio);
-   const data=await transcribeStudioRecording(bytes,preferences?withCallPreferences(persona,normalizeCallPreferences(preferences)):persona,controller.signal,fetcher);
+   if (superAgent && bytes.length > 44 + 16000 * 2 * 16) return res.status(400).json({error:'Keep the call recording under 16 seconds.'});
+   const data=await transcribeStudioRecording(bytes,preferences?withCallPreferences(persona,normalizeCallPreferences(preferences)):persona,controller.signal,fetcher,superAgent);
    res.json({text:data.text||'',needsConfirmation:requiresTranscriptConfirmation(data,typeof draft==='string'?draft.slice(0,4000):''),model:'gpt-4o-transcribe'});
   }catch(e){if(!controller.signal.aborted)res.status(e instanceof VoiceRecordingError ? e.status : 502).json({error:e instanceof Error?e.message:'Audio verification unavailable.'});}
   finally{res.off('close',onClose);}

@@ -1,3 +1,4 @@
+import { VoiceAudioBuffer, wavDataUrl } from '../utils/voiceAudioCapture';
 import { createSpokenImageDraft, SpokenImageCallHelp, type SpokenImageDraft } from '../components/SpokenImageCallHelp';
 import { spokenImageCommand } from '../../shared/spokenImageCommand';
 import { spokenImageQueued, spokenImageFinished, SPOKEN_IMAGE_EXAMPLE, SPOKEN_IMAGE_BATCH, SPOKEN_IMAGE_FALLBACK_STATUS } from '../utils/spokenImageStatus';
@@ -1151,6 +1152,11 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   const [callInput, setCallInput] = useState('');
   const [microphoneStatus, setMicrophoneStatus] = useState('Connecting microphone…');
   const microphoneNeedsRetry = useRef(false);
+  const [studioVoiceState, setStudioVoiceState] = useState<'idle' | 'starting' | 'recording' | 'transcribing'>('idle');
+  const [studioVoiceNotice, setStudioVoiceNotice] = useState('');
+  const studioCapture = useRef<(() => Promise<VoiceAudioBuffer>) | null>(null);
+  const studioRecording = useRef<{ buffer: VoiceAudioBuffer; startedAt: number; timeout?: ReturnType<typeof setTimeout> } | null>(null);
+  const studioVoiceRequest = useRef<AbortController | null>(null);
   const [isUserSpeaking, setIsUserSpeaking] = useState(false);
   const [isAgentSpeakingState, setIsAgentSpeakingState] = useState(false);
   
@@ -1217,6 +1223,24 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
         analyser.fftSize = 512;
         const source = context.createMediaStreamSource(stream);
         source.connect(analyser);
+        let capture: Promise<VoiceAudioBuffer> | undefined;
+        studioCapture.current = () => {
+          capture ??= (async () => {
+            const ctx = context!;
+            await ctx.audioWorklet.addModule('/voice-capture.worklet.js');
+            if (disposed) throw new Error('Call has ended.');
+            const buffer = new VoiceAudioBuffer(ctx.sampleRate);
+            const worklet = new AudioWorkletNode(ctx, 'voice-capture');
+            const silent = ctx.createGain();
+            silent.gain.value = 0;
+            worklet.port.onmessage = ({ data }) => {
+              if (!disposed && studioRecording.current?.buffer === buffer && !audioPlayingRef.current) buffer.push(data);
+            };
+            source.connect(worklet).connect(silent).connect(ctx.destination);
+            return buffer;
+          })().catch(error => { capture = undefined; throw error; });
+          return capture;
+        };
         const data = new Uint8Array(analyser.frequencyBinCount);
         let aboveSince = 0;
         const tick = () => {
@@ -1247,6 +1271,13 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
       stream?.getTracks().forEach(track => track.stop());
       if (context && context.state !== 'closed') void context.close().catch(() => {});
       voiceEnergyUntilRef.current = 0;
+      studioCapture.current = null;
+      const recording = studioRecording.current;
+      clearTimeout(recording?.timeout);
+      recording?.buffer.clear();
+      studioRecording.current = null;
+      studioVoiceRequest.current?.abort();
+      studioVoiceRequest.current = null;
       setVoiceImageDraft(null);
       voiceImageVerification.current?.abort();
     };
@@ -1818,6 +1849,71 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     }
   };
 
+  const finishStudioRecording = async () => {
+    const recording = studioRecording.current;
+    if (!recording) return;
+    studioRecording.current = null;
+    clearTimeout(recording.timeout);
+    const audio = recording.buffer.wavSince(recording.startedAt);
+    recording.buffer.clear();
+    if (!audio) {
+      setStudioVoiceState('idle');
+      setStudioVoiceNotice('No speech was captured. Try recording again or type below.');
+      return;
+    }
+    const controller = new AbortController();
+    studioVoiceRequest.current = controller;
+    setStudioVoiceState('transcribing');
+    try {
+      const response = await authFetch('/api/voice-recognition/verify', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+        body: JSON.stringify({ surface: 'super-agent', personaId: effectiveSelectedPersonaId === 'empty' ? undefined : effectiveSelectedPersonaId,
+          audio: wavDataUrl(audio) }),
+      });
+      const result = await response.json();
+      if (controller.signal.aborted || !isLiveVoiceCallActiveRef.current) return;
+      if (!response.ok) throw new Error(result.error || 'Studio transcription is unavailable.');
+      const text = typeof result.text === 'string' ? result.text.trim() : '';
+      if (!text) setStudioVoiceNotice('Studio did not detect words. Try again or type below.');
+      else if (result.needsConfirmation) {
+        setCallInput(text);
+        setStudioVoiceNotice('Check the transcript before sending.');
+      } else voiceSenderRef.current(text);
+    } catch (error) {
+      if (!controller.signal.aborted) setStudioVoiceNotice(error instanceof Error && error.name !== 'TimeoutError'
+        ? error.message : 'Studio transcription did not respond. Try again or type below.');
+    } finally {
+      if (studioVoiceRequest.current === controller) {
+        studioVoiceRequest.current = null;
+        setStudioVoiceState('idle');
+      }
+    }
+  };
+
+  const startStudioRecording = async () => {
+    const capture = studioCapture.current;
+    if (!capture) {
+      setStudioVoiceNotice('Microphone access is unavailable. Check browser permissions or type below.');
+      return;
+    }
+    setStudioVoiceNotice('');
+    setStudioVoiceState('starting');
+    try {
+      const buffer = await capture();
+      if (!isLiveVoiceCallActiveRef.current || studioCapture.current !== capture) return;
+      stopAllAgentAudio();
+      buffer.clear();
+      const recording = { buffer, startedAt: Date.now(), timeout: setTimeout(() => void finishStudioRecording(), 15000) };
+      studioRecording.current = recording;
+      setStudioVoiceState('recording');
+    } catch {
+      if (!isLiveVoiceCallActiveRef.current) return;
+      setStudioVoiceState('idle');
+      setStudioVoiceNotice('Studio could not record from this microphone. Try typing below.');
+    }
+  };
+
   const startLiveVoiceCall = () => {
     stopAllAgentAudio();
     voiceCallBusyRef.current = false;
@@ -1827,6 +1923,8 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     pendingSpeechRef.current = '';
     recentAgentSpeechRef.current = { text: '', until: 0 };
     setCallInput('');
+    setStudioVoiceState('idle');
+    setStudioVoiceNotice('');
     setMicrophoneStatus('Connecting microphone…');
     microphoneNeedsRetry.current = false;
     restartSpeechRecognition();
@@ -3858,11 +3956,21 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
               {isUserSpeaking ? 'Listening...' : isAgentSpeakingState ? 'Speaking...' : microphoneStatus}
             </div>
 
-            {microphoneNeedsRetry.current && <button type="button" className="text-sm text-amber-200 underline" onClick={() => {
-              microphoneNeedsRetry.current = false;
-              setMicrophoneStatus('Connecting microphone…');
-              restartSpeechRecognition();
-            }}>Retry microphone</button>}
+            {microphoneNeedsRetry.current && <div className="w-full max-w-sm text-center text-xs text-zinc-300">
+              <p>Studio can transcribe a short recording with OpenAI.</p>
+              <div className="mt-2 flex items-center justify-center gap-3">
+                <button type="button" className="rounded-lg bg-white/10 px-3 py-2 text-sm" disabled={studioVoiceState === 'starting' || studioVoiceState === 'transcribing'}
+                  onClick={() => void (studioVoiceState === 'recording' ? finishStudioRecording() : startStudioRecording())}>
+                  {studioVoiceState === 'recording' ? 'Stop and transcribe' : studioVoiceState === 'transcribing' ? 'Transcribing…' : studioVoiceState === 'starting' ? 'Starting…' : 'Record a message'}
+                </button>
+                <button type="button" className="text-sm text-amber-200 underline" disabled={studioVoiceState !== 'idle'} onClick={() => {
+                  microphoneNeedsRetry.current = false;
+                  setMicrophoneStatus('Connecting microphone…');
+                  restartSpeechRecognition();
+                }}>Retry microphone</button>
+              </div>
+            </div>}
+            {studioVoiceNotice && <p role="status" className="text-xs text-amber-200">{studioVoiceNotice}</p>}
             <form className="flex w-full max-w-sm gap-2" onSubmit={event => {
               event.preventDefault();
               const text = callInput.trim();
