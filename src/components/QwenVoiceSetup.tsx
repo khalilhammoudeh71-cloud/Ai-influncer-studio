@@ -4,7 +4,8 @@ import { cropVoiceReference } from '../utils/audioUtils';
 import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage, getActiveStorageUserId } from '../utils/accountStorage';
 
-const QWEN_SOURCE_MAX_BYTES = 100 * 1024 * 1024;
+const QWEN_SOURCE_MAX_MIB = 250;
+const QWEN_SOURCE_MAX_BYTES = QWEN_SOURCE_MAX_MIB * 1024 * 1024;
 const QWEN_SAMPLE_MAX_SECONDS = 19;
 
 export function readQwenVoice(personaId?: string): QwenVoiceBinding | null {
@@ -40,8 +41,12 @@ export function QwenVoiceSetup(props: { personaId: string; onSave?(voice: QwenVo
   async function enroll() {
     if (enrolling.current || pending || !file || !consent) return;
     if (!/^[A-Za-z0-9_]{1,16}$/.test(name.trim())) { setStatus('Use 1–16 letters, numbers, or underscores for the voice name.'); return; }
-    if (file.size > QWEN_SOURCE_MAX_BYTES || !/\.(wav|mp3|m4a|mp4|mov)$/i.test(file.name)) {
-      setStatus('Choose a WAV, MP3, M4A, MP4, or MOV file up to 100 MiB.');
+    if (!/\.(wav|mp3|m4a|mp4|mov)$/i.test(file.name) && file.type !== 'video/quicktime') {
+      setStatus('This file type is unsupported. Choose a WAV, MP3, M4A, MP4, or MOV.');
+      return;
+    }
+    if (file.size > QWEN_SOURCE_MAX_BYTES) {
+      setStatus(`This file is ${(file.size / 1024 ** 2).toFixed(1)} MiB. The limit is ${QWEN_SOURCE_MAX_MIB} MiB. Export a shorter clip or its audio track.`);
       return;
     }
     const owner = getActiveStorageUserId();
@@ -80,11 +85,11 @@ export function QwenVoiceSetup(props: { personaId: string; onSave?(voice: QwenVo
     <div className="mt-3 space-y-3">
       <p>Alibaba Cloud processes this recording in Singapore. Enrollment and calls may incur provider charges.</p>
       <label className="block">Qwen voice name<input value={name} maxLength={16} onChange={e => setName(e.target.value)} disabled={busy} className="mt-1 block w-full rounded-lg border border-white/20 bg-zinc-800 p-2 text-white" /></label>
-      <label className="block">Authorized recording<input ref={fileInput} type="file" accept=".wav,.mp3,.m4a,.mp4,.mov,audio/wav,audio/mpeg,audio/mp4,video/mp4,video/quicktime" onChange={e => { setFile(e.target.files?.[0] || null); setConsent(false); }} disabled={busy} className="mt-1 block w-full" /></label>
-      <p className="text-xs">Choose a WAV, MP3, M4A, MP4, or MOV up to 100 MiB with at least 3 seconds of audio. Studio sends only the first {QWEN_SAMPLE_MAX_SECONDS} seconds of audio to Alibaba Cloud. Start with clear speech.</p>
+      <label className="block">Authorized recording<input ref={fileInput} type="file" accept=".wav,.mp3,.m4a,.mp4,.mov,audio/wav,audio/mpeg,audio/mp4,video/mp4,video/quicktime" onChange={e => { setFile(e.target.files?.[0] || null); setConsent(false); setStatus(''); }} disabled={busy} className="mt-1 block w-full" /></label>
+      <p className="text-xs">Choose a WAV, MP3, M4A, MP4, or MOV up to {QWEN_SOURCE_MAX_MIB} MiB with at least 3 seconds of audio. Studio sends only the first {QWEN_SAMPLE_MAX_SECONDS} seconds of audio to Alibaba Cloud. Start with clear speech.</p>
       <label className="flex items-start gap-2"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} disabled={busy} />I am the speaker or have the speaker’s permission to send this recording to Alibaba Cloud and clone and use their voice.</label>
       {pending ? <button type="button" onClick={() => { try { save(pending); } catch { setStatus('Could not save the enrolled voice on this device.'); } }} className="min-h-11 text-[#E7C477] underline">Retry saving Qwen voice</button>
-        : <button type="button" onClick={() => void enroll()} disabled={busy || !file || !consent || !name.trim()} className="min-h-11 rounded-lg border border-[#E7C477]/40 px-3 text-[#E7C477] disabled:opacity-50">Enroll Qwen voice</button>}
+        : <button type="button" onClick={() => void enroll()} disabled={busy || !file || !consent || !name.trim()} className="min-h-11 rounded-lg border border-[#E7C477]/40 px-3 text-[#E7C477] disabled:opacity-50">{busy ? 'Preparing or enrolling…' : 'Enroll Qwen voice'}</button>}
       {status && <p role="status">{status}</p>}
     </div>
   </details>;
