@@ -9078,6 +9078,8 @@ app.get('/api/persona/spoken-image/options', async (_req: AuthenticatedRequest, 
   try {
     const models = (await spokenImageCatalog()).filter(model => [SPOKEN_IMAGE_PRIMARY, SPOKEN_IMAGE_FALLBACK].includes(model.id));
     return res.json({ enabled: Boolean(db) && Number.isInteger(limit) && limit > 0,
+      maxCredits: Number.isInteger(limit) && limit > 0 ? Math.min(limit, 2) : null,
+      dispatchEnabled: process.env.VERCEL_ENV !== 'preview',
       models: models.map(({ id, name }) => ({ id, name })), surfaces: ['persona-chat', 'super-agent'], transport: 'studio-call' });
   } catch { return res.status(503).json({ error: 'Could not verify the spoken-image model catalog.' }); }
 });
@@ -9091,6 +9093,9 @@ app.post('/api/persona/spoken-image', async (req: AuthenticatedRequest, res) => 
   try {
     spokenImageQuoteWithinLimit(1, process.env.PERSONA_VOICE_IMAGE_MAX_CREDITS);
     const { personaId, finalizedTurn, prompt, requestedModel, audio, surface, conversationId } = req.body || {};
+    if (process.env.VERCEL_ENV === 'preview') {
+      throw new SpokenImageError(503, 'Spoken-image dispatch is disabled in this preview.');
+    }
     const isAgent = surface === 'super-agent';
     if (isAgent && (typeof conversationId !== 'string' || !/^[a-z0-9_-]{1,80}$/i.test(conversationId))) {
       return res.status(400).json({ error: 'A Super Agent conversation is required.' });

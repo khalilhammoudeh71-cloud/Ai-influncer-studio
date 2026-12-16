@@ -59,7 +59,9 @@ test('quota and spending ceiling stop execution without switching models', async
   }), /Insufficient credits/);
   assert.deepEqual(checked, [primary.id]);
   assert.throws(() => spokenImageQuoteWithinLimit(1, undefined), /configured/);
+  assert.doesNotThrow(() => spokenImageQuoteWithinLimit(2, 2));
   assert.throws(() => spokenImageQuoteWithinLimit(3, 2), /exceeds/);
+  assert.throws(() => spokenImageQuoteWithinLimit(3, 20), /exceeds/);
 });
 
 test('fallback requires a definitive primary model failure, never timeout, policy, or unknown outcomes', () => {
@@ -113,4 +115,19 @@ test('concurrent verified requests claim one job, and an erased job cannot repla
     assert.equal(JSON.parse(agentJob.request).spokenConversationId, 'project');
     assert.equal(JSON.parse(agentJob.request).requestMode, 'studio');
   } finally { await pg.close(); }
+});
+
+test('spoken output counts are clarified instead of billed as a single image', async () => {
+  for (const phrase of ['Generate three images of the sea using Seedream 5.5',
+    'Generate 3 photos of the sea', 'Generate an image of the sea, three variants, and make three versions',
+    'Generate an image of the sea in three variations', 'Generate an image of the sea using Seedream 5.5, make it three',
+    'Generate an image of the sea, three total',
+    'اعملي ثلاث صور عن البحر']) {
+    assert.deepEqual(spokenImageCommand(phrase), { kind: 'clarify', reason: 'count' });
+    await assert.rejects(verifySpokenImageJob({ finalizedTurn: phrase, prompt: 'the sea', requestedModel: null }, {
+      ...dependencies(), transcribe: async () => { throw new Error('Count rejection should occur before transcription'); },
+    }), /one image/);
+  }
+  assert.equal(spokenImageCommand('Generate one image of three birds by the sea').kind, 'image');
+  assert.equal(spokenImageCommand('Generate 1 image of the sea').kind, 'image');
 });

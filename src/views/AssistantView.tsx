@@ -1,6 +1,6 @@
 import { SpokenImageCallHelp } from '../components/SpokenImageCallHelp';
 import { inferVoiceEmotion, type VoiceEmotion } from '../../shared/voiceDelivery';
-import { spokenImageQueued, spokenImageFinished, SPOKEN_IMAGE_EXAMPLE, SPOKEN_IMAGE_FALLBACK_STATUS, SPOKEN_IMAGE_SPEAKER_REQUIRED } from '../utils/spokenImageStatus';
+import { spokenImageQueued, spokenImageFinished, SPOKEN_IMAGE_EXAMPLE, SPOKEN_IMAGE_BATCH, SPOKEN_IMAGE_FALLBACK_STATUS, SPOKEN_IMAGE_SPEAKER_REQUIRED } from '../utils/spokenImageStatus';
 import { spokenImageCommand } from '../../shared/spokenImageCommand';
 import CompanyModelSelect from '../components/CompanyModelSelect';
 import { enforceGreetingLanguage } from '../../shared/personaGreeting';
@@ -2405,7 +2405,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         if (speak && sameCall() && callTurnId === callTurnIdRef.current) void playTTS(content);
       };
       if (command.kind !== 'image') {
-        announce(uid(), SPOKEN_IMAGE_EXAMPLE);
+        announce(uid(), command.kind === 'clarify' && command.reason === 'count' ? SPOKEN_IMAGE_BATCH : SPOKEN_IMAGE_EXAMPLE);
         return;
       }
       if (!voiceMeta?.imageRecording) {

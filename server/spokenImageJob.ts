@@ -16,7 +16,7 @@ export class SpokenImageError extends Error {
 export function spokenImageQuoteWithinLimit(credits: number, limit: unknown) {
   const max = Number(limit);
   if (!Number.isInteger(max) || max < 1) throw new SpokenImageError(503, 'Spoken image generation needs a configured per-image credit limit.');
-  if (!Number.isFinite(credits) || credits <= 0 || credits > max) throw new SpokenImageError(403, 'That model exceeds the configured spoken-image credit limit.');
+  if (!Number.isFinite(credits) || credits <= 0 || credits > Math.min(max, 2)) throw new SpokenImageError(403, 'That model exceeds the configured spoken-image credit limit.');
 }
 
 type Model = { id: string; name: string; provider?: string; hasReferenceImage?: boolean; hasEditVariant?: boolean };
@@ -29,6 +29,9 @@ export async function verifySpokenImageJob(input: {
   authorizeSpend(model: Model): Promise<void>;
 }) {
   const original = spokenImageCommand(input.finalizedTurn);
+  if (original.kind === 'clarify' && original.reason === 'count') {
+    throw new SpokenImageError(422, 'This voice shortcut creates one image per command. Use Image Studio for batches.');
+  }
   if (original.kind !== 'image' || input.prompt !== original.prompt || input.requestedModel !== original.requestedModel) {
     throw new SpokenImageError(400, 'Say one complete image command with a scene and the exact model name.');
   }

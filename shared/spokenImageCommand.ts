@@ -1,17 +1,27 @@
 export type SpokenImageCommand =
   | { kind: 'none' }
-  | { kind: 'clarify' }
+  | { kind: 'clarify'; reason?: 'count' }
   | { kind: 'image'; prompt: string; requestedModel: string | null };
 
-const imperative = /^(?:(?:hey studio|studio|يا ستوديو)[,،:]?\s+)?(?:please\s+)?(?:(?:generate|create|make|render|take)\s+(?:me\s+)?(?:(?:an?|one)\s+)?(?:image|photo|picture)|(?:اعمل(?:ي)?|اعملي|أنشئ|انشئ|ولّد|ولد|صمّم|صمم|صوّر|صور)\s+صورة)(?=\s|[,،.:!?؟]|$)/iu;
+const imperative = /^(?:(?:hey studio|studio|يا ستوديو)[,،:]?\s+)?(?:please\s+)?(?:(?:generate|create|make|render|take)\s+(?:me\s+)?(?:(?:an?|one|1)\s+)?(?:image|photo|picture)|(?:اعمل(?:ي)?|اعملي|أنشئ|انشئ|ولّد|ولد|صمّم|صمم|صوّر|صور)\s+صورة)(?=\s|[,،.:!?؟]|$)/iu;
 const directive = /\s+(?:using|use|via|with\s+(?:the\s+)?(?:image\s+)?model|باستخدام|بموديل|بالموديل|على\s+موديل)\s+(?:(?:the\s+)?(?:image\s+)?model\s*[:=]?\s+)?(.+)$/iu;
+
+const explicitImageCount = /^(?:(?:hey studio|studio|يا ستوديو)[,،:]?\s+)?(?:please\s+)?(?:(?:generate|create|make|render|take)\s+(?:me\s+)?(?:(?!1\s)\d+|zero|two|three|four|five|six|seven|eight|nine|ten|multiple|several|a\s+set\s+of)\s+(?:images?|photos?|pictures?)|(?:اعمل(?:ي)?|أنشئ|انشئ|ولد|صمم|صور)\s+(?:[\d٠-٩]+|صورتين|ثلاث(?:ة)?|أربع(?:ة)?|اربع(?:ة)?)(?:\s+(?:صور|صور(?:ة)?))?)(?=\s|[,،.!?؟]|$)/iu;
+const outputCount = '(?:\\d+|two|three|four|five|six|seven|eight|nine|ten|multiple|several)';
+const extraImageCount = new RegExp(
+  String.raw`(?:[,;،؛]\s*|\b(?:and|in|as|with)\s+)(?:(?:make|render|generate|create|give me)\s+(?:it\s+)?)?${outputCount}\s+(?:images|photos|pictures|versions|variants|variations|outputs)\b`
+  + String.raw`|\b(?:(?:make it|give me)\s+${outputCount}|${outputCount}\s+total)(?=\s*[,;.!?،؟]|$)`,
+  'iu',
+);
 
 export function spokenImageCommand(value: unknown): SpokenImageCommand {
   if (typeof value !== 'string' || value.length > 1600) return { kind: 'none' };
   const text = value.trim().replace(/\s+/g, ' ');
+  if (explicitImageCount.test(text)) return { kind: 'clarify', reason: 'count' };
   const opening = imperative.exec(text);
   if (!opening) return { kind: 'none' };
-  if (/[?؟]/u.test(text) || /\b(?:do not|don['’]t|never|maybe|if|or|instead|but|another|two|three|four|redo|and then|and (?:publish|post|send|upload|generate|make|create|render|edit))\b|(?:^|\s)(?:لا|يمكن|أو|او|بدل)(?=\s|$)/iu.test(text)) return { kind: 'clarify' };
+  if (extraImageCount.test(text)) return { kind: 'clarify', reason: 'count' };
+  if (/[?؟]/u.test(text) || /\b(?:do not|don['’]t|never|maybe|if|or|instead|but|another|redo|and then|and (?:publish|post|send|upload|generate|make|create|render|edit))\b|(?:^|\s)(?:لا|يمكن|أو|او|بدل)(?=\s|$)/iu.test(text)) return { kind: 'clarify' };
   const details = text.slice(opening[0].length);
   const match = directive.exec(details);
   if (!match && /(?:\b(?:using|use|via|model)\b|باستخدام|بموديل|بالموديل|على\s+موديل)\s*[:=]?\s*$/iu.test(details)) return { kind: 'clarify' };
