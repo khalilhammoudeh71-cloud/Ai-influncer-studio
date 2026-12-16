@@ -149,7 +149,7 @@ export class OpenAINativeCall {
   sendText(value:string):boolean {
     const text=value.trim();
     if(this.closed || this.channel?.readyState!=='open' || this.responding || this.playingResponse || this.userSpeaking || this.waiting || !text || text.length>4000)return false;
-    const id=`typed_${crypto.randomUUID().replace(/-/g,'')}`;
+    const id=crypto.randomUUID().replace(/-/g,'');
     this.send({type:'conversation.item.create',item:{id,type:'message',role:'user',content:[{type:'input_text',text}]}});
     this.transcript.receive(id,'user',text);this.waiting=true;this.inputKind='text';this.speechEnded=performance.now();this.measured=false;
     this.send({type:'response.create'});this.callbacks.state('thinking');this.metric('text_sent','client-control');return true;

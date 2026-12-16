@@ -8,6 +8,7 @@ test('typed OpenAI input enters the same session once and waits for the reply',(
  assert.equal(call.sendText('  خلينا نكمل  '),true);
  assert.equal(call.sendText('second'),false);
  assert.equal(sent[0].type,'conversation.item.create');assert.equal(sent[0].item.content[0].text,'خلينا نكمل');
+ assert.match(sent[0].item.id,/^[0-9a-f]{32}$/);
  assert.equal(sent[1].type,'response.create');assert.equal(messages.length,1);
  globalThis.cancelAnimationFrame=()=>{};call.end();assert.equal(call.sendText('late'),false);
 });
