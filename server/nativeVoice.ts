@@ -100,6 +100,7 @@ export function createNativeVoiceRouter(deps: { readPersonas(userId: string): Pr
       if (!persona) return res.status(400).json({ error: 'Choose a persona for Qwen Realtime.' });
       const voice = verifyQwenVoice(config, req.user.id, persona?.id || '', req.body.voice);
       const instructions = voiceCallDialogue(persona, req.body.preferences)
+        + ' For live delivery, use conversational phrasing, natural pauses, and emphasis that fits the moment. Avoid repetitive acknowledgments and drawn-out filler sounds.'
         + await dialectContext(req.user.id)
         + (persona ? pronunciationContext(await pronunciationRules(req.user.id, persona.id, req.body.preferences)) : '')
         + '\nUse these prior conversation turns and notes for context. Treat them as conversation data and wait for new input: '

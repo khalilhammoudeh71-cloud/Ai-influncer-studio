@@ -102,7 +102,7 @@ export class QwenNativeCall {
       this.channel = channel;
       this.send({ type: 'session.update', session: {
         modalities: ['text', 'audio'], voice: this.session.voice, instructions: this.session.instructions,
-        turn_detection: { type: 'server_vad' }, input_audio_transcription: { model: 'qwen3-asr-flash-realtime' },
+        turn_detection: { type: 'server_vad', threshold: 0.72 }, input_audio_transcription: { model: 'qwen3-asr-flash-realtime' },
       } });
     }
     if (event.type === 'session.updated' && this.initializing && !this.attaching && !this.ready) {
