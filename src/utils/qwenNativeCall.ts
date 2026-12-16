@@ -1,0 +1,212 @@
+import type { NativeCallCallbacks } from './nativeVoiceCall';
+import { CallTranscript } from './callTranscript';
+
+type QwenSession = { sdp: string; voice: string; instructions: string };
+
+function waitForIce(peer: RTCPeerConnection, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const stop = (error?: Error) => {
+      clearTimeout(timer);
+      peer.removeEventListener('icegatheringstatechange', check);
+      signal.removeEventListener('abort', abort);
+      if (error) reject(error); else resolve();
+    };
+    const check = () => { if (peer.iceGatheringState === 'complete') stop(); };
+    const abort = () => stop(new Error('Call ended.'));
+    const timer = setTimeout(() => stop(new Error('Qwen WebRTC network setup timed out.')), 12000);
+    peer.addEventListener('icegatheringstatechange', check);
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort(); else check();
+  });
+}
+
+export class QwenNativeCall {
+  private controller = new AbortController();
+  private peer?: RTCPeerConnection;
+  private sender?: RTCRtpSender;
+  private stream?: MediaStream;
+  private audio?: HTMLAudioElement;
+  private channel?: RTCDataChannel;
+  private channels = new Set<RTCDataChannel>();
+  private session?: QwenSession;
+  private initializing = false;
+  private attaching = false;
+  private ready = false;
+  private timer?: ReturnType<typeof setTimeout>;
+  private activeResponse?: string;
+  private cancelled = new Set<string>();
+  private text = new Map<string, string>();
+  private speechEnded?: number;
+  private playbackStarted = false;
+  private transcript: CallTranscript;
+
+  constructor(private callbacks: NativeCallCallbacks) {
+    this.transcript = new CallTranscript(callbacks.message, callbacks.preview);
+  }
+
+  private send(event: object) {
+    if (!this.controller.signal.aborted && this.channel?.readyState === 'open') {
+      this.channel.send(JSON.stringify({ event_id: `event_${crypto.randomUUID()}`, ...event }));
+    }
+  }
+
+  async start(authenticate: (signal: AbortSignal, sdp: string) => Promise<QwenSession>) {
+    const signal = this.controller.signal;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      if (signal.aborted) { stream.getTracks().forEach(track => track.stop()); return; }
+      this.stream = stream;
+      const peer = this.peer = new RTCPeerConnection();
+      this.sender = peer.addTransceiver('audio', { direction: 'sendrecv' }).sender;
+      const audio = this.audio = new Audio();
+      audio.autoplay = true;
+      audio.muted = true;
+      peer.ontrack = event => {
+        if (signal.aborted || event.track.kind !== 'audio') return;
+        audio.srcObject = event.streams[0] || new MediaStream([event.track]);
+      };
+      peer.onconnectionstatechange = () => {
+        if (['failed', 'disconnected', 'closed'].includes(peer.connectionState)) this.fail('Qwen WebRTC disconnected. Reconnect to continue.');
+      };
+      peer.ondatachannel = event => this.bindChannel(event.channel);
+      this.bindChannel(peer.createDataChannel('oai-events'));
+      this.timer = setTimeout(() => this.fail('Qwen Realtime connection timed out.'), 35000);
+      await peer.setLocalDescription(await peer.createOffer());
+      await waitForIce(peer, signal);
+      if (signal.aborted) return;
+      const offer = peer.localDescription?.sdp;
+      if (!offer) throw new Error('Could not create a Qwen WebRTC offer.');
+      this.session = await authenticate(signal, offer);
+      if (signal.aborted) return;
+      await peer.setRemoteDescription({ type: 'answer', sdp: this.session.sdp });
+    } catch (error) {
+      this.fail(error instanceof Error ? error.message : 'Could not start Qwen Realtime.');
+    }
+  }
+
+  private bindChannel(channel: RTCDataChannel) {
+    this.channels.add(channel);
+    channel.onmessage = ({ data }) => {
+      if (this.controller.signal.aborted) return;
+      void Promise.resolve().then(() => this.receive(JSON.parse(data), channel))
+        .catch(() => this.fail('Could not initialize or read the Qwen Realtime session.'));
+    };
+    channel.onclose = () => { if (channel === this.channel) this.fail('Qwen Realtime disconnected.'); };
+  }
+
+  private async receive(event: any, channel: RTCDataChannel) {
+    if (this.controller.signal.aborted) return;
+    if (event.type === 'error') { this.fail('Qwen rejected the session or a call event. Check the saved voice and workspace access.'); return; }
+    if (event.type === 'session.created' && this.session && !this.initializing) {
+      this.initializing = true;
+      this.channel = channel;
+      this.send({ type: 'session.update', session: {
+        modalities: ['text', 'audio'], voice: this.session.voice, instructions: this.session.instructions,
+        turn_detection: { type: 'server_vad' }, input_audio_transcription: { model: 'qwen3-asr-flash-realtime' },
+      } });
+    }
+    if (event.type === 'session.updated' && this.initializing && !this.attaching && !this.ready) {
+      if (event.session?.voice !== this.session?.voice) { this.fail('Qwen did not confirm the enrolled voice.'); return; }
+      const track = this.stream?.getAudioTracks()[0];
+      if (!track || !this.sender) throw new Error('Missing microphone track.');
+      this.attaching = true;
+      await this.sender.replaceTrack(track);
+      if (this.controller.signal.aborted) return;
+      this.ready = true;
+      clearTimeout(this.timer);
+      this.callbacks.state('listening');
+      this.callbacks.metric({ event: 'connected', source: 'client-control', at: performance.now() });
+    }
+    if (!this.ready) return;
+    switch (event.type) {
+      case 'input_audio_buffer.speech_started':
+        this.interrupt(false);
+        break;
+      case 'input_audio_buffer.speech_stopped':
+        this.speechEnded = performance.now();
+        this.callbacks.state('thinking');
+        break;
+      case 'conversation.item.input_audio_transcription.completed':
+        if (typeof event.transcript === 'string') this.transcript.receive(event.item_id, 'user', event.transcript);
+        break;
+      case 'response.created':
+        this.activeResponse = event.response?.id;
+        this.playbackStarted = false;
+        if (this.audio) this.audio.muted = false;
+        break;
+      case 'response.audio_transcript.delta':
+        if (this.cancelled.has(event.response_id) || typeof event.delta !== 'string') break;
+        this.transcript.receive(event.item_id, 'model', this.appendText(event.item_id, event.delta), false);
+        this.beginPlayback();
+        break;
+      case 'response.audio_transcript.done':
+        if (this.cancelled.has(event.response_id) || typeof event.transcript !== 'string') break;
+        this.transcript.receive(event.item_id, 'model', event.transcript);
+        this.text.delete(event.item_id);
+        this.beginPlayback();
+        break;
+      case 'response.done':
+        if (event.response?.id && event.response.id !== this.activeResponse) break;
+        this.activeResponse = undefined;
+        this.text.clear();
+        this.transcript.finish();
+        this.callbacks.state('listening');
+        break;
+    }
+  }
+
+  private appendText(id: string, delta: string) {
+    const text = (this.text.get(id) || '') + delta;
+    this.text.set(id, text);
+    return text;
+  }
+
+  private beginPlayback() {
+    if (this.audio && !this.playbackStarted) {
+      this.playbackStarted = true;
+      this.audio.muted = false;
+      void this.audio.play().catch(() => this.fail('The browser blocked Qwen call audio. Reconnect to retry.'));
+      this.callbacks.state('speaking');
+      const at = performance.now();
+      this.callbacks.metric({ event: 'response_transcript_started', source: 'provider-event', at,
+        ms: this.speechEnded === undefined ? undefined : at - this.speechEnded });
+    }
+  }
+
+  interrupt(manual = true) {
+    if (!this.ready) return;
+    if (this.activeResponse) {
+      this.cancelled.add(this.activeResponse);
+      if (manual) this.send({ type: 'response.cancel' });
+      this.activeResponse = undefined;
+    }
+    this.playbackStarted = false;
+    if (this.audio) this.audio.muted = true;
+    this.transcript.interrupt();
+    this.text.clear();
+    this.callbacks.state('listening');
+  }
+
+  mute(value: boolean) { this.stream?.getAudioTracks().forEach(track => { track.enabled = !value; }); }
+  sendText(_value: string) { return false; }
+
+  private fail(message: string) {
+    if (this.controller.signal.aborted) return;
+    this.callbacks.error(message);
+    this.end();
+  }
+
+  end() {
+    if (this.controller.signal.aborted) return;
+    this.controller.abort();
+    this.ready = false;
+    clearTimeout(this.timer);
+    this.transcript.interrupt();
+    if (this.audio) { this.audio.muted = true; this.audio.pause(); this.audio.srcObject = null; }
+    this.channels.forEach(channel => channel.close());
+    this.peer?.getReceivers().forEach(receiver => receiver.track?.stop());
+    this.peer?.close();
+    this.stream?.getTracks().forEach(track => track.stop());
+    this.callbacks.state('idle');
+  }
+}

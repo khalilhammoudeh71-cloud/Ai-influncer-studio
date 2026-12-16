@@ -7,7 +7,7 @@ export const OPENAI_NATIVE_MODELS = [
 export const GEMINI_LIVE_MODEL = 'gemini-4-live';
 export const GEMINI_LIVE_NAME = 'Gemini 4 Live';
 export const GEMINI_LIVE_VOICES = ['Kore', 'Puck', 'Aoede', 'Charon', 'Fenrir'] as const;
-export type NativeProvider = 'elevenlabs' | 'openai' | 'hume' | 'gemini';
+export type NativeProvider = 'elevenlabs' | 'openai' | 'hume' | 'gemini' | 'qwen';
 export type NativeMessage = { id: string; role: 'user' | 'model'; content: string };
 export const NATIVE_SCENARIOS = [
   'Ordinary: Tell me one interesting idea, then ask me a question.',
