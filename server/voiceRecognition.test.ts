@@ -5,10 +5,11 @@ import { transcriptionPrompt, createVoiceRecognitionRouter } from './voiceRecogn
 import { VoiceAudioBuffer, wavDataUrl } from '../src/utils/voiceAudioCapture';
 async function fixture(run:(base:string,requests:any[])=>Promise<void>) {
  const previous=process.env.OPENAI_API_KEY;process.env.OPENAI_API_KEY='test';
+ const previousEleven=process.env.ELEVENLABS_API_KEY;process.env.ELEVENLABS_API_KEY='test-scribe';
  const requests:any[]=[];const app=express();app.use(express.json({limit:'4mb'}));app.use((req:any,_res,next)=>{req.user={id:'owner'};next();});
- app.use(createVoiceRecognitionRouter(async(owner)=>{assert.equal(owner,'owner');return [{id:'owned',personalitySettings:{language:'ar',dialect:'jordanian-syrian'}}];},{fetch:async(_url,options)=>{requests.push(options);return new Response(JSON.stringify({text:'بدي قهوة',logprobs:[{logprob:-.1}]}),{headers:{'Content-Type':'application/json'}});},readRules:async(owner,id)=>{assert.equal(owner,'owner');if(id!=='owned')throw new Error('Unavailable');return [];}}));
+ app.use(createVoiceRecognitionRouter(async(owner)=>{assert.equal(owner,'owner');return [{id:'owned',personalitySettings:{language:'ar',dialect:'jordanian-syrian'}}];},{fetch:async(url,options)=>{requests.push({url,...options});return new Response(JSON.stringify({text:'بدي قهوة',logprobs:[{logprob:-.1}],words:[{type:'word',logprob:-.1}]}),{headers:{'Content-Type':'application/json'}});},readRules:async(owner,id)=>{assert.equal(owner,'owner');if(id!=='owned')throw new Error('Unavailable');return [];}}));
  const server=app.listen(0);await new Promise<void>(resolve=>server.once('listening',resolve));
- try{await run(`http://127.0.0.1:${(server.address() as any).port}`,requests);}finally{await new Promise<void>(resolve=>server.close(()=>resolve()));if(previous===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=previous;}
+ try{await run(`http://127.0.0.1:${(server.address() as any).port}`,requests);}finally{await new Promise<void>(resolve=>server.close(()=>resolve()));if(previous===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=previous;if(previousEleven===undefined)delete process.env.ELEVENLABS_API_KEY;else process.env.ELEVENLABS_API_KEY=previousEleven;}
 }
 test('verification sends real audio, permits language switches, and never forwards an unowned persona',async()=>fixture(async(base,requests)=>{
  const ring=new VoiceAudioBuffer(16000);ring.push(new Float32Array(4000).fill(.1),1000);const audio=wavDataUrl(ring.wavSince(750,1000)!);
@@ -34,8 +35,11 @@ test('Super Agent can transcribe without a persona and still rejects an unowned 
   assert.equal(requests.length, 0);
   const response = await post({ surface: 'super-agent', audio });
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).text, 'بدي قهوة');
+  assert.deepEqual(await response.json(), { text: 'بدي قهوة', needsConfirmation: false, model: 'scribe_v2' });
   assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, 'https://api.elevenlabs.io/v1/speech-to-text');
+  assert.equal(requests[0].headers['xi-api-key'], 'test-scribe');
+  assert.equal(requests[0].body.get('model_id'), 'scribe_v2');
   const long = new VoiceAudioBuffer(16000);
   long.push(new Float32Array(16000 * 17).fill(0.1), 17000);
   assert.equal((await post({ surface: 'super-agent', audio: wavDataUrl(long.wavSince(0, 17000)!) })).status, 400);

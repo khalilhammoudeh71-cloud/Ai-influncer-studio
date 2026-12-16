@@ -3977,7 +3977,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
             </div>
 
             {microphoneNeedsRetry.current && <div className="w-full max-w-sm text-center text-xs text-zinc-300">
-              {studioVoiceState === 'idle' && <p>Hands-free transcription sends each spoken turn to OpenAI.</p>}
+              {studioVoiceState === 'idle' && <p>Hands-free transcription sends each spoken turn to ElevenLabs.</p>}
               <div className="mt-2 flex items-center justify-center gap-3">
                 <button type="button" className="rounded-lg bg-white/10 px-3 py-2 text-sm" disabled={studioVoiceState === 'starting'}
                   onClick={() => studioVoiceState === 'idle' ? void startStudioRecording() : stopStudioRecording()}>

@@ -28,14 +28,35 @@ export function studioVoiceRecording(audio: unknown) {
   return bytes;
 }
 
-export async function transcribeStudioRecording(bytes: Buffer<ArrayBuffer>, persona: any, signal?: AbortSignal, fetcher = fetch, superAgent = false) {
-   const agentKey = superAgent && (process.env.Openai_api_key || process.env.openai_api_key);
-   const key=agentKey||process.env.OPENAI_API_KEY||process.env.Openai_api_key||process.env.openai_api_key||process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+export async function transcribeStudioRecording(bytes: Buffer<ArrayBuffer>, persona: any, signal?: AbortSignal, fetcher = fetch) {
+   const key=process.env.OPENAI_API_KEY||process.env.Openai_api_key||process.env.openai_api_key||process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
    if(!key)throw new VoiceRecordingError(503, 'Audio verification is unavailable. Check the transcript before sending.');
    const form=new FormData();form.set('file',new Blob([bytes],{type:'audio/wav'}),'utterance.wav');form.set('model','gpt-4o-transcribe');form.set('response_format','json');form.append('include[]','logprobs');form.set('prompt',transcriptionPrompt(persona, undefined));
    const response=await fetcher('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:`Bearer ${key}`},body:form,signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000)});
    if(!response.ok)throw new Error('Audio verification failed. Check the transcript before sending.');
    return response.json();
+}
+
+async function transcribeSuperAgentRecording(bytes: Buffer<ArrayBuffer>, signal: AbortSignal, fetcher: typeof fetch) {
+  const key = process.env.ELEVENLABS_API_KEY || process.env.Elevenlabs_api_key;
+  if (!key) throw new VoiceRecordingError(503, 'Super Agent transcription is unavailable. You can still type in the call.');
+  const form = new FormData();
+  form.set('file', new Blob([bytes], { type: 'audio/wav' }), 'utterance.wav');
+  form.set('model_id', 'scribe_v2');
+  form.set('tag_audio_events', 'false');
+  const response = await fetcher('https://api.elevenlabs.io/v1/speech-to-text', {
+    method: 'POST', headers: { 'xi-api-key': key }, body: form,
+    signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+  });
+  if (!response.ok) {
+    console.warn('[Super Agent transcription] Scribe returned HTTP', response.status);
+    throw new VoiceRecordingError(502, 'Studio transcription could not connect. You can still type in the call.');
+  }
+  const data = await response.json();
+  const logprobs = Array.isArray(data.words) ? data.words
+    .filter((item: { type?: string; logprob?: number }) => item?.type === 'word' && Number.isFinite(item.logprob))
+    .map((item: { logprob: number }) => ({ logprob: item.logprob })) : [];
+  return { text: typeof data.text === 'string' ? data.text : '', logprobs };
 }
 
 export function createVoiceRecognitionRouter(readPersonas:(owner:string)=>Promise<any[]>,dependencies:{fetch?:typeof fetch;readRules?:typeof pronunciationRules;updateRules?:typeof updatePronunciation}={}) {
@@ -52,8 +73,9 @@ export function createVoiceRecognitionRouter(readPersonas:(owner:string)=>Promis
    if(!persona)return res.status(404).json({error:'Persona unavailable.'});
    const bytes=studioVoiceRecording(audio);
    if (superAgent && bytes.length > 44 + 16000 * 2 * 16) return res.status(400).json({error:'Keep the call recording under 16 seconds.'});
-   const data=await transcribeStudioRecording(bytes,preferences?withCallPreferences(persona,normalizeCallPreferences(preferences)):persona,controller.signal,fetcher,superAgent);
-   res.json({text:data.text||'',needsConfirmation:requiresTranscriptConfirmation(data,typeof draft==='string'?draft.slice(0,4000):''),model:'gpt-4o-transcribe'});
+   const data=superAgent ? await transcribeSuperAgentRecording(bytes,controller.signal,fetcher) :
+    await transcribeStudioRecording(bytes,preferences?withCallPreferences(persona,normalizeCallPreferences(preferences)):persona,controller.signal,fetcher);
+   res.json({text:data.text||'',needsConfirmation:requiresTranscriptConfirmation(data,typeof draft==='string'?draft.slice(0,4000):''),model:superAgent?'scribe_v2':'gpt-4o-transcribe'});
   }catch(e){if(!controller.signal.aborted)res.status(e instanceof VoiceRecordingError ? e.status : 502).json({error:e instanceof Error?e.message:'Audio verification unavailable.'});}
   finally{res.off('close',onClose);}
  });
