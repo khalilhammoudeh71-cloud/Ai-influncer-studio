@@ -258,9 +258,9 @@ export const api = {
       const prepared = await preparePersonaMediaForStorage(p);
       return resolvePersonaMediaFromStorage(await request<Persona>('/personas', { method: 'POST', body: JSON.stringify(prepared) }));
     },
-    update: async (p: Persona) => {
+    update: async (p: Persona, options?: { preserveIdentity?: boolean }) => {
       const prepared = await preparePersonaMediaForStorage(p);
-      return resolvePersonaMediaFromStorage(await request<Persona>(`/personas/${encodeURIComponent(p.id)}`, { method: 'PUT', body: JSON.stringify(prepared) }));
+      return resolvePersonaMediaFromStorage(await request<Persona>(`/personas/${encodeURIComponent(p.id)}`, { method: 'PUT', body: JSON.stringify({ ...prepared, preserveIdentity: options?.preserveIdentity }) }));
     },
     delete: (id: string) => request<void>(`/personas/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     analyzeFace: (id: string, referenceImage?: string) => requestWithBody<{ faceDescriptor: string }>(`/personas/${encodeURIComponent(id)}/analyze-face`, { referenceImage }),

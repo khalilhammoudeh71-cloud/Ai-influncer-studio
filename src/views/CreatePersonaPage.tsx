@@ -342,6 +342,7 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
   // Image State
   const [imageTab, setImageTab] = useState<'upload' | 'ai' | 'wizard'>('upload');
   const [referenceImages, setReferenceImages] = useState<string[]>([]);
+  const initialIdentityDraft = useRef('');
   const [identityDetails, setIdentityDetails] = useState<Record<string,{view:IdentityView;approved:boolean}>>({});
   const [angleReference, setAngleReference] = useState<{image:string;view:IdentityView}|null>(null);
   const [identityReviews, setIdentityReviews] = useState<Record<string,{checking?:boolean;message:string}>>({});
@@ -916,10 +917,12 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
         });
       }
       setReferenceImages(refPhotos);
-      setIdentityDetails(Object.fromEntries(refPhotos.map((image,index)=>{
+      const savedIdentityDetails = Object.fromEntries(refPhotos.map((image,index)=>{
         const saved=editingPersona.identityReferences?.find(ref=>ref.image===image);
         return [image,{view:saved?.view || (index===0?'front':'other'),approved:saved?.approved ?? (editingPersona.identityReferences===undefined && index===0)}];
-      })));
+      }));
+      initialIdentityDraft.current = JSON.stringify([refPhotos, savedIdentityDetails]);
+      setIdentityDetails(savedIdentityDetails);
       setIdentityReviews({});
 
       // 2. Persona Generations Vault: Dedicated folder ONLY for AI-generated images created in the app
@@ -1400,14 +1403,15 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
       return;
     }
 
-    if (referenceImages[0] && !identityDetails[referenceImages[0]]?.approved) {toast.error('Approve your primary identity photo in Appearance before saving.');setStudioStep(1);return;}
+    const preserveIdentity = !!editingPersona && initialIdentityDraft.current === JSON.stringify([referenceImages, identityDetails]);
+    if (!preserveIdentity && referenceImages[0] && !identityDetails[referenceImages[0]]?.approved) {toast.error('Approve your primary identity photo in Appearance before saving.');setStudioStep(1);return;}
     if (Object.values(identityReviews).some(review=>review.checking)) {toast.error('Wait for the identity photo check to finish.');return;}
     if (isCloning) { toast.error('Wait for the current voice operation before saving.'); return; }
     setIsSaving(true);
     const saveToastId = toast.loading('Saving persona securely...');
     try {
       const personaId = editingPersona?.id || `user-${Date.now()}`;
-      const persistedReferenceImages = await persistPersonaReferenceImages(referenceImages, personaId);
+      const persistedReferenceImages = preserveIdentity ? referenceImages : await persistPersonaReferenceImages(referenceImages, personaId);
       const primaryImg = persistedReferenceImages[0] || '';
       const additionalImgs = persistedReferenceImages.slice(1);
       const identityReferences = persistedReferenceImages.map((image,index)=>({image,view:identityDetails[referenceImages[index]]?.view || (index===0?'front' as const:'other' as const),approved:identityDetails[referenceImages[index]]?.approved===true}));
@@ -1437,10 +1441,7 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
           audienceType,
           contentGoals,
           contentBoundaries,
-          referenceImage: primaryImg,
-          avatar: primaryImg,
-          additionalReferenceImages: additionalImgs,
-          identityReferences,
+          ...(!preserveIdentity && { referenceImage: primaryImg, avatar: primaryImg, additionalReferenceImages: additionalImgs, identityReferences }),
           visualLibrary: generationsVault,
           voiceId: selectedVoiceId,
           voiceName: selectedVoiceName,
@@ -1452,7 +1453,7 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
           personaNotes: voicePrompt ? `${voicePrompt}. ${defaultNotes}` : (editingPersona.personaNotes || defaultNotes),
         } as Persona;
 
-        const savedPersona = await withTimeout(api.personas.update(updatedPersona), 30000);
+        const savedPersona = await withTimeout(api.personas.update(updatedPersona, { preserveIdentity }), 30000);
         const confirmedPersona = { ...updatedPersona, ...savedPersona } as Persona;
         setPersonas(personas.map(p => p.id === editingPersona.id ? confirmedPersona : p));
         onSelectPersona(confirmedPersona.id);

@@ -740,12 +740,17 @@ router.post('/personas', async (req: AuthenticatedRequest, res: Response) => {
 router.put('/personas/:clientId', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const clientId = req.params.clientId as string;
-    let body = normalizePersonaMediaReferences(req.body || {}, req.user.id);
+    const { preserveIdentity, ...requested } = req.body || {};
+    const preserve = preserveIdentity === true;
+    if (preserve) {
+      for (const field of ['referenceImage', 'avatar', 'additionalReferenceImages', 'alternateReferenceImage', 'identityReferences', 'faceDescriptor']) delete requested[field];
+    }
+    let body = normalizePersonaMediaReferences(requested, req.user.id);
 
     if (!db) return res.status(503).json({ error: 'Database persistence is unavailable' });
     const [existing] = await db.select().from(personas).where(and(eq(personas.clientId, clientId), eq(personas.userId, req.user.id)));
     if (!existing) return res.status(404).json({ error: 'Persona not found for this account' });
-    if (body.referenceImage !== existing.referenceImage) body = {...body,faceDescriptor:null};
+    if (!preserve && body.referenceImage !== existing.referenceImage) body = {...body,faceDescriptor:null};
     const saved = await personaToClient(existing);
     body = { ...body, ...await prepareVoiceSave(saved, body, voice => verifyPersonaVoice(req, voice)) };
     const row = await db.transaction(async (tx: any) => {
@@ -755,10 +760,10 @@ router.put('/personas/:clientId', async (req: AuthenticatedRequest, res: Respons
         tone: body.tone || '',
         platform: body.platform || '',
         status: body.status || 'Draft',
-        avatar: body.avatar || '',
-        referenceImage: body.referenceImage || null,
-        additionalReferenceImages: JSON.stringify(body.additionalReferenceImages || []),
-        alternateReferenceImage: body.alternateReferenceImage || null,
+        avatar: preserve ? existing.avatar : (body.avatar || ''),
+        referenceImage: preserve ? existing.referenceImage : (body.referenceImage || null),
+        additionalReferenceImages: preserve ? existing.additionalReferenceImages : (JSON.stringify(body.additionalReferenceImages || [])),
+        alternateReferenceImage: preserve ? existing.alternateReferenceImage : (body.alternateReferenceImage || null),
         personalityTraits: encodePersonality(body),
         visualStyle: body.visualStyle || '',
         audienceType: body.audienceType || '',
@@ -767,7 +772,7 @@ router.put('/personas/:clientId', async (req: AuthenticatedRequest, res: Respons
         brandVoiceRules: body.brandVoiceRules || '',
         contentGoals: body.contentGoals || '',
         personaNotes: body.personaNotes || '',
-        faceDescriptor: body.faceDescriptor || null,
+        faceDescriptor: preserve ? existing.faceDescriptor : (body.faceDescriptor || null),
         naturalLook: body.naturalLook ?? true,
         identityLock: body.identityLock ?? true,
         voiceId: body.voiceId || null,
@@ -785,7 +790,7 @@ router.put('/personas/:clientId', async (req: AuthenticatedRequest, res: Respons
       ).returning();
       if (!row) throw new VoiceLifecycleError('This persona changed during the save. Reload before trying again.');
       await savePersonaVoiceMetadata(req, row, body, tx, existing);
-      await writeIdentitySet(req.user.id,row.clientId,body.identityReferences,tx);
+      if (!preserve) await writeIdentitySet(req.user.id,row.clientId,body.identityReferences,tx);
       return row;
     });
       
