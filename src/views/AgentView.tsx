@@ -1761,6 +1761,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
         if (liveVoiceRecRef.current !== rec) return;
         console.warn('[Voice] Recognition error:', e.error);
         if (['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported', 'network'].includes(e.error)) {
+          clearTimeout(startupTimer);
           microphoneNeedsRetry.current = true;
           setIsUserSpeaking(false);
           setMicrophoneStatus(
@@ -1781,6 +1782,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
       };
 
       rec.onend = () => {
+        clearTimeout(startupTimer);
         setIsUserSpeaking(false);
         if (liveVoiceRecRef.current !== rec) return; // Stale instance, do not restart
         // Keep recognition available during both generation and playback.
@@ -1795,6 +1797,12 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
 
       liveVoiceRecRef.current = rec;
       rec.start();
+      startupTimer = setTimeout(() => {
+        if (liveVoiceRecRef.current !== rec || !isLiveVoiceCallActiveRef.current) return;
+        microphoneNeedsRetry.current = true;
+        setMicrophoneStatus('The browser did not start microphone input.');
+        try { rec.abort(); } catch {}
+      }, 8000);
       isStartingRecRef.current = false;
       console.log('[Voice] 🎤 Speech recognition started');
     } catch (err) {
