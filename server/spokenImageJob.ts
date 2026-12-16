@@ -5,7 +5,7 @@ import { requiresTranscriptConfirmation } from '../shared/transcriptionQuality';
 
 export const SPOKEN_IMAGE_JOB_PREFIX = 'spoken-image-';
 export const SPOKEN_IMAGE_RECEIPT_PREFIX = 'server-spoken-image:';
-export const SPOKEN_IMAGE_PRIMARY = 'openai:gpt-image-2.6-sunburst';
+export const SPOKEN_IMAGE_PRIMARY = 'openai:gpt-image-2.6-flare';
 export const SPOKEN_IMAGE_FALLBACK = 'wiro:bytedance/seedream-5-5';
 export const EXACT_SPOKEN_IMAGE = Symbol('verified-spoken-image');
 
@@ -44,7 +44,7 @@ export async function verifySpokenImageJob(input: {
   const catalog = (await deps.catalog()).filter(model => input.requireReferences === false || model.hasReferenceImage || model.hasEditVariant);
   if (verified.requestedModel) {
     const selected = verified.requestedModel.trim().toLowerCase();
-    const alias = ['gpt 2.6', 'gpt image 2.6'].includes(selected) ? SPOKEN_IMAGE_PRIMARY
+    const alias = ['gpt 2.6', 'gpt image 2.6', 'gpt 2.6 flare'].includes(selected) ? SPOKEN_IMAGE_PRIMARY
       : selected === 'seedream 5.5' ? SPOKEN_IMAGE_FALLBACK : verified.requestedModel;
     const model = resolveSpokenImageModel(alias, catalog);
     if (!model) throw new SpokenImageError(422, `“${verified.requestedModel}” is unavailable, ambiguous, or does not support persona references. Say the full model name shown in Image Studio.`);
@@ -87,7 +87,7 @@ export function claimSpokenImageMediaJob(database: any, input: {
     const [job] = await tx.insert(mediaJobs).values({
       id: jobId, userId: owner, personaClientId: personaId || null, kind: 'image', status: 'queued',
       modelId: verified.model.id, fallbackModelId: verified.fallback?.id, usedFallback: verified.usedFallback,
-      stage: verified.usedFallback ? 'GPT Image 2.6 unavailable. Seedream 5.5 queued.' : 'Queued',
+      stage: verified.usedFallback ? 'GPT Image 2.6 Flare unavailable. Seedream 5.5 queued.' : 'Queued',
       request: JSON.stringify({ type: 'image', prompt: verified.prompt, aspectRatio: '9:16', count: 1, strictFidelity: true,
         ...(personaId ? { persona: { id: personaId }, imageModelId: verified.model.id } : { requestMode: 'studio', modelId: verified.model.id }),
         spokenConversationId: conversationId || null, spokenModelName: verified.model.name, spokenFallbackName: verified.fallback?.name }),

@@ -5702,7 +5702,7 @@ const generateImageHandler = async (req: any, res: any) => {
     console.error('[generate-image] Error:', err instanceof Error ? err.message : err);
     await finalizeGenerationCredits(creditReservation, { ok: false, error: err instanceof Error ? err.message : 'Image generation failed' });
     if (exactSpokenImage && rawModelId === SPOKEN_IMAGE_PRIMARY && definitiveSpokenPrimaryUnavailable(err)) {
-      return res.status(404).json({ error: 'GPT Image 2.6 Sunburst is unavailable.', definitiveModelUnavailable: true });
+      return res.status(404).json({ error: 'GPT Image 2.6 Flare is unavailable.', definitiveModelUnavailable: true });
     }
     return res.status(500).json({
       error: err instanceof Error ? err.message : 'Image generation failed',

@@ -23,6 +23,12 @@ test('both 2.5 choices resolve to their exact provider ID and support references
     assert.equal(getDirectImageModel(id)?.apiModel, `gpt-image-2.5-${suffix}`);
   }
 });
+test('GPT Image 2.6 Flare is cataloged with its exact API identifier and reference support', () => {
+  const model = directImageModels().find(candidate => candidate.id === 'openai:gpt-image-2.6-flare');
+  assert.equal(model?.apiModel, 'gpt-image-2.6-flare');
+  assert.ok(model?.hasReferenceImage && model.hasEditVariant);
+});
+
 test('unknown models cannot silently resolve to GPT Image 2', () => {
   assert.equal(getDirectImageModel('openai:gpt-image-2.5'), undefined);
   assert.equal(getDirectImageModel('wavespeed:gpt-image-2'), undefined);

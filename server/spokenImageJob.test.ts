@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spokenImageCommand } from '../shared/spokenImageCommand';
 import { claimSpokenImageMediaJob, definitiveSpokenPrimaryUnavailable, shouldTrySpokenImageFallback, SPOKEN_IMAGE_FALLBACK, SPOKEN_IMAGE_PRIMARY, spokenImageJobId, spokenImageQuoteWithinLimit, verifySpokenImageJob } from './spokenImageJob';
 
-const primary = { id: SPOKEN_IMAGE_PRIMARY, name: 'GPT Image 2.6 Sunburst', hasReferenceImage: true };
+const primary = { id: SPOKEN_IMAGE_PRIMARY, name: 'GPT Image 2.6 Flare', hasReferenceImage: true };
 const fallback = { id: SPOKEN_IMAGE_FALLBACK, name: 'Seedream 5.5 Image Generator & Editor', hasReferenceImage: true };
 const phrase = 'Generate an image of a sunset by the sea';
 function request(finalizedTurn = phrase) {
@@ -33,7 +33,7 @@ test('requires audio-confirmed agreement with the finalized turn, scene and expl
   await assert.rejects(verifySpokenImageJob(request(command), { ...dependencies(command), transcribe: async () => ({ text: command, logprobs: [] }) }), /couldn’t verify/);
 });
 
-test('defaults prefer exact GPT 2.6 Sunburst and only the verified Seedream 5.5 fallback', async () => {
+test('defaults prefer exact GPT 2.6 Flare and only the verified Seedream 5.5 fallback', async () => {
   const normal = await verifySpokenImageJob(request(), dependencies());
   assert.equal(normal.model.id, primary.id);
   assert.equal(normal.fallback?.id, fallback.id);
@@ -42,6 +42,10 @@ test('defaults prefer exact GPT 2.6 Sunburst and only the verified Seedream 5.5 
   assert.equal(missing.model.id, fallback.id);
   assert.equal(missing.usedFallback, true);
   const explicit = phrase + ' using GPT 2.6';
+  const flare = phrase + ' using GPT Image 2.6 Flare';
+  assert.equal((await verifySpokenImageJob(request(flare), dependencies(flare))).model.id, 'openai:gpt-image-2.6-flare');
+  const sunburst = phrase + ' using GPT Image 2.6 Sunburst';
+  await assert.rejects(verifySpokenImageJob(request(sunburst), dependencies(sunburst)), /unavailable/);
   const resolved = await verifySpokenImageJob(request(explicit), dependencies(explicit));
   assert.equal(resolved.model.id, primary.id);
   assert.equal(resolved.fallback, undefined);

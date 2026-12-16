@@ -4,6 +4,7 @@ const models = [
   { id: 'openai:gpt-image-2', apiModel: 'gpt-image-2', name: 'GPT Image 2', description: 'Photorealistic image generation and editing.' },
   { id: 'openai:gpt-image-2.5-flare', apiModel: 'gpt-image-2.5-flare', name: 'GPT Image 2.5 Flare', description: 'Fast everyday image generation and editing. API cost varies with token usage.' },
   { id: 'openai:gpt-image-2.5-sunburst', apiModel: 'gpt-image-2.5-sunburst', name: 'GPT Image 2.5 Sunburst', description: 'Detailed image generation and precise editing. API cost varies with token usage.' },
+  { id: 'openai:gpt-image-2.6-flare', apiModel: 'gpt-image-2.6-flare', name: 'GPT Image 2.6 Flare', description: 'Fast image generation and editing. API cost varies with token usage.' },
   { id: 'openai:gpt-image-2.6-sunburst', apiModel: 'gpt-image-2.6-sunburst', name: 'GPT Image 2.6 Sunburst', description: 'Detailed image generation and editing. API cost varies with token usage.' },
 ];
 export function getDirectImageModel(id?: string) {
