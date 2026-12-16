@@ -6,6 +6,8 @@ import { GROK_REALTIME_URL } from '../../shared/grokVoice';
 test('sets up the selected clone, handles barge-in and releases call audio', async (t) => {
   const sent: any[] = [], states: string[] = [], errors: string[] = [];
   let trackStopped = false, audioStopped = false, audioClosed = false, socketClosed = false;
+  const mic = { enabled: true, stop() { trackStopped = true; } };
+
   class Socket {
     static OPEN = 1;
     static instance: Socket;
@@ -36,13 +38,14 @@ test('sets up the selected clone, handles barge-in and releases call audio', asy
   class Worklet { port = {}; connect(node: object) { return node; } disconnect() {} }
   for (const [name, value] of Object.entries({
     WebSocket: Socket, AudioContext: Context, AudioWorkletNode: Worklet,
-    navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() { trackStopped = true; } }] }) } },
+    navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [mic], getAudioTracks: () => [mic] }) } },
   })) {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { configurable: true, value });
     t.after(() => { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); });
   }
   const call = new GrokNativeCall({ state: value => states.push(value), error: value => errors.push(value), message() {}, metric() {}, tool: async () => ({}) });
+  call.mute(true);
   await call.start(async () => ({ token: 'ephemeral-fixture', voice: 'rawan123', instructions: 'Use Rawan’s persona.', history: [], tools: [] }));
   const socket = Socket.instance;
   socket.onopen?.();

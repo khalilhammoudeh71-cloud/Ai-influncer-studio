@@ -25,6 +25,7 @@ type Props = { superAgent?: boolean; showSpokenImageNotice?: boolean; openReques
 type VoiceOptions = { voice: string; voiceName: string; voiceAccent?: string; personaName?: string; eviVersion?: string };
 export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
   const [open, setOpen] = useState(false), [status, setStatus] = useState('idle'), [error, setError] = useState(''), [muted, setMuted] = useState(false);
+  const [pushToTalk, setPushToTalk] = useState(false);
   const [speechModel,setSpeechModel]=useState('eleven_flash_v2_5');
   const [openaiModel, setOpenaiModel] = useState<string>(superAgent ? OPENAI_NATIVE_MODELS[0].id : '');
   const [geminiVoice, setGeminiVoice] = useState<string>(GEMINI_LIVE_VOICES[0]);
@@ -54,6 +55,22 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
     previous?.end(); call.current = null;
     setStatus('idle'); setMuted(false);
   }, []);
+  const setTalkHeld = useCallback((held: boolean) => {
+    call.current?.mute(!held);
+    setMuted(!held);
+  }, []);
+  const pushToTalkAvailable = !superAgent && (provider === 'qwen' || provider === 'grok');
+  const holdToSpeak = pushToTalkAvailable && pushToTalk;
+  useEffect(() => {
+    if (!holdToSpeak || status === 'idle') return;
+    const release = () => setTalkHeld(false);
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', release);
+    return () => {
+      window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', release);
+    };
+  }, [holdToSpeak, status, setTalkHeld]);
   useEffect(()=>{
     if(!openRequest)return;
     if(!setupTouched.current){
@@ -187,6 +204,7 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
     };
     session = provider === 'elevenlabs' ? new ElevenLabsCall(callbacks) : provider === 'openai' ? new OpenAINativeCall(callbacks) : provider === 'gemini' ? new GeminiNativeCall(callbacks) : provider === 'qwen' ? new QwenNativeCall(callbacks) : provider === 'grok' ? new GrokNativeCall(callbacks) : new HumeNativeCall(callbacks);
     call.current = session;
+    if (holdToSpeak) setTalkHeld(false);
     try { await session.start(async (signal, sdp?: string) => {
       const setupAt = performance.now();
       const response = await fetch(`/api/native-voice/${provider}/session`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...await getAuthHeaders() },
@@ -270,9 +288,36 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
         </details>
         </div>
         <footer className="shrink-0 space-y-3 border-t border-white/10 pt-3">
+        {!active && pushToTalkAvailable && <label className="flex items-center gap-2 text-sm text-zinc-300">
+          <input type="checkbox" checked={pushToTalk} onChange={event => setPushToTalk(event.target.checked)} /> Push to talk
+        </label>}
         <div className="flex flex-wrap gap-3">
           {!active ? <button type="button" disabled={disabled || !ready} onClick={() => void start()} className="flex-1 rounded-xl bg-[#E7C477] text-[#19160f] hover:brightness-105 px-4 py-3 text-sm font-semibold disabled:opacity-40">{attempted ? 'Retry connection' : 'Start call'}</button> : <>
-            <button type="button" disabled={status === 'connecting'} onClick={() => { call.current?.mute(!muted); setMuted(!muted); }} className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-zinc-800 px-4 py-3 text-sm disabled:opacity-40">{muted ? <Mic size={16} /> : <MicOff size={16} />}{muted ? 'Unmute' : 'Mute'}</button>
+            {holdToSpeak ? <button
+              type="button"
+              disabled={status === 'connecting'}
+              aria-pressed={!muted}
+              onPointerDown={event => {
+                if (event.button !== 0) return;
+                event.currentTarget.setPointerCapture(event.pointerId);
+                setTalkHeld(true);
+              }}
+              onPointerUp={() => setTalkHeld(false)}
+              onPointerCancel={() => setTalkHeld(false)}
+              onLostPointerCapture={() => setTalkHeld(false)}
+              onBlur={() => setTalkHeld(false)}
+              onKeyDown={event => {
+                if (event.key !== ' ' && event.key !== 'Enter') return;
+                event.preventDefault();
+                if (!event.repeat) setTalkHeld(true);
+              }}
+              onKeyUp={event => {
+                if (event.key !== ' ' && event.key !== 'Enter') return;
+                event.preventDefault();
+                setTalkHeld(false);
+              }}
+              className="flex-1 touch-none select-none rounded-xl bg-zinc-800 px-4 py-3 text-sm disabled:opacity-40"
+            >{muted ? 'Hold to talk' : 'Release to mute'}</button> : <button type="button" disabled={status === 'connecting'} onClick={() => { call.current?.mute(!muted); setMuted(!muted); }} className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-zinc-800 px-4 py-3 text-sm disabled:opacity-40">{muted ? <Mic size={16} /> : <MicOff size={16} />}{muted ? 'Unmute' : 'Mute'}</button>}
             <button type="button" disabled={status !== 'speaking'} onClick={() => call.current?.interrupt()} className="flex-1 rounded-xl bg-zinc-800 px-4 py-3 text-sm disabled:opacity-40">{provider === 'elevenlabs' ? 'Mute reply' : 'Stop speaking'}</button>
           </>}
         </div>

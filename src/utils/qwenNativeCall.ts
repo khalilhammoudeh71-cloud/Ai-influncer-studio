@@ -25,6 +25,7 @@ export class QwenNativeCall {
   private peer?: RTCPeerConnection;
   private sender?: RTCRtpSender;
   private stream?: MediaStream;
+  private microphoneMuted = false;
   private audio?: HTMLAudioElement;
   private channel?: RTCDataChannel;
   private channels = new Set<RTCDataChannel>();
@@ -56,6 +57,7 @@ export class QwenNativeCall {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       if (signal.aborted) { stream.getTracks().forEach(track => track.stop()); return; }
       this.stream = stream;
+      this.mute(this.microphoneMuted);
       const peer = this.peer = new RTCPeerConnection();
       this.sender = peer.addTransceiver('audio', { direction: 'sendrecv' }).sender;
       const audio = this.audio = new Audio();
@@ -187,7 +189,7 @@ export class QwenNativeCall {
     this.callbacks.state('listening');
   }
 
-  mute(value: boolean) { this.stream?.getAudioTracks().forEach(track => { track.enabled = !value; }); }
+  mute(value: boolean) { this.microphoneMuted = value; this.stream?.getAudioTracks().forEach(track => { track.enabled = !value; }); }
   sendText(_value: string) { return false; }
 
   private fail(message: string) {

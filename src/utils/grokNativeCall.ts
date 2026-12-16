@@ -16,6 +16,7 @@ export class GrokNativeCall {
   private socket?: WebSocket;
   private context?: AudioContext;
   private stream?: MediaStream;
+  private microphoneMuted = false;
   private capture?: AudioWorkletNode;
   private timeout?: ReturnType<typeof setTimeout>;
   private sources = new Set<AudioBufferSourceNode>();
@@ -49,6 +50,7 @@ export class GrokNativeCall {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       if (signal.aborted) { stream.getTracks().forEach(track => track.stop()); return; }
       this.stream = stream;
+      this.mute(this.microphoneMuted);
       this.timeout = setTimeout(() => this.fail(`Grok connection timed out.`), 30000);
 
       const workletUrl = URL.createObjectURL(new Blob([PCM_CAPTURE_WORKLET], { type: 'application/javascript' }));
@@ -240,6 +242,7 @@ export class GrokNativeCall {
   }
 
   mute(muted: boolean) {
+    this.microphoneMuted = muted;
     this.stream?.getAudioTracks().forEach(track => { track.enabled = !muted; });
   }
 
