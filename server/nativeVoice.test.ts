@@ -83,11 +83,28 @@ test('interruption rejects late transcript, duplicate tools execute once, hangup
 test('native endpoints reject another account persona before provider or tool use',async()=>{
  const {createNativeVoiceRouter}=await import('./nativeVoice');let used=0;
  const router=createNativeVoiceRouter({assertVoiceAccess:async()=>{},readPersonas:async(id)=>{assert.equal(id,'owner');return [{id:'owned',name:'Fixture'}];},agentChat:async()=>{used++;}});
- for(const path of ['/openai/session','/elevenlabs/session','/agent']){
+ for(const path of ['/openai/session','/gemini/session','/elevenlabs/session','/agent']){
   let status=200;let body:any;
   const handler=(router.stack.find((l:any)=>l.route?.path===path) as any).route.stack[0].handle;
   await handler({user:{id:'owner'},body:{personaId:'other-account',voice:'marin',name:'ask_studio',request:'hi'}},{status(s:number){status=s;return this;},json(b:any){body=b;return this;}});
   assert.equal(status,400);assert.match(body.error,/account/);
  }
  assert.equal(used,0);
+});
+
+test('Super Agent can select an exact OpenAI model and Gemini sessions are single-use and scoped', async () => {
+  const { geminiLiveTokenRequest } = await import('./nativeVoice');
+  assert.equal(openaiNativeSession(undefined, 'marin', [], undefined, 'gpt-realtime-2.1-mini').model, 'gpt-realtime-2.1-mini');
+  assert.throws(() => openaiNativeSession(undefined, 'marin', [], undefined, 'arbitrary-model'), /supported OpenAI/);
+  const request = geminiLiveTokenRequest('Kore', 'Use Studio review.', [
+    { role: 'system', content: 'Must not enter context' }, { role: 'user', content: 'Continue here' },
+  ], 0);
+  assert.equal(request.uses, 1);
+  assert.equal(request.newSessionExpireTime, '1970-01-01T00:01:00.000Z');
+  assert.equal(request.bidiGenerateContentSetup.model, 'models/gemini-4-live');
+  assert.deepEqual(request.bidiGenerateContentSetup.generationConfig.responseModalities, ['AUDIO']);
+  const prompt = request.bidiGenerateContentSetup.systemInstruction.parts[0].text;
+  assert.match(prompt, /Continue here/);
+  assert.doesNotMatch(prompt, /Must not enter context/);
+  assert.equal(request.bidiGenerateContentSetup.tools[0].functionDeclarations[0].name, 'ask_studio');
 });

@@ -1144,6 +1144,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
 
   // Hands-Free Live Voice Call State with Barge-In Interruption & Acoustic Feedback Safeguard
   const [isLiveVoiceCallActive, setIsLiveVoiceCallActive] = useState(false);
+  const [directCallRequest, setDirectCallRequest] = useState(0);
   const isLiveVoiceCallActiveRef = useRef(false);
   const isAgentSpeakingRef = useRef(false);
   const lastDispatchedTextRef = useRef('');
@@ -3769,7 +3770,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                 >
                   <Mic size={14} /> {isListening ? 'Stop dictation' : 'Dictate'}
                 </button>
-                <NativeVoiceCall showSpokenImageNotice personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages}
+                <NativeVoiceCall superAgent showSpokenImageNotice openRequest={directCallRequest} personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages}
                   onMessage={message=>setMessages(previous=>previous.some(item=>item.id===message.id)?previous.map(item=>item.id===message.id?{...item,content:message.content}:item):[...previous,message])}
                   onPlan={data=>setMessages(previous=>[...previous,{id:crypto.randomUUID(),role:'model',content:data.text||'Studio plan ready for review.',nativeVoicePlan:true,status:'clarifying',suggestedSteps:normalizeAgentSteps(data.suggestedSteps),execSteps:normalizeAgentSteps(data.suggestedSteps).map(step=>({...step,status:'pending' as const}))}])}/>
                 <SpeechEnginePilot personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages} model={voiceLlmModel}
@@ -4561,6 +4562,10 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                   className="agent-composer-phone"
                 >
                   <PhoneCall size={20} aria-hidden="true" />
+                </button>
+                <button type="button" onClick={() => setDirectCallRequest(value => value + 1)} disabled={isSending}
+                  className="rounded-xl border border-white/15 px-2 py-2 text-xs text-zinc-200 disabled:opacity-40">
+                  Call models
                 </button>
                 <button
                   type="button"

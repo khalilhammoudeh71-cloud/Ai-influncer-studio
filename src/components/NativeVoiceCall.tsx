@@ -6,19 +6,22 @@ import { createPortal } from 'react-dom';
 import { Phone, Mic, MicOff, PhoneOff } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { HumeNativeCall } from '../utils/humeNativeCall';
+import { GeminiNativeCall } from '../utils/geminiNativeCall';
 import { ElevenLabsCall } from '../utils/elevenLabsCall';
-import { OPENAI_NATIVE_VOICES, NATIVE_SCENARIOS, type NativeMessage, type NativeProvider } from '../../shared/nativeVoice';
+import { GEMINI_LIVE_NAME, GEMINI_LIVE_VOICES, OPENAI_NATIVE_MODELS, OPENAI_NATIVE_VOICES, NATIVE_SCENARIOS, type NativeMessage, type NativeProvider } from '../../shared/nativeVoice';
 import { CALL_MODES, CALL_DIALECTS, normalizeCallPreferences, type CallPreferences } from '../../shared/voiceCallPreferences';
 import { OpenAINativeCall, type NativeCallCallbacks, type VoiceMetric } from '../utils/nativeVoiceCall';
 import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage } from '../utils/accountStorage';
 import { summarizeVoiceMetrics } from '../utils/voiceCallMetrics';
 
-type Props = { showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
+type Props = { superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
 type VoiceOptions = { voice: string; voiceName: string; voiceAccent?: string; personaName?: string; eviVersion?: string };
-export function NativeVoiceCall({ showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
+export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
   const [open, setOpen] = useState(false), [status, setStatus] = useState('idle'), [error, setError] = useState(''), [muted, setMuted] = useState(false);
   const [speechModel,setSpeechModel]=useState('eleven_flash_v2_5');
+  const [openaiModel, setOpenaiModel] = useState<string>(OPENAI_NATIVE_MODELS[0].id);
+  const [geminiVoice, setGeminiVoice] = useState<string>(GEMINI_LIVE_VOICES[0]);
   const [provider, setProvider] = useState<NativeProvider>('elevenlabs');
   const [options, setOptions] = useState<VoiceOptions | null>(null), [loading, setLoading] = useState(false);
   const [voice, setVoice] = useState('marin'), [label, setLabel] = useState(''), [liveText, setLiveText] = useState('');
@@ -27,9 +30,10 @@ export function NativeVoiceCall({ showSpokenImageNotice, openRequest=0,hideTrigg
   const [optionsRevision, setOptionsRevision] = useState(0);
   const [settingsMessage, setSettingsMessage] = useState('');
   const setupTouched = useRef(false);
+  const providerStorageKey = superAgent ? 'native-call-provider_super-agent-direct' : `native-call-provider_${personaId || 'super-agent'}`;
   const [metrics, setMetrics] = useState<VoiceMetric[]>([]);
   const dialog = useRef<HTMLDivElement | null>(null), endButton = useRef<HTMLButtonElement | null>(null);
-  const call = useRef<OpenAINativeCall | HumeNativeCall | ElevenLabsCall | null>(null);
+  const call = useRef<OpenAINativeCall | HumeNativeCall | ElevenLabsCall | GeminiNativeCall | null>(null);
   const props = useRef({ personaId, history, memories, onMessage, onPlan });
   props.current = { personaId, history, memories, onMessage, onPlan };
   const stop = useCallback((preserveTranscript = true) => {
@@ -50,8 +54,13 @@ export function NativeVoiceCall({ showSpokenImageNotice, openRequest=0,hideTrigg
   useEffect(() => {
     stop(false); setOpen(false); setError(''); setLabel(''); setLiveText(''); setOptions(null); setDraft(''); setAttempted(false);
     setupTouched.current = false; setSettingsMessage('');
-    const savedProvider = accountLocalStorage.getItem(`native-call-provider_${personaId || 'super-agent'}`);
-    setProvider(savedProvider === 'hume' || savedProvider === 'openai' ? savedProvider : 'elevenlabs');
+    const savedProvider = accountLocalStorage.getItem(providerStorageKey) ||
+      accountLocalStorage.getItem(`native-call-provider_${personaId || 'super-agent'}`);
+    setProvider(savedProvider === 'hume' || savedProvider === 'openai' || (superAgent && savedProvider === 'gemini') ? savedProvider : 'elevenlabs');
+    const storedModel = accountLocalStorage.getItem('super-agent-openai-realtime-model');
+    setOpenaiModel(OPENAI_NATIVE_MODELS.find(model => model.id === storedModel)?.id || OPENAI_NATIVE_MODELS[0].id);
+    const storedVoice = accountLocalStorage.getItem('super-agent-gemini-voice');
+    setGeminiVoice(GEMINI_LIVE_VOICES.find(value => value === storedVoice) || GEMINI_LIVE_VOICES[0]);
     try { setSpeechModel(elevenLabsCallModel(accountLocalStorage.getItem(`native-speech-model_${personaId || 'super-agent'}`) || initialModel)); }
     catch { setSpeechModel('eleven_flash_v2_5'); }
     const saved = accountLocalStorage.getItem(`native-voice:openai:${personaId || 'super-agent'}`);
@@ -59,7 +68,7 @@ export function NativeVoiceCall({ showSpokenImageNotice, openRequest=0,hideTrigg
     try { setPreferences(normalizeCallPreferences(JSON.parse(accountLocalStorage.getItem(`voice-call-preferences_${personaId || 'super-agent'}`) || 'null'))); }
     catch { setPreferences(normalizeCallPreferences()); }
     return () => { const previous = call.current; call.current = null; previous?.end(); };
-  }, [personaId, stop]);
+  }, [personaId, providerStorageKey, stop, superAgent]);
   useEffect(() => { if (disabled) stop(); }, [disabled, stop]);
   useEffect(() => {
     let owner: string | undefined;
@@ -87,7 +96,7 @@ export function NativeVoiceCall({ showSpokenImageNotice, openRequest=0,hideTrigg
     return () => { window.removeEventListener('keydown', key); if (before?.isConnected) before.focus(); };
   }, [open, stop]);
   useEffect(() => {
-    if (!open || provider === 'openai') { setLoading(false); return; }
+    if (!open || provider === 'openai' || provider === 'gemini') { setLoading(false); return; }
     const controller = new AbortController(); setError(''); setLoading(true); setOptions(null);
     const timeout = window.setTimeout(() => {
       controller.abort(); setLoading(false); setError('The provider voice check timed out. Retry the check when your connection is ready.');
@@ -125,7 +134,8 @@ export function NativeVoiceCall({ showSpokenImageNotice, openRequest=0,hideTrigg
   function saveSettings() {
     const suffix = personaId || 'super-agent';
     // This action never starts or reconnects a provider session.
-    const settings = [[`native-call-provider_${suffix}`, provider], [`native-speech-model_${suffix}`, speechModel], [`native-voice:openai:${suffix}`, voice], [`voice-call-preferences_${suffix}`, JSON.stringify(preferences)]];
+    const settings = [[providerStorageKey, provider], [`native-speech-model_${suffix}`, speechModel], [`native-voice:openai:${suffix}`, voice], [`voice-call-preferences_${suffix}`, JSON.stringify(preferences)]];
+    if (superAgent) settings.push(['super-agent-openai-realtime-model', openaiModel], ['super-agent-gemini-voice', geminiVoice]);
     const saved = settings.map(([key, value]) => rememberSetting(key, value)).every(Boolean);
     if (!saved) setSettingsMessage('Could not save all settings on this device. Your choices remain here; retry Save settings.');
   }
@@ -139,8 +149,8 @@ export function NativeVoiceCall({ showSpokenImageNotice, openRequest=0,hideTrigg
         if (Array.isArray(notes)) context.memories = notes.map(note => typeof note === 'string' ? note : note?.text).filter((text): text is string => typeof text === 'string').slice(0, 30);
       } catch {}
     }
-    const selectedVoice = provider === 'openai' ? voice : options?.voice;
-    let session: OpenAINativeCall | HumeNativeCall | ElevenLabsCall;
+    const selectedVoice = provider === 'openai' ? voice : provider === 'gemini' ? geminiVoice : options?.voice;
+    let session: OpenAINativeCall | HumeNativeCall | ElevenLabsCall | GeminiNativeCall;
     const callbacks: NativeCallCallbacks = {
       state: value => { if (call.current === session) { setStatus(value); if (value === 'idle') setMuted(false); } },
       error: value => { if (call.current === session) setError(value); },
@@ -163,12 +173,12 @@ export function NativeVoiceCall({ showSpokenImageNotice, openRequest=0,hideTrigg
         return { text: data.text, proposedSteps: data.suggestedSteps, execution: 'Not executed. Review proposed actions in the studio.' };
       },
     };
-    session = provider === 'elevenlabs' ? new ElevenLabsCall(callbacks) : provider === 'openai' ? new OpenAINativeCall(callbacks) : new HumeNativeCall(callbacks);
+    session = provider === 'elevenlabs' ? new ElevenLabsCall(callbacks) : provider === 'openai' ? new OpenAINativeCall(callbacks) : provider === 'gemini' ? new GeminiNativeCall(callbacks) : new HumeNativeCall(callbacks);
     call.current = session;
     try { await session.start(async signal => {
       const setupAt = performance.now();
       const response = await fetch(`/api/native-voice/${provider}/session`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...await getAuthHeaders() },
-        body: JSON.stringify({ personaId: context.personaId, history: context.history, memories: context.memories, voice: selectedVoice, preferences, speechModel }), signal });
+        body: JSON.stringify({ personaId: context.personaId, history: context.history, memories: context.memories, voice: selectedVoice, preferences, speechModel, ...(provider === 'openai' && superAgent ? { realtimeModel: openaiModel } : {}) }), signal });
       const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Call setup failed.');
       if (!signal.aborted && call.current === session) {
         setLabel(`${data.personaName} · ${data.voiceName || data.voice}${data.modelName?' · '+data.modelName:''}`);
@@ -181,7 +191,8 @@ export function NativeVoiceCall({ showSpokenImageNotice, openRequest=0,hideTrigg
   }
   const active = status !== 'idle';
   const humeArabicUnavailable = provider === 'hume' && !!options && options.eviVersion !== '4-mini' && (preferences.mode !== 'english' || preferences.allowLanguageSwitching);
-  const ready = !loading && !humeArabicUnavailable && (provider === 'openai' || !!options);
+  const providerName = { elevenlabs: 'ElevenLabs', openai: 'OpenAI', gemini: 'Gemini', hume: 'Hume' }[provider];
+  const ready = !loading && !humeArabicUnavailable && (provider === 'openai' || provider === 'gemini' || !!options);
   const timingSummary = summarizeVoiceMetrics(metrics);
   const fieldClass = 'mt-2 w-full rounded-xl border border-white/15 bg-zinc-800 px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#E7C477] disabled:opacity-50';
   return <>
@@ -191,16 +202,25 @@ export function NativeVoiceCall({ showSpokenImageNotice, openRequest=0,hideTrigg
         <div className="shrink-0"><p className="text-xs text-[#E7C477] mb-2">Direct provider call · provider recognition</p><h2 id="voice-call-title" className="text-2xl font-semibold">{options?.personaName && provider === 'elevenlabs' ? `Call ${options.personaName}` : 'Voice call'}</h2>
           {!active && <p className="text-sm text-zinc-400 mt-2">The provider receives your microphone audio and recognizes your words. Studio speech recheck does not apply. The transcript joins this chat.</p>}</div>
         <div className="min-h-0 overflow-y-auto overscroll-contain space-y-4 pr-1">
-        {showSpokenImageNotice && <p className="text-xs text-zinc-400">Use the main Studio voice call with Speaker Lock for spoken image commands. Direct provider calls are for conversation.</p>}
+        {showSpokenImageNotice && <p className="text-xs text-zinc-400">Use Studio Call to request images during a call. Direct provider calls can chat and draft plans.</p>}
         {!active && <>
-        <label className="block text-sm text-zinc-300">Call provider<CompanyModelSelect aria-label="Call provider" value={provider} disabled={active} onChange={event => { setProvider(event.target.value as NativeProvider); rememberSetting(`native-call-provider_${personaId || 'super-agent'}`, event.target.value); setOptions(null); setError(''); setLabel(''); }} className={fieldClass}>
-          <option value="elevenlabs">ElevenLabs · persona voice</option><option value="openai">OpenAI Realtime · provider voice</option><option value="hume">Hume EVI · provider voice</option>
+        <label className="block text-sm text-zinc-300">Call provider<CompanyModelSelect aria-label="Call provider" value={provider} disabled={active} onChange={event => { setProvider(event.target.value as NativeProvider); rememberSetting(providerStorageKey, event.target.value); setOptions(null); setError(''); setLabel(''); }} className={fieldClass}>
+          <option value="elevenlabs">ElevenLabs · persona voice</option><option value="openai">OpenAI Realtime · provider voice</option>{superAgent && <option value="gemini">Gemini Live · provider voice</option>}<option value="hume">Hume EVI · provider voice</option>
         </CompanyModelSelect></label>
+        {provider === 'openai' && superAgent && <label className="block text-sm text-zinc-300">OpenAI Realtime model
+          <select aria-label="OpenAI Realtime model" value={openaiModel} className={fieldClass} onChange={event => {
+            setOpenaiModel(event.target.value); rememberSetting('super-agent-openai-realtime-model', event.target.value);
+          }}>{OPENAI_NATIVE_MODELS.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select>
+        </label>}
         {provider === 'elevenlabs' ? <>
           <label className="block text-sm text-zinc-300">Voice engine<CompanyModelSelect aria-label="Voice engine" value={speechModel} onChange={event=>{setSpeechModel(event.target.value);rememberSetting(`native-speech-model_${personaId||'super-agent'}`,event.target.value);}} className={fieldClass}>{ELEVENLABS_CALL_MODELS.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</CompanyModelSelect></label>
           <div className="rounded-xl border border-white/10 px-4 py-3 text-sm"><span className="text-zinc-400">Saved voice</span><p className="mt-1 font-medium">{loading ? 'Checking voice…' : options?.voiceName || 'Select an ElevenLabs voice in your persona’s Voice tab'}</p>{options?.voiceAccent && <p className="mt-1 text-xs text-zinc-400">{options.voiceAccent}</p>}</div>
         </> : provider === 'openai' ? <label className="block text-sm text-zinc-300">OpenAI voice<select aria-label="OpenAI voice" disabled={active} value={voice} onChange={event => { setVoice(event.target.value); rememberSetting(`native-voice:openai:${personaId || 'super-agent'}`, event.target.value); }} className={fieldClass}>{OPENAI_NATIVE_VOICES.map(value => <option key={value}>{value}</option>)}</select></label>
-          : <p className="text-sm text-zinc-300">Hume voice: {options?.voiceName || (loading ? 'Checking voice…' : 'Setup required')}</p>}
+          : provider === 'gemini' ? <label className="block text-sm text-zinc-300">{GEMINI_LIVE_NAME} voice
+            <select aria-label="Gemini Live voice" value={geminiVoice} className={fieldClass} onChange={event => {
+              setGeminiVoice(event.target.value); rememberSetting('super-agent-gemini-voice', event.target.value);
+            }}>{GEMINI_LIVE_VOICES.map(value => <option key={value}>{value}</option>)}</select>
+          </label> : <p className="text-sm text-zinc-300">Hume voice: {options?.voiceName || (loading ? 'Checking voice…' : 'Setup required')}</p>}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm text-zinc-300">Call language<select aria-label="Call language" disabled={active} value={preferences.mode} onChange={event => updatePreferences({ ...preferences, mode: event.target.value as CallPreferences['mode'] })} className={fieldClass}>{CALL_MODES.map(mode => <option key={mode.id} value={mode.id}>{mode.label}</option>)}</select></label>
           {preferences.mode.startsWith('english') ? <label className="block text-sm text-zinc-300">English accent<select aria-label="English accent" value={preferences.englishAccent || 'natural'} onChange={event => updatePreferences({...preferences,englishAccent:event.target.value as CallPreferences['englishAccent']})} className={fieldClass}>{['natural','american','british','australian','arabic'].map(value=><option key={value} value={value}>{value==='natural'?'Voice’s natural accent':value[0].toUpperCase()+value.slice(1)}</option>)}</select></label> :
@@ -208,24 +228,24 @@ export function NativeVoiceCall({ showSpokenImageNotice, openRequest=0,hideTrigg
           }
         </div>
         <label className="flex items-start gap-3 text-sm text-zinc-300"><input type="checkbox" disabled={active} checked={preferences.allowLanguageSwitching} onChange={event => updatePreferences({ ...preferences, allowLanguageSwitching: event.target.checked })} className="mt-1 accent-[#E7C477]" /><span>Switch language or accent by voice<span className="block text-xs text-zinc-500 mt-1">Ask for a different language or accent at any point in the call.</span></span></label>
-        <p className="text-xs text-zinc-400">Language choices apply to all three call providers. Dialect guides the wording; the selected voice determines the sound of the accent.</p>
+        <p className="text-xs text-zinc-400">Language choices apply to each call provider. Dialect guides the wording; the selected voice determines the sound of the accent.</p>
         <div className="rounded-xl border border-white/10 p-3 space-y-2">
-          <p className="text-xs text-zinc-400">{loading ? 'Checking provider voice availability…' : provider === 'openai' ? 'OpenAI access is checked when you connect.' : options ? 'Provider voice found. Connection is checked when you start.' : 'Provider voice check incomplete. You can still save your settings.'}</p>
+          <p className="text-xs text-zinc-400">{loading ? 'Checking provider voice availability…' : (provider === 'openai' || provider === 'gemini') ? `${providerName} access is checked when you connect.` : options ? 'Provider voice found. Connection is checked when you start.' : 'Provider voice check incomplete. You can still save your settings.'}</p>
           <button type="button" onClick={saveSettings} className="min-h-11 rounded-lg border border-[#E7C477]/40 px-4 text-sm text-[#E7C477] hover:bg-white/5">Save settings</button>
           <p role="status" className="text-xs text-zinc-400">{settingsMessage || 'Save your engine, voice and language without starting a call.'}</p>
         </div>
         {humeArabicUnavailable && <p role="alert" className="text-sm text-amber-300">Arabic requires Hume EVI 4-mini. Choose another provider, or use English with switching off.</p>}
         </>}
-        {active && <p className="text-sm text-zinc-400">{provider === 'elevenlabs' ? 'ElevenLabs' : provider === 'openai' ? 'OpenAI' : 'Hume'} · {CALL_MODES.find(mode => mode.id === preferences.mode)?.label}{(preferences.mode !== 'english' || preferences.allowLanguageSwitching) && ` · ${CALL_DIALECTS.find(dialect => dialect.id === preferences.dialect)?.label}`}</p>}
+        {active && <p className="text-sm text-zinc-400">{providerName} · {CALL_MODES.find(mode => mode.id === preferences.mode)?.label}{(preferences.mode !== 'english' || preferences.allowLanguageSwitching) && ` · ${CALL_DIALECTS.find(dialect => dialect.id === preferences.dialect)?.label}`}</p>}
         {label && <p className="text-sm text-zinc-300">{label}</p>}
         <p aria-live="polite" className="text-sm text-[#E7C477]">{status === 'connecting' ? 'Connecting… First-time voice setup may take a moment.' : status === 'thinking' ? (muted ? 'Preparing a reply… Microphone muted.' : 'Preparing a reply… You can still speak to interrupt.') : status === 'speaking' ? 'Speaking — you can interrupt' : status === 'listening' ? (muted ? 'Microphone muted' : 'Listening…') : ready ? 'Ready when you are' : ''}</p>
         {liveText && <p dir="auto" className="rounded-xl bg-white/5 p-4 text-sm leading-relaxed">{liveText}</p>}
         {personaId&&<PronunciationSettings personaId={personaId} futureCallOnly={active}/>}
         {error && <div role="alert" className="space-y-2 rounded-xl border border-amber-300/25 p-3 text-sm text-amber-200">
-          <p>Could not complete the {provider === 'elevenlabs' ? 'ElevenLabs' : provider === 'openai' ? 'OpenAI' : 'Hume'} setup. Your voice, engine and language choices are still here.</p>
+          <p>Could not complete the {providerName} setup. Your voice, engine and language choices are still here.</p>
           <p className="text-xs leading-relaxed">{/permission|unauthorized|forbidden|api.?key|401|403/i.test(error) ? 'Check this provider’s connection and permissions in Settings, then retry. You can also choose another provider above; it uses its own voice.' : 'Retry with your current settings, or choose another provider above.'}</p>
           <details className="text-xs"><summary className="cursor-pointer">Provider details</summary><p className="mt-2 break-words">{error}</p></details>
-          {!active && provider !== 'openai' && <button type="button" disabled={loading} onClick={() => setOptionsRevision(value => value + 1)} className="min-h-11 text-[#E7C477] underline disabled:opacity-40">{loading ? 'Checking…' : 'Retry provider check'}</button>}
+          {!active && provider !== 'openai' && provider !== 'gemini' && <button type="button" disabled={loading} onClick={() => setOptionsRevision(value => value + 1)} className="min-h-11 text-[#E7C477] underline disabled:opacity-40">{loading ? 'Checking…' : 'Retry provider check'}</button>}
         </div>}
         <details className="text-xs text-zinc-400"><summary className="cursor-pointer">Call diagnostics</summary>
           <p className="my-3">Timings measure different parts of a reply. Transcript-to-audio excludes recognition time; scheduled audio is not proof of playback. No microphone recording is stored in this log.</p>

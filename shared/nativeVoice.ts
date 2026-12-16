@@ -1,5 +1,13 @@
 export const OPENAI_NATIVE_VOICES = ['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'] as const;
-export type NativeProvider = 'elevenlabs' | 'openai' | 'hume';
+export const OPENAI_NATIVE_MODELS = [
+  { id: 'gpt-realtime-2.1', name: 'GPT Realtime 2.1' },
+  { id: 'gpt-realtime-2.1-mini', name: 'GPT Realtime 2.1 Mini' },
+  { id: 'gpt-realtime-1.5', name: 'GPT Realtime 1.5' },
+] as const;
+export const GEMINI_LIVE_MODEL = 'gemini-4-live';
+export const GEMINI_LIVE_NAME = 'Gemini 4 Live';
+export const GEMINI_LIVE_VOICES = ['Kore', 'Puck', 'Aoede', 'Charon', 'Fenrir'] as const;
+export type NativeProvider = 'elevenlabs' | 'openai' | 'hume' | 'gemini';
 export type NativeMessage = { id: string; role: 'user' | 'model'; content: string };
 export const NATIVE_SCENARIOS = [
   'Ordinary: Tell me one interesting idea, then ask me a question.',
