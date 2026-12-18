@@ -18,6 +18,7 @@ export const CALL_DIALECTS = [
 ] as const;
 export const EXPRESSIONS = ['Warm', 'Playful', 'Expressive', 'Calm'] as const;
 export type CallPreferences = {
+  quickQwen?: boolean;
   expression?: typeof EXPRESSIONS[number];
   mode: typeof CALL_MODES[number]['id'];
   dialect: typeof CALL_DIALECTS[number]['id'];
@@ -28,6 +29,7 @@ export function normalizeCallPreferences(value?: unknown): CallPreferences {
   const input = value && typeof value === 'object' ? value as Partial<CallPreferences> : {};
   return {
     ...(['natural','american','british','australian','arabic'].includes(input.englishAccent||'')?{englishAccent:input.englishAccent}:{}),
+    ...(input.quickQwen === true ? { quickQwen: true } : {}),
     ...(input.expression && EXPRESSIONS.includes(input.expression) ? { expression: input.expression } : {}),
     mode: CALL_MODES.some(mode => mode.id === input.mode) ? input.mode! : 'arabic',
     dialect: CALL_DIALECTS.some(dialect => dialect.id === input.dialect) ? input.dialect! : 'levantine',

@@ -208,7 +208,7 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
     }
     stop(); setError(''); setLiveText(''); setMetrics([]); setStatus('connecting'); setLabel(''); setAttempted(true);
     const context = { ...props.current };
-    if (!context.memories.length && context.personaId) {
+    if (superAgent && !context.memories.length && context.personaId) {
       try {
         const notes = JSON.parse(accountLocalStorage.getItem(`persona_memories_${context.personaId}`) || '[]');
         if (Array.isArray(notes)) context.memories = notes.map(note => typeof note === 'string' ? note : note?.text).filter((text): text is string => typeof text === 'string').slice(0, 30);
@@ -306,6 +306,11 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
               {visibleVoices.map(value => <option key={value}>{value}</option>)}</select>
             {!catalog.includes(geminiVoice) && catalogState !== 'loading' && <p>Saved voice unavailable. Choose a voice to continue.</p>}
           </div> : <p className="text-sm text-zinc-300">Hume voice: {options?.voiceName || (loading ? 'Checking voice…' : 'Setup required')}</p>}
+        {personaId && provider === 'qwen' && <label className="flex items-start gap-3 text-sm text-zinc-300">
+          <input type="checkbox" disabled={active} checked={!!preferences.quickQwen}
+            onChange={event => updatePreferences({ ...preferences, quickQwen: event.target.checked })}/>
+          Quick replies · Ask Qwen for shorter, livelier answers in your cloned voice
+        </label>}
         {personaId && pushToTalkAvailable && <label className="block text-sm text-zinc-300">Expression
           <select className={fieldClass} value={preferences.expression || ''} onChange={event => updatePreferences({
             ...preferences, expression: EXPRESSIONS.find(item => item === event.target.value)

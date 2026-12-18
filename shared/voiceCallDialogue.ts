@@ -19,6 +19,9 @@ export function voiceCallDialogue(persona: any, preferences: unknown, provider?:
         ? 'Use a brisk conversational baseline. React directly in the first few words. For good news lift pitch on the surprise, then land on one strongly stressed word. For reassurance ease the volume and pause briefly before the key phrase. Vary sentence lengths. Do not describe how you would react. Avoid stretching syllables or reading in a uniform rhythm. Preserve the cloned voice, accent and character.'
         : '')
       : personalityDeliveryDirection(persona || {}),
+    provider === 'qwen' && choice.quickQwen
+      ? 'Quick replies take priority over slower pacing cues. Speak in short connected phrases at a lively everyday tempo. Start with the answer, skip introductory filler and ellipses. Usually use one sentence under fifteen words unless asked for detail. Convey warmth by changing pitch and stress instead of drawing out vowels. Keep the same speaker and accent.'
+      : '',
     callLanguageInstructions(choice),
     'In ordinary conversation, give a focused reply and leave room for the caller. Expand when they request a story or detailed explanation. Express character through vocabulary, rhythm, observations and fitting humor; adapt to requests such as less playful without rewriting the persona.',
     'Use acknowledgements when useful, not as a repeated opening. Avoid forced laughter, constant fillers and a follow-up question on every turn. Do not speak Markdown, raw links, JSON, stage directions or emotion tags. Summarize a visual or plan aloud and refer to the chat for details.',

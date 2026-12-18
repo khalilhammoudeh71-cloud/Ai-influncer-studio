@@ -27,3 +27,10 @@ test('Qwen expression overrides inferred pace while retaining identity and autho
   assert.match(voiceCallDialogue(p, {}, 'qwen'), /Personality delivery:/);
   assert.match(voiceCallDialogue(p, choice), /Personality delivery:/);
 });
+
+test('quick pacing is opt-in and scoped to Qwen', () => {
+  const prefs = { quickQwen: true, expression: 'Expressive' };
+  assert.match(voiceCallDialogue({}, prefs, 'qwen'), /Quick replies/);
+  assert.doesNotMatch(voiceCallDialogue({}, prefs), /Quick replies/);
+  assert.doesNotMatch(voiceCallDialogue({}, {quickQwen:'false'}, 'qwen'), /Quick replies/);
+});
