@@ -1,3 +1,4 @@
+import { EXPRESSIONS } from '../../shared/voiceCallPreferences';
 import { GrokNativeCall } from '../utils/grokNativeCall';
 import { GrokVoiceSetup } from './GrokVoiceSetup';
 import { grokVoiceId, grokVoiceStorageKey } from '../../shared/grokVoice';
@@ -251,6 +252,14 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
               setGeminiVoice(event.target.value); rememberSetting(geminiVoiceStorageKey, event.target.value);
             }}>{GEMINI_LIVE_VOICES.map(value => <option key={value}>{value}</option>)}</select>
           </label> : <p className="text-sm text-zinc-300">Hume voice: {options?.voiceName || (loading ? 'Checking voice…' : 'Setup required')}</p>}
+        {personaId && pushToTalkAvailable && <label className="block text-sm text-zinc-300">Expression
+          <select className={fieldClass} value={preferences.expression || ''} onChange={event => updatePreferences({
+            ...preferences, expression: EXPRESSIONS.find(item => item === event.target.value)
+          })}>
+            <option value="">Persona default</option>
+            {EXPRESSIONS.map(item => <option key={item}>{item}</option>)}
+          </select>
+        </label>}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm text-zinc-300">Call language<select aria-label="Call language" disabled={active} value={preferences.mode} onChange={event => updatePreferences({ ...preferences, mode: event.target.value as CallPreferences['mode'] })} className={fieldClass}>{CALL_MODES.map(mode => <option key={mode.id} value={mode.id}>{mode.label}</option>)}</select></label>
           {preferences.mode.startsWith('english') ? <label className="block text-sm text-zinc-300">English accent<select aria-label="English accent" value={preferences.englishAccent || 'natural'} onChange={event => updatePreferences({...preferences,englishAccent:event.target.value as CallPreferences['englishAccent']})} className={fieldClass}>{['natural','american','british','australian','arabic'].map(value=><option key={value} value={value}>{value==='natural'?'Voice’s natural accent':value[0].toUpperCase()+value.slice(1)}</option>)}</select></label> :

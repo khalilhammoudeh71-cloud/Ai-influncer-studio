@@ -25,3 +25,12 @@ test('Levantine live calls keep the same regional vocabulary safeguards as perso
   assert.match(instructions,/glottal-stop/);
   assert.match(instructions,/explicitly requests/);
 });
+
+import { EXPRESSIONS, expressionInstructions } from './voiceCallPreferences';
+test('expression survives saved preferences and never inserts arbitrary text', () => {
+  assert.equal(expressionInstructions({}), '');
+  assert.equal(expressionInstructions({ expression: 'constructor' }), '');
+  const cues = EXPRESSIONS.map(expression => expressionInstructions(normalizeCallPreferences({ expression })));
+  assert.equal(new Set(cues).size, EXPRESSIONS.length);
+  for (const cue of cues) assert.match(cue, /same voice and accent/);
+});

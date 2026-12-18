@@ -16,7 +16,9 @@ export const CALL_DIALECTS = [
   { id: 'gulf', label: 'Saudi / Gulf', direction: 'Use conversational Saudi/Gulf Arabic with natural local vocabulary. Avoid mixing in Egyptian or Levantine expressions.' },
   { id: 'msa', label: 'Modern Standard Arabic', direction: 'Use clear, relaxed Modern Standard Arabic. Keep grammar and pronunciation standard, without inserting regional dialect slang.' },
 ] as const;
+export const EXPRESSIONS = ['Warm', 'Playful', 'Expressive', 'Calm'] as const;
 export type CallPreferences = {
+  expression?: typeof EXPRESSIONS[number];
   mode: typeof CALL_MODES[number]['id'];
   dialect: typeof CALL_DIALECTS[number]['id'];
   allowLanguageSwitching: boolean;
@@ -26,6 +28,7 @@ export function normalizeCallPreferences(value?: unknown): CallPreferences {
   const input = value && typeof value === 'object' ? value as Partial<CallPreferences> : {};
   return {
     ...(['natural','american','british','australian','arabic'].includes(input.englishAccent||'')?{englishAccent:input.englishAccent}:{}),
+    ...(input.expression && EXPRESSIONS.includes(input.expression) ? { expression: input.expression } : {}),
     mode: CALL_MODES.some(mode => mode.id === input.mode) ? input.mode! : 'arabic',
     dialect: CALL_DIALECTS.some(dialect => dialect.id === input.dialect) ? input.dialect! : 'levantine',
     allowLanguageSwitching: typeof input.allowLanguageSwitching === 'boolean' ? input.allowLanguageSwitching : true,
@@ -56,4 +59,16 @@ export function callLanguageName(value: CallPreferences): string {
 }
 export function withCallPreferences<T extends {personalitySettings?: any}>(persona:T,preferences:CallPreferences):T {
   return {...persona,callPreferences:preferences,personalitySettings:{...persona.personalitySettings,language:callLanguageCode(preferences),dialect:preferences.dialect==='levantine'?'jordanian-syrian':preferences.dialect}};
+}
+
+export function expressionInstructions(value: unknown): string {
+  const { expression } = normalizeCallPreferences(value);
+  if (!expression) return '';
+  const guidance = {
+    Warm: 'Soften your tone and give reassuring words a little more time.',
+    Playful: 'Use a light, smiling tone with quick changes of rhythm when joking. Soften for serious topics.',
+    Expressive: 'Vary pitch, emphasis and pace with the moment. Brighten for exciting news and slow down for comfort.',
+    Calm: 'Speak gently at an even pace with short, relaxed pauses.',
+  };
+  return '\n' + guidance[expression] + ' Keep the same voice and accent. Do not narrate delivery cues.';
 }
