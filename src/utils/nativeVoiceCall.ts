@@ -1,7 +1,9 @@
+import { nearMic, muteInput } from './nearMic';
 import type { NativeMessage } from '../../shared/nativeVoice';
 import { CallTranscript } from './callTranscript';
 export type VoiceMetric = { event: string; at: number; ms?: number; source: 'provider-event'|'browser-render'|'client-control' };
 export interface NativeCallCallbacks {
+  nearMic?: boolean;
   state(value: string): void;
   message(value: NativeMessage): void;
   preview?(value: NativeMessage): void;
@@ -46,7 +48,7 @@ export class OpenAINativeCall {
   async start(authenticate: (signal:AbortSignal)=>Promise<any>) {
     try {
       // Permission is requested only from the user's Start action, before minting credentials.
-      const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+      const stream=this.callbacks.nearMic ? await nearMic(this.controller.signal) : await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
       if(this.closed){stream.getTracks().forEach(t=>t.stop());return;}
       this.stream=stream;
       this.connectTimeout=setTimeout(()=>this.fail('OpenAI connection timed out. Reconnect to retry.'),25000);
@@ -145,7 +147,7 @@ export class OpenAINativeCall {
     this.metric('playback_muted','client-control',performance.now()-at);
     this.callbacks.state('listening');
   }
-  mute(value:boolean){this.stream?.getAudioTracks().forEach(t=>{t.enabled=!value;});}
+  mute(value:boolean){muteInput(this.stream,value);}
   sendText(value:string):boolean {
     const text=value.trim();
     if(this.closed || this.channel?.readyState!=='open' || this.responding || this.playingResponse || this.userSpeaking || this.waiting || !text || text.length>4000)return false;

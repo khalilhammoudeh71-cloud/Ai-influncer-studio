@@ -217,6 +217,7 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
     const selectedVoice = provider === 'openai' ? voice : provider === 'gemini' ? geminiVoice : provider === 'qwen' ? qwenVoice : provider === 'grok' ? grokVoice : options?.voice;
     let session: OpenAINativeCall | HumeNativeCall | ElevenLabsCall | GeminiNativeCall | QwenNativeCall | GrokNativeCall;
     const callbacks: NativeCallCallbacks = {
+      nearMic: preferences.nearMic && !holdToSpeak,
       state: value => { if (call.current === session) { setStatus(value); if (value === 'idle') setMuted(false); } },
       error: value => { if (call.current === session) setError(value); },
       preview: message => { if (call.current === session) setLiveText(message.content); },
@@ -306,6 +307,12 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
               {visibleVoices.map(value => <option key={value}>{value}</option>)}</select>
             {!catalog.includes(geminiVoice) && catalogState !== 'loading' && <p>Saved voice unavailable. Choose a voice to continue.</p>}
           </div> : <p className="text-sm text-zinc-300">Hume voice: {options?.voiceName || (loading ? 'Checking voice…' : 'Setup required')}</p>}
+        {!active && !holdToSpeak && ['qwen','grok','openai','gemini'].includes(provider) &&
+          <label className="flex items-start gap-3 text-sm text-zinc-300">
+            <input type="checkbox" checked={!!preferences.nearMic}
+              onChange={event => updatePreferences({ ...preferences, nearMic: event.target.checked })}/>
+            Reduce background speech · Speak close to the mic. Quiet voices may be missed.
+          </label>}
         {personaId && provider === 'qwen' && <label className="flex items-start gap-3 text-sm text-zinc-300">
           <input type="checkbox" disabled={active} checked={!!preferences.quickQwen}
             onChange={event => updatePreferences({ ...preferences, quickQwen: event.target.checked })}/>

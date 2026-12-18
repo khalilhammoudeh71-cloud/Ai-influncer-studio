@@ -1,3 +1,4 @@
+import { nearMic, muteInput } from './nearMic';
 import { GEMINI_LIVE_MODEL } from '../../shared/nativeVoice';
 import { CallTranscript } from './callTranscript';
 import type { NativeCallCallbacks } from './nativeVoiceCall';
@@ -61,7 +62,7 @@ export class GeminiNativeCall {
   async start(authenticate: (signal: AbortSignal) => Promise<{ token: string; model: string }>) {
     try {
       this.callbacks.state('connecting');
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      const stream = this.callbacks.nearMic ? await nearMic(this.controller.signal) : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       if (this.closed) { stream.getTracks().forEach(track => track.stop()); return; }
       this.stream = stream;
       this.timer = setTimeout(() => this.fail('Gemini Live did not connect. Try again.'), 22000);
@@ -199,7 +200,7 @@ export class GeminiNativeCall {
 
   mute(value: boolean) {
     this.muted = value;
-    this.stream?.getAudioTracks().forEach(track => { track.enabled = !value; });
+    muteInput(this.stream, value);
     if (value) this.send({ realtimeInput: { audioStreamEnd: true } });
   }
 

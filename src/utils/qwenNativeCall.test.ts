@@ -27,7 +27,7 @@ test('WebRTC configures the custom voice before attaching the microphone and cle
     getReceivers() { return []; }
     close() { peerClosed = true; }
   }
-  class Audio { static current: Audio; constructor() { Audio.current = this; } muted = true; async play() {} pause() {} }
+  class Audio { static current: Audio; constructor() { Audio.current = this; } volume = 1; muted = true; async play() {} pause() {} }
   for (const [name, value] of Object.entries({
     RTCPeerConnection: Peer, Audio,
     navigator: { mediaDevices: { getUserMedia: async () => ({ getAudioTracks: () => [mic], getTracks: () => [mic] }) } },
@@ -55,6 +55,11 @@ test('WebRTC configures the custom voice before attaching the microphone and cle
   channel.emit({ type: 'response.created', response: { id: 'r1' } });
   channel.emit({ type: 'response.audio_transcript.delta', item_id: 'i1', response_id: 'r1', delta: 'Hello' });
   await turn();
+  call['duck'](true);
+  assert.equal(Audio.current.volume, 0.18);
+  call['duck'](false);
+  assert.equal(Audio.current.volume, 1);
+  assert.equal(events.length, 1);
   call.mute(true);
   assert.equal(Audio.current.muted, false);
   call.takeTurn();

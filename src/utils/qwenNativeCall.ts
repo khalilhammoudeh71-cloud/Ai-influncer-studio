@@ -1,3 +1,4 @@
+import { nearMic, muteInput } from './nearMic';
 import type { NativeCallCallbacks } from './nativeVoiceCall';
 import { CallTranscript } from './callTranscript';
 
@@ -54,7 +55,7 @@ export class QwenNativeCall {
   async start(authenticate: (signal: AbortSignal, sdp: string) => Promise<QwenSession>) {
     const signal = this.controller.signal;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const stream = this.callbacks.nearMic ? await nearMic(this.controller.signal, active => this.duck(active)) : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       if (signal.aborted) { stream.getTracks().forEach(track => track.stop()); return; }
       this.stream = stream;
       this.mute(this.microphoneMuted);
@@ -132,6 +133,7 @@ export class QwenNativeCall {
         if (typeof event.transcript === 'string') this.transcript.receive(event.item_id, 'user', event.transcript);
         break;
       case 'response.created':
+        this.duck(false);
         if (this.cancelled.has(event.response?.id)) break;
         this.activeResponse = event.response?.id;
         this.playbackStarted = false;
@@ -177,8 +179,21 @@ export class QwenNativeCall {
     }
   }
 
+  private restoreTimer?: ReturnType<typeof setTimeout>;
+  // Yield locally before the remote VAD confirms a turn. A false trigger
+  // only lowers volume briefly and never cancels or edits the transcript.
+  private duck(active: boolean) {
+    clearTimeout(this.restoreTimer);
+    if (!this.audio) return;
+    this.audio.volume = 1;
+    if (!active || !this.ready || this.audio.muted || this.microphoneMuted) return;
+    this.audio.volume = 0.18;
+    this.restoreTimer = setTimeout(() => this.duck(false), 650);
+  }
+
   interrupt(manual = true) {
     if (!this.ready) return;
+    this.duck(false);
     if (this.activeResponse) {
       this.cancelled.add(this.activeResponse);
       if (manual) this.send({ type: 'response.cancel' });
@@ -198,7 +213,7 @@ export class QwenNativeCall {
     this.mute(false);
   }
 
-  mute(value: boolean) { this.microphoneMuted = value; this.stream?.getAudioTracks().forEach(track => { track.enabled = !value; }); }
+  mute(value: boolean) { this.microphoneMuted = value; muteInput(this.stream, value); }
   sendText(_value: string) { return false; }
 
   private fail(message: string) {
@@ -209,6 +224,7 @@ export class QwenNativeCall {
 
   end() {
     if (this.controller.signal.aborted) return;
+    this.duck(false);
     this.controller.abort();
     this.ready = false;
     clearTimeout(this.timer);
