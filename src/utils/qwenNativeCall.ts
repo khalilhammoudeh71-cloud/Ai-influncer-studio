@@ -1,3 +1,4 @@
+import type { QwenProbe } from './qwenProbe';
 import { nearMic, muteInput } from './nearMic';
 import type { NativeCallCallbacks } from './nativeVoiceCall';
 import { CallTranscript } from './callTranscript';
@@ -42,7 +43,7 @@ export class QwenNativeCall {
   private playbackStarted = false;
   private transcript: CallTranscript;
 
-  constructor(private callbacks: NativeCallCallbacks) {
+  constructor(private callbacks: NativeCallCallbacks, private probe?:QwenProbe, private report?:(s:string)=>void) {
     this.transcript = new CallTranscript(callbacks.message, callbacks.preview);
   }
 
@@ -55,7 +56,7 @@ export class QwenNativeCall {
   async start(authenticate: (signal: AbortSignal, sdp: string) => Promise<QwenSession>) {
     const signal = this.controller.signal;
     try {
-      const stream = this.callbacks.nearMic ? await nearMic(this.controller.signal, active => this.duck(active)) : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const stream = this.probe ? await this.probe.input(signal) : this.callbacks.nearMic ? await nearMic(this.controller.signal, active => this.duck(active)) : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       if (signal.aborted) { stream.getTracks().forEach(track => track.stop()); return; }
       this.stream = stream;
       this.mute(this.microphoneMuted);
@@ -66,6 +67,7 @@ export class QwenNativeCall {
       audio.muted = true;
       peer.ontrack = event => {
         if (signal.aborted || event.track.kind !== 'audio') return;
+        if(this.probe){this.probe.listen(event.streams[0] || new MediaStream([event.track]));return;}
         audio.srcObject = event.streams[0] || new MediaStream([event.track]);
       };
       peer.onconnectionstatechange = () => {
@@ -116,6 +118,7 @@ export class QwenNativeCall {
       await this.sender.replaceTrack(track);
       if (this.controller.signal.aborted) return;
       this.ready = true;
+      this.probe?.run(result=>{this.end();this.report?.(result);});
       clearTimeout(this.timer);
       this.callbacks.state('listening');
       this.callbacks.metric({ event: 'connected', source: 'client-control', at: performance.now() });
@@ -168,7 +171,7 @@ export class QwenNativeCall {
   }
 
   private beginPlayback() {
-    if (this.audio && !this.playbackStarted) {
+    if (!this.probe && this.audio && !this.playbackStarted) {
       this.playbackStarted = true;
       this.audio.muted = false;
       void this.audio.play().catch(() => this.fail('The browser blocked Qwen call audio. Reconnect to retry.'));

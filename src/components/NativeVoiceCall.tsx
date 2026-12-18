@@ -1,3 +1,4 @@
+import { QwenProbe } from '../utils/qwenProbe';
 import { cloneOnlyKey, allowsCall } from '../utils/cloneOnly';
 import { EXPRESSIONS } from '../../shared/voiceCallPreferences';
 import { GrokNativeCall } from '../utils/grokNativeCall';
@@ -200,7 +201,11 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
     const saved = settings.map(([key, value]) => rememberSetting(key, value)).every(Boolean);
     if (!saved) setSettingsMessage('Could not save all settings on this device. Your choices remain here; retry Save settings.');
   }
-  async function start() {
+  const [report,setReport]=useState('');
+  async function start(probe=false) {
+    if(probe && (provider!=='qwen'||holdToSpeak))return;
+    setReport('');
+    let transcript='';
     if (status !== 'idle' || disabled || !ready) return;
     if (lockKey && accountLocalStorage.getItem(lockKey) === '1' && !allowsCall(true, provider)) {
       setLocked(true);
@@ -226,6 +231,7 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
         context.history = context.history.some(item => item.id === message.id)
           ? context.history.map(item => item.id === message.id ? message : item)
           : [...context.history, message];
+        if(probe){transcript+=message.role+' '+message.content+' ';setReport(transcript);return;}
         context.onMessage(message);
       } },
       metric: metric => { if (call.current === session) setMetrics(previous => [...previous.slice(-199), metric]); },
@@ -239,13 +245,13 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
         return { text: data.text, proposedSteps: data.suggestedSteps, execution: 'Not executed. Review proposed actions in the studio.' };
       },
     };
-    session = provider === 'elevenlabs' ? new ElevenLabsCall(callbacks) : provider === 'openai' ? new OpenAINativeCall(callbacks) : provider === 'gemini' ? new GeminiNativeCall(callbacks) : provider === 'qwen' ? new QwenNativeCall(callbacks) : provider === 'grok' ? new GrokNativeCall(callbacks) : new HumeNativeCall(callbacks);
+    session = provider === 'elevenlabs' ? new ElevenLabsCall(callbacks) : provider === 'openai' ? new OpenAINativeCall(callbacks) : provider === 'gemini' ? new GeminiNativeCall(callbacks) : provider === 'qwen' ? new QwenNativeCall(callbacks,probe?new QwenProbe():undefined,result=>setReport(transcript+result)) : provider === 'grok' ? new GrokNativeCall(callbacks) : new HumeNativeCall(callbacks);
     call.current = session;
     if (holdToSpeak) setTalkHeld(false);
     try { await session.start(async (signal, sdp?: string) => {
       const setupAt = performance.now();
       const response = await fetch(`/api/native-voice/${provider}/session`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...await getAuthHeaders() },
-        body: JSON.stringify({ personaId: context.personaId, history: context.history, memories: context.memories, voice: selectedVoice, preferences, speechModel, ...(sdp ? { sdp } : {}), ...(provider === 'openai' && openaiModel ? { realtimeModel: openaiModel } : {}) }), signal });
+        body: JSON.stringify({ personaId: context.personaId, history: probe?[]:context.history, memories: probe?[]:context.memories, voice: selectedVoice, preferences:probe?{...preferences,mode:"english",quickQwen:true,expression:"Expressive"}:preferences, speechModel, ...(sdp ? { sdp } : {}), ...(provider === 'openai' && openaiModel ? { realtimeModel: openaiModel } : {}) }), signal });
       const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Call setup failed.');
       if (!signal.aborted && call.current === session) {
         setLabel(`${data.personaName} · ${data.voiceName || data.voice}${data.modelName?' · '+data.modelName:''}`);
@@ -373,6 +379,8 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
         </details>
         </div>
         <footer className="shrink-0 space-y-3 border-t border-white/10 pt-3">
+        {report && <p>QA result {report}</p>}
+        {!active && !holdToSpeak && provider==='qwen' && <button type="button" disabled={!ready} onClick={()=>void start(true)}>Run silent synthetic Qwen test</button>}
         {!active && pushToTalkAvailable && <label className="flex items-center gap-2 text-sm text-zinc-300">
           <input type="checkbox" checked={pushToTalk} onChange={event => setPushToTalk(event.target.checked)} /> Push to talk
         </label>}
