@@ -1,3 +1,4 @@
+import { QwenProbe } from '../utils/qwenProbe';
 import { cloneOnlyKey, allowsCall } from '../utils/cloneOnly';
 import { EXPRESSIONS } from '../../shared/voiceCallPreferences';
 import { GrokNativeCall } from '../utils/grokNativeCall';
@@ -200,13 +201,18 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
     const saved = settings.map(([key, value]) => rememberSetting(key, value)).every(Boolean);
     if (!saved) setSettingsMessage('Could not save all settings on this device. Your choices remain here; retry Save settings.');
   }
-  async function start() {
+  const [report,setReport]=useState('');
+  async function start(probe='') {
+    if(probe && (provider!=='qwen'||holdToSpeak))return;
+    setReport('');
+    let transcript='';
     if (status !== 'idle' || disabled || !ready) return;
     if (lockKey && accountLocalStorage.getItem(lockKey) === '1' && !allowsCall(true, provider)) {
       setLocked(true);
       return;
     }
     stop(); setError(''); setLiveText(''); setMetrics([]); setStatus('connecting'); setLabel(''); setAttempted(true);
+    const grokTest=probe.startsWith('grok');
     const context = { ...props.current };
     if (superAgent && !context.memories.length && context.personaId) {
       try {
@@ -226,6 +232,7 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
         context.history = context.history.some(item => item.id === message.id)
           ? context.history.map(item => item.id === message.id ? message : item)
           : [...context.history, message];
+        if(probe){transcript+=message.role+' '+message.content+' ';setReport(transcript);return;}
         context.onMessage(message);
       } },
       metric: metric => { if (call.current === session) setMetrics(previous => [...previous.slice(-199), metric]); },
@@ -239,18 +246,28 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
         return { text: data.text, proposedSteps: data.suggestedSteps, execution: 'Not executed. Review proposed actions in the studio.' };
       },
     };
-    session = provider === 'elevenlabs' ? new ElevenLabsCall(callbacks) : provider === 'openai' ? new OpenAINativeCall(callbacks) : provider === 'gemini' ? new GeminiNativeCall(callbacks) : provider === 'qwen' ? new QwenNativeCall(callbacks) : provider === 'grok' ? new GrokNativeCall(callbacks) : new HumeNativeCall(callbacks);
+    session = grokTest ? new GrokNativeCall(callbacks,new QwenProbe(probe),result=>setReport(transcript+result)) : provider === 'elevenlabs' ? new ElevenLabsCall(callbacks) : provider === 'openai' ? new OpenAINativeCall(callbacks) : provider === 'gemini' ? new GeminiNativeCall(callbacks) : provider === 'qwen' ? new QwenNativeCall(callbacks,probe?new QwenProbe(probe):undefined,result=>setReport(transcript+result)) : provider === 'grok' ? new GrokNativeCall(callbacks) : new HumeNativeCall(callbacks);
     call.current = session;
     if (holdToSpeak) setTalkHeld(false);
     try { await session.start(async (signal, sdp?: string) => {
+      let testVoice=selectedVoice;
+      if(grokTest){
+        const r=await fetch('/api/native-voice/grok/voices',{headers:await getAuthHeaders(),signal});
+        const voices=(await r.json()).voices||[];
+        const matches=voices.filter((v:any)=>/khalil/i.test(v.name));
+        if(matches.length!==1)throw new Error('No unique saved Khalil voice.');
+        testVoice=matches[0].id;
+      }
       const setupAt = performance.now();
-      const response = await fetch(`/api/native-voice/${provider}/session`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...await getAuthHeaders() },
-        body: JSON.stringify({ personaId: context.personaId, history: context.history, memories: context.memories, voice: selectedVoice, preferences, speechModel, ...(sdp ? { sdp } : {}), ...(provider === 'openai' && openaiModel ? { realtimeModel: openaiModel } : {}) }), signal });
+      const response = await fetch(`/api/native-voice/${grokTest?'grok':provider}/session`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...await getAuthHeaders() },
+        body: JSON.stringify({ personaId: context.personaId, history: probe?[]:context.history, memories: probe?[]:context.memories, voice: testVoice, preferences:probe?{...preferences,mode:"english",quickQwen:true,expression:"Expressive"}:preferences, speechModel, ...(sdp ? { sdp } : {}), ...(provider === 'openai' && openaiModel ? { realtimeModel: openaiModel } : {}) }), signal });
       const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Call setup failed.');
       if (!signal.aborted && call.current === session) {
         setLabel(`${data.personaName} · ${data.voiceName || data.voice}${data.modelName?' · '+data.modelName:''}`);
         setMetrics(previous => [...previous, { event: 'session_preparation', source: 'client-control', at: performance.now(), ms: performance.now() - setupAt }]);
       }
+      if(probe.startsWith("stock"))data.voice="Tina";
+      if(probe)data.tools=[];
       return data;
     }); } catch (failure) {
       if (call.current === session) { stop(); setError(failure instanceof Error ? failure.message : 'Could not connect. Retry with your current settings.'); }
@@ -373,6 +390,8 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
         </details>
         </div>
         <footer className="shrink-0 space-y-3 border-t border-white/10 pt-3">
+        {report && <p>QA result {report}</p>}
+        {!active && !holdToSpeak && provider==='qwen' && <div>{['clone','fast','stock','grok','clone-soft','fast-soft','stock-soft','grok-soft'].map(m=><button key={m} className="p-2" type="button" disabled={!ready} onClick={()=>void start(m)}>QA {m}</button>)}</div>}
         {!active && pushToTalkAvailable && <label className="flex items-center gap-2 text-sm text-zinc-300">
           <input type="checkbox" checked={pushToTalk} onChange={event => setPushToTalk(event.target.checked)} /> Push to talk
         </label>}
