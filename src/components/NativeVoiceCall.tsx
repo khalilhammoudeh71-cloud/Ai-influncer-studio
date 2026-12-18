@@ -105,7 +105,7 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
   useEffect(()=>{
     if(!openRequest)return;
     if(!setupTouched.current){
-      if(initialPreferences)setPreferences(previous => ({ ...initialPreferences, expression: previous.expression }));
+      if(initialPreferences)setPreferences(previous => ({ ...initialPreferences, expression: previous.expression, nearMic: previous.nearMic, quickQwen: previous.quickQwen, callSpeed: previous.callSpeed }));
       let saved=accountLocalStorage.getItem(`native-speech-model_${personaId||'super-agent'}`);
       try{setSpeechModel(elevenLabsCallModel(saved||initialModel));}catch{setSpeechModel('eleven_flash_v2_5');}
     }
@@ -307,11 +307,21 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
               {visibleVoices.map(value => <option key={value}>{value}</option>)}</select>
             {!catalog.includes(geminiVoice) && catalogState !== 'loading' && <p>Saved voice unavailable. Choose a voice to continue.</p>}
           </div> : <p className="text-sm text-zinc-300">Hume voice: {options?.voiceName || (loading ? 'Checking voice…' : 'Setup required')}</p>}
+        {!active && (provider === 'openai' || (provider === 'elevenlabs' && speechModel !== 'eleven_v3_conversational')) &&
+          <div className="space-y-1 text-sm text-zinc-300">
+            <div className="flex items-center justify-between">
+              <span>Voice speed · {preferences.callSpeed ? preferences.callSpeed.toFixed(2) + '×' : 'Default'}</span>
+              <button type="button" className="text-[#E7C477] disabled:opacity-40" disabled={!preferences.callSpeed}
+                onClick={() => updatePreferences({ ...preferences, callSpeed: undefined })}>Reset</button>
+            </div>
+            <input type="range" aria-label="Voice speed" className="w-full accent-[#E7C477]" min="0.7" max="1.2" step="0.05"
+              value={preferences.callSpeed ?? 1} onChange={event => updatePreferences({ ...preferences, callSpeed: event.target.valueAsNumber })}/>
+          </div>}
         {!active && !holdToSpeak && ['qwen','grok','openai','gemini'].includes(provider) &&
           <label className="flex items-start gap-3 text-sm text-zinc-300">
             <input type="checkbox" checked={!!preferences.nearMic}
               onChange={event => updatePreferences({ ...preferences, nearMic: event.target.checked })}/>
-            Reduce background speech · Speak close to the mic. Quiet voices may be missed.
+            Reduce background speech · Adapts to room noise. Speak close to the mic.
           </label>}
         {personaId && provider === 'qwen' && <label className="flex items-start gap-3 text-sm text-zinc-300">
           <input type="checkbox" disabled={active} checked={!!preferences.quickQwen}

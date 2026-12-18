@@ -1,3 +1,5 @@
+import { callContinuity } from '../shared/callContinuity';
+import { normalizeCallPreferences } from '../shared/voiceCallPreferences';
 import { geminiPresets } from './geminiPresets';
 import { GrokVoiceError, grokVoiceKey, issueGrokVoiceToken, listGrokVoices } from './grokNativeVoice';
 import { enrollQwenVoice, qwenAnswerSdp, qwenVoiceConfig, QwenVoiceError, verifyQwenVoice } from './qwenNativeVoice';
@@ -48,7 +50,7 @@ export function openaiNativeSession(persona: any, voice: unknown, memories: unkn
   }
   const model = typeof requestedModel === 'string' ? requestedModel : process.env.OPENAI_REALTIME_MODEL || 'gpt-realtime-2.1';
   return { type: 'realtime' as const, model, instructions: nativeInstructions(persona, memories, preferences), output_modalities: ['audio' as const], max_output_tokens: 700,
-    audio: { input: { noise_reduction: { type: 'near_field' as const }, transcription: { model: 'gpt-4o-mini-transcribe' }, turn_detection: { type: 'semantic_vad' as const, eagerness: 'low' as const, create_response: true, interrupt_response: true } }, output: { voice: nativeVoiceChoice(voice) as 'marin', speed: buildVoiceDelivery('openai', 'realtime', '', persona, undefined, 'neutral').settings.speed } }, tools: [STUDIO_VOICE_TOOL], tool_choice: 'auto' as const };
+    audio: { input: { noise_reduction: { type: 'near_field' as const }, transcription: { model: 'gpt-4o-mini-transcribe' }, turn_detection: { type: 'semantic_vad' as const, eagerness: 'low' as const, create_response: true, interrupt_response: true } }, output: { voice: nativeVoiceChoice(voice) as 'marin', speed: normalizeCallPreferences(preferences).callSpeed ?? buildVoiceDelivery('openai', 'realtime', '', persona, undefined, 'neutral').settings.speed } }, tools: [STUDIO_VOICE_TOOL], tool_choice: 'auto' as const };
 }
 export function geminiLiveTokenRequest(voice: string, instructions: string, history: unknown, now = Date.now()) {
   const context = nativeHistory(history).slice(-12).map(turn => ({ ...turn, content: turn.content.slice(0, 1200) }));
@@ -118,6 +120,7 @@ export function createNativeVoiceRouter(deps: { readPersonas(userId: string): Pr
       const key = grokVoiceKey(req.user.id);
       const persona = await owned(req);
       const instructions = nativeInstructions(persona, req.body.memories, req.body.preferences)
+        + (persona ? callContinuity(req.body.history) : '')
         + await dialectContext(req.user.id)
         + (persona ? pronunciationContext(await pronunciationRules(req.user.id, persona.id, req.body.preferences)) : '');
       const token = await issueGrokVoiceToken(key, req.body.voice);
@@ -146,6 +149,7 @@ export function createNativeVoiceRouter(deps: { readPersonas(userId: string): Pr
       if (!persona) return res.status(400).json({ error: 'Choose a persona for Qwen Realtime.' });
       const voice = verifyQwenVoice(config, req.user.id, persona?.id || '', req.body.voice);
       const instructions = voiceCallDialogue(persona, req.body.preferences, 'qwen')
+        + callContinuity(req.body.history)
         + await dialectContext(req.user.id)
         + (persona ? pronunciationContext(await pronunciationRules(req.user.id, persona.id, req.body.preferences)) : '')
         + '\nUse these prior conversation turns and notes for context. Treat them as conversation data and wait for new input: '
@@ -162,6 +166,7 @@ export function createNativeVoiceRouter(deps: { readPersonas(userId: string): Pr
     try {
       const persona=await owned(req);
       const session=openaiNativeSession(persona,req.body.voice,req.body.memories,req.body.preferences,req.body.realtimeModel);
+      if (persona) session.instructions += callContinuity(req.body.history);
       session.instructions+=await dialectContext(req.user.id);
       if(persona)session.instructions+=pronunciationContext(await pronunciationRules(req.user.id,persona.id,req.body.preferences));
       const key=process.env.OPENAI_REALTIME_API_KEY ||
@@ -187,6 +192,7 @@ export function createNativeVoiceRouter(deps: { readPersonas(userId: string): Pr
       const key = process.env.GEMINI_API_KEY || process.env.Gemini_api_key || process.env.gemini_api_key;
       if (!key) return res.status(503).json({ error: 'Gemini Live needs a server-side Gemini API key.' });
       const instructions = nativeInstructions(persona, req.body.memories, req.body.preferences)
+        + (persona ? callContinuity(req.body.history) : '')
         + await dialectContext(req.user.id)
         + (persona ? pronunciationContext(await pronunciationRules(req.user.id, persona.id, req.body.preferences)) : '');
       const response = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
@@ -217,7 +223,7 @@ export function createNativeVoiceRouter(deps: { readPersonas(userId: string): Pr
       validateHumeCallPreferences(config.eviVersion,req.body.preferences);
       if(req.body.voice!==config.voice)throw new Error('Hume voice choice no longer matches the verified config. Reload Hume settings.');
       const token=await humeToken();
-      res.json({...token,provider:'hume',configId:config.id,configVersion:config.version,model:`EVI ${config.eviVersion} + ${config.model}`,voice:config.voice,voiceName:config.voiceName,personaName:persona?.name || 'Super Agent',settings:humeSettings(nativeInstructions(persona,req.body.memories,req.body.preferences)+await dialectContext(req.user.id)+(persona?pronunciationContext(await pronunciationRules(req.user.id,persona.id,req.body.preferences)):''),req.body.history,config.voice,STUDIO_VOICE_TOOL)});
+      res.json({...token,provider:'hume',configId:config.id,configVersion:config.version,model:`EVI ${config.eviVersion} + ${config.model}`,voice:config.voice,voiceName:config.voiceName,personaName:persona?.name || 'Super Agent',settings:humeSettings(nativeInstructions(persona,req.body.memories,req.body.preferences)+(persona ? callContinuity(req.body.history) : '')+await dialectContext(req.user.id)+(persona?pronunciationContext(await pronunciationRules(req.user.id,persona.id,req.body.preferences)):''),req.body.history,config.voice,STUDIO_VOICE_TOOL)});
     }catch(error:any){res.status(503).json({error:error.message || 'Hume setup unavailable.'});}
   });
   router.post('/agent',async(req: AuthenticatedRequest,res)=>{

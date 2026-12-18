@@ -8,8 +8,10 @@ class NearMic extends AudioWorkletProcessor {
     this.ring = new Float32Array(this.size * 4);
     this.pos = this.energy = this.count = this.attack = this.hold = this.run = 0;
     this.gain = 0;
+    this.floor = 0.007;
     this.port.onmessage = () => {
       this.ring.fill(0);
+      this.floor = 0.007;
       this.pos = this.energy = this.count = this.attack = this.hold = this.run = this.gain = 0;
     };
   }
@@ -21,8 +23,14 @@ class NearMic extends AudioWorkletProcessor {
       if (++this.count === this.size) {
         const level = Math.sqrt(this.energy / this.size);
         this.energy = this.count = 0;
-        this.attack = level >= 0.018 ? this.attack + 1 : 0;
-        if (this.attack >= 3 || (this.hold && level >= 0.011)) this.hold = 24;
+        // Learn only between phrases. Follow falling noise faster than
+        // rising noise so a caller does not have to shout after a change.
+        const threshold = Math.min(0.038, Math.max(0.015, this.floor * 2.6));
+        if (!this.hold && level < threshold) {
+          this.floor += (level - this.floor) * (level < this.floor ? 0.08 : 0.025);
+        }
+        this.attack = level >= threshold ? this.attack + 1 : 0;
+        if (this.attack >= 3 || (this.hold && level >= threshold * 0.58)) this.hold = 24;
         else if (this.hold) this.hold--;
         this.run = this.hold ? this.run + 1 : 0;
         if (this.run === 7) this.port.postMessage('near');

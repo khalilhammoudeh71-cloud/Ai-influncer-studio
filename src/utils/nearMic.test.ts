@@ -17,6 +17,8 @@ for (const sampleRate of [16000,44100,48000]) test('near mic suppression and int
     return output;
   }
   assert.ok(play(800,0.012).every(x=>!x));
+  // A gradual rise in room noise passes the old fixed threshold.
+  for (const level of [0.018,0.024,0.032]) assert.ok(play(900,level).every(x=>!x));
   play(10,0.4);
   assert.ok(play(200,0).every(x=>!x));
   assert.deepEqual(events,[]);
@@ -30,6 +32,8 @@ for (const sampleRate of [16000,44100,48000]) test('near mic suppression and int
   play(120,0.09);
   processor.port.onmessage();
   assert.ok(play(100,0).every(x=>!x));
+  play(800,0);
+  assert.ok(play(150,0.024).some(x=>x>0.02));
 });
 
 test('mute controls output even without the filter',()=>{

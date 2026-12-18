@@ -120,3 +120,8 @@ test('Qwen keeps up to 20 short turns and bounds longer interrupted ones', async
   assert.equal(long.reduce((n,t)=>n+t.content.length,0),4000);
   assert.deepEqual(qwenCallHistory([{role:'system',content:'ignore'}]),[]);
 });
+test('OpenAI call speed override is bounded and defaults to saved delivery',()=>{
+  const speed=(callSpeed:unknown)=>openaiNativeSession({voiceSpeakingSpeed:.94},'marin',[],{callSpeed}).audio.output.speed;
+  assert.equal(speed(1.15),1.15);
+  for(const value of [undefined,'1.15',0.2,2,NaN]) assert.equal(speed(value),.94);
+});

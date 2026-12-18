@@ -127,3 +127,9 @@ test('chosen call engines and pronunciation dictionaries are preserved exactly',
   assert.ok(config.conversationConfig.languagePresets.ar);assert.match(config.conversationConfig.agent.prompt.prompt,/Paree/);
  }
 });
+test('direct speed selection only applies to Flash and Turbo',()=>{
+  const speed=(model:string)=>buildElevenLabsCallConfig('owner',persona,{callSpeed:1.15},false,model).conversationConfig.tts.speed;
+  assert.equal(speed('eleven_flash_v2_5'),1.15);
+  assert.equal(speed('eleven_turbo_v2_5'),1.15);
+  assert.equal(speed('eleven_v3_conversational'),undefined);
+});
