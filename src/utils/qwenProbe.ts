@@ -1,6 +1,19 @@
+import {PCM_CAPTURE_WORKLET} from './pcmCaptureWorklet';
 import {nearMicProcessor} from './nearMic';
 export class QwenProbe {
-  constructor(public mode:string){}
+  static clip='';
+  chunks:ArrayBuffer[]=[];
+  constructor(public mode:string){if(QwenProbe.clip)URL.revokeObjectURL(QwenProbe.clip);QwenProbe.clip='';}
+  save(){
+    const n=this.chunks.reduce((n,c)=>n+c.byteLength,0);
+    const header=new DataView(new ArrayBuffer(44));
+    const text=(offset:number,s:string)=>[...s].forEach((c,i)=>header.setUint8(offset+i,c.charCodeAt(0)));
+    text(0,'RIFF');text(8,'WAVEfmt ');text(36,'data');
+    const rate=this.ctx.sampleRate;
+    for(const [i,v] of [[4,n+36],[16,16],[24,rate],[28,rate*2],[40,n]])header.setUint32(i,v,true);
+    for(const [i,v] of [[20,1],[22,1],[32,2],[34,16]])header.setUint16(i,v,true);
+    QwenProbe.clip=URL.createObjectURL(new Blob([header,...this.chunks],{type:'audio/wav'}));
+  }
   marks:Record<string,number>={};
   endTime=0;
   mark(name:string){if(this.endTime && !(name in this.marks))this.marks[name]=Math.round(1000*(this.ctx.currentTime-this.endTime));}
@@ -12,7 +25,7 @@ export class QwenProbe {
   async input(signal:AbortSignal){
     signal.addEventListener('abort',()=>{ clearInterval(this.timer); void this.ctx.close(); },{once:true});
     await this.ctx.resume();
-    const url=URL.createObjectURL(new Blob([nearMicProcessor],{type:'application/javascript'}));
+    const url=URL.createObjectURL(new Blob([nearMicProcessor,PCM_CAPTURE_WORKLET],{type:'application/javascript'}));
     try {await this.ctx.audioWorklet.addModule(url);} finally {URL.revokeObjectURL(url);}
     const data=await fetch(this.mode.includes('soft')?'/qa-soft.wav':'/qa-voice.wav',{signal});
     this.src.buffer=await this.ctx.decodeAudioData(await data.arrayBuffer());
@@ -25,7 +38,9 @@ export class QwenProbe {
     this.receiver=receiver;
     this.ctx.createMediaStreamSource(stream).connect(this.analyser);
     const silent=this.ctx.createGain();silent.gain.value=0;
-    this.analyser.connect(silent).connect(this.ctx.destination);
+    const capture=new AudioWorkletNode(this.ctx,'native-pcm-capture');
+    capture.port.onmessage=({data})=>this.chunks.push(data);
+    this.analyser.connect(capture).connect(silent).connect(this.ctx.destination);
   }
   run(done:(result:string)=>void){
     this.startAt=this.ctx.currentTime+0.5;
@@ -62,6 +77,7 @@ export class QwenProbe {
       if(level>0.004){this.first ||=now;this.last=now;this.frames++;this.peak=Math.max(this.peak,level);}
       if((this.first && now-this.last>1.6)||now-this.startAt>23){
         clearInterval(this.timer);
+        this.save();
         pitches.sort((a,b)=>a-b);
         done(JSON.stringify({mode:this.mode,...this.marks,jitter,packets,pitch:[.1,.5,.9].map(x=>pitches[Math.floor(x*pitches.length)]),ms:Math.round(1000*(this.last-this.first)),delay:this.first?Math.round(1000*(this.first-this.endTime)):null}));
       }

@@ -391,6 +391,7 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
         </div>
         <footer className="shrink-0 space-y-3 border-t border-white/10 pt-3">
         {report && <p>QA result {report}</p>}
+        {!active && report && QwenProbe.clip && <a download="delivery-sample.wav" href={QwenProbe.clip}>Download test reply</a>}
         {!active && !holdToSpeak && provider==='qwen' && <div>{['clone','fast','stock','grok','clone-soft','fast-soft','stock-soft','grok-soft'].map(m=><button key={m} className="p-2" type="button" disabled={!ready} onClick={()=>void start(m)}>QA {m}</button>)}</div>}
         {!active && pushToTalkAvailable && <label className="flex items-center gap-2 text-sm text-zinc-300">
           <input type="checkbox" checked={pushToTalk} onChange={event => setPushToTalk(event.target.checked)} /> Push to talk
