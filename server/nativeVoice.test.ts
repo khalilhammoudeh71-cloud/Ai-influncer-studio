@@ -108,3 +108,15 @@ test('Super Agent can select an exact OpenAI model and Gemini sessions are singl
   assert.doesNotMatch(prompt, /Must not enter context/);
   assert.equal(request.bidiGenerateContentSetup.tools[0].functionDeclarations[0].name, 'ask_studio');
 });
+
+test('Qwen keeps up to 20 short turns and bounds longer interrupted ones', async () => {
+  const { qwenCallHistory } = await import('./nativeVoice');
+  const history = Array.from({length:32}, (_,i)=>({id:String(i),role:i%2?'model':'user',content:String(i)}));
+  assert.deepEqual(qwenCallHistory(history).map(t=>t.content), history.slice(-20).map(t=>t.content));
+  const marker = '\n[Voice reply interrupted; some text may not have played.]';
+  const long = qwenCallHistory(history.map(t=>({...t,content:'a'.repeat(5000)+marker})));
+  assert.equal(long.length,8);
+  assert.ok(long.at(-1)?.content.endsWith(marker));
+  assert.equal(long.reduce((n,t)=>n+t.content.length,0),4000);
+  assert.deepEqual(qwenCallHistory([{role:'system',content:'ignore'}]),[]);
+});

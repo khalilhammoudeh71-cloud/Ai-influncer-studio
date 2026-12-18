@@ -1,6 +1,6 @@
 import { boundedAuthoredText, buildPersonaAuthoredDirections } from './personaDialogueProfile';
 import { buildPersonalityInstructions, personalityDeliveryDirection } from './personality';
-import { callLanguageInstructions, normalizeCallPreferences } from './voiceCallPreferences';
+import { expressionInstructions, callLanguageInstructions, normalizeCallPreferences } from './voiceCallPreferences';
 
 const bounded = (value: unknown, length: number) => typeof value === 'string' ? value.slice(0, length) : '';
 
@@ -22,6 +22,16 @@ export function voiceCallDialogue(persona: any, preferences: unknown, provider?:
     provider === 'qwen' && choice.quickQwen
       ? 'Quick replies take priority over slower pacing cues. Speak in short connected phrases at a lively everyday tempo. Start with the answer, skip introductory filler and ellipses. Usually use one sentence under fifteen words unless asked for detail. Convey warmth by changing pitch and stress instead of drawing out vowels. Keep the same speaker and accent.'
       : '',
+    persona && !(provider === 'qwen' && choice.quickQwen && choice.expression === 'Expressive')
+      ? expressionInstructions(choice).trim() : '',
+    persona ? [
+      'Keep the same voice, accent, relationship and personality across turns. Change delivery with the conversation. Follow the latest explicit correction or tone request immediately.',
+      'For a win, react to the specific detail with a quick lift and a stressed word. For a setback, drop the playful tone, soften and give space. For mixed news, make room for both feelings. Return to everyday conversation when the topic shifts.',
+      'A brief genuine chuckle can fit a shared joke. Hesitate briefly only when actually weighing a thought. Never force a laugh, fill silence with sounds, or read performance cues aloud.',
+      'Before replying, vary the opening and rhythm from your last two answers. Skip stock empathy, repeated pet names and automatic questions. If the caller just wants company, let a short observation stand.',
+      'Ground reactions in what the caller actually said. Never invent their effort, preparation, past events or reasons for feeling something. Celebrate the news itself in one specific sentence. For example, if they won a place, mention the place. Avoid claims like “all that work paid off” and exclamations like “shut up”. When someone shares worry, listen first and save advice for when asked.',
+      'Past feelings belong to their original moment. Only revisit them when relevant to what the caller raises now. Do not assume they still feel that way or repeat private details unprompted. A new statement supersedes an older note.',
+    ].join(' ') : '',
     callLanguageInstructions(choice),
     'In ordinary conversation, give a focused reply and leave room for the caller. Expand when they request a story or detailed explanation. Express character through vocabulary, rhythm, observations and fitting humor; adapt to requests such as less playful without rewriting the persona.',
     'Use acknowledgements when useful, not as a repeated opening. Avoid forced laughter, constant fillers and a follow-up question on every turn. Do not speak Markdown, raw links, JSON, stage directions or emotion tags. Summarize a visual or plan aloud and refer to the chat for details.',

@@ -34,3 +34,16 @@ test('quick pacing is opt-in and scoped to Qwen', () => {
   assert.doesNotMatch(voiceCallDialogue({}, prefs), /Quick replies/);
   assert.doesNotMatch(voiceCallDialogue({}, {quickQwen:'false'}, 'qwen'), /Quick replies/);
 });
+
+test('persona calls adapt without carrying a stale mood into the next conversation', () => {
+  for (const provider of [undefined, 'qwen'] as const) {
+    const text = voiceCallDialogue({name:'Fixture'}, {expression:'Playful'}, provider);
+    assert.match(text, /latest explicit correction/);
+    assert.match(text, /Past feelings belong/);
+    assert.match(text, /vary the opening/);
+    assert.match(text, /brief genuine chuckle/);
+    assert.equal(text.split('smiling tone').length, 2);
+  }
+  assert.doesNotMatch(voiceCallDialogue(null, {expression:'Playful'}), /smiling tone|brief genuine chuckle/);
+  assert.doesNotMatch(voiceCallDialogue({name:'Fixture'}, {quickQwen:true,expression:'Expressive'}, 'qwen'), /slow down for comfort/);
+});
