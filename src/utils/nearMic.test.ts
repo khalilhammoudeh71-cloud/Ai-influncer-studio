@@ -33,7 +33,9 @@ for (const sampleRate of [16000,44100,48000]) test('near mic suppression and int
   processor.port.onmessage();
   assert.ok(play(100,0).every(x=>!x));
   play(800,0);
-  assert.ok(play(150,0.024).some(x=>x>0.02));
+  // After silence, keep the original quiet-background rejection floor.
+  assert.ok(play(150,0.024).every(x=>!x));
+  assert.ok(play(150,0.04).some(x=>x>0.03));
 });
 
 test('mute controls output even without the filter',()=>{

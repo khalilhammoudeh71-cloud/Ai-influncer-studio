@@ -25,7 +25,7 @@ class NearMic extends AudioWorkletProcessor {
         this.energy = this.count = 0;
         // Learn only between phrases. Follow falling noise faster than
         // rising noise so a caller does not have to shout after a change.
-        const threshold = Math.min(0.038, Math.max(0.015, this.floor * 2.6));
+        const threshold = Math.min(0.038, Math.max(0.018, this.floor * 2.6));
         if (!this.hold && level < threshold) {
           this.floor += (level - this.floor) * (level < this.floor ? 0.08 : 0.025);
         }
