@@ -16,3 +16,14 @@ test('call language overrides saved conversation language without changing perso
   assert.doesNotMatch(fixedLanguage, /Follow an explicit request to switch/);
   assert.equal(JSON.stringify(persona), before);
 });
+
+test('Qwen expression overrides inferred pace while retaining identity and authored direction', () => {
+  const p = { name: 'Test', voicePrompt: 'Speak with warmth.', personalityTraits: ['Intimate'], personalitySettings: { primary: 'Intimate', voiceEnabled: true } };
+  const choice = { expression: 'Expressive' };
+  const result = voiceCallDialogue(p, choice, 'qwen');
+  assert.match(result, /brisk conversational/);
+  assert.match(result, /Speak with warmth/);
+  assert.doesNotMatch(result, /Personality delivery:/);
+  assert.match(voiceCallDialogue(p, {}, 'qwen'), /Personality delivery:/);
+  assert.match(voiceCallDialogue(p, choice), /Personality delivery:/);
+});

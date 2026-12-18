@@ -1,3 +1,4 @@
+import { geminiPresets } from './geminiPresets';
 import { expressionInstructions } from '../shared/voiceCallPreferences';
 import { GrokVoiceError, grokVoiceKey, issueGrokVoiceToken, listGrokVoices } from './grokNativeVoice';
 import { enrollQwenVoice, qwenAnswerSdp, qwenVoiceConfig, QwenVoiceError, verifyQwenVoice } from './qwenNativeVoice';
@@ -29,7 +30,7 @@ export function openaiNativeSession(persona: any, voice: unknown, memories: unkn
   return { type: 'realtime' as const, model, instructions: nativeInstructions(persona, memories, preferences), output_modalities: ['audio' as const], max_output_tokens: 700,
     audio: { input: { noise_reduction: { type: 'near_field' as const }, transcription: { model: 'gpt-4o-mini-transcribe' }, turn_detection: { type: 'semantic_vad' as const, eagerness: 'low' as const, create_response: true, interrupt_response: true } }, output: { voice: nativeVoiceChoice(voice) as 'marin', speed: buildVoiceDelivery('openai', 'realtime', '', persona, undefined, 'neutral').settings.speed } }, tools: [STUDIO_VOICE_TOOL], tool_choice: 'auto' as const };
 }
-export function geminiLiveTokenRequest(voice: typeof GEMINI_LIVE_VOICES[number], instructions: string, history: unknown, now = Date.now()) {
+export function geminiLiveTokenRequest(voice: string, instructions: string, history: unknown, now = Date.now()) {
   const context = nativeHistory(history).slice(-12).map(turn => ({ ...turn, content: turn.content.slice(0, 1200) }));
   return {
     uses: 1,
@@ -125,7 +126,7 @@ export function createNativeVoiceRouter(deps: { readPersonas(userId: string): Pr
       const persona = await owned(req);
       if (!persona) return res.status(400).json({ error: 'Choose a persona for Qwen Realtime.' });
       const voice = verifyQwenVoice(config, req.user.id, persona?.id || '', req.body.voice);
-      const instructions = voiceCallDialogue(persona, req.body.preferences)
+      const instructions = voiceCallDialogue(persona, req.body.preferences, 'qwen')
         + ' For live delivery, use conversational phrasing, natural pauses, and emphasis that fits the moment. Avoid repetitive acknowledgments and drawn-out filler sounds.'
         + (persona ? expressionInstructions(req.body.preferences) : '')
         + await dialectContext(req.user.id)
@@ -156,10 +157,15 @@ export function createNativeVoiceRouter(deps: { readPersonas(userId: string): Pr
       res.status(error?.status===401?503:400).json({error:error?.status ? `OpenAI Realtime setup failed (HTTP ${error.status}). Check the server key, billing and model access.` : error.message || 'Could not start call.'});
     }
   });
+  router.get('/gemini/voices', async (_req, res) => {
+    try { res.json({ voices: await geminiPresets() }); }
+    catch { res.status(503).json({ error: 'Extended Gemini catalog unavailable.' }); }
+  });
   router.post('/gemini/session', async (req: AuthenticatedRequest, res) => {
     try {
       const persona = await owned(req);
-      const voice = GEMINI_LIVE_VOICES.find(value => value === req.body.voice);
+      const voice = GEMINI_LIVE_VOICES.find(value => value === req.body.voice)
+        || (await geminiPresets()).find(value => value === req.body.voice);
       if (!voice) return res.status(400).json({ error: 'Choose a supported Gemini Live voice.' });
       const key = process.env.GEMINI_API_KEY || process.env.Gemini_api_key || process.env.gemini_api_key;
       if (!key) return res.status(503).json({ error: 'Gemini Live needs a server-side Gemini API key.' });

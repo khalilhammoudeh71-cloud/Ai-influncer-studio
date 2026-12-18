@@ -6,7 +6,9 @@ export const OPENAI_NATIVE_MODELS = [
 ] as const;
 export const GEMINI_LIVE_MODEL = 'gemini-4-live';
 export const GEMINI_LIVE_NAME = 'Gemini 4 Live';
-export const GEMINI_LIVE_VOICES = ['Kore', 'Puck', 'Aoede', 'Charon', 'Fenrir'] as const;
+export const GEMINI_LIVE_VOICES = ['Kore', 'Puck', 'Aoede', 'Charon', 'Fenrir', 'Zephyr', 'Leda', 'Orus', 'Callirrhoe', 'Autonoe',
+  'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia',
+  'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat'] as const;
 export type NativeProvider = 'elevenlabs' | 'openai' | 'hume' | 'gemini' | 'qwen' | 'grok';
 export type NativeMessage = { id: string; role: 'user' | 'model'; content: string };
 export const NATIVE_SCENARIOS = [

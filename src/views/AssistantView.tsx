@@ -1,3 +1,4 @@
+import { cloneOnlyKey } from '../utils/cloneOnly';
 import { createSpokenImageDraft, SpokenImageCallHelp, type SpokenImageDraft } from '../components/SpokenImageCallHelp';
 import { inferVoiceEmotion, type VoiceEmotion } from '../../shared/voiceDelivery';
 import { spokenImageQueued, spokenImageFinished, SPOKEN_IMAGE_EXAMPLE, SPOKEN_IMAGE_BATCH, SPOKEN_IMAGE_FALLBACK_STATUS } from '../utils/spokenImageStatus';
@@ -3216,6 +3217,11 @@ export default function AssistantView({ personas, persona: propActivePersona, on
 
   // Start Hands-Free Live Call with Interruption support
   const handleStartCall = async () => {
+    if (accountLocalStorage.getItem(cloneOnlyKey(activePersona.id)) === '1') {
+      setShowSpeakerLockSetup(false);
+      setNativeCallRequest(value => value + 1);
+      return;
+    }
     try{updateCallPreferences(normalizeCallPreferences(JSON.parse(accountLocalStorage.getItem(`voice-call-preferences_${activePersona.id}`)||'null')),false);}catch{}
     setShowSpeakerLockSetup(false);
     voiceSessionEpochRef.current++;voiceRecheckRef.current.reset();
@@ -3305,6 +3311,11 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   };
 
   const requestStartCall = () => {
+    if (accountLocalStorage.getItem(cloneOnlyKey(activePersona.id)) === '1') {
+      setShowSpeakerLockSetup(false);
+      setNativeCallRequest(value => value + 1);
+      return;
+    }
     if (shouldOfferVoiceIdentitySetup(
       voiceIdentityProfileRef.current,
       accountLocalStorage.getItem(VOICE_IDENTITY_ONBOARDING_STORAGE_KEY),
