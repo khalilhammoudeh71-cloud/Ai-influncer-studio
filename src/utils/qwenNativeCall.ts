@@ -132,17 +132,18 @@ export class QwenNativeCall {
         if (typeof event.transcript === 'string') this.transcript.receive(event.item_id, 'user', event.transcript);
         break;
       case 'response.created':
+        if (this.cancelled.has(event.response?.id)) break;
         this.activeResponse = event.response?.id;
         this.playbackStarted = false;
         if (this.audio) this.audio.muted = false;
         break;
       case 'response.audio_transcript.delta':
-        if (this.cancelled.has(event.response_id) || typeof event.delta !== 'string') break;
+        if (!this.activeResponse || (event.response_id && event.response_id !== this.activeResponse) || typeof event.delta !== 'string') break;
         this.transcript.receive(event.item_id, 'model', this.appendText(event.item_id, event.delta), false);
         this.beginPlayback();
         break;
       case 'response.audio_transcript.done':
-        if (this.cancelled.has(event.response_id) || typeof event.transcript !== 'string') break;
+        if (!this.activeResponse || (event.response_id && event.response_id !== this.activeResponse) || typeof event.transcript !== 'string') break;
         this.transcript.receive(event.item_id, 'model', event.transcript);
         this.text.delete(event.item_id);
         this.beginPlayback();
@@ -151,6 +152,7 @@ export class QwenNativeCall {
         if (event.response?.id && event.response.id !== this.activeResponse) break;
         this.activeResponse = undefined;
         this.text.clear();
+        this.playbackStarted = false;
         this.transcript.finish();
         this.callbacks.state('listening');
         break;
@@ -187,6 +189,13 @@ export class QwenNativeCall {
     this.transcript.interrupt();
     this.text.clear();
     this.callbacks.state('listening');
+  }
+
+  // Stop local playback before opening the mic, without waiting for remote speech detection.
+  takeTurn() {
+    if (!this.ready || !this.microphoneMuted) return;
+    if (this.activeResponse || this.playbackStarted) this.interrupt();
+    this.mute(false);
   }
 
   mute(value: boolean) { this.microphoneMuted = value; this.stream?.getAudioTracks().forEach(track => { track.enabled = !value; }); }

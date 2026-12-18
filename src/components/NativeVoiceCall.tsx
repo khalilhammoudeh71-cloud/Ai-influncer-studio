@@ -57,7 +57,12 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
     setStatus('idle'); setMuted(false);
   }, []);
   const setTalkHeld = useCallback((held: boolean) => {
-    call.current?.mute(!held);
+    const session = call.current;
+    if (held && (session instanceof GrokNativeCall || session instanceof QwenNativeCall)) {
+      session.takeTurn();
+    } else {
+      session?.mute(!held);
+    }
     setMuted(!held);
   }, []);
   const pushToTalkAvailable = !superAgent && (provider === 'qwen' || provider === 'grok');

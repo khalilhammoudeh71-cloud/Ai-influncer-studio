@@ -22,7 +22,7 @@ export class GrokNativeCall {
   private sources = new Set<AudioBufferSourceNode>();
   private nextAudio = 0;
   private responseId?: string;
-  private interruptedId?: string;
+  private interruptedIds = new Set<string>();
   private blocked = false;
   private ready = false;
   private waiting = false;
@@ -133,6 +133,7 @@ export class GrokNativeCall {
         if (typeof event.transcript === 'string') this.transcript.receive(event.item_id, 'user', event.transcript);
         break;
       case 'response.created':
+        if (this.interruptedIds.has(event.response?.id)) break;
         this.responseId = event.response?.id;
         this.blocked = false;
         this.waiting = true;
@@ -178,7 +179,7 @@ export class GrokNativeCall {
   }
 
   private isInterrupted(id?: string) {
-    return this.blocked || Boolean(id && id === this.interruptedId);
+    return this.blocked || Boolean(id && this.interruptedIds.has(id));
   }
 
   private async handleTool(event: { call_id: string; name: string; arguments: string; response_id?: string }) {
@@ -239,7 +240,7 @@ export class GrokNativeCall {
   }
 
   private stopReply() {
-    this.interruptedId = this.responseId;
+    if (this.responseId) this.interruptedIds.add(this.responseId);
     this.blocked = true;
     this.waiting = false;
     this.clearAudio();
@@ -251,6 +252,13 @@ export class GrokNativeCall {
   interrupt() {
     if (this.waiting && this.responseId) this.send({ type: 'response.cancel', response_id: this.responseId });
     this.stopReply();
+  }
+
+  // Stop local playback before opening the mic, without waiting for remote speech detection.
+  takeTurn() {
+    if (!this.ready || !this.microphoneMuted) return;
+    if (this.sources.size) this.interrupt();
+    this.mute(false);
   }
 
   mute(muted: boolean) {

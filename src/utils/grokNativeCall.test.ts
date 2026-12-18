@@ -4,6 +4,7 @@ import { GrokNativeCall } from './grokNativeCall';
 import { GROK_REALTIME_URL } from '../../shared/grokVoice';
 
 test('sets up the selected clone, handles barge-in and releases call audio', async (t) => {
+  const messages: string[] = [];
   const sent: any[] = [], states: string[] = [], errors: string[] = [];
   let trackStopped = false, audioStopped = false, audioClosed = false, socketClosed = false;
   const mic = { enabled: true, stop() { trackStopped = true; } };
@@ -44,7 +45,7 @@ test('sets up the selected clone, handles barge-in and releases call audio', asy
     Object.defineProperty(globalThis, name, { configurable: true, value });
     t.after(() => { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); });
   }
-  const call = new GrokNativeCall({ state: value => states.push(value), error: value => errors.push(value), message() {}, metric() {}, tool: async () => ({}) });
+  const call = new GrokNativeCall({ state: value => states.push(value), error: value => errors.push(value), message(m) { if (m.role === "model") messages.push(m.content); }, metric() {}, tool: async () => ({}) });
   call.mute(true);
   await call.start(async () => ({ token: 'ephemeral-fixture', voice: 'rawan123', instructions: 'Use Rawan’s persona.', history: [], tools: [] }));
   const socket = Socket.instance;
@@ -62,10 +63,21 @@ test('sets up the selected clone, handles barge-in and releases call audio', asy
   socket.emit({ type: 'response.created', response: { id: 'reply' } });
   socket.emit({ type: 'response.output_audio.delta', response_id: 'reply', delta: 'AAA=' });
   assert.equal(states.at(-1), 'speaking');
+  socket.emit({ type: 'response.output_audio_transcript.delta', response_id: 'reply', delta: 'Wait' });
+  call.takeTurn();
+  assert.equal(mic.enabled, true);
+  assert.equal(sent.at(-1).type, 'response.cancel');
+  assert.match(messages[0], /Wait.*\n.*interrupted/);
+  call.mute(true);
   socket.emit({ type: 'input_audio_buffer.speech_started' });
   assert.equal(audioStopped, true);
   socket.emit({ type: 'response.output_audio.delta', response_id: 'reply', delta: 'AAA=' });
   assert.equal(states.at(-1), 'listening');
+  socket.emit({ type: 'response.created', response: { id: 'second' } });
+  socket.emit({ type: 'response.output_audio.delta', response_id: 'reply', delta: 'AAA=' });
+  assert.equal(states.at(-1), 'thinking');
+  socket.emit({ type: 'response.output_audio.delta', response_id: 'second', delta: 'AAA=' });
+  assert.equal(states.at(-1), 'speaking');
   call.end();
   assert.ok(trackStopped && audioClosed && socketClosed);
   assert.deepEqual(errors, []);
