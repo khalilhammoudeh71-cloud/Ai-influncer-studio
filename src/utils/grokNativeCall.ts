@@ -1,4 +1,3 @@
-import type { QwenProbe } from './qwenProbe';
 import { nearMic, muteInput } from './nearMic';
 import { GROK_PCM_RATE, GROK_REALTIME_URL } from '../../shared/grokVoice';
 import { CallTranscript } from './callTranscript';
@@ -34,7 +33,7 @@ export class GrokNativeCall {
   private pendingTools = 0;
   private transcriptParts = new Map<string, string>();
 
-  constructor(private callbacks: NativeCallCallbacks, private probe?:QwenProbe, private report?:(s:string)=>void) {
+  constructor(private callbacks: NativeCallCallbacks) {
     this.transcript = new CallTranscript(callbacks.message, callbacks.preview);
   }
 
@@ -56,7 +55,7 @@ export class GrokNativeCall {
         : 'The browser did not start audio or the microphone. Retry in a foreground tab or try Chrome.'), 15000);
       const playback = context.resume().then(() => { playbackReady = true; });
       const microphone = (async () => {
-        const stream = this.probe ? await this.probe.input(signal) : this.callbacks.nearMic ? await nearMic(this.controller.signal) : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        const stream = this.callbacks.nearMic ? await nearMic(this.controller.signal) : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
         if (signal.aborted) { stream.getTracks().forEach(track => track.stop()); return; }
         this.stream = stream;
         this.mute(this.microphoneMuted);
@@ -97,7 +96,6 @@ export class GrokNativeCall {
         if (signal.aborted) return;
         try {
           const event = JSON.parse(data);
-          if(['input_audio_buffer.speech_stopped','response.created','response.output_audio.delta','response.audio.delta'].includes(event.type))this.probe?.mark(event.type);
           if (event.type === 'session.updated' && !this.ready) {
             if (event.session?.voice !== session.voice) { this.fail(`Grok did not confirm the selected custom voice.`); return; }
             for (const turn of session.history || []) this.send({ type: 'conversation.item.create', item: {
@@ -105,7 +103,6 @@ export class GrokNativeCall {
             } });
             clearTimeout(this.timeout);
             this.ready = true;
-            this.probe?.run(result=>{this.end();this.report?.(result);});
             this.callbacks.state('listening');
             this.callbacks.metric({ event: 'connected', source: 'client-control', at: performance.now() });
           } else {
@@ -200,7 +197,6 @@ export class GrokNativeCall {
     this.send({ type: 'response.create' });
   }
 
-  private sink?:MediaStreamAudioDestinationNode;
   private play(base64: string, sampleRate?: number) {
     const context = this.context;
     if (!context) return;
@@ -213,10 +209,7 @@ export class GrokNativeCall {
 
     const source = context.createBufferSource();
     source.buffer = buffer;
-    if(this.probe){
-      if(!this.sink){this.sink=context.createMediaStreamDestination();this.probe.listen(this.sink.stream);}
-      source.connect(this.sink);
-    }else source.connect(context.destination);
+    source.connect(context.destination);
     this.sources.add(source);
     const at = this.nextAudio > context.currentTime ? this.nextAudio : context.currentTime;
     this.nextAudio = at + buffer.duration;
