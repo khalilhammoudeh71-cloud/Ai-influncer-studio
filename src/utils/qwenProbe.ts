@@ -16,7 +16,9 @@ export class QwenProbe {
     this.src.connect(new AudioWorkletNode(this.ctx,'near-mic',{outputChannelCount:[1]})).connect(dest);
     return dest.stream;
   }
-  listen(stream:MediaStream){
+  receiver?: RTCRtpReceiver;
+  listen(stream:MediaStream,receiver:RTCRtpReceiver){
+    this.receiver=receiver;
     this.ctx.createMediaStreamSource(stream).connect(this.analyser);
     const silent=this.ctx.createGain();silent.gain.value=0;
     this.analyser.connect(silent).connect(this.ctx.destination);
@@ -25,14 +27,23 @@ export class QwenProbe {
     this.startAt=this.ctx.currentTime+0.5;
     this.src.start(this.startAt);
     const buf=new Float32Array(this.analyser.fftSize);
-    this.timer=setInterval(()=>{
+    let energy=0,packets=0;
+    this.timer=setInterval(async ()=>{
       this.analyser.getFloatTimeDomainData(buf);
-      const level=Math.sqrt(buf.reduce((n,x)=>n+x*x,0)/buf.length);
+      let level=Math.sqrt(buf.reduce((n,x)=>n+x*x,0)/buf.length);
+      const stats=await this.receiver?.getStats();
+      stats?.forEach(s=>{
+        if(s.type==='inbound-rtp'){
+          packets=s.packetsReceived;
+          level=Math.max(level,s.audioLevel||0,Math.sqrt(Math.max(0,s.totalAudioEnergy-energy)*50));
+          energy=s.totalAudioEnergy||0;
+        }
+      });
       const now=this.ctx.currentTime;
       if(level>0.004){this.first ||=now;this.last=now;this.frames++;this.peak=Math.max(this.peak,level);}
       if((this.first && now-this.last>1.6)||now-this.startAt>23){
         clearInterval(this.timer);
-        done(JSON.stringify({frames:this.frames,peak:this.peak,seconds:this.last-this.first,delay:this.first?this.first-this.startAt-this.src.buffer!.duration:null}));
+        done(JSON.stringify({packets,energy,frames:this.frames,peak:this.peak,seconds:this.last-this.first,delay:this.first?this.first-this.startAt-this.src.buffer!.duration:null}));
       }
     },20);
   }

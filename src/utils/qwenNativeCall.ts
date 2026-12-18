@@ -67,7 +67,7 @@ export class QwenNativeCall {
       audio.muted = true;
       peer.ontrack = event => {
         if (signal.aborted || event.track.kind !== 'audio') return;
-        if(this.probe){this.probe.listen(event.streams[0] || new MediaStream([event.track]));return;}
+        if(this.probe){audio.volume=0;this.probe.listen(new MediaStream([event.track]),event.receiver);}
         audio.srcObject = event.streams[0] || new MediaStream([event.track]);
       };
       peer.onconnectionstatechange = () => {
@@ -188,7 +188,7 @@ export class QwenNativeCall {
   private duck(active: boolean) {
     clearTimeout(this.restoreTimer);
     if (!this.audio) return;
-    this.audio.volume = 1;
+    this.audio.volume = this.probe ? 0 : 1;
     if (!active || !this.ready || this.audio.muted || this.microphoneMuted) return;
     this.audio.volume = 0.18;
     this.restoreTimer = setTimeout(() => this.duck(false), 650);
