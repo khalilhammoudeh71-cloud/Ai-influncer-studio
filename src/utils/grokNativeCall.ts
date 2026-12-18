@@ -46,11 +46,23 @@ export class GrokNativeCall {
     const signal = this.controller.signal;
     try {
       const context = this.context = new AudioContext({ sampleRate: GROK_PCM_RATE });
-      await context.resume();
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-      if (signal.aborted) { stream.getTracks().forEach(track => track.stop()); return; }
-      this.stream = stream;
-      this.mute(this.microphoneMuted);
+      // Request both while the start button's user gesture is still active.
+      let playbackReady = false;
+      this.timeout = setTimeout(() => this.fail(playbackReady
+        ? 'The browser did not open the microphone. Check microphone access for this site or try Chrome.'
+        : this.stream ? 'Audio playback did not start. Retry in a foreground tab.'
+        : 'The browser did not start audio or the microphone. Retry in a foreground tab or try Chrome.'), 15000);
+      const playback = context.resume().then(() => { playbackReady = true; });
+      const microphone = (async () => {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        if (signal.aborted) { stream.getTracks().forEach(track => track.stop()); return; }
+        this.stream = stream;
+        this.mute(this.microphoneMuted);
+        return stream;
+      })();
+      const [stream] = await Promise.all([microphone, playback]);
+      if (signal.aborted || !stream) return;
+      clearTimeout(this.timeout);
       this.timeout = setTimeout(() => this.fail(`Grok connection timed out.`), 30000);
 
       const workletUrl = URL.createObjectURL(new Blob([PCM_CAPTURE_WORKLET], { type: 'application/javascript' }));

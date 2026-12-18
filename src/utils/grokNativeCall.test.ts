@@ -48,6 +48,11 @@ test('sets up the selected clone, handles barge-in and releases call audio', asy
   call.mute(true);
   await call.start(async () => ({ token: 'ephemeral-fixture', voice: 'rawan123', instructions: 'Use Rawan’s persona.', history: [], tools: [] }));
   const socket = Socket.instance;
+  assert.equal(mic.enabled, false);
+  call.mute(false);
+  assert.equal(mic.enabled, true);
+  call.mute(true);
+  assert.equal(mic.enabled, false);
   socket.onopen?.();
   assert.equal(sent[0].session.voice, 'rawan123');
   assert.equal(sent[0].session.instructions, 'Use Rawan’s persona.');
@@ -64,4 +69,27 @@ test('sets up the selected clone, handles barge-in and releases call audio', asy
   call.end();
   assert.ok(trackStopped && audioClosed && socketClosed);
   assert.deepEqual(errors, []);
+});
+
+test('Grok expires stalled microphone startup and stops a late stream without authenticating', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let resolve!: (stream: unknown) => void; const pending = new Promise<unknown>(done => { resolve = done; });
+  let stopped = false, authenticated = false;
+  const errors: string[] = [];
+  for (const [name, value] of Object.entries({
+    AudioContext: class { async resume() {} async close() {} },
+    navigator: { mediaDevices: { getUserMedia: () => pending } },
+  })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    t.after(() => { if (previous) Object.defineProperty(globalThis, name, previous); else Reflect.deleteProperty(globalThis, name); });
+  }
+  const call = new GrokNativeCall({ state() {}, error: value => errors.push(value), message() {}, metric() {}, tool: async () => ({}) });
+  const startup = call.start(async () => { authenticated = true; throw Error('unexpected'); });
+  await Promise.resolve();
+  t.mock.timers.tick(15001);
+  assert.match(errors[0], /microphone/);
+  resolve({ getTracks: () => [{ stop() { stopped = true; } }] });
+  await startup;
+  assert.ok(stopped && !authenticated);
 });
