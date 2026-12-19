@@ -11,7 +11,7 @@ import { ELEVENLABS_CALL_MODELS, elevenLabsCallModel } from '../../shared/eleven
 import { PronunciationSettings } from './PronunciationSettings';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Phone, Mic, MicOff, PhoneOff } from 'lucide-react';
+import { X, ChevronDown, Phone, Mic, MicOff, PhoneOff } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { HumeNativeCall } from '../utils/humeNativeCall';
 import { GeminiNativeCall } from '../utils/geminiNativeCall';
@@ -78,7 +78,9 @@ export function NativeVoiceCall({ personaName, studioSettings, onStudioCall, sup
   const call = useRef<OpenAINativeCall | HumeNativeCall | ElevenLabsCall | GeminiNativeCall | QwenNativeCall | GrokNativeCall | null>(null);
   const props = useRef({ personaId, history, memories, onMessage, onPlan });
   props.current = { personaId, history, memories, onMessage, onPlan };
+  const [checking, setChecking] = useState<string | null>(null);
   const stop = useCallback((preserveTranscript = true) => {
+    setChecking(null);
     const previous = call.current;
     if (!preserveTranscript) call.current = null;
     previous?.end(); call.current = null;
@@ -123,6 +125,7 @@ export function NativeVoiceCall({ personaName, studioSettings, onStudioCall, sup
       accountLocalStorage.getItem(`native-call-provider_${personaId || 'super-agent'}`);
     const requireClone = personaId && !superAgent && accountLocalStorage.getItem(cloneOnlyKey(personaId)) === '1';
     setProvider(requireClone && savedProvider !== 'grok' ? 'qwen' : savedProvider === 'hume' || savedProvider === 'openai' || savedProvider === 'gemini' || savedProvider === 'grok' || (savedProvider === 'qwen' && personaId && !superAgent) ? savedProvider : 'elevenlabs');
+    setStudioSelected(!superAgent && !requireClone && accountLocalStorage.getItem(routeKey) !== 'direct');
     const storedModel = accountLocalStorage.getItem(modelStorageKey);
     setOpenaiModel(OPENAI_NATIVE_MODELS.find(model => model.id === storedModel)?.id || (superAgent ? OPENAI_NATIVE_MODELS[0].id : ''));
     const storedVoice = accountLocalStorage.getItem(geminiVoiceStorageKey);
@@ -266,18 +269,58 @@ export function NativeVoiceCall({ personaName, studioSettings, onStudioCall, sup
   const humeArabicUnavailable = provider === 'hume' && !!options && options.eviVersion !== '4-mini' && (preferences.mode !== 'english' || preferences.allowLanguageSwitching);
   const providerName = { elevenlabs: 'ElevenLabs', openai: 'OpenAI', gemini: 'Gemini', hume: 'Hume', qwen: 'Qwen Omni', grok: 'Grok' }[provider];
   const ready = allowsCall(locked, provider) && (provider !== 'gemini' || catalog.includes(geminiVoice)) && !loading && !humeArabicUnavailable && (provider === 'openai' || provider === 'gemini' || (provider === 'qwen' ? !!qwenVoice : provider === 'grok' ? !!grokVoice : !!options));
+  const displayName = studio ? 'Studio' : providerName;
+  const badge = studio ? 'S' : {openai:'AI', gemini:'✦', qwen:'Q', grok:'xAI', elevenlabs:'Ⅱ', hume:'H'}[provider];
+
+  function dial() {
+    if (disabled || active || open) return;
+    if (studio) return onStudioCall?.();
+    setError(''); setLabel(''); setLiveText(''); setSettingsMessage(''); setAttempted(false);
+    setOpen(true);
+    if (provider === 'elevenlabs' || provider === 'hume') {
+      setOptions(null);
+      setLoading(true);
+      setChecking(providerStorageKey);
+    } else if (provider === 'gemini' && !GEMINI_LIVE_VOICES.some(name => name === geminiVoice)) {
+      setCatalogState('loading');
+      setChecking(providerStorageKey);
+    } else if (ready) {
+      void start();
+    } else {
+      setError('Choose a voice to start your call.');
+    }
+  }
+
+  useEffect(() => {
+    if (!checking || checking !== providerStorageKey || !open || disabled || active || studio) return;
+    if (loading || (provider === 'gemini' && catalogState === 'loading')) return;
+    setChecking(null);
+    if (ready && !error && !call.current) void start();
+  }, [checking, providerStorageKey, open, disabled, active, studio, loading, provider, catalogState, ready, error]);
+
   const timingSummary = summarizeVoiceMetrics(metrics);
   const fieldClass = 'mt-2 w-full rounded-xl border border-white/15 bg-zinc-800 px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#E7C477] disabled:opacity-50';
   return <>
+    {onStudioCall && <div className="flex items-stretch rounded-xl border border-[#E7C477]/40 bg-[#E7C477]/10">
+      <button type="button" disabled={disabled || open} aria-label={displayName + ' · Call settings'} title={displayName + ' · Change provider or voice'}
+        onClick={()=>{setError('');setLabel('');setLiveText('');setAttempted(false);setSettingsMessage('');setOpen(true);}}
+        className="flex min-h-11 items-center gap-1.5 rounded-l-xl px-2 text-[#E7C477] hover:bg-white/10">
+        <span aria-hidden="true" className="grid size-6 place-items-center rounded-full bg-[#E7C477]/15 text-xs font-bold">{badge}</span>
+        <span className="hidden text-xs font-medium md:inline">{displayName}</span><ChevronDown size={13}/>
+      </button>
+      <button type="button" disabled={disabled || open} onClick={dial} title={'Call with ' + displayName}
+        className="flex min-h-11 items-center gap-1.5 rounded-r-xl bg-[#E7C477] px-3 text-sm font-semibold text-[#19160f] hover:brightness-105 disabled:opacity-50"><Phone size={16}/>Call</button>
+    </div>}
     {!hideTrigger&&<button type="button" disabled={disabled} onClick={() => setOpen(true)} className="flex min-h-11 items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E7C477]/30 text-[#E7C477] text-xs disabled:opacity-40"><Phone size={13} />Direct provider call</button>}
     {open && createPortal(<div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="voice-call-title" className="fixed inset-0 z-[10020] flex items-center justify-center bg-black/85 p-3 sm:p-6 text-white">
       <section className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-lg flex-col gap-3 overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 p-4 shadow-2xl sm:max-h-[calc(100dvh-3rem)] sm:p-5">
         <div className="flex shrink-0 items-center justify-between gap-2">
-          <h2 id="voice-call-title" className="truncate text-xl font-semibold">{personaName ? 'Call ' + personaName : 'Voice call'}</h2>
+          <h2 id="voice-call-title" className="truncate text-xl font-semibold">{onStudioCall && !active && !checking ? 'Call settings' : personaName ? 'Call ' + personaName : 'Voice call'}</h2>
           {!active && <button ref={endButton} type="button" aria-label="Close" className="grid size-10 shrink-0 place-items-center rounded-full text-zinc-400 hover:bg-white/10" onClick={()=>{stop();setOpen(false);}}><X size={19}/></button>}
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain space-y-3 pr-1">
-        {!active && <>
+        {checking && <p role="status" className="text-sm text-zinc-300">Connecting to {providerName}…</p>}
+        {!active && !checking && <>
         <label className="block text-sm text-zinc-300">Call with
           <select value={studio ? 'studio' : provider} className={fieldClass} onChange={event=>{
             const value=event.target.value;
@@ -402,7 +445,7 @@ export function NativeVoiceCall({ personaName, studioSettings, onStudioCall, sup
           }}>Download timing log</button>
         </details>}
         </div>
-        <footer className="shrink-0 space-y-3 border-t border-white/10 pt-3">
+        {!checking && <footer className="shrink-0 space-y-3 border-t border-white/10 pt-3">
         {!active && !studio && <p className="text-xs leading-5 text-zinc-400">{providerName} receives mic audio. Transcripts appear here. {showSpokenImageNotice ? 'Images, Speaker Lock and speech checks require Studio.' : 'Studio speech checks are off.'}</p>}
         {!active && !studio && pushToTalkAvailable && <label className="flex items-center gap-2 text-sm text-zinc-300">
           <input type="checkbox" checked={pushToTalk} onChange={event => setPushToTalk(event.target.checked)} /> Push to talk
@@ -450,7 +493,7 @@ export function NativeVoiceCall({ personaName, studioSettings, onStudioCall, sup
         </form>}
         {active && <button ref={endButton} type="button" onClick={() => { stop(); setOpen(false); }} className={`w-full flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold ${active ? 'bg-red-600 hover:bg-red-500' : 'border border-white/15 text-zinc-300 hover:bg-white/5'}`}>{active && <PhoneOff size={16} />}{active ? 'End call' : 'Close'}</button>}
         {active && <p className="text-center text-xs text-zinc-500">Press Escape to hang up.{provider === 'elevenlabs' ? ' Up to 15 minutes per call.' : ''}</p>}
-        </footer>
+        </footer>}
       </section>
     </div>, document.body)}
   </>;

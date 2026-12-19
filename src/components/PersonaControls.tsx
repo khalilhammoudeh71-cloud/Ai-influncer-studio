@@ -18,7 +18,7 @@ export function CallLanguageControls({value,onChange}:{value:CallPreferences;onC
   </div><label className="flex cursor-pointer items-center justify-between gap-3 text-sm text-zinc-300">Switch language or accent by voice<input type="checkbox" checked={value.allowLanguageSwitching} onChange={e=>onChange({...value,allowLanguageSwitching:e.target.checked})} className="size-5 accent-[#E7C477]"/></label><p className="text-xs leading-relaxed text-zinc-400">Try “Speak French” or “احكي باللهجة السورية”. Your saved voice stays the same; accent fidelity depends on the voice and engine.</p></div>;
 }
 type Props = {
-  personaName:string;
+  personaName:string; onCallSettings():void;
   onClose():void; mode:string; onMode(v:'chat'|'replies'):void;
   model:string; onModel(v:string):void; models:ControlChoice[];
   media:ReactNode;
@@ -28,7 +28,7 @@ type Props = {
   saveMessage?: string; onRetrySave?():void;
 };
 export function PersonaControls(p:Props) {
-  const tabs=[['conversation','Chat'],['voice','Voice tools'],['memory','Memory']] as const;
+  const tabs=[['conversation','Chat'],['voice','Calls'],['memory','Memory']] as const;
   const [tab,setTab]=useState<typeof tabs[number][0]>('conversation');
   return <section className="flex max-h-[min(680px,90dvh)] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/10 bg-[#1b1b1b] text-zinc-100 shadow-2xl">
     <header className="flex shrink-0 items-center justify-between gap-4 px-5 pb-4 pt-5 sm:px-6"><div><p className="mb-1 text-xs text-[#E7C477]">{p.personaName}</p><h2 className="flex items-center gap-2 text-xl font-semibold"><SlidersHorizontal size={18}/>Chat settings</h2></div><button type="button" aria-label="Close settings" onClick={p.onClose} className="flex size-11 items-center justify-center rounded-full text-zinc-400 hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E7C477]"><X size={20}/></button></header>
@@ -43,7 +43,7 @@ export function PersonaControls(p:Props) {
         <details className="rounded-xl border border-white/10 p-3"><summary className="cursor-pointer text-sm text-zinc-300">Image & video models</summary><div className="mt-4 space-y-3">{p.media}</div></details>
       </div>}
       {tab==='voice'&&<div className="space-y-3">
-        <p className="text-sm text-zinc-400">Choose the voice for a live call from the phone button in chat.</p>
+        <button type="button" onClick={p.onCallSettings} className="flex w-full items-center justify-between rounded-xl border border-white/10 p-3 text-sm hover:bg-white/5">Provider &amp; voice <span className="text-[#E7C477]">Change ›</span></button>
         <details className="rounded-xl border border-white/10 p-3"><summary className="cursor-pointer text-sm">Teach dialect</summary>{p.dialectTeaching}</details>
         <details className="rounded-xl border border-white/10 p-3"><summary className="cursor-pointer text-sm">Remix voice</summary>{p.remix}</details>
       </div>}

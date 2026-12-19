@@ -4061,17 +4061,6 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                 </>} openRequest={nativeCallRequest} initialPreferences={callPreferences} initialModel={selectedVoiceEngine} personaId={activePersona.id} disabled={isCallActive} memories={rankCallNotes(loadPersonaMemoryNotes(activePersona.id, getDefaultPersonaMemoryFacts()), messages)} history={messages}
                 onMessage={message=>setMessages(previous=>previous.some(item=>item.id===message.id)?previous.map(item=>item.id===message.id?{...item,content:message.content}:item):[...previous,{...message,role:message.role==='user'?'user':'persona',type:'text',timestamp:new Date(),source:'voice'}])}
                 onPlan={data=>setMessages(previous=>[...previous,{id:crypto.randomUUID(),role:'persona',content:(data.text||'Studio plan ready.')+'\n'+(data.suggestedSteps||[]).map((step:any,index:number)=>`${index+1}. ${String(step.description||step.type||'Proposed task').replace(/_/g,' ')}`).join('\n')+'\nProposed only. Open Super Agent to review and execute studio actions.',type:'text',timestamp:new Date(),source:'voice'}])}/>
-              {/* Live Voice Call Button */}
-              <motion.button
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-                disabled={isCallActive} onClick={()=>setNativeCallRequest(n=>n+1)}
-                className="flex items-center gap-1.5 min-h-11 bg-[#E7C477] hover:brightness-105 border border-[#E7C477]/30 text-[#19160f] px-4 py-2 rounded-xl font-semibold text-xs transition-all shadow-sm cursor-pointer"
-              >
-                <Phone size={16} />
-                <span>Call</span>
-              </motion.button>
-
             </div>
 
           </div>
@@ -5486,7 +5475,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
             onClick={() => setShowEngineSettings(false)}
           >
             <div className="flex w-full justify-center" onClick={event=>event.stopPropagation()}>
-              <PersonaControls personaName={activePersona.name}
+              <PersonaControls onCallSettings={()=>{setShowEngineSettings(false);setNativeCallRequest(n=>n+1);}} personaName={activePersona.name}
                 onClose={()=>setShowEngineSettings(false)} mode={activeSegment} onMode={value=>{setActiveSegment(value);accountLocalStorage.setItem('persona_chat_mode',value);}}
                 model={voiceLlmModel} onModel={handleVoiceLlmChange} models={PERSONA_LLM_OPTIONS.map(model=>({id:model.id,name:model.name}))}
                 remix={<VoiceRemix expanded key={activePersona.id} voiceId={/^eleven/.test(resolvePersonaVoiceEngine(activePersona, AUTO_PERSONA_VOICE_ENGINE)) ? activePersona.voiceId : undefined} voiceName={activePersona.voiceName || activePersona.name} disabled={isCallActive} onApply={async voice=>{
