@@ -394,6 +394,7 @@ export const api = {
       }> }>('/elevenlabs-voices'),
     getElevenLabsVoices: () =>
       request<{ voices: Array<{
+        is_owner?: boolean;
         voice_id: string;
         name: string;
         category: string;

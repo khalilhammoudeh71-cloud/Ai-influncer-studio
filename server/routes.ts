@@ -1761,7 +1761,7 @@ router.get('/elevenlabs-voices', async (req: AuthenticatedRequest, res: Response
     const owned = isCreatorUser(req.user.email) ? null : await accessiblePrivateVoiceIds(req.user.id, await personaVoices.account(elevenKey()));
     const voices = all.filter(v => !owned || v.category === 'premade' || owned.has(v.voice_id));
     res.setHeader('Cache-Control', 'no-store');
-    return res.json({ voices: voices.map(v => ({ voice_id: v.voice_id, name: v.name, category: v.category, labels: v.labels, description: v.description?.replace(/\s*\[studio-operation:[^\]]+\]/g, ''), readiness: voiceReadiness(v) })) });
+    return res.json({ voices: voices.map(v => ({ voice_id: v.voice_id, name: v.name, category: v.category, is_owner: v.is_owner, labels: v.labels, description: v.description?.replace(/\s*\[studio-operation:[^\]]+\]/g, ''), readiness: voiceReadiness(v) })) });
   } catch (error) { return voiceError(res, error); }
 });
 router.get('/persona-voice-status/:voiceId', async (req: AuthenticatedRequest, res: Response) => {

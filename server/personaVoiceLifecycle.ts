@@ -21,6 +21,7 @@ export interface VoiceStore {
   put(op: VoiceOperation): Promise<void>;
 }
 export interface ElevenVoice {
+  is_owner?: boolean;
   voice_id: string; name?: string; category?: string; description?: string;
   labels?: Record<string, string>; preview_url?: string;
   voice_verification?: { requires_verification?: boolean; is_verified?: boolean };
