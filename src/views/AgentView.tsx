@@ -722,8 +722,8 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   const planningChoices = [
     { id: '', name: 'Adaptive' },
     ...(planningCatalog ?? []).map(model => ({
-      id: model.id, name: model.name, detail: model.providers.join(' · '),
-      provider: model.providers.join(' '),
+      id: model.id, name: model.name, detail: '',
+      provider: '',
     })),
   ];
   if (displayedPlanningModel && !planningChoices.some(model => model.id === displayedPlanningModel)) {

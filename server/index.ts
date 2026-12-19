@@ -22,8 +22,9 @@ import { hydratePersonaReferences, resolveOwnedImageReference } from './personaR
 import { resolveVideoAspectRatio } from './videoAspectRatio';
 import { frontierModel } from './frontierModels';
 import { mediaJobAttemptWhere } from './mediaJobLease';
-import { runProviderCandidates } from './providerFailover';
-import { generationRoutes } from '../shared/modelRouting';
+import { runProviderCandidates, RouteUnavailable, checkSubmission } from './providerFailover';
+import { bananaImage, bananaPrice } from './nanoBanana3';
+import { generationRoutes, menuModels } from '../shared/modelRouting';
 import { directImageModels, getDirectImageModel, directImageOptions, isTokenBilledDirectImageModel, shouldUseAdultImageFallback } from './openai-image-models';
 import {SEQUENCE_STYLES,validateSequence} from '../shared/carouselSequence';
 import { validateCarousel } from '../shared/carousel';
@@ -526,6 +527,7 @@ async function fetchWavespeedModels(force = false): Promise<ModelInfo[]> {
         name: friendlyName,
         provider: PROVIDER_NAMES[provider] || provider,
         type: 'text-to-image' as const,
+        routingPrice: Number(m.base_price),
         price: applySubscriptionPricing(m.model_id, m.base_price),
         description: m.description || '',
         apiPath,
@@ -590,6 +592,7 @@ async function fetchWavespeedModels(force = false): Promise<ModelInfo[]> {
         name: friendlyName,
         provider: PROVIDER_NAMES[provider] || provider,
         type: 'image-to-image' as const,
+        routingPrice: Number(m.base_price),
         price: applySubscriptionPricing(m.model_id, m.base_price),
         description: m.description || '',
         apiPath,
@@ -627,6 +630,7 @@ async function fetchWavespeedModels(force = false): Promise<ModelInfo[]> {
         name: friendlyName,
         provider: PROVIDER_NAMES[provider] || provider,
         type: 'upscaler' as const,
+        routingPrice: Number(m.base_price),
         price: applySubscriptionPricing(m.model_id, m.base_price),
         description: m.description || '',
         apiPath,
@@ -660,6 +664,7 @@ async function fetchWavespeedModels(force = false): Promise<ModelInfo[]> {
           name: friendlyName,
           provider: PROVIDER_NAMES[provider] || provider,
           type: 'text-to-video' as const,
+          routingPrice: Number(m.base_price),
           price: applySubscriptionPricing(m.model_id, m.base_price),
           description: m.description || '',
           apiPath,
@@ -686,6 +691,7 @@ async function fetchWavespeedModels(force = false): Promise<ModelInfo[]> {
           name: friendlyName,
           provider: PROVIDER_NAMES[provider] || provider,
           type: 'image-to-video' as const,
+          routingPrice: Number(m.base_price),
           price: applySubscriptionPricing(m.model_id, m.base_price),
           description: m.description || '',
           apiPath,
@@ -713,6 +719,7 @@ async function fetchWavespeedModels(force = false): Promise<ModelInfo[]> {
           name: friendlyName + ' (Video Edit)',
           provider: PROVIDER_NAMES[provider] || provider,
           type: 'video-to-video' as const,
+          routingPrice: Number(m.base_price),
           price: applySubscriptionPricing(m.model_id, m.base_price),
           description: m.description || 'Video style transfer or editing',
           apiPath,
@@ -818,6 +825,7 @@ async function fetchWavespeedModels(force = false): Promise<ModelInfo[]> {
         name: friendlyName,
         provider: PROVIDER_NAMES[provider] || provider,
         type: 'text-to-3d' as const,
+        routingPrice: Number(m.base_price),
         price: applySubscriptionPricing(m.model_id, m.base_price),
         description: m.description || '3D mesh model generation',
         apiPath,
@@ -873,12 +881,6 @@ async function fetchVeniceModels(force = false): Promise<ModelInfo[]> {
     const json = await res.json() as { data?: VeniceModel[]; models?: VeniceModel[] };
     const rawModels: VeniceModel[] = json.data || json.models || [];
 
-    // Models that duplicate other providers already in the picker
-    const SKIP_IDS = new Set([
-      'gpt-image-2', 'gpt-image-1-5', 'gpt-image-1',
-      'nano-banana-2', 'nano-banana-pro', 'nano-banana',
-    ]);
-
     // Venice-specific NSFW model IDs (checked case-sensitively against Venice model ids)
     const VENICE_NSFW_IDS = new Set([
       'lustify-sdxl', 'lustify-v7', 'lustify-v8',
@@ -888,7 +890,7 @@ async function fetchVeniceModels(force = false): Promise<ModelInfo[]> {
     ]);
 
     const models: ModelInfo[] = rawModels
-      .filter(m => m.type === 'image' && !SKIP_IDS.has(m.id))
+      .filter(m => m.type === 'image')
       .map(m => {
         const spec = m.model_spec || {};
         const pricing = spec.pricing || {};
@@ -904,6 +906,7 @@ async function fetchVeniceModels(force = false): Promise<ModelInfo[]> {
           name: displayName,
           provider: 'Venice AI',
           type: 'text-to-image' as const,
+          routingPrice: pricing.generation?.usd ?? null,
           price: Math.round(genPrice * 1000) / 1000,
           description: `Venice AI ${displayName}`,
           apiPath: '',
@@ -1012,8 +1015,7 @@ function getAllModels(wavespeedModels: ModelInfo[], veniceModels: ModelInfo[] = 
       hasEditVariant: true,
     });
   }
-  const filtered = wavespeedModels.filter(m => !/nano-banana/i.test(m.id));
-  return [...builtIn, ...(HIGGSFIELD_CREDENTIALS ? HIGGSFIELD_IMAGE_MODELS : []), ...filtered, ...veniceModels, ...atlasCloudModels];
+  return [...builtIn, ...(HIGGSFIELD_CREDENTIALS ? HIGGSFIELD_IMAGE_MODELS : []), ...wavespeedModels, ...veniceModels, ...atlasCloudModels];
 }
 
 async function calculateGenerationQuote(
@@ -1046,7 +1048,7 @@ async function calculateGenerationQuote(
         quoteSource = isTokenBilledDirectImageModel(modelId) ? 'configured-openai-estimate' : 'model-catalog';
       } else if (modelId.startsWith('google:')) {
         provider = 'Google';
-        providerCostUsd = Number(process.env.GOOGLE_IMAGE_PROVIDER_COST_USD) || 0.04;
+        providerCostUsd = modelId === 'google:nano-banana-3' ? bananaPrice(details.resolution) : googleImageCosts[modelId] || Number(process.env.GOOGLE_IMAGE_PROVIDER_COST_USD) || 0.04;
         quoteSource = 'configured-google-estimate';
       } else {
         try {
@@ -1056,7 +1058,7 @@ async function calculateGenerationQuote(
             fetchAtlasCloudModels(),
             fetchProviderCatalog(),
           ]);
-          const all = mergeModels(getAllModels(wavespeedModels, veniceModels, atlasCloudModels), providerCatalog.models, providerCatalog.editModels);
+          const all = mergeModels(RUNWARE_CURATED_MODELS, WIRO_CURATED_MODELS, cachedEditModels || [], getAllModels(wavespeedModels, veniceModels, atlasCloudModels), providerCatalog.models, providerCatalog.editModels);
           const found = all.find(m => m.id === modelId);
           if (found) {
             provider = found.provider;
@@ -2151,33 +2153,7 @@ async function generateWithWavespeed(
   }
   console.log('[Wavespeed] Response code:', json.code, 'message:', json.message || '');
 
-  if (json.code === 400 && useEditPath && /model not found/i.test(String(json.message || ''))) {
-    if(activeGenerationContext()?.runId)throw new Error('The selected edit model is unavailable. Review the task before retrying.');
-    console.log('[Wavespeed] Edit model not found, falling back to text-to-image path:', apiPath);
-    const fallbackPayload: Record<string, unknown> = {
-      prompt,
-      enable_sync_mode: true,
-      enable_base64_output: true,
-    };
-    const fallbackRes = await fetch(`https://api.wavespeed.ai${apiPath}`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${WAVESPEED_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(fallbackPayload),
-    });
-    const fallbackText = await fallbackRes.text();
-    let fallbackJson: Record<string, unknown>;
-    try {
-      fallbackJson = JSON.parse(fallbackText);
-    } catch {
-      throw new Error('Wavespeed service temporarily unavailable. Please try again in a moment.');
-    }
-    console.log('[Wavespeed] Fallback response code:', fallbackJson.code);
-    return await extractWavespeedOutput(fallbackJson);
-  }
-
+  checkSubmission(res.ok ? Number(json.code) : res.status,json);
   return await extractWavespeedOutput(json);
 }
 
@@ -2363,6 +2339,7 @@ async function generateWithRunware(params: {
 
   if (!res.ok) {
     const errText = await res.text();
+    try { checkSubmission(res.status,JSON.parse(errText)); } catch(error){ if(error instanceof RouteUnavailable) throw error; }
     throw new Error(`Runware API HTTP ${res.status}: ${errText}`);
   }
 
@@ -2573,6 +2550,7 @@ export async function runWiroTask(ownerSlug: string, modelSlug: string, inputPar
 
   if (!runRes.ok) {
     const errText = await runRes.text().catch(() => '');
+    try { checkSubmission(runRes.status,JSON.parse(errText)); } catch(error){ if(error instanceof RouteUnavailable) throw error; }
     throw new Error(`Wiro API error HTTP ${runRes.status}: ${errText}`);
   }
 
@@ -2675,12 +2653,10 @@ app.get('/api/wiro/models', async (req, res) => {
   });
 });
 
-app.get('/api/models', requireAuth, async (req, res) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const isCreator = isCreatorUser(authReq.user.email);
-
-    const forceCatalogRefresh = req.query.refresh === '1' && isCreator;
+const googleImageCosts:Record<string,number>={
+  'google:nano-banana-2':0.067, 'google:nano-banana-pro':0.134, 'google:nano-banana':0.039,
+};
+async function mediaRoutes(forceCatalogRefresh=false) {
     const [wavespeedRes, veniceRes, atlasRes, providerCatalogRes] = await Promise.allSettled([
       fetchWavespeedModels(),
       fetchVeniceModels(),
@@ -2694,6 +2670,8 @@ app.get('/api/models', requireAuth, async (req, res) => {
     const allModels = getAllModels(wavespeedModels, veniceModels, atlasCloudModels);
 
     const googleImagenModels: ModelInfo[] = [
+      { id:'google:nano-banana-3', name:'Nano Banana 3', provider:'Google', type:'text-to-image',
+        price:bananaPrice(), description:'Nano Banana 3', apiPath:'', hasEditVariant:false, hasReferenceImage:true },
       {
         id: 'google:nano-banana-2',
         name: 'Nano Banana 2',
@@ -2759,28 +2737,6 @@ app.get('/api/models', requireAuth, async (req, res) => {
         apiPath: '',
         hasEditVariant: false,
         hasReferenceImage: false,
-      },
-      {
-        id: 'replit:gpt-image-1',
-        name: 'GPT Image 2',
-        provider: 'OpenAI',
-        type: 'text-to-image',
-        price: 0,
-        description: 'OpenAI GPT Image 2 — photorealistic generation & editing.',
-        apiPath: '',
-        hasEditVariant: true,
-        hasReferenceImage: true,
-      },
-      {
-        id: 'openai:gpt-image-2',
-        name: 'GPT Image 2 (Direct)',
-        provider: 'OpenAI',
-        type: 'text-to-image',
-        price: 0.040,
-        description: 'OpenAI GPT Image 2 — direct API key generation.',
-        apiPath: '',
-        hasEditVariant: true,
-        hasReferenceImage: true,
       },
     ];
 
@@ -2884,10 +2840,50 @@ app.get('/api/models', requireAuth, async (req, res) => {
       },
     ];
 
-    const wavespeedVideoModels = (cachedVideoModels || []).filter(m =>
-      !m.id.includes('google/veo')
+    const wavespeedVideoModels = cachedVideoModels || [];
+    const localImageModels: ModelInfo[] = [];
+    const localVideoModels: ModelInfo[] = [];
+
+    const xaiModels = await fetchXAIModels();
+    const configuredRunwareModels = process.env.RUNWARE_API_KEY ? RUNWARE_CURATED_MODELS : [];
+    const configuredWiroModels = WIRO_API_KEY && WIRO_API_SECRET ? WIRO_CURATED_MODELS : [];
+    const configuredWiroVideoModels = WIRO_API_KEY && WIRO_API_SECRET ? WIRO_CURATED_VIDEO_MODELS : [];
+    const configuredHiggsfieldVideoModels = HIGGSFIELD_CREDENTIALS ? HIGGSFIELD_VIDEO_MODELS : [];
+    const discoveredImageModels = (providerCatalog?.models || []);
+    const discoveredEditModels = (providerCatalog?.editModels || []);
+    const discoveredVideoModels = (providerCatalog?.videoModels || []);
+
+    const sortedImageModels = mergeModels(
+      configuredRunwareModels,
+      configuredWiroModels,
+      discoveredImageModels,
+      localImageModels,
+      getGeminiDirectKey() ? googleImagenModels.map(m=>({...m,price:googleImageCosts[m.id]??m.price})) : [],
+      xaiModels,
+      allModels,
     );
 
+    const sortedEditModels = mergeModels(localImageModels, editModels, discoveredEditModels);
+
+    const sortedVideoModels = mergeModels(
+      wavespeedVideoModels,
+      configuredWiroVideoModels,
+      configuredHiggsfieldVideoModels,
+      discoveredVideoModels,
+      getGeminiDirectKey() ? googleVideoModels : [],
+      localVideoModels,
+    );
+
+    return {sortedImageModels,sortedEditModels,sortedVideoModels,providerCatalog,wavespeedRes};
+}
+
+app.get('/api/models', requireAuth, async (req, res) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const isCreator = isCreatorUser(authReq.user.email);
+
+    const forceCatalogRefresh = req.query.refresh === '1' && isCreator;
+    const {sortedImageModels,sortedEditModels,sortedVideoModels,providerCatalog,wavespeedRes}=await mediaRoutes(forceCatalogRefresh);
     const mapPriceForUser = (model: ModelInfo) => {
       let finalPrice = model.price;
       if (!isCreator) {
@@ -2899,6 +2895,10 @@ app.get('/api/models', requireAuth, async (req, res) => {
       }
       return {
         ...model,
+        routingPrice: undefined,
+        resolutionPrices: model.id==='google:nano-banana-3'
+          ? Object.fromEntries(['1k','2k','4k','8k'].map(size=>[size,isCreator?bananaPrice(size):creditsFromProviderCost(bananaPrice(size))]))
+          : undefined,
         price: finalPrice,
       };
     };
@@ -2930,42 +2930,6 @@ app.get('/api/models', requireAuth, async (req, res) => {
       return 100;
     }
 
-    const localImageModels: ModelInfo[] = [];
-    const localVideoModels: ModelInfo[] = [];
-
-    const xaiModels = await fetchXAIModels();
-    const configuredRunwareModels = process.env.RUNWARE_API_KEY ? RUNWARE_CURATED_MODELS : [];
-    const configuredWiroModels = WIRO_API_KEY && WIRO_API_SECRET ? WIRO_CURATED_MODELS : [];
-    const configuredWiroVideoModels = WIRO_API_KEY && WIRO_API_SECRET ? WIRO_CURATED_VIDEO_MODELS : [];
-    const configuredHiggsfieldVideoModels = HIGGSFIELD_CREDENTIALS ? HIGGSFIELD_VIDEO_MODELS : [];
-    const discoveredImageModels = (providerCatalog?.models || []);
-    const discoveredEditModels = (providerCatalog?.editModels || []);
-    const discoveredVideoModels = (providerCatalog?.videoModels || []);
-
-    const sortedImageModels = mergeModels(
-      configuredRunwareModels,
-      configuredWiroModels,
-      discoveredImageModels,
-      localImageModels,
-      googleImagenModels,
-      xaiModels,
-      allModels,
-    )
-      .map(mapPriceForUser);
-
-    const sortedEditModels = mergeModels(localImageModels, editModels, discoveredEditModels)
-      .map(mapPriceForUser);
-
-    const sortedVideoModels = mergeModels(
-      wavespeedVideoModels,
-      configuredWiroVideoModels,
-      configuredHiggsfieldVideoModels,
-      discoveredVideoModels,
-      googleVideoModels,
-      localVideoModels,
-    )
-      .map(mapPriceForUser);
-
     const angleModels: ModelInfo[] = Object.entries(ANGLE_MODEL_CONFIGS).map(([id, config]) => mapPriceForUser({
       id,
       name: config.name,
@@ -2980,10 +2944,10 @@ app.get('/api/models', requireAuth, async (req, res) => {
     }));
 
     res.json({
-      models: sortedImageModels,
-      editModels: sortedEditModels,
+      models: menuModels(sortedImageModels).map(mapPriceForUser),
+      editModels: menuModels(sortedEditModels).map(mapPriceForUser),
       upscaleModels: (cachedUpscaleModels || []).map(mapPriceForUser),
-      videoModels: sortedVideoModels,
+      videoModels: menuModels(sortedVideoModels).map(mapPriceForUser),
       threeDModels: (cachedThreeDModels || []).map(mapPriceForUser),
       angleModels,
       catalog: {
@@ -4900,6 +4864,7 @@ async function generateWithGoogleImagen(
   aspectRatio?: string,
   additionalImages?: string[],
   count?: number,
+  resolution?: string,
 ): Promise<string | string[]> {
   // Use the API key directly as a query param — the correct auth method for generativelanguage.googleapis.com
   const apiKey = getGeminiDirectKey();
@@ -4918,7 +4883,7 @@ async function generateWithGoogleImagen(
   };
 
   // Build content parts — reference image first, then additional images, then text
-  const contentParts: unknown[] = [];
+  const contentParts: Parameters<typeof bananaImage>[1] = [];
   const hasImages = !!(referenceImage || (additionalImages && additionalImages.length > 0));
 
   if (referenceImage) {
@@ -4937,6 +4902,13 @@ async function generateWithGoogleImagen(
   }
 
   console.log('[Google Imagen] contentParts breakdown — images:', contentParts.length - 1, '| hasRef:', !!referenceImage, '| additionalImages:', additionalImages?.length ?? 0);
+
+  if(modelId==='google:nano-banana-3'){
+    const results=await Promise.allSettled(Array.from({length:Math.min(count||1,4)},()=>bananaImage(apiKey,contentParts,ratio,resolution)));
+    const images=results.flatMap(r=>r.status==='fulfilled'?[r.value]:[]);
+    if(!images.length && results[0]?.status==='rejected')throw results[0].reason;
+    return images.length===1?images[0]:images;
+  }
 
   // Map model IDs to their actual Gemini API model names
   const GEMINI_MODEL_MAP: Record<string, string> = {
@@ -4961,6 +4933,7 @@ async function generateWithGoogleImagen(
     });
     const geminiData = await geminiRes.json() as Record<string, unknown>;
     if (!geminiRes.ok) {
+      checkSubmission(geminiRes.status,geminiData);
       const err = (geminiData.error as { message?: string } | undefined)?.message;
       throw new Error(err || `HTTP ${geminiRes.status}`);
     }
@@ -4982,7 +4955,7 @@ async function generateWithGoogleImagen(
     throw new Error(promptFeedback ? `prompt blocked: ${promptFeedback}` : reason);
   };
 
-  if(!activeGenerationContext()?.runId || isGeminiModel){
+  if(isGeminiModel){
   try {
     console.log('[Google Imagen] Trying', geminiModel, '| hasRef:', !!referenceImage, '| count:', effectiveCount);
     if (effectiveCount > 1) {
@@ -5003,6 +4976,7 @@ async function generateWithGoogleImagen(
       geminiBlockReason = 'no image in response';
     }
   } catch (e) {
+    if(e instanceof RouteUnavailable)throw e;
     geminiBlockReason = e instanceof Error ? e.message : String(e);
     console.warn('[Google Imagen]', geminiModel, 'fetch error:', geminiBlockReason);
   }
@@ -5257,7 +5231,7 @@ const generateImageHandler = async (req: any, res: any) => {
 
   const isAdultPrompt = isNsfwPromptText(fullPromptText, (rest as any).allowNsfw) || ((rest as any).niche || '').toLowerCase().includes('adult');
   if (shouldUseAdultImageFallback(modelId, isAdultPrompt)) {
-    if (exactSpokenImage) return res.status(422).json({ error: 'The selected image model cannot handle this request.' });
+    if (exactSpokenImage || req.__providerRouting) return res.status(422).json({ error: 'The selected image model cannot handle this request.' });
     console.log('[Model Cascade] NSFW/Adult prompt detected — routing fallback to Wavespeed ByteDance Seedream 5.0 Pro');
     modelId = 'wavespeed:bytedance/seedream-v5.0-pro';
   }
@@ -5282,7 +5256,7 @@ const generateImageHandler = async (req: any, res: any) => {
   let creditReservation: GenerationReservation | null = null;
   if (!req[INTERNAL_MEDIA_QUALITY_RETRY] || activeGenerationContext()?.runId) {
     try {
-      const quote = await calculateGenerationQuote(modelId, 'image', count, { resolution: (rest as any).resolution });
+      const quote = await calculateGenerationQuote(modelId, 'image', count, { resolution });
       if (exactSpokenImage) {
         if (quote.quoteSource === 'configured-fallback') throw new Error('Current pricing for that image model is unavailable.');
         spokenImageQuoteWithinLimit(quote.credits, process.env.PERSONA_VOICE_IMAGE_MAX_CREDITS);
@@ -5291,7 +5265,7 @@ const generateImageHandler = async (req: any, res: any) => {
         userId: authReq.user.id,
         email: authReq.user.email,
         quote,
-        metadata: { aspectRatio: (rest as any).aspectRatio, resolution: (rest as any).resolution },
+        metadata: { aspectRatio, resolution },
       });
     } catch (err) {
       return res.status(403).json({ error: err instanceof Error ? err.message : 'Credit check failed' });
@@ -5393,7 +5367,7 @@ const generateImageHandler = async (req: any, res: any) => {
       const isExplicit = Boolean((req.body as any).allowNsfw) || isNsfwModel(prompt) || ['nsfw', 'uncensored', 'nude', 'naked', 'erotic', 'lingerie', 'underwear', 'lewd', 'adult'].some(k => prompt.toLowerCase().includes(k));
       
       if (isExplicit) {
-        if (exactSpokenImage) throw new Error('The selected image model cannot handle this request.');
+        if (exactSpokenImage || req.__providerRouting) throw new Error('The selected image model cannot handle this request.');
         console.log('[generate-image] NSFW detected for Wiro model — automatically routing to Wavespeed uncensored engine');
         const wavespeedModels = await fetchWavespeedModels();
         const fallbackModel = wavespeedModels.find(m => (m.id.includes('seedream') || m.id.includes('flux')) && !m.editApiPath) || wavespeedModels[0];
@@ -5427,7 +5401,7 @@ const generateImageHandler = async (req: any, res: any) => {
           imageUrls = [generatedUrl];
           modelName = liveWiroModel?.name || WIRO_CURATED_MODELS.find(m => m.id === modelId)?.name || `Wiro (${rawWiroId})`;
         } catch (wiroErr) {
-          if(exactSpokenImage || activeGenerationContext()?.runId)throw wiroErr;
+          if(req.__providerRouting || exactSpokenImage || activeGenerationContext()?.runId)throw wiroErr;
           console.warn('[Wiro Error - Auto Falling back to Runware]:', wiroErr);
           try {
             const runwareGen = await generateWithRunware({
@@ -5466,7 +5440,7 @@ const generateImageHandler = async (req: any, res: any) => {
         imageUrls = generated;
         modelName = discoveredCatalogModel(modelId)?.name || RUNWARE_CURATED_MODELS.find(m => m.id === modelId)?.name || `Runware (${runwareModelId})`;
       } catch (runwareErr) {
-        if(exactSpokenImage || activeGenerationContext()?.runId)throw runwareErr;
+        if(req.__providerRouting || exactSpokenImage || activeGenerationContext()?.runId)throw runwareErr;
         console.warn('[Runware Error - Auto Falling back to Wavespeed]:', runwareErr);
         const wavespeedModels = await fetchWavespeedModels();
         const fallbackModel = wavespeedModels.find(m => (m.id.includes('seedream') || m.id.includes('flux')) && !m.editApiPath) || wavespeedModels.find(m => !m.editApiPath) || wavespeedModels[0];
@@ -5558,13 +5532,14 @@ const generateImageHandler = async (req: any, res: any) => {
       modelName = atlasModel?.name || atlasModelId;
     } else if (modelId.startsWith('google:')) {
       if (isAdultPrompt) {
-        if (exactSpokenImage) throw new Error('The selected image model cannot handle this request.');
+        if (exactSpokenImage || req.__providerRouting) throw new Error('The selected image model cannot handle this request.');
         console.log('[generate-image] Adult/NSFW content detected for Google model — redirecting to Wavespeed ByteDance Seedream 5.0 Pro');
         modelName = 'ByteDance Seedream 5.0 Pro (Wavespeed)';
         imageUrls = [await generateWithWavespeed('/bytedance/seedream-v5.0-pro', undefined, undefined, prompt, referenceImage, imageWeight, false, aspectRatio, additionalImages)];
       } else {
         if (!prompt || prompt.length < 10) prompt = buildPrompt({ ...rest, referenceImage });
         const GOOGLE_NAMES: Record<string, string> = {
+          'google:nano-banana-3': 'Nano Banana 3',
           'google:nano-banana-2': 'Nano Banana 2',
           'google:nano-banana-pro': 'Nano Banana Pro',
           'google:nano-banana': 'Nano Banana',
@@ -5577,14 +5552,14 @@ const generateImageHandler = async (req: any, res: any) => {
         };
         modelName = GOOGLE_NAMES[modelId] || modelId;
         console.log('[generate-image] Google model:', modelId, '→', modelName, '| hasRef:', !!referenceImage, '| additionalImages:', additionalImages?.length ?? 0, '| count:', count);
-        const result = await generateWithGoogleImagen(modelId, prompt, referenceImage || undefined, aspectRatio, additionalImages, count);
+        const result = await generateWithGoogleImagen(modelId, prompt, referenceImage || undefined, aspectRatio, additionalImages, count, resolution);
         imageUrls = Array.isArray(result) ? result : [result];
       }
     } else if (modelId.startsWith('wavespeed:')) {
       const wavespeedModels = await fetchWavespeedModels();
       let modelInfo = wavespeedModels.find(m => m.id === modelId);
       if (!modelInfo) {
-        if (exactSpokenImage) throw new Error('The selected image model is no longer available.');
+        if (exactSpokenImage || req.__providerRouting) throw new Error('The selected image model is no longer available.');
         console.warn(`[generate-image] Model ${modelId} not found in catalog — auto-fallback to Wavespeed ByteDance Seedream 5.0 Pro`);
         imageUrls = [await generateWithWavespeed('/bytedance/seedream-v5.0-pro', '/bytedance/seedream-v5.0-pro/edit', 'images', prompt, referenceImage, imageWeight, false, aspectRatio, additionalImages)];
         modelName = 'ByteDance Seedream 5.0 Pro';
@@ -5595,7 +5570,7 @@ const generateImageHandler = async (req: any, res: any) => {
           if (baseId !== modelId) {
             const baseModel = wavespeedModels.find(m => m.id === baseId);
             if (baseModel?.editApiPath) {
-              if (exactSpokenImage) throw new Error('The selected model variant does not support persona references.');
+              if (exactSpokenImage || req.__providerRouting) throw new Error('The selected model variant does not support persona references.');
               console.log('[generate-image] Model has no ref support — switching from', modelId, 'to', baseId);
               modelInfo = baseModel;
             }
@@ -5624,7 +5599,7 @@ const generateImageHandler = async (req: any, res: any) => {
             imageUrls = [await generateWithWavespeed(modelInfo.apiPath, modelInfo.editApiPath, modelInfo.editImageField, prompt, referenceImage, imageWeight, modelInfo.editHasStrengthControl, aspectRatio, additionalImages)];
           }
         } catch (wsErr: any) {
-          if(exactSpokenImage || activeGenerationContext()?.runId)throw wsErr;
+          if(req.__providerRouting || exactSpokenImage || activeGenerationContext()?.runId)throw wsErr;
           console.warn(`[generate-image] Primary Wavespeed model (${modelInfo.name}) failed:`, wsErr?.message || wsErr);
           console.log('[generate-image] Initiating automatic fallback cascade: 1. Qwen 3.0 Pro -> 2. GPT Image 2 -> 3. Nano Banana Pro');
 
@@ -5700,6 +5675,9 @@ const generateImageHandler = async (req: any, res: any) => {
   } catch (err) {
     console.error('[generate-image] Error:', err instanceof Error ? err.message : err);
     await finalizeGenerationCredits(creditReservation, { ok: false, error: err instanceof Error ? err.message : 'Image generation failed' });
+    if (req.__providerRouting && (err instanceof RouteUnavailable || (rawModelId.startsWith('openai:') && definitiveSpokenPrimaryUnavailable(err)))) {
+      return res.status(404).json({error:'Model unavailable',definitiveModelUnavailable:true});
+    }
     if (exactSpokenImage && rawModelId === SPOKEN_IMAGE_PRIMARY && definitiveSpokenPrimaryUnavailable(err)) {
       return res.status(404).json({ error: 'GPT Image 2.6 Flare is unavailable.', definitiveModelUnavailable: true });
     }
@@ -5740,7 +5718,10 @@ app.post('/api/persona-identity/review', async (req: any, res) => {
   } catch(error) { res.status(400).json({error:error instanceof Error ? error.message : 'Reference check failed'}); }
 });
 
-app.post('/api/generate-image', generateImageHandler);
+app.post('/api/generate-image', async (req,res)=>{
+  const result=await runJsonGenerationHandler(generateImageHandler,req,req.body);
+  res.status(result.status).json(result.payload);
+});
 
 app.post('/api/generate-reference', async (req, res) => {
   const { prompt, modelId } = req.body;
@@ -5836,7 +5817,7 @@ const editImageHandler = async (req: any, res: any) => {
         }
         modelName = getDirectImageModel(modelId)?.name || 'GPT Image 2';
       } catch (gptErr) {
-        if(activeGenerationContext()?.runId)throw gptErr;
+        if(req.__providerRouting || activeGenerationContext()?.runId)throw gptErr;
         if (modelId.includes('gpt-image-2.5-')) throw gptErr;
         console.warn('[GPT Image 2 fallback] OpenAI inpaint failed, falling back to Seedream 5.0 Pro:', gptErr instanceof Error ? gptErr.message : gptErr);
         await fetchWavespeedModels();
@@ -5881,7 +5862,7 @@ const editImageHandler = async (req: any, res: any) => {
         };
         modelName = GOOGLE_NAMES[modelId] || modelId;
       } catch (geminiError) {
-        if(activeGenerationContext()?.runId)throw geminiError;
+        if(req.__providerRouting || activeGenerationContext()?.runId)throw geminiError;
         console.warn('[Gemini fallback] Direct Gemini failed, falling back to Seedream via Wavespeed:', geminiError instanceof Error ? geminiError.message : geminiError);
         await fetchWavespeedModels();
         const fallbackModel = (cachedEditModels || []).find(m => m.id.includes('seedream-v5.0-pro/edit')) || 
@@ -5963,6 +5944,7 @@ const editImageHandler = async (req: any, res: any) => {
       });
       if (!apiRes.ok) {
         const errJson = await apiRes.json().catch(() => ({}));
+        checkSubmission(apiRes.status,errJson);
         throw new Error(errJson.error || errJson.message || `Wavespeed error HTTP ${apiRes.status}`);
       }
       const json = await apiRes.json();
@@ -5974,11 +5956,15 @@ const editImageHandler = async (req: any, res: any) => {
   } catch (err) {
     await finalizeGenerationCredits(reservation,{ok:false,error:err instanceof Error?err.message:'Image editing failed'});
     console.error('[edit-image] Error:', err instanceof Error ? err.message : err);
+    if (req.__providerRouting && (err instanceof RouteUnavailable || definitiveSpokenPrimaryUnavailable(err))) return res.status(404).json({error:'Model unavailable',definitiveModelUnavailable:true});
     return res.status(500).json({ error: err instanceof Error ? err.message : 'Image editing failed' });
   }
 };
 
-app.post('/api/edit-image', editImageHandler);
+app.post('/api/edit-image', async (req,res)=>{
+  const result=await runJsonGenerationHandler(editImageHandler,req,req.body);
+  res.status(result.status).json(result.payload);
+});
 
 app.post('/api/batch-edit-images', async (req, res) => {
   const { images, prompt, modelId: rawModelId } = req.body as {
@@ -6571,45 +6557,55 @@ const generateVideoHandler = async (req: any, res: any) => {
       body: JSON.stringify(payload),
     });
     const json = await apiRes.json();
+    checkSubmission(apiRes.status,json);
     const videoUrl = await extractWavespeedVideoOutput(json);
 
     return await sendVideoSuccess(videoUrl, activeModel.name);
   } catch (err) {
     console.error('[generate-video] Error:', err instanceof Error ? err.message : err);
     await finalizeGenerationCredits(creditReservation, { ok: false, error: err instanceof Error ? err.message : 'Video generation failed' });
+    if (req.__providerRouting && (err instanceof RouteUnavailable || definitiveSpokenPrimaryUnavailable(err))) return res.status(404).json({error:'Model unavailable',definitiveModelUnavailable:true});
     return res.status(500).json({ error: err instanceof Error ? err.message : 'Video generation failed' });
   }
 };
 
-app.post('/api/generate-video', generateVideoHandler);
+app.post('/api/generate-video', async (req,res)=>{
+  const result=await runJsonGenerationHandler(generateVideoHandler,req,req.body);
+  res.status(result.status).json(result.payload);
+});
 
 async function runJsonGenerationHandler(
   handler: (req: any, res: any) => Promise<any>,
   req: any,
   body: Record<string, unknown>,
 ): Promise<{ status: number; payload: any }> {
-  if ((handler === generateImageHandler || handler === generateVideoHandler) && !req.__providerRouting && !req[EXACT_SPOKEN_IMAGE] && Number(body.count || 1) === 1) {
-    let candidates: ModelInfo[] = [];
-    try {
-      const [wave, venice, atlas, catalog] = await Promise.all([
-        fetchWavespeedModels(), fetchVeniceModels(), fetchAtlasCloudModels(), fetchProviderCatalog(),
-      ]);
-      const available = handler === generateImageHandler
-        ? mergeModels(getAllModels(wave, venice, atlas), catalog.models,
-            process.env.RUNWARE_API_KEY ? RUNWARE_CURATED_MODELS : [],
-            WIRO_API_KEY && WIRO_API_SECRET ? WIRO_CURATED_MODELS : [])
-        : mergeModels(cachedVideoModels || [], catalog.videoModels,
-            WIRO_API_KEY && WIRO_API_SECRET ? WIRO_CURATED_VIDEO_MODELS : [],
-            HIGGSFIELD_CREDENTIALS ? HIGGSFIELD_VIDEO_MODELS : []);
-      const selected = available.find(m => m.id === body.modelId);
-      if (selected) candidates = generationRoutes(selected, available, !!getDirectImageModel(selected.id)).filter(m =>
-        !(body.referenceImage || body.sourceImage) || m.hasReferenceImage || m.hasEditVariant || m.type === 'image-to-video');
-    } catch (error) { console.warn('[model-routing] Catalog unavailable; retaining selected model'); }
-    if (candidates.length > 1) {
-      req.__providerRouting = true;
+  const image=handler===generateImageHandler, edit=handler===editImageHandler;
+  if ((image || edit || handler===generateVideoHandler) && !req.__providerRouting && !req[EXACT_SPOKEN_IMAGE] && body?.modelId && !activeGenerationContext()?.runId) {
+    const catalog=await mediaRoutes();
+    const available=image?catalog.sortedImageModels:edit?catalog.sortedEditModels:catalog.sortedVideoModels;
+    const selected=available.find(m=>m.id===body.modelId);
+    if(selected){
+      const references=body.referenceImage || body.sourceImage || (body.personaId && body.personaId!=='none') || (Array.isArray(body.additionalImages)&&body.additionalImages.length);
+      const routes=generationRoutes(selected,available).filter(m=>{
+        if(image && references && !m.hasReferenceImage && !m.hasEditVariant)return false;
+        if(m.id===selected.id)return true;
+        if(body.maskImage || body.lora || (image && body.resolution && String(body.resolution).toLowerCase()!=='1k'))return false;
+        return edit || !references || m.hasReferenceImage || m.hasEditVariant || m.type==='image-to-video';
+      });
+      if(!routes.length)return {status:422,payload:{error:'No compatible route for these reference inputs.'}};
+      req.__providerRouting=true;
       try {
-        return await runProviderCandidates(candidates, candidate =>
-          runJsonGenerationHandler(handler, req, {...body, modelId:candidate.id}));
+        const candidates=Number(body.count||1)===1?routes:routes.slice(0,1);
+        const quote=(id:string)=>calculateGenerationQuote(id,image||edit?'image':'video',Number(body.count)||1,
+          {resolution:typeof body.resolution==='string'?body.resolution:undefined,duration:Number(body.duration)});
+        const ceiling=candidates.length>1 || candidates[0]?.id!==selected.id ? (await quote(selected.id)).credits : undefined;
+        const affordable:ModelInfo[]=[];
+        for(const route of candidates){
+          if(ceiling===undefined || route.id===selected.id || (await quote(route.id)).credits<=ceiling)affordable.push(route);
+        }
+        if(!affordable.length)return {status:409,payload:{error:'Compatible routes exceed the original credit estimate.'}};
+        return await runProviderCandidates(affordable,candidate=>
+          runJsonGenerationHandler(handler,req,{...body,modelId:candidate.id}));
       } finally { delete req.__providerRouting; }
     }
   }

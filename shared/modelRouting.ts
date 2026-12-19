@@ -1,23 +1,55 @@
-/** Compare only the same model/version and operation. Unknown prices are not free. */
-export interface RoutableModel { id:string; name:string; type:string; price:number; provider?:string; hasReferenceImage?:boolean; hasEditVariant?:boolean }
+export interface RoutableModel {
+  id:string; name:string; type:string; price:number; provider?:string;
+  hasReferenceImage?:boolean; hasEditVariant?:boolean; nsfw?:boolean;
+  catalogSource?:string; routingPrice?:number|null;
+}
+
+export function displayModelName(name:string) {
+  return name.replace(/\s*[([](?:direct|integration|provider|openai|google|wavespeed(?: ai)?|fal(?:\.ai)?|civitai|runware(?: sub-second| ultra-hd| turbo)?|wiro|atlas ?cloud|venice(?: ai)?)[)\]]/gi,'')
+    .replace(/\s*(?:·|via\s+|\s+-)\s*(?:wavespeed(?: ai)?|openai|google|fal(?:\.ai)?|runware|wiro|atlas ?cloud|venice(?: ai)?)$/i,'')
+    .replace(/^(?:fal-ai|fal\.ai|wavespeed(?: ai)?|runware|wiro|atlas ?cloud)[\s:/-]+/i,'')
+    .replace(/^(?:openai|google|bytedance)[\s:/-]+(?=gpt|nano|imagen|veo|seed)/i,'').trim() || name;
+}
+
 export function modelKey(model:RoutableModel):string {
- const name=model.name.toLowerCase()
-  .replace(/\((?:wavespeed(?: ai)?|openai|google|fal(?:\.ai)?|runware|wiro|atlascloud|provider)\)/g,'')
-  .replace(/^(?:bytedance|alibaba|openai|google|wavespeed(?: ai)?|xai)\s+/,'')
-  .replace(/\b(?:latest|new)\b/g,'').replace(/\bv(?=\d)/g,'')
-  .replace(/(\d)\.0\b/g,'$1').replace(/[^a-z0-9.]+/g,' ').trim();
- return `${model.type}:${name}`;
+  const name=displayModelName(model.name).toLowerCase()
+    .replace(/[^a-z0-9.]+/g,' ').trim()
+    .replace(/^(?:google )?gemini 3 1 flash image$/, 'nano banana 2')
+    .replace(/^(?:google )?gemini 3\.1 flash image$/, 'nano banana 2')
+    .replace(/^(?:google )?gemini 3 pro image$/, 'nano banana pro')
+    .replace(/^(?:google )?gemini 2\.5 flash image$/, 'nano banana')
+    .replace(/^gemini nano banana /,'nano banana ')
+    .replace(/^gpt image 2 ([56])\b/,'gpt image 2.$1')
+    .replace(/\bv(?=\d)/g,'').replace(/(\d)\.0(?= |$)/g,'$1');
+  return [model.type, model.nsfw?'restricted':'standard',name||model.id].join(':');
+}
+
+function cost(m:RoutableModel) {
+  // Discovery adapters can expose UI estimates even without a real price.
+  const price=m.routingPrice!==undefined ? m.routingPrice :
+    /^(?:fal(?:-video|-edit)?|atlascloud|atlas|replit):/i.test(m.id) ||
+    (m.catalogSource==='live' && /^(runware|wiro(?:-video)?):/.test(m.id)) ? null : m.price;
+  return price && price>0 && Number.isFinite(price) ? price : Infinity;
+}
+function compare(a:RoutableModel,b:RoutableModel) {
+  const direct=(m:RoutableModel)=>Number(/^(google|openai):/.test(m.id));
+  return cost(a)-cost(b)||direct(b)-direct(a)||a.id.localeCompare(b.id);
 }
 export function equivalentRoutes<T extends RoutableModel>(selected:T,models:T[]):T[]{
- const key=modelKey(selected);
- const cost=(m:T)=>Number.isFinite(m.price)&&m.price>0?m.price:Infinity;
- return models.filter(m=>modelKey(m)===key).sort((a,b)=>cost(a)-cost(b)||a.id.localeCompare(b.id));
+  const key=modelKey(selected);
+  return models.filter(m=>modelKey(m)===key).sort(compare);
 }
 export function generationRoutes<T extends RoutableModel>(selected:T,models:T[],preserveSelectedProvider=false):T[]{
- return preserveSelectedProvider?[selected]:equivalentRoutes(selected,models);
+  return preserveSelectedProvider?[selected]:equivalentRoutes(selected,models);
 }
 export function uniqueModels<T extends RoutableModel>(models:T[]):T[]{
- const groups=new Map<string,T>();
- for(const model of models){const key=modelKey(model);if(!groups.has(key))groups.set(key,equivalentRoutes(model,models)[0]);}
- return [...groups.values()];
+  const groups=new Map<string,T>();
+  for(const model of models){
+    const key=modelKey(model), current=groups.get(key);
+    if(!current || compare(model,current)<0) groups.set(key,model);
+  }
+  return [...groups.values()];
+}
+export function menuModels<T extends RoutableModel>(models:T[]):T[]{
+  return uniqueModels(models).map(m=>({...m,name:displayModelName(m.name)}));
 }

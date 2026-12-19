@@ -1105,6 +1105,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     const opts = [{ value: '1k', label: '1K Resolution' }];
     if (!selectedModel) return opts;
     const mid = selectedModel.toLowerCase();
+    if (mid==='google:nano-banana-3') return ['1k','2k','4k','8k'].map(value=>({value,label:value.toUpperCase()}));
     if (mid.includes('venice') || mid.includes('flux') || mid.includes('ultra') || mid.includes('dev') || mid.includes('pro')) {
       opts.push({ value: '2k', label: '2K Resolution' });
     }
@@ -1715,7 +1716,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
               className="w-full bg-[var(--bg-elevated)] border-[var(--border-default)] rounded-xl px-3 py-2.5 text-sm text-white focus:ring-2 focus:ring-[var(--accent-primary)] outline-none appearance-none pr-10"
             >
               {Object.entries(grouped).map(([provider, providerModels]) => (
-                <optgroup key={provider} label={provider}>
+                <optgroup key={provider} label="All models">
                   {providerModels.map(m => (
                     <option key={m.id} value={m.id}>
                       {m.name}{m.releaseLabel ? ` ✨ ${m.releaseLabel}` : ''}{m.price > 0 ? (billingInfo?.isCreator ? ` ($${m.price.toFixed(3)})` : ` (${m.price} credits)`) : ' (Free)'}{m.nsfw ? ' 🔞' : ''}{showRefWarning && hasRefImage && !canUseReference(m, models) ? ' ⚠ No ref support' : ''}
@@ -1761,7 +1762,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
                   {Object.entries(t2v).map(([provider, ms]) =>
                     ms.map(m => (
                       <option key={m.id} value={m.id}>
-                        {m.name}{m.releaseLabel ? ` ✨ ${m.releaseLabel}` : ''} ({provider}){m.price > 0 ? (billingInfo?.isCreator ? ` $${m.price.toFixed(3)}` : ` ${m.price} credits`) : ' Free'}{m.nsfw ? ' 🔞' : ''}
+                        {m.name}{m.releaseLabel ? ` ✨ ${m.releaseLabel}` : ''}{m.price > 0 ? (billingInfo?.isCreator ? ` $${m.price.toFixed(3)}` : ` ${m.price} credits`) : ' Free'}{m.nsfw ? ' 🔞' : ''}
                       </option>
                     ))
                   )}
@@ -1772,7 +1773,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
                   {Object.entries(i2v).map(([provider, ms]) =>
                     ms.map(m => (
                       <option key={m.id} value={m.id}>
-                        {m.name}{m.releaseLabel ? ` ✨ ${m.releaseLabel}` : ''} ({provider}){m.price > 0 ? (billingInfo?.isCreator ? ` $${m.price.toFixed(3)}` : ` ${m.price} credits`) : ' Free'}{m.nsfw ? ' 🔞' : ''}
+                        {m.name}{m.releaseLabel ? ` ✨ ${m.releaseLabel}` : ''}{m.price > 0 ? (billingInfo?.isCreator ? ` $${m.price.toFixed(3)}` : ` ${m.price} credits`) : ' Free'}{m.nsfw ? ' 🔞' : ''}
                       </option>
                     ))
                   )}
@@ -1783,7 +1784,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
                   {Object.entries(v2v).map(([provider, ms]) =>
                     ms.map(m => (
                       <option key={m.id} value={m.id}>
-                        {m.name}{m.releaseLabel ? ` ✨ ${m.releaseLabel}` : ''} ({provider}){m.price > 0 ? (billingInfo?.isCreator ? ` $${m.price.toFixed(3)}` : ` ${m.price} credits`) : ' Free'}{m.nsfw ? ' 🔞' : ''}
+                        {m.name}{m.releaseLabel ? ` ✨ ${m.releaseLabel}` : ''}{m.price > 0 ? (billingInfo?.isCreator ? ` $${m.price.toFixed(3)}` : ` ${m.price} credits`) : ' Free'}{m.nsfw ? ' 🔞' : ''}
                       </option>
                     ))
                   )}
@@ -1883,7 +1884,8 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     const busy = isGenerating || isProcessing;
     const missingReference = Boolean(selectedModelInfo?.isIdentityModel && !effectiveRefImage && !activePersona.referenceImage && !uploadedAvatarImage);
     const canGenerate = Boolean(imagePrompt.trim() && selectedModel && !modelsLoading && !busy && !missingReference);
-    const cost = (selectedModelInfo?.price || 0) * imageCount;
+    const unitPrice = selectedModelInfo?.resolutionPrices?.[selectedResolution] ?? selectedModelInfo?.price ?? 0;
+    const cost = unitPrice * imageCount;
     const costLabel = modelsLoading ? 'Checking cost…' : !selectedModel ? 'Choose an image model' : cost > 0 ? billingInfo?.isCreator ? `$${cost.toFixed(3)} estimated` : `${cost} credits estimated` : 'No generation charge shown';
     return (
       <div className="image-studio-workspace">
@@ -1911,8 +1913,8 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
           <label className="image-studio-model-select" htmlFor="image-model"><span>Model</span>
             <CompanyModelSelect id="image-model" aria-label="Model" value={imageModelChoice} disabled={modelsLoading} onChange={e=>{setImageModelChoice(e.target.value);setSelectedModel(resolveImageModelChoice(models,e.target.value));}}>
               <option value="default">Default</option>
-              <optgroup label="Latest OpenAI, Gemini & Seedream">{imageModelOptions.latest.map(model=><option key={model.id} value={model.id} data-nsfw={model.nsfw}>{model.name}{model.provider?` · ${model.provider}`:''}</option>)}</optgroup>
-              <optgroup label="All models">{imageModelOptions.other.map(model=><option key={model.id} value={model.id} data-nsfw={model.nsfw}>{model.name}{model.provider?` · ${model.provider}`:''}</option>)}</optgroup>
+              <optgroup label="Latest OpenAI, Gemini & Seedream">{imageModelOptions.latest.map(model=><option key={model.id} value={model.id} data-nsfw={model.nsfw}>{model.name}</option>)}</optgroup>
+              <optgroup label="All models">{imageModelOptions.other.map(model=><option key={model.id} value={model.id} data-nsfw={model.nsfw}>{model.name}</option>)}</optgroup>
             </CompanyModelSelect>
           </label>
           <label className="image-studio-field" htmlFor="image-shape">Photo shape
@@ -3215,7 +3217,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
                   type="text"
                   value={modelSearchQuery}
                   onChange={e => setModelSearchQuery(e.target.value)}
-                  placeholder="Search models by name, provider, feature (e.g. Flux, Imagen, Fast, Uncensored)..."
+                  placeholder="Search by name or feature…"
                   className="w-full bg-[#161618] border border-white/10 rounded-xl pl-10 pr-9 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-[#E7C477] transition-all"
                 />
                 {modelSearchQuery && (
@@ -3233,12 +3235,8 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
                 {[
                   { id: 'all', label: `All Models (${models.length})` },
                   { id: 'new', label: '✨ New & Upgraded' },
-                  { id: 'wiro', label: '🌐 Wiro AI' },
-                  { id: 'runware', label: '⚡ Runware (Sub-Second)' },
                   { id: 'featured', label: '⭐ Featured' },
                   { id: 'flux', label: '🔥 Flux & Recraft' },
-                  { id: 'google', label: '✨ Google & OpenAI' },
-                  { id: 'wavespeed', label: '🚀 Wavespeed' },
                   { id: 'uncensored', label: '🌶️ Uncensored' },
                 ].map(tab => (
                   <button
@@ -3298,7 +3296,6 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
                               {m.releaseLabel && <span className="text-xs px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">✨ {m.releaseLabel}</span>}
                               {m.nsfw && <span className="text-xs px-1 py-0.2 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30">🔞</span>}
                             </h4>
-                            <span className="text-xs text-slate-400 font-medium">{m.provider || 'AI Engine'}</span>
                           </div>
                         </div>
                         <span className="text-xs font-bold text-[#F2D58D] bg-[#E7C477]/10 px-2 py-0.5 rounded-lg border border-[#E7C477]/20 shrink-0">

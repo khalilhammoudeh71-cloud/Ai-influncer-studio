@@ -61,6 +61,7 @@ export async function authFetch(url: string, options: RequestInit = {}) {
 }
 
 export interface ModelInfo {
+  resolutionPrices?: Record<string,number>;
   id: string;
   name: string;
   provider: string;

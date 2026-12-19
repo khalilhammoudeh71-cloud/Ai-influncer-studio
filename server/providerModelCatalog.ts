@@ -28,6 +28,7 @@ export interface DiscoveredModelInfo {
   provider: string;
   type: MediaModelType;
   price: number;
+  routingPrice?: number|null;
   description: string;
   apiPath: string;
   hasEditVariant: boolean;
@@ -361,6 +362,7 @@ function normalizeWiroModels(raw: any): { models: DiscoveredModelInfo[]; reasons
       name: String(raw?.title || `${owner}/${slug}`),
       provider: `Wiro ${owner.replace(/-/g, ' ').replace(/\b\w/g, char => char.toUpperCase())}`,
       type,
+      routingPrice: typeof raw?.dynamicprice==='number' ? raw.dynamicprice : null,
       price: parsePrice(raw?.dynamicprice, Number(raw?.approximatelycost) || (type.includes('video') ? 0.25 : 0.04)),
       description: String(raw?.description || `Live Wiro ${type} model`).trim(),
       apiPath: `${owner}/${slug}`,
@@ -444,6 +446,18 @@ async function discoverFal(falKey: string): Promise<{ raw: number; models: Disco
     const normalized = normalizeFalModel(raw);
     if (normalized.model) models.push(normalized.model);
     else pending.push({ provider: 'fal.ai', id: String(raw?.endpoint_id || 'unknown'), reason: normalized.reason || 'Needs adapter' });
+  }
+  // Only flat USD units can be compared with the base catalog prices.
+  if(models.length){
+    const ids=models.map(m=>m.id.split(':').slice(1).join(':'));
+    const params=new URLSearchParams(ids.map(id=>['endpoint_id',id]));
+    const rates=await fetchJson('https://api.fal.ai/v1/models/pricing?'+params,
+      {headers:{Authorization:`Key ${falKey}`}}).catch(()=>null);
+    models.forEach((m,index)=>{
+      const unit=m.type.includes('video')?'video':'image';
+      const rate=Array.isArray(rates?.prices) && rates.prices.find((r:any)=>r.endpoint_id===ids[index] && r.currency==='USD' && r.unit===unit);
+      if(Number.isFinite(rate?.unit_price) && rate.unit_price>0)m.routingPrice=m.price=rate.unit_price;
+    });
   }
   return { raw: rawModels.length, models, pending };
 }

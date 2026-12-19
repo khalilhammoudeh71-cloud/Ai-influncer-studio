@@ -22,3 +22,19 @@ test('fast, pro, resolution and model versions are never merged',()=>{
  const list=['Wan 3','Wan 3 Prime','Wan 3 Fast','Wan 3 720p','Wan 3 1080p','GPT Image 2.5 Flare','GPT Image 2.5 Sunburst'].map((n,i)=>model('a:'+i,n,.1));
  assert.equal(uniqueModels(list).length,list.length);
 });
+import {menuModels} from './modelRouting';
+test('one clean choice, cheaper actual USD wins over estimates, unknowns rank last',()=>{
+ const direct=model('google:nano-banana-3','Nano Banana 3',.0336);
+ const list=[model('atlascloud:a','Nano Banana 3 · Atlas Cloud',.003),model('wavespeed:a','Google Nano-Banana-3 (WaveSpeed)',.036),direct];
+ assert.deepEqual(menuModels(list).map(m=>m.name),['Nano Banana 3']);
+ assert.deepEqual(generationRoutes(list[0],list).map(m=>m.id),[direct.id,'wavespeed:a','atlascloud:a']);
+});
+test('GPT exact version and variant, tie prefers direct, flat cheaper price wins',()=>{
+ const direct=model('openai:gpt-image-2.6-flare','GPT Image 2.6 Flare',.04);
+ const other=model('wavespeed:a','OpenAI GPT-Image-2.6-Flare',.04);
+ const list=[other,direct,model('wiro:b','GPT Image 2.6 Sunburst',.01),model('fal:a','GPT Image 2.5 Flare',.01)];
+ assert.equal(menuModels(list).length,3);
+ assert.equal(generationRoutes(other,list)[0],direct);
+ other.price=.03;
+ assert.equal(generationRoutes(direct,list)[0],other);
+});

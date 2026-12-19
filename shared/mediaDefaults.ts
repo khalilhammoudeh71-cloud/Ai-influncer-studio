@@ -64,6 +64,7 @@ export function getVideoModelType(model: MediaModelLike): VideoModelType {
 
 export function pickDefaultImageModel<T extends MediaModelLike>(models: T[]): T | undefined {
   return models.find(model => model.id === DEFAULT_IMAGE_MODEL_ID)
+    || models.find(model=>/^gpt[ -]image[ -]2\.5[ -]sunburst$/i.test(model.name||''))
     || models.find(model => isWaveSpeedModel(model) && isSeedream5ProModel(model))
     || models.find(isSeedream5ProModel)
     || models.find(isWaveSpeedModel)
