@@ -1,219 +1,122 @@
-import { Router, Response } from 'express';
+import {postGrant} from './postGrant';
+import {Router, type Response} from 'express';
 import Stripe from 'stripe';
-import { db } from './db';
-import { users } from '../shared/schema';
-import { eq, sql } from 'drizzle-orm';
-import { requireAuth, isCreatorUser, AuthenticatedRequest } from './auth';
+import {eq,sql} from 'drizzle-orm';
+import {db} from './db';
+import {users} from '../shared/schema';
+import {requireAuth,isCreatorUser,type AuthenticatedRequest} from './auth';
+import {creditsEnabled,priceId,planFor,paymentGrant,skuForPrice} from './studioBilling';
+import {products} from '../shared/studioPlans';
 
-const stripe = process.env.STRIPE_SECRET_KEY
-  ? new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: '2023-10-16' as any })
-  : null;
+const router=Router();
+const key=process.env.STRIPE_SECRET_KEY;
+const stripe=key?new Stripe(key,{apiVersion:'2023-10-16' as any}):null;
+const origin=process.env.STUDIO_BILLING_ORIGIN;
+const webhook=process.env.STRIPE_WEBHOOK_SECRET;
+const configured=!!(stripe && webhook && db && creditsEnabled() && origin && /^https:\/\/[a-z0-9.-]+$/i.test(origin)
+  && (key?.startsWith('sk_test_') || (process.env.VERCEL_ENV==='production' && process.env.STUDIO_LIVE_CHECKOUT==='true' && key?.startsWith('sk_live_'))));
 
-const router = Router();
-
-// GET /billing: Retrieve current user's billing and credit information
-router.get('/billing', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.user.id;
-    const creator = isCreatorUser(req.user.email);
-    let userRow: any = null;
-    try {
-      const rows = await db.select().from(users).where(eq(users.id, userId));
-      userRow = rows[0];
-    } catch (dbErr) {
-      console.warn('[Billing] DB lookup warning (using fallback profile):', dbErr instanceof Error ? dbErr.message : dbErr);
-    }
-    
-    return res.json({
-      email: userRow?.email || req.user.email || '',
-      subscriptionStatus: userRow?.subscriptionStatus || 'none',
-      credits: userRow?.credits ?? 50,
-      stripeCustomerId: userRow?.stripeCustomerId || null,
-      subscriptionPriceId: userRow?.subscriptionPriceId || null,
-      isCreator: creator,
-    });
-  } catch (err) {
-    console.error('[Billing] GET error:', err);
-    return res.json({
-      email: req.user?.email || '',
-      subscriptionStatus: 'none',
-      credits: 50,
-      stripeCustomerId: null,
-      subscriptionPriceId: null,
-      isCreator: isCreatorUser(req.user?.email),
-    });
-  }
+router.get('/billing',requireAuth,async(req:AuthenticatedRequest,res:Response)=>{
+  try{
+    const uid=req.user.id;
+    const creator=isCreatorUser(req.user.email);
+    if(creditsEnabled())await db.execute(sql`select studio_billing.refresh(${uid})`);
+    const [user]=await db.select().from(users).where(eq(users.id,uid));
+    if(!user) return res.status(404).json({error:'Billing account is not ready.'});
+    const plan=planFor(user.subscriptionPriceId);
+    const usage=creator ? (await db.execute(sql`
+      select count(*)::int as jobs,
+        coalesce(sum(coalesce(actual_provider_cost_microusd,estimated_provider_cost_microusd)),0)/1000000.0 as cost,
+        coalesce(sum(charged_credits),0) as charged
+      from generation_costs where status='succeeded' and created_at>=now()-interval '30 days'`)).rows[0]:undefined;
+    const expiry=creditsEnabled()?(await db.execute(sql`
+      select remaining,expires from studio_billing.receipts where owner_id=${uid} and remaining>0
+      and expires is not null order by expires limit 1`)).rows[0]:undefined;
+    const sales=creator&&creditsEnabled()?(await db.execute(sql`
+      select coalesce(sum(amount_cents),0) as cents from studio_billing.receipts where created>=now()-interval '30 days'`)).rows[0]:undefined;
+    res.json({email:user.email,credits:user.credits,subscriptionStatus:user.subscriptionStatus,subscriptionPriceId:user.subscriptionPriceId,
+      stripeCustomerId:user.stripeCustomerId,salesCents:sales?.cents,planName:plan?.name,usage,expiry,enabled:creditsEnabled(),isCreator:creator,
+      portal:!!(configured && user.stripeCustomerId),testMode:key?.startsWith('sk_test_')??false,
+      available:configured?products.filter(p=>skuForPrice(priceId(p))===p).map(p=>p.id):[]});
+  }catch{res.status(503).json({error:'Billing temporarily unavailable.'});}
 });
 
-// POST /stripe/create-checkout: Create a Checkout session for subscription or top-up credit packs
-router.post('/stripe/create-checkout', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-  const { priceId, type } = req.body as { priceId?: string; type?: 'subscription' | 'credits' };
-  const userId = req.user.id;
-  const email = req.user.email;
-
-  if (!stripe) {
-    console.warn('[Stripe] STRIPE_SECRET_KEY not configured. Falling back to mock checkout redirection.');
-    // Return a mock redirect URL that appends query params for success immediately
-    const origin = req.headers.origin || 'http://localhost:5000';
-    return res.json({ url: `${origin}/?stripe_checkout=success&mock=true&type=${type}&priceId=${priceId}` });
-  }
-
-  if (!priceId) {
-    return res.status(400).json({ error: 'Price ID is required' });
-  }
-
-  try {
-    // 1. Fetch or create Stripe Customer
-    const [userRow] = await db.select().from(users).where(eq(users.id, userId));
-    let stripeCustomerId = userRow?.stripeCustomerId;
-
-    if (!stripeCustomerId) {
-      const customer = await stripe.customers.create({
-        email,
-        metadata: { userId },
-      });
-      stripeCustomerId = customer.id;
-      await db.update(users).set({ stripeCustomerId }).where(eq(users.id, userId));
+router.post('/stripe/create-checkout',requireAuth,async(req:AuthenticatedRequest,res:Response)=>{
+  if(!configured||!stripe)return res.status(503).json({error:'Checkout is not enabled.'});
+  const sku=products.find(p=>p.id===req.body?.priceId);
+  if(!sku || skuForPrice(priceId(sku))!==sku)return res.status(400).json({error:'Unknown plan or credit pack.'});
+  const subscription='parallel' in sku;
+  const id=priceId(sku)!;
+  const uid=req.user.id;
+  try{
+    await db.execute(sql`select studio_billing.refresh(${uid})`);
+    const [owner]=await db.select().from(users).where(eq(users.id,uid));
+    if(!owner)return res.status(404).json({error:'Billing account unavailable.'});
+    if(subscription && !['none','canceled'].includes(owner.subscriptionStatus))
+      return res.status(409).json({error:'Manage the existing plan in the billing portal.'});
+    const price=await stripe.prices.retrieve(id);
+    if(!price.active || price.currency!=='usd' || price.unit_amount!==sku.dollars*100 ||
+      (subscription ? price.recurring?.interval!=='month'||price.recurring.interval_count!==1||price.recurring.usage_type!=='licensed':price.type!=='one_time'))
+      return res.status(409).json({error:'Price configuration needs review.'});
+    let customer=owner.stripeCustomerId;
+    if(!customer){
+      customer=(await stripe.customers.create({email:req.user.email,metadata:{userId:uid}},{idempotencyKey:'studio-customer-'+uid})).id;
+      await db.update(users).set({stripeCustomerId:customer}).where(eq(users.id,uid));
     }
-
-    // 2. Build session options
-    const origin = req.headers.origin || 'http://localhost:5000';
-    const mode: 'payment' | 'subscription' = (type === 'subscription') ? 'subscription' : 'payment';
-
-    const session = await stripe.checkout.sessions.create({
-      customer: stripeCustomerId,
-      payment_method_types: ['card'],
-      line_items: [{ price: priceId, quantity: 1 }],
-      mode,
-      success_url: `${origin}/?stripe_checkout=success`,
-      cancel_url: `${origin}/?stripe_checkout=cancel`,
-      metadata: {
-        userId,
-        type: type || 'credits',
-        priceId,
-      },
-    });
-
-    res.json({ url: session.url });
-  } catch (err) {
-    console.error('[Stripe Checkout] Error:', err);
-    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to create checkout session' });
-  }
+    if(subscription){
+      const existing=await stripe.subscriptions.list({customer,status:'all',limit:100});
+      if(existing.data.some(s=>!['canceled','incomplete_expired'].includes(s.status)))
+        return res.status(409).json({error:'An existing subscription needs attention.'});
+      const pending=await stripe.checkout.sessions.list({customer,status:'open',limit:100});
+      if(pending.data.some(s=>s.mode==='subscription'))return res.status(409).json({error:'An open subscription checkout already exists. Finish or cancel it first.'});
+    }
+    const session=await stripe.checkout.sessions.create({
+      customer,mode:subscription?'subscription':'payment',payment_method_types:['card'],
+      line_items:[{price:id,quantity:1}],metadata:{userId:uid,priceId:id,type:subscription?'subscription':'credits'},
+      success_url:origin+'/?stripe_checkout=success',cancel_url:origin+'/?stripe_checkout=cancel'
+    },{idempotencyKey:['studio',uid,subscription?'plan':sku.id,Math.floor(Date.now()/60_000)].join('-')});
+    res.json({url:session.url});
+  }catch{res.status(503).json({error:'Checkout unavailable. Please try again later.'});}
 });
 
-// POST /stripe/portal: Generate a Stripe Customer Portal session link
-router.post('/stripe/portal', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-  const userId = req.user.id;
-
-  if (!stripe) {
-    console.warn('[Stripe] STRIPE_SECRET_KEY not configured. Mocking billing portal.');
-    const origin = req.headers.origin || 'http://localhost:5000';
-    return res.json({ url: `${origin}/` });
-  }
-
-  try {
-    const [userRow] = await db.select().from(users).where(eq(users.id, userId));
-    if (!userRow || !userRow.stripeCustomerId) {
-      return res.status(400).json({ error: 'No billing profile found. Please subscribe first.' });
-    }
-
-    const origin = req.headers.origin || 'http://localhost:5000';
-    const session = await stripe.billingPortal.sessions.create({
-      customer: userRow.stripeCustomerId,
-      return_url: `${origin}/settings`,
-    });
-
-    res.json({ url: session.url });
-  } catch (err) {
-    console.error('[Stripe Portal] Error:', err);
-    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to generate billing portal' });
-  }
+router.post('/stripe/portal',requireAuth,async(req:AuthenticatedRequest,res:Response)=>{
+  if(!configured||!stripe)return res.status(503).json({error:'Billing portal unavailable.'});
+  try{
+    const [user]=await db.select().from(users).where(eq(users.id,req.user.id));
+    if(!user?.stripeCustomerId)return res.status(400).json({error:'No billing profile found.'});
+    const session=await stripe.billingPortal.sessions.create({customer:user.stripeCustomerId,return_url:origin+'/'});
+    res.json({url:session.url});
+  }catch{res.status(503).json({error:'Unable to open Stripe.'});}
 });
 
-// Webhook Handler function to verify and process Stripe event updates
-export async function handleStripeWebhook(req: any, res: Response) {
-  const sig = req.headers['stripe-signature'];
-  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
-
-  if (!stripe) {
-    return res.status(500).json({ error: 'Stripe webhook not configured: missing Stripe SDK key' });
-  }
-
-  let event: Stripe.Event;
-
-  try {
-    event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret || '');
-  } catch (err) {
-    console.error('[Stripe Webhook] Verification signature check failed:', err);
-    return res.status(400).send(`Webhook Error: ${err instanceof Error ? err.message : 'Unknown'}`);
-  }
-
-  try {
-    console.log(`[Stripe Webhook] Received event of type: ${event.type}`);
-
-    switch (event.type) {
-      case 'checkout.session.completed': {
-        const session = event.data.object as Stripe.Checkout.Session;
-        const userId = session.metadata?.userId;
-        const checkoutType = session.metadata?.type;
-        const priceId = session.metadata?.priceId;
-
-        if (userId) {
-          if (checkoutType === 'subscription') {
-            const subscriptionId = session.subscription as string;
-            const sub = await stripe.subscriptions.retrieve(subscriptionId);
-            await db.update(users).set({
-              subscriptionStatus: sub.status,
-              subscriptionPriceId: priceId || null,
-              credits: sql`credits + 1000`, // Grant 1000 credits for Monthly Pro plan subscription
-              updatedAt: new Date(),
-            }).where(eq(users.id, userId));
-            console.log(`[Stripe Webhook] Successfully processed subscription for user: ${userId}`);
-          } else if (checkoutType === 'credits') {
-            // Determine credit pack amount based on Price ID env config
-            let creditsToAdd = 100;
-            if (priceId === process.env.STRIPE_PRICE_500_CREDITS) {
-              creditsToAdd = 500;
-            } else if (priceId === process.env.STRIPE_PRICE_100_CREDITS) {
-              creditsToAdd = 100;
-            }
-            await db.update(users).set({
-              credits: sql`credits + ${creditsToAdd}`,
-              updatedAt: new Date(),
-            }).where(eq(users.id, userId));
-            console.log(`[Stripe Webhook] Added ${creditsToAdd} top-up credits for user: ${userId}`);
-          }
-        }
-        break;
+export async function handleStripeWebhook(req:any,res:Response){
+  if(!configured||!stripe||!webhook)return res.sendStatus(503);
+  let event:Stripe.Event;
+  try{event=stripe.webhooks.constructEvent(req.body,req.headers['stripe-signature'],webhook);}
+  catch{return res.sendStatus(400);}
+  if(event.livemode!==key!.startsWith('sk_live_'))return res.sendStatus(400);
+  try{
+    const o:any=event.data.object;
+    const grant=paymentGrant(event.type,o);
+    if(grant){
+      const {customer,subscription,price,receipt}=grant;
+      if(!subscription){
+        const items=await stripe.checkout.sessions.listLineItems(receipt,{limit:2});
+        if(items.data.length!==1||items.data[0].price?.id!==price||items.data[0].quantity!==1)return res.sendStatus(400);
       }
-      case 'customer.subscription.updated': {
-        const sub = event.data.object as Stripe.Subscription;
-        const customerId = sub.customer as string;
-        await db.update(users).set({
-          subscriptionStatus: sub.status,
-          updatedAt: new Date(),
-        }).where(eq(users.stripeCustomerId, customerId));
-        console.log(`[Stripe Webhook] Subscription updated for customer: ${customerId}`);
-        break;
-      }
-      case 'customer.subscription.deleted': {
-        const sub = event.data.object as Stripe.Subscription;
-        const customerId = sub.customer as string;
-        await db.update(users).set({
-          subscriptionStatus: 'none',
-          subscriptionPriceId: null,
-          updatedAt: new Date(),
-        }).where(eq(users.stripeCustomerId, customerId));
-        console.log(`[Stripe Webhook] Subscription cancelled for customer: ${customerId}`);
-        break;
-      }
+      const sub=subscription?await stripe.subscriptions.retrieve(subscription):null;
+      if(sub && sub.customer!==customer)return res.sendStatus(400);
+      await postGrant(db,grant,sub,o.metadata?.userId);
+    }else if(['customer.subscription.updated','customer.subscription.deleted'].includes(event.type)){
+      const sub=await stripe.subscriptions.retrieve(o.id);
+      await db.execute(sql`update users set subscription_status=${sub.status},updated_at=now()
+        where stripe_customer_id=${String(sub.customer)} and ${sub.id}=(select subscription from studio_billing.receipts
+        where owner_id=users.id and subscription is not null order by period_end desc,created desc limit 1)`);
+    }else if((event.type==='invoice.paid' && o.amount_paid>0) ||
+      (event.type==='checkout.session.completed' && o.mode==='payment' && o.payment_status==='paid')){
+      return res.status(409).json({error:'Unrecognized payment. Reconcile before granting credits.'});
     }
-
-    res.json({ received: true });
-  } catch (err) {
-    console.error('[Stripe Webhook] Processing error:', err);
-    res.status(500).json({ error: 'Webhook handler failed' });
-  }
+    res.json({received:true});
+  }catch{return res.sendStatus(500);}
 }
-
 export default router;

@@ -1,7 +1,10 @@
+import {creditsEnabled,quoteCredits} from './studioBilling';
+import type {Category} from '../shared/studioPlans';
 export type GenerationKind = 'image' | 'video' | 'speech' | 'avatar' | 'analysis';
 
 export interface GenerationQuote {
   kind: GenerationKind;
+  category?:Category;
   provider: string;
   modelId?: string;
   count: number;
@@ -25,7 +28,8 @@ export function generationCostMultiplier(): number {
   return positiveNumber(process.env.GENERATION_COST_MULTIPLIER, 2);
 }
 
-export function creditsFromProviderCost(providerCostUsd: number, count = 1): number {
+export function creditsFromProviderCost(providerCostUsd: number, count = 1, category:Category='image', model?:string): number {
+  if(creditsEnabled())return quoteCredits(category,providerCostUsd,count,model);
   const safeCount = Math.max(1, Math.floor(count || 1));
   const safeCost = Math.max(0, Number(providerCostUsd) || 0);
   const retailCost = safeCost * generationCostMultiplier() * safeCount;
@@ -34,6 +38,7 @@ export function creditsFromProviderCost(providerCostUsd: number, count = 1): num
 
 export function createGenerationQuote(input: {
   kind: GenerationKind;
+  category?:Category;
   provider: string;
   modelId?: string;
   count?: number;
@@ -49,7 +54,7 @@ export function createGenerationQuote(input: {
     count,
     providerCostUsd,
     providerCostMicrousd: Math.round(providerCostUsd * count * 1_000_000),
-    credits: creditsFromProviderCost(providerCostUsd, count),
+    credits: creditsFromProviderCost(providerCostUsd, count,input.category??input.kind,input.modelId),
     quoteSource: input.quoteSource,
   };
 }

@@ -1,3 +1,4 @@
+import {StudioBilling, type BillingAccount} from '../components/StudioBilling';
 import { SocialAuth } from '../components/SocialAuth';
 import CompanyModelSelect from '../components/CompanyModelSelect';
 import { useState, useEffect, useRef } from 'react';
@@ -21,7 +22,7 @@ interface Props {
   nav: NavActions;
   personas: Persona[];
   user: any;
-  billingInfo: {
+  billingInfo: BillingAccount & {
     email: string;
     subscriptionStatus: string;
     credits: number;
@@ -640,103 +641,7 @@ export default function SettingsView({ nav, personas, user, billingInfo, onBilli
           transition={{ delay: 0.08 }}
           className={`${activeSettingsTab === 'billing' ? 'block' : 'hidden'} premium-card rounded-2xl p-6 relative overflow-hidden`}
         >
-          <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse at bottom right, rgba(231,196,119,0.06) 0%, transparent 70%)' }} />
-          
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[var(--border-subtle)] pb-5 mb-5">
-            <div>
-              <h3 className="text-sm font-black text-white tracking-wider uppercase mb-1 flex items-center gap-1.5">
-                <Crown size={14} className="text-amber-400" /> Billing & Plan
-              </h3>
-              <p className="text-xs text-[var(--text-tertiary)]">Manage payments, credits, and active subscriptions</p>
-            </div>
-            
-            {billingInfo ? (
-              <div className="text-left sm:text-right">
-                <p className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Active Plan</p>
-                <p className="text-sm font-extrabold text-white">
-                  {billingInfo.subscriptionStatus === 'active' || billingInfo.subscriptionStatus === 'trialing' ? 'Pro Influencer ($29/mo)' : 'Free Tier'}
-                </p>
-              </div>
-            ) : (
-              <div className="w-20 h-5 bg-white/5 rounded animate-pulse" />
-            )}
-          </div>
-
-          {billingInfo && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-              {/* Left Column: Credits Status */}
-              <div className="space-y-4">
-                <div className="bg-[var(--bg-input)]/40 border border-white/5 rounded-2xl p-4 flex items-center justify-between">
-                  <div>
-                    <p className="text-[10px] font-bold text-[var(--accent-primary)] uppercase tracking-widest leading-none mb-1">
-                      {billingInfo.isCreator ? "Available Balance (USD)" : "Available Balance"}
-                    </p>
-                    <p className="text-3xl font-black text-white">
-                      {billingInfo.isCreator ? `$${(billingInfo.credits / 100).toFixed(2)}` : billingInfo.credits}
-                    </p>
-                    <p className="text-[9px] text-[var(--text-muted)] mt-1 font-medium">
-                      {billingInfo.isCreator ? "USD spent on image/video/speech gens" : "Credits spent on image/video/speech gens"}
-                    </p>
-                  </div>
-                  <div className="w-10 h-10 rounded-xl bg-[var(--accent-subtle)] flex items-center justify-center text-[var(--accent-primary)]">
-                    <Zap size={20} />
-                  </div>
-                </div>
-
-                {/* Buy Add-on Packs */}
-                <div className="space-y-2">
-                  <p className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider block mb-1">Top Up Credits</p>
-                  <div className="flex gap-2">
-                    <button
-                      disabled={!!stripeLoading}
-                      onClick={() => handleCheckout('price_100_credits_placeholder', 'credits')}
-                      className="flex-1 py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold text-white transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      {stripeLoading === 'price_100_credits_placeholder' ? 'Loading...' : '+100 Credits ($5)'}
-                    </button>
-                    <button
-                      disabled={!!stripeLoading}
-                      onClick={() => handleCheckout('price_500_credits_placeholder', 'credits')}
-                      className="flex-1 py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold text-white transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      {stripeLoading === 'price_500_credits_placeholder' ? 'Loading...' : '+500 Credits ($19)'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Column: Plan Management */}
-              <div className="space-y-4">
-                <div className="bg-[var(--bg-input)]/40 border border-white/5 rounded-2xl p-4 space-y-3">
-                  {billingInfo.subscriptionStatus === 'active' || billingInfo.subscriptionStatus === 'trialing' ? (
-                    <>
-                      <p className="text-xs text-[var(--text-primary)] font-semibold">Your Pro subscription is active.</p>
-                      <p className="text-[10px] text-[var(--text-tertiary)] leading-relaxed">Cancel/modify your payment method, view invoice history, and manage details inside Stripe portal.</p>
-                      <button
-                        disabled={!!stripeLoading}
-                        onClick={handlePortal}
-                        className="w-full py-2.5 bg-[var(--accent-primary)]/10 hover:bg-[var(--accent-primary)]/20 border border-[var(--accent-primary)]/20 text-[var(--accent-primary)] rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1"
-                      >
-                        {stripeLoading === 'portal' ? 'Redirecting...' : 'Manage via Stripe Portal'}
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <p className="text-xs text-[var(--text-primary)] font-semibold">Unlock full capacity with Pro.</p>
-                      <p className="text-[10px] text-[var(--text-tertiary)] leading-relaxed">Subscribe to get 1,000 monthly credits, high-speed priority visual processing, HD videos, and premium HeyGen avatars.</p>
-                      <button
-                        disabled={!!stripeLoading}
-                        onClick={() => handleCheckout('price_monthly_sub_placeholder', 'subscription')}
-                        className="w-full py-2.5 btn-gold-primary rounded-xl text-xs font-bold transition-all shadow-lg cursor-pointer disabled:opacity-50"
-                      >
-                        {stripeLoading === 'price_monthly_sub_placeholder' ? 'Loading...' : 'Subscribe for $29/mo'}
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
+          <StudioBilling account={billingInfo} busy={stripeLoading} checkout={handleCheckout} portal={handlePortal} refresh={onBillingUpdate}/>
         </motion.section>
 
         {/* ── Usage Stats ── */}

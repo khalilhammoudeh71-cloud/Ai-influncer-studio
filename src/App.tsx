@@ -302,7 +302,7 @@ function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('stripe_checkout') === 'success') {
-      toast.success('Payment successful! Your account is updated.', { id: 'stripe-success' });
+      toast('Checking payment status. Credits appear after payment is verified.', { id: 'stripe-success' });
       window.history.replaceState({}, document.title, window.location.pathname);
       if (user) {
         api.billing.get().then(setBillingInfo).catch(() => {});

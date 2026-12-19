@@ -1,3 +1,4 @@
+import {creditsEnabled,planFor} from './studioBilling';
 import { generationMetadata, activeGenerationContext } from './generationContext';
 import { reserveRunAllowance } from './agentAllowance';
 import nodeCrypto from 'node:crypto';
@@ -24,6 +25,7 @@ export async function reserveGenerationCredits(input: {
   const reservedCredits = bypass ? 0 : input.quote.credits;
 
   if (!db) {
+    if(creditsEnabled())throw new Error('Billing storage unavailable');
     if(activeGenerationContext()?.runId)throw new Error('Task allowance storage is unavailable. No provider call was started.');
     console.warn('[Credits] Database unavailable; reservation is running in local-only mode.');
     return { id, reservedCredits, persisted: false };
@@ -32,7 +34,11 @@ export async function reserveGenerationCredits(input: {
   await db.transaction(async (tx: any) => {
     const runId=activeGenerationContext()?.runId;
     if(runId)await reserveRunAllowance(tx,runId,input.userId,input.quote.credits);
-    if (!bypass) {
+    if(!bypass && creditsEnabled()){
+      const [owner]=await tx.select().from(users).where(eq(users.id,input.userId)).for('update');
+      const plan=owner?.subscriptionStatus==='active'?planFor(owner.subscriptionPriceId):undefined;
+      await tx.execute(sql`select studio_billing.spend(${input.userId},${id},${reservedCredits},${plan?.parallel??1})`);
+    } else if (!bypass) {
       const updated = await tx.update(users)
         .set({ credits: sql`${users.credits} - ${reservedCredits}`, updatedAt: new Date() })
         .where(and(eq(users.id, input.userId), gte(users.credits, reservedCredits)))
@@ -88,7 +94,9 @@ export async function finalizeGenerationCredits(
       if (!failedRow) return;
 
       if (failedRow.reservedCredits > 0) {
-        await tx.update(users)
+        if(creditsEnabled()){
+          await tx.execute(sql`select studio_billing.restore(${failedRow.userId},${reservation.id},${failedRow.reservedCredits})`);
+        } else await tx.update(users)
           .set({ credits: sql`${users.credits} + ${failedRow.reservedCredits}`, updatedAt: new Date() })
           .where(eq(users.id, failedRow.userId));
       }

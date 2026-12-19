@@ -1,3 +1,4 @@
+import {meteredJson} from './meteredJson';
 import { SPOKEN_IMAGE_RECEIPT_PREFIX } from './spokenImageJob';
 import { runGeneralTask } from './agentGeneralTask';
 import { collectTaskDocuments, loadStoredTaskDocument } from './agentTaskDocuments';
@@ -4603,12 +4604,12 @@ Do not wrap your response in markdown code blocks or HTML tags. Return ONLY the 
 router.get('/agent/planning-models', async (_req, res) => {
   res.json(listPlanningModels(await loadPlanningCatalog()));
 });
-router.post('/agent/chat', handleAgentChat);
+router.post('/agent/chat', meteredJson('agent-chat','chat',handleAgentChat));
 router.use('/dialect-teaching', createDialectTeachingRouter());
 router.use('/voice-recognition', createVoiceRecognitionRouter(readPersonasForUser));
 router.use('/native-voice', createNativeVoiceRouter({readPersonas: readPersonasForUser, assertVoiceAccess, agentChat: handleAgentChat}));
 
-router.post('/agent/persona-chat', async (req: AuthenticatedRequest, res: Response) => {
+router.post('/agent/persona-chat', meteredJson('persona-chat','chat',async (req: AuthenticatedRequest, res: Response) => {
   const { persona, messages } = req.body as { persona: any; messages: any[] };
   if (!persona || !messages || !Array.isArray(messages)) {
     return res.status(400).json({ error: 'persona and messages array are required' });
@@ -4646,7 +4647,7 @@ Your job is to talk to the user. You must reply strictly in character, matching 
     console.error('[API] /agent/persona-chat error:', err);
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to generate persona chat response' });
   }
-});
+}));
 
 router.get('/influencer/trending', async (req: AuthenticatedRequest, res: Response) => {
   const platform = req.query.platform as string || 'tiktok';

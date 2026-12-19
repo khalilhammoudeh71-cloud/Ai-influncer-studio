@@ -1,3 +1,4 @@
+import {meteredJson} from './meteredJson';
 import { isCloneCategory } from '../shared/cloneCategory';
 import { callContinuity } from '../shared/callContinuity';
 import { normalizeCallPreferences } from '../shared/voiceCallPreferences';
@@ -132,7 +133,7 @@ export function createNativeVoiceRouter(deps: { readPersonas(userId: string): Pr
       res.status(400).json({ error: 'Could not prepare Grok Direct. Check persona access and retry.' });
     }
   });
-  router.post('/qwen/enroll', async (req: AuthenticatedRequest, res) => {
+  router.post('/qwen/enroll', meteredJson('qwen-enroll','clone',async (req: AuthenticatedRequest, res) => {
     try {
       const config = qwenVoiceConfig(req.user.id);
       const persona = await owned(req);
@@ -142,7 +143,7 @@ export function createNativeVoiceRouter(deps: { readPersonas(userId: string): Pr
       if (error instanceof QwenVoiceError) return res.status(error.status).json({ error: error.message });
       res.status(400).json({ error: 'Could not confirm Qwen enrollment. Check persona access and Model Studio before trying again.' });
     }
-  });
+  }));
   router.post('/qwen/session', async (req: AuthenticatedRequest, res) => {
     try {
       const config = qwenVoiceConfig(req.user.id);

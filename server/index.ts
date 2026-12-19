@@ -1,3 +1,5 @@
+import {creditsEnabled} from './studioBilling';
+import {meteredJson} from './meteredJson';
 import { claimSpokenImageMediaJob, definitiveSpokenPrimaryUnavailable, EXACT_SPOKEN_IMAGE, SPOKEN_IMAGE_FALLBACK, SPOKEN_IMAGE_JOB_PREFIX, SPOKEN_IMAGE_PRIMARY, SPOKEN_IMAGE_RECEIPT_PREFIX, shouldTrySpokenImageFallback, SpokenImageError, spokenImageJobId, spokenImageQuoteWithinLimit, verifySpokenImageJob } from './spokenImageJob';
 import { requestedExpression } from '../shared/personaExpression';
 import { prepareVerifiedScene, type VerifiedScene } from './verifiedScene';
@@ -1022,7 +1024,7 @@ async function calculateGenerationQuote(
   modelId: string | undefined,
   type: GenerationKind,
   count: number = 1,
-  details: { textLength?: number; duration?: number; resolution?: string } = {},
+  details: { edit?:boolean; textLength?: number; duration?: number; resolution?: string } = {},
 ): Promise<GenerationQuote> {
   let provider = modelId?.split(':')[0] || (type === 'speech' ? 'ElevenLabs' : type === 'avatar' ? 'Wavespeed/HeyGen' : 'unknown');
   let providerCostUsd = 0.04;
@@ -1106,7 +1108,7 @@ async function calculateGenerationQuote(
     }
   }
 
-  const quote = createGenerationQuote({ kind: type, provider, modelId, count, providerCostUsd, quoteSource });
+  const quote = createGenerationQuote({ kind: type, category:details.edit?'edit':type, provider, modelId, count, providerCostUsd, quoteSource });
   console.log(`[Credit Quote] Type=${type}, Model=${modelId}, ProviderCost=$${providerCostUsd.toFixed(4)}, Credits=${quote.credits}, Source=${quoteSource}`);
   return quote;
 }
@@ -2891,13 +2893,14 @@ app.get('/api/models', requireAuth, async (req, res) => {
         const fallbackProviderCost = isVideo
           ? (Number(process.env.VIDEO_PROVIDER_COST_USD) || 0.10)
           : (Number(process.env.GOOGLE_IMAGE_PROVIDER_COST_USD) || 0.04);
-        finalPrice = creditsFromProviderCost(model.price > 0 ? model.price : fallbackProviderCost);
+        finalPrice = creditsFromProviderCost(model.price > 0 ? model.price : fallbackProviderCost,1,
+          isVideo?'video':model.type==='image-to-image'||model.id.includes('upscale')||model.id.startsWith('angle-')?'edit':'image',model.id);
       }
       return {
         ...model,
         routingPrice: undefined,
         resolutionPrices: model.id==='google:nano-banana-3'
-          ? Object.fromEntries(['1k','2k','4k','8k'].map(size=>[size,isCreator?bananaPrice(size):creditsFromProviderCost(bananaPrice(size))]))
+          ? Object.fromEntries(['1k','2k','4k','8k'].map(size=>[size,isCreator?bananaPrice(size):creditsFromProviderCost(bananaPrice(size),1,'image',model.id)]))
           : undefined,
         price: finalPrice,
       };
@@ -3939,7 +3942,7 @@ app.post('/api/generate-talking-head', async (req, res) => {
   }
 });
 
-app.post('/api/chat', async (req, res) => {
+app.post('/api/chat', meteredJson('persona-chat','chat',async (req, res) => {
   const { persona, messages, userMessage, voiceLlmModel, isVoiceCall, memories, attachedImage, priorChatHistory, creatorProfile, equippedOutfit, relationshipState } = req.body;
 
   if (!persona || (!userMessage && !attachedImage)) {
@@ -4569,10 +4572,11 @@ ${companionDirective ? `${companionDirective}\n` : ''}1. EQUAL CONFIDANTE & CHAR
       relationshipState: updatedRelationship
     });
   } catch (err) {
+    res.locals.unbillable=true;
     console.error('[chat] Unexpected error in /api/chat handler:', err);
     return res.json({ reply: "Hey! I'm right here with you — what should we get into next?" });
   }
-});
+}));
 
 app.post('/api/agent/chat', async (req, res) => {
   const { messages = [], allowNsfw = false } = req.body as { messages: any[]; allowNsfw?: boolean };
@@ -4786,7 +4790,7 @@ app.post('/api/angle-image', async (req, res) => {
       modelId,
       count: 1,
       providerCostUsd: config.providerCostUsd,
-      quoteSource: 'angle-model-catalog',
+      category:'edit',quoteSource: 'angle-model-catalog',
     });
     creditReservation = await reserveGenerationCredits({
       userId: authReq.user.id,
@@ -5774,7 +5778,7 @@ const editImageHandler = async (req: any, res: any) => {
 
   let reservation:GenerationReservation|null=null;
   try {
-    reservation=await reserveGenerationCredits({userId:req.user.id,email:req.user.email,quote:await calculateGenerationQuote(modelId,'image')});
+    reservation=await reserveGenerationCredits({userId:req.user.id,email:req.user.email,quote:await calculateGenerationQuote(modelId,'image',1,{edit:true})});
     let imageUrl: string;
     let modelName = modelId;
     const resolvedAdditional = additionalImage ? await resolveImageToDataUrl(additionalImage) : null;
@@ -6069,7 +6073,7 @@ app.post('/api/batch-edit-images', async (req, res) => {
   }
 });
 
-const upscaleImageHandler = async (req: any, res: any) => {
+const performUpscale = async (req: any, res: any) => {
   const { sourceImage, modelId = 'runware:upscale', targetResolution, upscaleFactor } = req.body;
 
   if (!sourceImage) {
@@ -6128,6 +6132,20 @@ const upscaleImageHandler = async (req: any, res: any) => {
   }
 };
 
+const upscaleImageHandler = async(req:any,res:any)=>{
+  if(!creditsEnabled() || bypassesInternalCredits(req.user.email))return performUpscale(req,res);
+  const id=req.body.modelId||'runware:upscale';
+  await fetchWavespeedModels();
+  const cost=cachedUpscaleModels?.find(m=>m.id===id)?.price || (id.startsWith('runware')?Number(process.env.RUNWARE_UPSCALE_COST_USD):0);
+  if(!Number.isFinite(cost)||cost<=0)return res.status(503).json({error:'Upscale pricing unavailable.'});
+  const quote=createGenerationQuote({kind:'image',category:'edit',modelId:id,provider:id.split(':')[0],providerCostUsd:cost,quoteSource:'upscale-estimate'});
+  const reservation=await reserveGenerationCredits({userId:req.user.id,email:req.user.email,quote}).catch(()=>null);
+  if(!reservation)return res.status(402).json({error:'Cannot reserve upscale credits.'});
+  let result;
+  try{result=await runJsonGenerationHandler(performUpscale,req,req.body);}
+  finally{await finalizeGenerationCredits(reservation,{ok:!!result?.payload?.imageUrl && result.status===200});}
+  return res.status(result.status).json(result.payload);
+};
 app.post('/api/upscale-image', upscaleImageHandler);
 
 async function extractWavespeedVideoOutput(json: Record<string, unknown>): Promise<string> {
@@ -6597,7 +6615,7 @@ async function runJsonGenerationHandler(
       try {
         const candidates=Number(body.count||1)===1?routes:routes.slice(0,1);
         const quote=(id:string)=>calculateGenerationQuote(id,image||edit?'image':'video',Number(body.count)||1,
-          {resolution:typeof body.resolution==='string'?body.resolution:undefined,duration:Number(body.duration)});
+          {edit,resolution:typeof body.resolution==='string'?body.resolution:undefined,duration:Number(body.duration)});
         const ceiling=candidates.length>1 || candidates[0]?.id!==selected.id ? (await quote(selected.id)).credits : undefined;
         const affordable:ModelInfo[]=[];
         for(const route of candidates){
@@ -8061,7 +8079,7 @@ async function resolveAudioToDataUrl(input: string): Promise<string> {
   return input;
 }
 
-app.post('/api/voice-clone', async (req, res) => {
+app.post('/api/voice-clone', meteredJson('voice-clone','clone',async (req, res) => {
   if (!WAVESPEED_API_KEY) return res.status(503).json({ error: 'Wavespeed not configured' });
   const { audio, text } = req.body as { audio: string; text: string };
   if (!audio || !text) return res.status(400).json({ error: 'audio (reference) and text (script) are required' });
@@ -8083,10 +8101,10 @@ app.post('/api/voice-clone', async (req, res) => {
     console.error('[voice-clone] Error:', err);
     res.status(500).json({ error: err instanceof Error ? err.message : 'Voice cloning failed' });
   }
-});
+}));
 
 // ─── Talking Avatar (InfiniteTalk) ──────────────────────────────────────────────
-app.post('/api/talking-avatar', async (req, res) => {
+app.post('/api/talking-avatar', meteredJson('talking-avatar','avatar',async (req, res) => {
   if (!WAVESPEED_API_KEY) return res.status(503).json({ error: 'Wavespeed not configured' });
   const { image, audio, text } = req.body as { image: string; audio: string; text: string };
   if (!image || !audio || !text) {
@@ -8126,7 +8144,7 @@ app.post('/api/talking-avatar', async (req, res) => {
     console.error('[talking-avatar] Error:', err);
     res.status(500).json({ error: err instanceof Error ? err.message : 'Talking avatar generation failed' });
   }
-});
+}));
 
 // ─── Virtual Try-On ───────────────────────────────────────────────────────────
 app.post('/api/virtual-tryon', async (req, res) => {
