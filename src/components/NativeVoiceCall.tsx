@@ -277,6 +277,27 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
   const displayName = studio ? 'Studio' : providerName;
   const badge = studio ? 'S' : {openai:'AI', gemini:'✦', qwen:'Q', grok:'xAI', elevenlabs:'Ⅱ', hume:'H'}[provider];
 
+  function chooseProvider(selected:string) {
+    const value=selected.startsWith('clone:')?'elevenlabs':selected.startsWith('grok:')?'grok':selected;
+    if(selected.startsWith('grok:')){
+      const id=grokVoiceId(selected.slice(5));
+      if(!id || !rememberSetting(grokVoiceStorageKey(personaId),id))return;
+      setGrokVoice(id);
+    }
+    if(value==='elevenlabs' && voiceSource){
+      const id=selected.startsWith('clone:')?selected.slice(6):'';
+      setCloneId(id);
+      rememberSetting(cloneKey,id);
+    }
+    setStudioSelected(value==='studio');
+    if(onStudioCall) rememberSetting(routeKey,value==='studio'?'studio':'direct');
+    if(value!=='studio'){
+      setProvider(value as NativeProvider);
+      rememberSetting(providerStorageKey,value);
+    }
+    setOptions(null); setError(''); setLabel(''); setAttempted(false); setLiveText('');
+  }
+
   function dial() {
     if (disabled || active || open) return;
     if (studio) return onStudioCall?.();
@@ -326,40 +347,22 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
         <div className="min-h-0 overflow-y-auto overscroll-contain space-y-3 pr-1">
         {checking && <p role="status" className="text-sm text-zinc-300">Connecting to {providerName}…</p>}
         {!active && !checking && <>
-        <label className="block text-sm text-zinc-300">Call with
-          <select value={studio ? 'studio' : provider === 'grok' && voiceSource && grokVoice ? 'grok:'+grokVoice : provider === 'elevenlabs' && cloneId ? 'clone:'+cloneId : provider} className={fieldClass} onChange={event=>{
-            const selected=event.target.value;
-            const value=selected.startsWith('clone:')?'elevenlabs':selected.startsWith('grok:')?'grok':selected;
-            if(selected.startsWith('grok:')){
-              const id=grokVoiceId(selected.slice(5));
-              if(!id || !rememberSetting(grokVoiceStorageKey(personaId),id))return;
-              setGrokVoice(id);
-            }
-            if(value==='elevenlabs' && voiceSource){
-              const id=selected.startsWith('clone:')?selected.slice(6):'';
-              setCloneId(id);
-              rememberSetting(cloneKey,id);
-            }
-            setStudioSelected(value==='studio');
-            if(onStudioCall) rememberSetting(routeKey,value==='studio'?'studio':'direct');
-            if(value!=='studio'){
-              setProvider(value as NativeProvider);
-              rememberSetting(providerStorageKey,value);
-            }
-            setOptions(null); setError(''); setLabel(''); setAttempted(false); setLiveText('');
-          }}>
-            {onStudioCall && !locked && <option value="studio">Studio · use chat model</option>}
-            {personaId && !superAgent && <option value="qwen">Qwen Omni · {qwenVoice?.name || 'Set up clone'}</option>}
-            {(!voiceSource || !grokVoice) && <option value="grok">Grok · Set up clone</option>}
-            {voiceSource && <CallCloneOptions key={personaId} source={voiceSource} personas={voiceLibrary} grok={grokVoice} selected={cloneId}/>}
-            {!locked && <>
-              <option value="openai">OpenAI Realtime</option>
-              <option value="gemini">Gemini Live</option>
-              {!voiceSource && <option value="elevenlabs">ElevenLabs · persona voice</option>}
-              <option value="hume">Hume EVI</option>
-            </>}
-          </select>
-        </label>
+        {voiceSource ? <CallCloneOptions key={personaId} source={voiceSource} personas={voiceLibrary}
+          grok={grokVoice} selected={cloneId} qwen={qwenVoice?.name} locked={locked}
+          value={studio ? 'studio' : provider === 'grok' && grokVoice ? 'grok:'+grokVoice : provider === 'elevenlabs' && cloneId ? 'clone:'+cloneId : provider}
+          onSelect={chooseProvider}/> :
+          <label className="block text-sm text-zinc-300">Call with
+            <select value={provider} className={fieldClass} onChange={event=>chooseProvider(event.target.value)}>
+              {personaId && !superAgent && <option value="qwen">Qwen Omni</option>}
+              <option value="grok">Grok</option>
+              {!locked && <>
+                <option value="openai">OpenAI Realtime</option>
+                <option value="gemini">Gemini Live</option>
+                <option value="elevenlabs">ElevenLabs · persona voice</option>
+                <option value="hume">Hume EVI</option>
+              </>}
+            </select>
+          </label>}
         {lockKey && <label className="block text-sm">
           <input type="checkbox" className="mr-2 accent-[#E7C477]" checked={locked} onChange={event => {
             const next = event.target.checked;
