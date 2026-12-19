@@ -5,7 +5,7 @@ import { spokenImageQueued, spokenImageFinished, SPOKEN_IMAGE_EXAMPLE, SPOKEN_IM
 import { spokenImageCommand } from '../../shared/spokenImageCommand';
 import CompanyModelSelect from '../components/CompanyModelSelect';
 import { enforceGreetingLanguage } from '../../shared/personaGreeting';
-import { PersonaControls, ControlSelect, SpeechAccuracySetting } from '../components/PersonaControls';
+import { PersonaControls, ControlSelect, CallLanguageControls, SpeechAccuracySetting } from '../components/PersonaControls';
 import { DialectTeaching } from '../components/DialectTeaching';
 import VoiceRemix from '../components/VoiceRemix';
 import { normalizeCallPreferences, withCallPreferences, type CallPreferences } from '../../shared/voiceCallPreferences';
@@ -546,7 +546,6 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   const [replyInput, setReplyInput] = useState('');
   const [generatedReplies, setGeneratedReplies] = useState<string[]>([]);
   const [showEngineSettings, setShowEngineSettings] = useState(false);
-  const [controlsTab,setControlsTab]=useState<'conversation'|'voice'|'memory'>('conversation');
   const [nativeCallRequest,setNativeCallRequest]=useState(0);
   const engineDialogRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -3999,7 +3998,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
 
         {/* Sleek Charcoal Minimal Header */}
         <header className="sticky top-0 z-20 bg-[#1c1d22]/95 backdrop-blur-xl border-b border-white/[0.09] px-4 sm:px-5 py-2.5">
-          <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center justify-between gap-2">
 
             {/* Left: Active Persona Identity & Fast Switcher */}
             <div className="flex items-center gap-3 min-w-0">
@@ -4036,38 +4035,41 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                   >
                     {activePersona.name}
                   </span>
-                  <span className="text-xs uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-300 border border-white/[0.08]">
-                    {activePersona.niche || 'Creator'}
-                  </span>
                 </div>
               </div>
             </div>
 
             {/* Right: Mode Switcher + AI Settings + Quick Actions + Voice Call */}
-            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+            <div className="flex shrink-0 items-center gap-1.5">
 
-              <button type="button" onClick={()=>{setControlsTab('voice');setShowEngineSettings(true);}} className="flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-medium text-zinc-200 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477]"><SlidersHorizontal size={16}/>Settings / Controls</button>
+              <button type="button" aria-label="Chat settings" title="Chat settings" onClick={()=>{setShowEngineSettings(true);}} className="flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-medium text-zinc-200 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477]"><SlidersHorizontal size={17}/><span className="hidden sm:inline">Chat settings</span></button>
               <button type="button" aria-label="New conversation" title="New conversation · keep saved history" disabled={isCallActive || isGenerating} onClick={()=>void resetConversation(activePersona)} className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477] disabled:opacity-40"><Plus size={17}/></button>
-              <button type="button" aria-label="Delete conversation" title="Delete conversation history" disabled={isCallActive || isGenerating} onClick={()=>{if(window.confirm('Delete this persona’s conversation history? Saved memories and voice settings will stay.')) clearHistory();}} className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-400 hover:bg-rose-500/10 hover:text-rose-300 focus-visible:ring-2 focus-visible:ring-[#E7C477] disabled:opacity-40"><Trash2 size={17}/></button>
-              <NativeVoiceCall hideTrigger showSpokenImageNotice openRequest={nativeCallRequest} initialPreferences={callPreferences} initialModel={selectedVoiceEngine} personaId={activePersona.id} disabled={isCallActive} memories={rankCallNotes(loadPersonaMemoryNotes(activePersona.id, getDefaultPersonaMemoryFacts()), messages)} history={messages}
+              <NativeVoiceCall hideTrigger showSpokenImageNotice personaName={activePersona.name}
+                onStudioCall={requestStartCall}
+                studioSettings={<>
+                  <p className="text-sm text-zinc-400">Uses your chat model for replies. Supports image requests and Speaker Lock.</p>
+                  <ControlSelect label="Studio voice engine" value={selectedVoiceEngine} onChange={handleVoiceEngineChange} choices={VOICE_CALL_ENGINES.map(engine=>({id:engine.id,name:engine.name,disabled:engine.id==='fal_maya_stream'&&recognitionLanguage(callPersonaRef.current).scribe!=='en'}))}/>
+                  <p className="text-xs text-zinc-400">Persona voice · {activePersona.voiceName || activePersona.name}</p>
+                  <details className="rounded-xl border border-white/10 p-3 text-sm">
+                    <summary className="cursor-pointer">Language & speech</summary>
+                    <div className="mt-3 space-y-3">
+                      <CallLanguageControls value={callPreferences} onChange={updateCallPreferences}/>
+                      <SpeechAccuracySetting enabled={accurateTranscription} onChange={enabled=>{setAccurateTranscription(enabled);accountLocalStorage.setItem('voice_audio_verification',enabled?'on':'off');}}/>
+                      {<PronunciationSettings key={activePersona.id} personaId={activePersona.id} revision={pronunciationRevision} onPreview={isCallActive?text=>void playTTS(text):undefined}/>}
+                    </div>
+                  </details>
+                </>} openRequest={nativeCallRequest} initialPreferences={callPreferences} initialModel={selectedVoiceEngine} personaId={activePersona.id} disabled={isCallActive} memories={rankCallNotes(loadPersonaMemoryNotes(activePersona.id, getDefaultPersonaMemoryFacts()), messages)} history={messages}
                 onMessage={message=>setMessages(previous=>previous.some(item=>item.id===message.id)?previous.map(item=>item.id===message.id?{...item,content:message.content}:item):[...previous,{...message,role:message.role==='user'?'user':'persona',type:'text',timestamp:new Date(),source:'voice'}])}
                 onPlan={data=>setMessages(previous=>[...previous,{id:crypto.randomUUID(),role:'persona',content:(data.text||'Studio plan ready.')+'\n'+(data.suggestedSteps||[]).map((step:any,index:number)=>`${index+1}. ${String(step.description||step.type||'Proposed task').replace(/_/g,' ')}`).join('\n')+'\nProposed only. Open Super Agent to review and execute studio actions.',type:'text',timestamp:new Date(),source:'voice'}])}/>
-              <button type="button" disabled={isCallActive} onClick={() => setNativeCallRequest(value => value + 1)}
-                className="min-h-11 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-medium text-zinc-200 hover:bg-white/10 disabled:opacity-40">
-                Call models
-              </button>
               {/* Live Voice Call Button */}
               <motion.button
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
-                onClick={requestStartCall}
+                disabled={isCallActive} onClick={()=>setNativeCallRequest(n=>n+1)}
                 className="flex items-center gap-1.5 min-h-11 bg-[#E7C477] hover:brightness-105 border border-[#E7C477]/30 text-[#19160f] px-4 py-2 rounded-xl font-semibold text-xs transition-all shadow-sm cursor-pointer"
               >
-                <Phone size={13} />
-                <span>Voice Call</span>
-                {voiceIdentityProfile?.enabled && (
-                  <ShieldCheck size={13} className="text-emerald-300" aria-label="Speaker Lock active" />
-                )}
+                <Phone size={16} />
+                <span>Call</span>
               </motion.button>
 
             </div>
@@ -5470,7 +5472,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            ref={engineDialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Settings / Controls"
+            ref={engineDialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Chat settings"
             onKeyDown={event => {
               if (event.key === 'Escape') setShowEngineSettings(false);
               if (event.key === 'Tab') {
@@ -5484,23 +5486,18 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
             onClick={() => setShowEngineSettings(false)}
           >
             <div className="flex w-full justify-center" onClick={event=>event.stopPropagation()}>
-              <PersonaControls personaName={activePersona.name} voiceName={activePersona.voiceName||activePersona.name} initialTab={controlsTab}
+              <PersonaControls personaName={activePersona.name}
                 onClose={()=>setShowEngineSettings(false)} mode={activeSegment} onMode={value=>{setActiveSegment(value);accountLocalStorage.setItem('persona_chat_mode',value);}}
                 model={voiceLlmModel} onModel={handleVoiceLlmChange} models={PERSONA_LLM_OPTIONS.map(model=>({id:model.id,name:model.name}))}
-                engine={selectedVoiceEngine} onEngine={handleVoiceEngineChange} engines={VOICE_CALL_ENGINES.map(engine=>({id:engine.id,name:engine.name,disabled:engine.id==='fal_maya_stream'&&recognitionLanguage(callPersonaRef.current).scribe!=='en'}))}
-                preferences={callPreferences} onPreferences={updateCallPreferences}
                 remix={<VoiceRemix expanded key={activePersona.id} voiceId={/^eleven/.test(resolvePersonaVoiceEngine(activePersona, AUTO_PERSONA_VOICE_ENGINE)) ? activePersona.voiceId : undefined} voiceName={activePersona.voiceName || activePersona.name} disabled={isCallActive} onApply={async voice=>{
                   const updated = await api.personas.update({...activePersona,voiceId:voice.voiceId,voiceEngine:'elevenlabs',voiceName:voice.name,voiceBinding:undefined,voiceSampleUrl:'',audioSamples:[]});
                   window.dispatchEvent(new CustomEvent('persona-updated',{detail:updated}));
                   window.dispatchEvent(new CustomEvent('personas-refresh'));
                 }}/>}
                 dialectTeaching={<DialectTeaching key={activePersona.id} onUseDialect={id=>updateCallPreferences({...callPreferences,mode:'arabic',dialect:id==='jordanian-syrian'?'levantine':id})} disabled={isCallActive} onPreview={async text=>{const result=await api.voice.generateSpeech({text,activePersona,engine:resolvePersonaVoiceEngine(activePersona,selectedVoiceEngine),voiceId:activePersona.voiceId,voiceReference:typeof getSavedPersonaVoice(activePersona).voiceReference==='string'?getSavedPersonaVoice(activePersona).voiceReference as string:undefined,speechModel:resolvePersonaVoiceEngine(activePersona,selectedVoiceEngine)});return result.audioUrl;}}/>}
-                accuracy={accurateTranscription} onAccuracy={enabled=>{setAccurateTranscription(enabled);accountLocalStorage.setItem('voice_audio_verification',enabled?'on':'off');}}
-                pronunciations={<PronunciationSettings key={activePersona.id} personaId={activePersona.id} revision={pronunciationRevision} onPreview={isCallActive?text=>void playTTS(text):undefined}/>}
-                alternatives={<button type="button" disabled={isCallActive} onClick={()=>{setShowEngineSettings(false);setNativeCallRequest(n=>n+1);}} className="min-h-11 rounded-xl border border-[#E7C477]/30 px-4 text-sm text-[#E7C477] disabled:opacity-40">Set up a provider call</button>}
                 media={<><div className="grid grid-cols-2 gap-3"><ControlSelect label="Image model" value={selectedEditModelId} onChange={value=>{setSelectedEditModelId(value);accountLocalStorage.setItem('persona_chat_image_model',value);}} choices={editModels} disabled={!modelsLoaded}/><ControlSelect label="Video model" value={selectedVideoModelId} onChange={value=>{setSelectedVideoModelId(value);accountLocalStorage.setItem('persona_chat_video_model',value);}} choices={videoModels} disabled={!modelsLoaded}/></div><label className="flex items-center justify-between gap-3 text-sm text-zinc-300">Check generated images against my prompt<input type="checkbox" checked={strictMediaFidelity} onChange={e=>{setStrictMediaFidelity(e.target.checked);localStorage.setItem('persona_strict_media_fidelity',String(e.target.checked));}} className="size-5 accent-[#E7C477]"/></label></>}
                 onMemory={()=>{setShowEngineSettings(false);openMemoryCenter();}}
-                onNewConversation={()=>{clearHistory();setShowEngineSettings(false);}}
+                onDeleteConversation={()=>{if(window.confirm('Delete this conversation? Saved memories and voice settings will stay.')){clearHistory();setShowEngineSettings(false);}}}
               />
             </div>
           </motion.div>, document.body)

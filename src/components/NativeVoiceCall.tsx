@@ -11,7 +11,7 @@ import { ELEVENLABS_CALL_MODELS, elevenLabsCallModel } from '../../shared/eleven
 import { PronunciationSettings } from './PronunciationSettings';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Phone, Mic, MicOff, PhoneOff } from 'lucide-react';
+import { X, Phone, Mic, MicOff, PhoneOff } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { HumeNativeCall } from '../utils/humeNativeCall';
 import { GeminiNativeCall } from '../utils/geminiNativeCall';
@@ -23,9 +23,9 @@ import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage } from '../utils/accountStorage';
 import { summarizeVoiceMetrics } from '../utils/voiceCallMetrics';
 
-type Props = { superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
+type Props = { personaName?:string; studioSettings?:React.ReactNode; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
 type VoiceOptions = { voice: string; voiceName: string; voiceAccent?: string; personaName?: string; eviVersion?: string };
-export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
+export function NativeVoiceCall({ personaName, studioSettings, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
   const [open, setOpen] = useState(false), [status, setStatus] = useState('idle'), [error, setError] = useState(''), [muted, setMuted] = useState(false);
   const [pushToTalk, setPushToTalk] = useState(false);
   const [speechModel,setSpeechModel]=useState('eleven_flash_v2_5');
@@ -37,14 +37,17 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
   useEffect(() => setQwenVoice(readQwenVoice(personaId)), [personaId, openRequest]);
   const [provider, setProvider] = useState<NativeProvider>('elevenlabs');
   const lockKey = personaId && !superAgent ? cloneOnlyKey(personaId) : '';
+  const [studioSelected,setStudioSelected] = useState(false);
+  const routeKey = 'persona-call-route_' + personaId;
   const [locked, setLocked] = useState(false);
   useEffect(() => { setLocked(!!lockKey && accountLocalStorage.getItem(lockKey) === '1'); }, [lockKey, openRequest]);
+  const studio = !!onStudioCall && studioSelected && !locked;
   const [catalog, setCatalog] = useState<readonly string[]>(GEMINI_LIVE_VOICES);
   const [catalogState, setCatalogState] = useState('loading');
   const [search, setSearch] = useState('');
   useEffect(() => {
     setSearch('');
-    if (!open || provider !== 'gemini' || locked) return;
+    if (!open || studio || provider !== 'gemini' || locked) return;
     const controller = new AbortController();
     setCatalogState('loading');
     void (async () => {
@@ -57,7 +60,7 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
       if (!controller.signal.aborted) { setCatalog(GEMINI_LIVE_VOICES); setCatalogState('limited'); }
     });
     return () => controller.abort();
-  }, [open, provider, locked]);
+  }, [open, provider, locked, studio]);
   const visibleVoices = catalog.filter(name => name.toLowerCase().includes(search.trim().toLowerCase()));
   const [options, setOptions] = useState<VoiceOptions | null>(null), [loading, setLoading] = useState(false);
   const [voice, setVoice] = useState('marin'), [label, setLabel] = useState(''), [liveText, setLiveText] = useState('');
@@ -104,6 +107,8 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
   }, [holdToSpeak, status, setTalkHeld]);
   useEffect(()=>{
     if(!openRequest)return;
+    setStudioSelected(!!onStudioCall && accountLocalStorage.getItem(routeKey) !== 'direct' && accountLocalStorage.getItem(lockKey) !== '1');
+    setError(''); setLabel(''); setLiveText(''); setSettingsMessage(''); setAttempted(false);
     if(!setupTouched.current){
       if(initialPreferences)setPreferences(previous => ({ ...initialPreferences, expression: previous.expression, nearMic: previous.nearMic, quickQwen: previous.quickQwen, callSpeed: previous.callSpeed }));
       let saved=accountLocalStorage.getItem(`native-speech-model_${personaId||'super-agent'}`);
@@ -143,8 +148,9 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
   useEffect(() => {
     if (!open) return;
     const before = document.activeElement as HTMLElement;
-    endButton.current?.focus();
+    endButton.current?.focus({preventScroll:true});
     const key = (event: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
       if (event.key === 'Escape') { event.preventDefault(); stop(); setOpen(false); }
       if (event.key === 'Tab') {
         const items = Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled),select:not(:disabled),input:not(:disabled),summary') || []).filter(item => item.getClientRects().length > 0);
@@ -157,7 +163,7 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
     return () => { window.removeEventListener('keydown', key); if (before?.isConnected) before.focus(); };
   }, [open, stop]);
   useEffect(() => {
-    if (!open || provider === 'openai' || provider === 'gemini' || provider === 'qwen' || provider === 'grok') { setLoading(false); return; }
+    if (!open || studio || provider === 'openai' || provider === 'gemini' || provider === 'qwen' || provider === 'grok') { setLoading(false); return; }
     const controller = new AbortController(); setError(''); setLoading(true); setOptions(null);
     const timeout = window.setTimeout(() => {
       controller.abort(); setLoading(false); setError('The provider voice check timed out. Retry the check when your connection is ready.');
@@ -178,7 +184,7 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
     })
       .finally(() => { window.clearTimeout(timeout); if (!controller.signal.aborted) setLoading(false); });
     return () => { window.clearTimeout(timeout); controller.abort(); };
-  }, [open, provider, personaId, optionsRevision]);
+  }, [open, provider, personaId, optionsRevision, studio]);
   function rememberSetting(key: string, value: string) {
     setupTouched.current = true;
     try {
@@ -265,36 +271,57 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
   return <>
     {!hideTrigger&&<button type="button" disabled={disabled} onClick={() => setOpen(true)} className="flex min-h-11 items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E7C477]/30 text-[#E7C477] text-xs disabled:opacity-40"><Phone size={13} />Direct provider call</button>}
     {open && createPortal(<div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="voice-call-title" className="fixed inset-0 z-[10020] flex items-center justify-center bg-black/85 p-3 sm:p-6 text-white">
-      <section className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-lg flex-col gap-4 overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 p-4 shadow-2xl sm:max-h-[calc(100dvh-3rem)] sm:p-6">
-        <div className="shrink-0"><p className="text-xs text-[#E7C477] mb-2">Direct provider call · provider recognition</p><h2 id="voice-call-title" className="text-2xl font-semibold">{options?.personaName && provider === 'elevenlabs' ? `Call ${options.personaName}` : 'Voice call'}</h2>
-          {!active && <p className="text-sm text-zinc-400 mt-2">The provider receives your microphone audio and recognizes your words. Studio speech recheck does not apply. The transcript joins this chat.</p>}</div>
-        <div className="min-h-0 overflow-y-auto overscroll-contain space-y-4 pr-1">
-        {showSpokenImageNotice && <p className="text-xs text-zinc-400">Use Studio Call to request images during a call. Direct provider calls can chat and draft plans.</p>}
+      <section className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-lg flex-col gap-3 overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 p-4 shadow-2xl sm:max-h-[calc(100dvh-3rem)] sm:p-5">
+        <div className="flex shrink-0 items-center justify-between gap-2">
+          <h2 id="voice-call-title" className="truncate text-xl font-semibold">{personaName ? 'Call ' + personaName : 'Voice call'}</h2>
+          {!active && <button ref={endButton} type="button" aria-label="Close" className="grid size-10 shrink-0 place-items-center rounded-full text-zinc-400 hover:bg-white/10" onClick={()=>{stop();setOpen(false);}}><X size={19}/></button>}
+        </div>
+        <div className="min-h-0 overflow-y-auto overscroll-contain space-y-3 pr-1">
         {!active && <>
+        <label className="block text-sm text-zinc-300">Call with
+          <select value={studio ? 'studio' : provider} className={fieldClass} onChange={event=>{
+            const value=event.target.value;
+            setStudioSelected(value==='studio');
+            if(onStudioCall) rememberSetting(routeKey,value==='studio'?'studio':'direct');
+            if(value!=='studio'){
+              setProvider(value as NativeProvider);
+              rememberSetting(providerStorageKey,value);
+            }
+            setOptions(null); setError(''); setLabel(''); setAttempted(false); setLiveText('');
+          }}>
+            {onStudioCall && !locked && <option value="studio">Studio · use chat model</option>}
+            {personaId && !superAgent && <option value="qwen">Qwen Omni · cloned voice</option>}
+            <option value="grok">Grok · cloned voice</option>
+            {!locked && <>
+              <option value="openai">OpenAI Realtime</option>
+              <option value="gemini">Gemini Live</option>
+              <option value="elevenlabs">ElevenLabs · persona voice</option>
+              <option value="hume">Hume EVI</option>
+            </>}
+          </select>
+        </label>
         {lockKey && <label className="block text-sm">
           <input type="checkbox" className="mr-2 accent-[#E7C477]" checked={locked} onChange={event => {
             const next = event.target.checked;
             if (rememberSetting(lockKey, next ? '1' : '0')) {
               setLocked(next);
+              if(next){setStudioSelected(false);rememberSetting(routeKey,'direct');}
               if (!allowsCall(next, provider)) {
                 setProvider('qwen');
                 rememberSetting(providerStorageKey, 'qwen');
                 setError(''); setLabel(''); setOptions(null);
               }
             }
-          }} />Use cloned voice only
-          {locked && <span className="block text-xs text-zinc-400">On this device, Voice Call opens this setup. Choose Qwen or Grok with a saved custom voice. Studio Speaker Lock does not apply to direct calls.</span>}
+          }} />Cloned voices only <span className="text-xs text-zinc-400">· Qwen & Grok</span>
         </label>}
-        <label className="block text-sm text-zinc-300">Call provider<CompanyModelSelect aria-label="Call provider" value={provider} disabled={active} onChange={event => { setProvider(event.target.value as NativeProvider); rememberSetting(providerStorageKey, event.target.value); setOptions(null); setError(''); setLabel(''); }} className={fieldClass}>
-          {!locked && <option value="elevenlabs">ElevenLabs · persona voice</option>}{!locked && <option value="openai">OpenAI Realtime · provider voice</option>}{!locked && <option value="gemini">Gemini Live · provider voice</option>}{!locked && <option value="hume">Hume EVI · provider voice</option>}<option value="grok">Grok Direct · custom voice</option>{personaId && !superAgent && <option value="qwen">Qwen Omni Realtime · custom voice</option>}
-        </CompanyModelSelect></label>
+        {studio ? studioSettings : <>
         {provider === 'openai' && <label className="block text-sm text-zinc-300">OpenAI Realtime model
           <select aria-label="OpenAI Realtime model" value={openaiModel} className={fieldClass} onChange={event => {
             setOpenaiModel(event.target.value); rememberSetting(modelStorageKey, event.target.value);
           }}>{!superAgent && <option value="">Studio default</option>}{OPENAI_NATIVE_MODELS.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select>
         </label>}
         {provider === 'grok' ? (!active && <GrokVoiceSetup personaId={personaId} onSave={setGrokVoice} />) : provider === 'qwen' ? (!active && personaId && <QwenVoiceSetup key={personaId} personaId={personaId} onSave={setQwenVoice} />) : provider === 'elevenlabs' ? <>
-          <label className="block text-sm text-zinc-300">Voice engine<CompanyModelSelect aria-label="Voice engine" value={speechModel} onChange={event=>{setSpeechModel(event.target.value);rememberSetting(`native-speech-model_${personaId||'super-agent'}`,event.target.value);}} className={fieldClass}>{ELEVENLABS_CALL_MODELS.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</CompanyModelSelect></label>
+          <label className="block text-sm text-zinc-300">ElevenLabs model<CompanyModelSelect aria-label="ElevenLabs model" value={speechModel} onChange={event=>{setSpeechModel(event.target.value);rememberSetting(`native-speech-model_${personaId||'super-agent'}`,event.target.value);}} className={fieldClass}>{ELEVENLABS_CALL_MODELS.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</CompanyModelSelect></label>
           <div className="rounded-xl border border-white/10 px-4 py-3 text-sm"><span className="text-zinc-400">Saved voice</span><p className="mt-1 font-medium">{loading ? 'Checking voice…' : options?.voiceName || 'Select an ElevenLabs voice in your persona’s Voice tab'}</p>{options?.voiceAccent && <p className="mt-1 text-xs text-zinc-400">{options.voiceAccent}</p>}</div>
         </> : provider === 'openai' ? <label className="block text-sm text-zinc-300">OpenAI voice · {OPENAI_NATIVE_VOICES.length} presets<select aria-label="OpenAI voice" disabled={active} value={voice} onChange={event => { setVoice(event.target.value); rememberSetting(openaiVoiceKey, event.target.value); }} className={fieldClass}>{OPENAI_NATIVE_VOICES.map(value => <option key={value}>{value}</option>)}</select></label>
           : provider === 'gemini' ? <div className="text-sm text-zinc-300">{GEMINI_LIVE_NAME} voice
@@ -307,6 +334,10 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
               {visibleVoices.map(value => <option key={value}>{value}</option>)}</select>
             {!catalog.includes(geminiVoice) && catalogState !== 'loading' && <p>Saved voice unavailable. Choose a voice to continue.</p>}
           </div> : <p className="text-sm text-zinc-300">Hume voice: {options?.voiceName || (loading ? 'Checking voice…' : 'Setup required')}</p>}
+        {humeArabicUnavailable && <p role="alert" className="text-sm text-amber-300">Arabic requires Hume EVI 4-mini. Choose another provider, or use English with switching off.</p>}
+        <details className="rounded-xl border border-white/10 p-3 text-sm text-zinc-200">
+          <summary className="cursor-pointer">Voice & language <span className="ml-2 text-xs text-zinc-400">{CALL_MODES.find(m=>m.id===preferences.mode)?.label.split(' · ')[0]}{pushToTalkAvailable && preferences.expression ? ' · '+preferences.expression : ''}</span></summary>
+          <div className="mt-3 space-y-4">
         {!active && (provider === 'openai' || (provider === 'elevenlabs' && speechModel !== 'eleven_v3_conversational')) &&
           <div className="space-y-1 text-sm text-zinc-300">
             <div className="flex items-center justify-between">
@@ -321,12 +352,12 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
           <label className="flex items-start gap-3 text-sm text-zinc-300">
             <input type="checkbox" checked={!!preferences.nearMic}
               onChange={event => updatePreferences({ ...preferences, nearMic: event.target.checked })}/>
-            Reduce background speech · Adapts to room noise. Speak close to the mic.
+            Reduce background speech
           </label>}
         {personaId && provider === 'qwen' && <label className="flex items-start gap-3 text-sm text-zinc-300">
           <input type="checkbox" disabled={active} checked={!!preferences.quickQwen}
             onChange={event => updatePreferences({ ...preferences, quickQwen: event.target.checked })}/>
-          Quick replies · Ask Qwen for shorter, livelier answers in your cloned voice
+          Quick replies
         </label>}
         {personaId && pushToTalkAvailable && <label className="block text-sm text-zinc-300">Expression
           <select className={fieldClass} value={preferences.expression || ''} onChange={event => updatePreferences({
@@ -342,27 +373,26 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
           <label className="block text-sm text-zinc-300">Arabic dialect<select aria-label="Arabic dialect" disabled={active || (preferences.mode === 'english' && !preferences.allowLanguageSwitching)} value={preferences.dialect} onChange={event => updatePreferences({ ...preferences, dialect: event.target.value as CallPreferences['dialect'] })} className={fieldClass}>{CALL_DIALECTS.map(dialect => <option key={dialect.id} value={dialect.id}>{dialect.label}</option>)}</select></label>
           }
         </div>
-        <label className="flex items-start gap-3 text-sm text-zinc-300"><input type="checkbox" disabled={active} checked={preferences.allowLanguageSwitching} onChange={event => updatePreferences({ ...preferences, allowLanguageSwitching: event.target.checked })} className="mt-1 accent-[#E7C477]" /><span>Switch language or accent by voice<span className="block text-xs text-zinc-500 mt-1">Ask for a different language or accent at any point in the call.</span></span></label>
-        <p className="text-xs text-zinc-400">Language choices apply to each call provider. Dialect guides the wording; the selected voice determines the sound of the accent.</p>
-        <div className="rounded-xl border border-white/10 p-3 space-y-2">
-          <p className="text-xs text-zinc-400">{loading ? 'Checking provider voice availability…' : (provider === 'openai' || provider === 'gemini') ? `${providerName} access is checked when you connect.` : options ? 'Provider voice found. Connection is checked when you start.' : 'Provider voice check incomplete. You can still save your settings.'}</p>
-          <button type="button" onClick={saveSettings} className="min-h-11 rounded-lg border border-[#E7C477]/40 px-4 text-sm text-[#E7C477] hover:bg-white/5">Save settings</button>
-          <p role="status" className="text-xs text-zinc-400">{settingsMessage || 'Save your engine, voice and language without starting a call.'}</p>
-        </div>
-        {humeArabicUnavailable && <p role="alert" className="text-sm text-amber-300">Arabic requires Hume EVI 4-mini. Choose another provider, or use English with switching off.</p>}
+        <label className="flex items-start gap-3 text-sm text-zinc-300"><input type="checkbox" disabled={active} checked={preferences.allowLanguageSwitching} onChange={event => updatePreferences({ ...preferences, allowLanguageSwitching: event.target.checked })} className="mt-1 accent-[#E7C477]" /><span>Switch language or accent by voice</span></label>
+          {personaId && <PronunciationSettings personaId={personaId} futureCallOnly={false}/>}
+          <button type="button" className="text-[#E7C477]" onClick={saveSettings}>Save settings</button>
+          </div>
+        </details>
+        {settingsMessage && <p role="status" className="text-xs text-zinc-400">{settingsMessage}</p>}
+        </>}
         </>}
         {active && <p className="text-sm text-zinc-400">{providerName} · {CALL_MODES.find(mode => mode.id === preferences.mode)?.label}{(preferences.mode !== 'english' || preferences.allowLanguageSwitching) && ` · ${CALL_DIALECTS.find(dialect => dialect.id === preferences.dialect)?.label}`}</p>}
         {label && <p className="text-sm text-zinc-300">{label}</p>}
-        <p aria-live="polite" className="text-sm text-[#E7C477]">{status === 'connecting' ? 'Connecting… First-time voice setup may take a moment.' : status === 'thinking' ? (muted ? 'Preparing a reply… Microphone muted.' : 'Preparing a reply… You can still speak to interrupt.') : status === 'speaking' ? 'Speaking — you can interrupt' : status === 'listening' ? (muted ? 'Microphone muted' : 'Listening…') : ready ? 'Ready when you are' : ''}</p>
+        <p aria-live="polite" className="text-sm text-[#E7C477]">{status === 'connecting' ? 'Connecting… First-time voice setup may take a moment.' : status === 'thinking' ? (muted ? 'Preparing a reply… Microphone muted.' : 'Preparing a reply… You can still speak to interrupt.') : status === 'speaking' ? 'Speaking — you can interrupt' : status === 'listening' ? (muted ? 'Microphone muted' : 'Listening…') : ''}</p>
         {liveText && <p dir="auto" className="rounded-xl bg-white/5 p-4 text-sm leading-relaxed">{liveText}</p>}
-        {personaId&&<PronunciationSettings personaId={personaId} futureCallOnly={active}/>}
+        {active && personaId&&<PronunciationSettings personaId={personaId} futureCallOnly={active}/>}
         {error && <div role="alert" className="space-y-2 rounded-xl border border-amber-300/25 p-3 text-sm text-amber-200">
           <p>Could not complete the {providerName} setup. Your voice, engine and language choices are still here.</p>
           <p className="text-xs leading-relaxed">{/permission|unauthorized|forbidden|api.?key|401|403/i.test(error) ? 'Check this provider’s connection and permissions in Settings, then retry. You can also choose another provider above; it uses its own voice.' : 'Retry with your current settings, or choose another provider above.'}</p>
           <details className="text-xs"><summary className="cursor-pointer">Provider details</summary><p className="mt-2 break-words">{error}</p></details>
           {!active && provider !== 'openai' && provider !== 'gemini' && provider !== 'qwen' && provider !== 'grok' && <button type="button" disabled={loading} onClick={() => setOptionsRevision(value => value + 1)} className="min-h-11 text-[#E7C477] underline disabled:opacity-40">{loading ? 'Checking…' : 'Retry provider check'}</button>}
         </div>}
-        <details className="text-xs text-zinc-400"><summary className="cursor-pointer">Call diagnostics</summary>
+        {(active || metrics.length>0 || error) && !studio && <details className="text-xs text-zinc-400"><summary className="cursor-pointer">Call diagnostics</summary>
           <p className="my-3">Timings measure different parts of a reply. Transcript-to-audio excludes recognition time; scheduled audio is not proof of playback. No microphone recording is stored in this log.</p>
           {timingSummary.length > 0 && <ul className="my-3 space-y-2">{timingSummary.map(item => <li key={`${item.source}:${item.event}`} className="break-words">{item.event.replace(/_/g, ' ')} ({item.source}): median {item.medianMs} ms · p95 {item.p95Ms} ms · {item.count} samples</li>)}</ul>}
           <ol className="list-decimal pl-5 space-y-2">{NATIVE_SCENARIOS.map(scenario => <li key={scenario}>{scenario}</li>)}</ol>
@@ -370,14 +400,17 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
             const url = URL.createObjectURL(new Blob([JSON.stringify({ provider, label, preferences, summary: timingSummary, metrics, notes: 'No raw audio recorded. Browser render and provider events are separately labeled.' }, null, 2)], { type: 'application/json' }));
             const link = document.createElement('a'); link.href = url; link.download = 'voice-call-timings.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
           }}>Download timing log</button>
-        </details>
+        </details>}
         </div>
         <footer className="shrink-0 space-y-3 border-t border-white/10 pt-3">
-        {!active && pushToTalkAvailable && <label className="flex items-center gap-2 text-sm text-zinc-300">
+        {!active && !studio && <p className="text-xs leading-5 text-zinc-400">{providerName} receives mic audio. Transcripts appear here. {showSpokenImageNotice ? 'Images, Speaker Lock and speech checks require Studio.' : 'Studio speech checks are off.'}</p>}
+        {!active && !studio && pushToTalkAvailable && <label className="flex items-center gap-2 text-sm text-zinc-300">
           <input type="checkbox" checked={pushToTalk} onChange={event => setPushToTalk(event.target.checked)} /> Push to talk
         </label>}
         <div className="flex flex-wrap gap-3">
-          {!active ? <button type="button" disabled={disabled || !ready} onClick={() => void start()} className="flex-1 rounded-xl bg-[#E7C477] text-[#19160f] hover:brightness-105 px-4 py-3 text-sm font-semibold disabled:opacity-40">{attempted ? 'Retry connection' : 'Start call'}</button> : <>
+          {!active ? <button type="button" disabled={disabled || (!studio && !ready)} onClick={() => {
+            if(studio){setOpen(false);onStudioCall?.();}else void start();
+          }} className="flex-1 rounded-xl bg-[#E7C477] text-[#19160f] hover:brightness-105 px-4 py-3 text-sm font-semibold disabled:opacity-40">{attempted && error ? 'Retry connection' : 'Start call'}</button> : <>
             {holdToSpeak ? <button
               type="button"
               disabled={status === 'connecting'}
@@ -415,7 +448,7 @@ export function NativeVoiceCall({ superAgent = false, showSpokenImageNotice, ope
           <div className="flex gap-2"><input id="call-typed-message" dir="auto" maxLength={4000} disabled={status === 'connecting'} value={draft} onChange={event => setDraft(event.target.value)} className={`${fieldClass} min-w-0 mt-0`} placeholder="Write a message…" /><button type="submit" disabled={status !== 'listening' || !draft.trim()} className="rounded-xl bg-[#E7C477] text-[#19160f] px-4 text-sm font-semibold disabled:opacity-40">Send</button></div>
           <p className="text-xs text-zinc-400">Send when the call is listening. Typed messages stay in this conversation.</p>
         </form>}
-        <button ref={endButton} type="button" onClick={() => { stop(); setOpen(false); }} className={`w-full flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold ${active ? 'bg-red-600 hover:bg-red-500' : 'border border-white/15 text-zinc-300 hover:bg-white/5'}`}>{active && <PhoneOff size={16} />}{active ? 'End call' : 'Close'}</button>
+        {active && <button ref={endButton} type="button" onClick={() => { stop(); setOpen(false); }} className={`w-full flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold ${active ? 'bg-red-600 hover:bg-red-500' : 'border border-white/15 text-zinc-300 hover:bg-white/5'}`}>{active && <PhoneOff size={16} />}{active ? 'End call' : 'Close'}</button>}
         {active && <p className="text-center text-xs text-zinc-500">Press Escape to hang up.{provider === 'elevenlabs' ? ' Up to 15 minutes per call.' : ''}</p>}
         </footer>
       </section>
