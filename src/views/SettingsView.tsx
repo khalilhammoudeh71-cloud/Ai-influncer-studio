@@ -1,3 +1,4 @@
+import { SocialAuth } from '../components/SocialAuth';
 import CompanyModelSelect from '../components/CompanyModelSelect';
 import { useState, useEffect, useRef } from 'react';
 import {
@@ -973,6 +974,7 @@ export default function SettingsView({ nav, personas, user, billingInfo, onBilli
 
         {/* ── Support / Dev ── */}
         <motion.section className={activeSettingsTab === 'account' ? 'block' : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>
+          {activeSettingsTab === 'account' && user?.id && <SocialAuth key={user.id} userId={user.id}/>}
           <h3 className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-[0.15em] ml-4 mb-3">Support & Account</h3>
           <div className="premium-card rounded-2xl overflow-hidden">
             {[

@@ -1,3 +1,4 @@
+import { SocialAuth } from '../components/SocialAuth';
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sparkles, ChevronRight, Image as ImageIcon, Target, Mic, ArrowRight, CheckCircle2, KeyRound, MailCheck } from 'lucide-react';
@@ -41,7 +42,7 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
+  const [socialBusy,setSocialBusy]=useState(false);
   const [confirmationEmail, setConfirmationEmail] = useState('');
   const [recoveryEmail, setRecoveryEmail] = useState('');
   const [recoverySent, setRecoverySent] = useState(false);
@@ -105,24 +106,6 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
       toast.error(error.message);
     } else {
       toast.success('A new confirmation link is on its way.');
-    }
-  };
-
-  const handleGoogleAuth = async () => {
-    setGoogleLoading(true);
-    try {
-      onGetStarted();
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: getAuthRedirectUrl(),
-        },
-      });
-
-      if (error) throw error;
-    } catch (error: unknown) {
-      toast.error(getErrorMessage(error, 'Google authentication failed'));
-      setGoogleLoading(false);
     }
   };
 
@@ -219,7 +202,7 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
               role="dialog"
               aria-modal="true"
               aria-labelledby="auth-dialog-title"
-              className="w-full max-w-md bg-[var(--bg-modal)]/95 border border-[var(--border-default)] rounded-3xl p-8 shadow-2xl relative overflow-hidden backdrop-blur-xl"
+              className="w-full max-w-md bg-[var(--bg-modal)]/95 border border-[var(--border-default)] rounded-3xl p-8 shadow-2xl relative max-h-[calc(100dvh-2rem)] overflow-y-auto backdrop-blur-xl"
             >
               {/* Glow Orbs inside Modal */}
               <div className="absolute -top-10 -left-10 w-24 h-24 bg-[var(--accent-primary)]/10 blur-xl rounded-full" />
@@ -297,24 +280,7 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
                 <>
                   {authMode !== 'forgot' && (
                     <>
-                      <button
-                        type="button"
-                        onClick={handleGoogleAuth}
-                        disabled={googleLoading || loading}
-                        className="relative z-10 w-full py-3.5 rounded-full border border-white/15 bg-white text-[var(--bg-input)] font-bold text-sm hover:bg-white/90 active:scale-[0.98] transition-all flex items-center justify-center gap-3 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-                          <path fill="#4285F4" d="M17.64 9.205c0-.638-.057-1.252-.164-1.841H9v3.482h4.844a4.14 4.14 0 0 1-1.797 2.715v2.258h2.909c1.703-1.568 2.684-3.878 2.684-6.614Z" />
-                          <path fill="#34A853" d="M9 18c2.43 0 4.468-.806 5.956-2.181l-2.909-2.258c-.806.54-1.836.859-3.047.859-2.344 0-4.328-1.585-5.037-3.715H.955v2.332A9 9 0 0 0 9 18Z" />
-                          <path fill="#FBBC05" d="M3.963 10.705A5.41 5.41 0 0 1 3.682 9c0-.592.102-1.168.281-1.705V4.963H.955A9 9 0 0 0 0 9c0 1.452.347 2.827.955 4.037l3.008-2.332Z" />
-                          <path fill="#EA4335" d="M9 3.58c1.322 0 2.508.454 3.441 1.346l2.581-2.581C13.464.892 11.426 0 9 0A9 9 0 0 0 .955 4.963l3.008 2.332C4.672 5.165 6.656 3.58 9 3.58Z" />
-                        </svg>
-                        {googleLoading
-                          ? 'Connecting to Google...'
-                          : authMode === 'signup'
-                            ? 'Sign Up with Google'
-                            : 'Continue with Google'}
-                      </button>
+                      <SocialAuth disabled={loading || socialBusy} onBusy={setSocialBusy} onStart={onGetStarted}/>
 
                       <div className="relative z-10 flex items-center gap-3 my-5" aria-hidden="true">
                         <div className="h-px flex-1 bg-white/10" />
@@ -379,7 +345,7 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
 
                     <button
                       type="submit"
-                      disabled={loading}
+                      disabled={loading || socialBusy}
                       className="btn-gold-primary w-full py-3.5 text-sm active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed mt-2"
                     >
                       {loading
