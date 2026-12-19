@@ -133,3 +133,21 @@ test('direct speed selection only applies to Flash and Turbo',()=>{
   assert.equal(speed('eleven_turbo_v2_5'),1.15);
   assert.equal(speed('eleven_v3_conversational'),undefined);
 });
+test('a named clone is owner checked and verified before dialing, without replacing the persona voice',async()=>{
+  const cloneId='chosenclone1234567890';
+  let agents=0;
+  const deps={
+    readPersonas:async()=>[persona],
+    authorizeVoice:async(v:any)=>{assert.equal(v.voiceId,cloneId);},
+    verifyVoice:async(id:string)=>{assert.equal(id,cloneId);return {category:'cloned'};},
+    ensureAgent:async(config:any)=>{agents++;assert.equal(config.conversationConfig.tts.voiceId,cloneId);return 'agent';},
+    token:async()=>'token'
+  };
+  const input={personaId:persona.id,cloneId,cloneOnly:true};
+  await assert.rejects(prepareElevenLabsCall('owner',input,{...deps,authorizeVoice:async()=>{throw Error('denied')}}),/denied/);
+  await assert.rejects(prepareElevenLabsCall('owner',input,{...deps,verifyVoice:async()=>({category:'premade'})}),/verified/);
+  assert.equal(agents,0);
+  assert.equal((await prepareElevenLabsCall('owner',input,deps)).voice,cloneId);
+  assert.equal(agents,1);
+  assert.notEqual(persona.voiceId,cloneId);
+});

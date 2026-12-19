@@ -1,3 +1,4 @@
+import { isCloneCategory } from '../shared/cloneCategory';
 import { callContinuity } from '../shared/callContinuity';
 import { createHash } from 'node:crypto';
 import { ElevenLabsClient } from '@elevenlabs/elevenlabs-js';
@@ -73,34 +74,39 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
 type Dependencies = {
   readPersonas(owner: string): Promise<any[]>;
   authorizeVoice(persona: any): Promise<void>;
-  verifyVoice(id: string): Promise<{ name?: string; labels?: Record<string, string> }>;
+  verifyVoice(id: string): Promise<{ category?: string; name?: string; labels?: Record<string, string> }>;
   ensureAgent(config: ReturnType<typeof buildElevenLabsCallConfig>): Promise<string>;
   token(agentId: string): Promise<string>;
   pronunciations?(owner:string,personaId:string,preferences?:unknown):Promise<PronunciationRule[]>;
   dialectContext?(owner:string):Promise<string>;
   dictionary?(owner:string,personaId:string,rules:PronunciationRule[]):Promise<{pronunciationDictionaryId:string;versionId:string}|undefined>;
 };
-export async function ownedElevenLabsPersona(owner: string, personaId: unknown, read: Dependencies['readPersonas']) {
+export async function ownedElevenLabsPersona(owner: string, personaId: unknown, read: Dependencies['readPersonas'], cloneId?: unknown) {
   if (typeof personaId !== 'string' || !personaId || personaId === 'empty') throw new ElevenLabsCallError('Select a persona with a saved ElevenLabs voice to start this call.');
-  const persona = (await read(owner)).find(item => item.id === personaId);
+  let persona = (await read(owner)).find(item => item.id === personaId);
   if (!persona) throw new ElevenLabsCallError('This persona is not available in your account.');
+  if (cloneId !== undefined) {
+    if (typeof cloneId !== 'string' || !/^[a-zA-Z0-9]{18,24}$/.test(cloneId)) throw new ElevenLabsCallError('Invalid ElevenLabs clone.');
+    persona = { ...persona, voiceId: cloneId, voiceEngine: 'elevenlabs' };
+  }
   if (!/^[a-zA-Z0-9]{18,24}$/.test(persona.voiceId || '') || (persona.voiceEngine && persona.voiceEngine !== 'elevenlabs')) {
     throw new ElevenLabsCallError('Select a saved ElevenLabs voice in the persona’s Voice tab before starting this call.');
   }
   return persona;
 }
-export async function authorizedElevenLabsPersona(owner: string, personaId: unknown, deps: Pick<Dependencies, 'readPersonas' | 'authorizeVoice'>) {
-  const persona = await ownedElevenLabsPersona(owner, personaId, deps.readPersonas);
+export async function authorizedElevenLabsPersona(owner: string, personaId: unknown, deps: Pick<Dependencies, 'readPersonas' | 'authorizeVoice'>, cloneId?: unknown) {
+  const persona = await ownedElevenLabsPersona(owner, personaId, deps.readPersonas, cloneId);
   await deps.authorizeVoice(persona);
   return persona;
 }
 export async function prepareElevenLabsCall(owner: string, input: any, deps: Dependencies) {
-  const persona = await authorizedElevenLabsPersona(owner, input?.personaId, deps);
+  const persona = await authorizedElevenLabsPersona(owner, input?.personaId, deps, input?.cloneId);
   const preferences = normalizeCallPreferences(input?.preferences);
   let model;try{model=elevenLabsCallModel(input?.speechModel);}catch{throw new ElevenLabsCallError('Choose v3 Conversational, Flash 2.5, or Turbo 2.5.');}
   const rules=await deps.pronunciations?.(owner,persona.id,preferences.allowLanguageSwitching?undefined:preferences)||[];
   const dictionary=rules.length?await deps.dictionary?.(owner,persona.id,rules):undefined;
   const voice = await deps.verifyVoice(persona.voiceId);
+  if ((input?.cloneId !== undefined || input?.cloneOnly) && !isCloneCategory(voice.category)) throw new ElevenLabsCallError('Choose a verified ElevenLabs clone.');
   const agentId = await deps.ensureAgent(buildElevenLabsCallConfig(owner, persona, preferences, nativeHistory(input?.history).length > 0,model,rules,dictionary,await deps.dialectContext?.(owner)||''));
   const token = await deps.token(agentId);
   const memories = Array.isArray(input?.memories) ? input.memories.filter((item: unknown) => typeof item === 'string').slice(0, 12).map((item: string) => item.slice(0, 800)) : [];

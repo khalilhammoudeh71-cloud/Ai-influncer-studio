@@ -1,3 +1,4 @@
+import { isCloneCategory } from '../shared/cloneCategory';
 import { callContinuity } from '../shared/callContinuity';
 import { normalizeCallPreferences } from '../shared/voiceCallPreferences';
 import { geminiPresets } from './geminiPresets';
@@ -90,9 +91,9 @@ export function createNativeVoiceRouter(deps: { readPersonas(userId: string): Pr
   }
   router.get('/elevenlabs/options', async(req: AuthenticatedRequest,res)=>{
     try {
-      const persona = await authorizedElevenLabsPersona(req.user.id, req.query.personaId, callDependencies(req));
+      const persona = await authorizedElevenLabsPersona(req.user.id, req.query.personaId, callDependencies(req), req.query.cloneId);
       const voice = await elevenlabs.verifyVoice(persona.voiceId);
-      res.json({voice:persona.voiceId,voiceName:voice.name || persona.voiceName || persona.name,voiceAccent:voice.labels?.accent || '',personaName:persona.name});
+      res.json({verifiedClone:isCloneCategory(voice.category),voice:persona.voiceId,voiceName:voice.name || persona.voiceName || persona.name,voiceAccent:voice.labels?.accent || '',personaName:persona.name});
     } catch(error) {elevenLabsError(error,res);}
   });
   router.post('/elevenlabs/session', async(req: AuthenticatedRequest,res)=>{
