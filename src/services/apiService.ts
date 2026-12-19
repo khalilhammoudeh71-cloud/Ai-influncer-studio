@@ -424,6 +424,8 @@ export const api = {
     voiceStatus: (id: string, personaId: string) => request<{ voiceId: string; name?: string; status: string }>(`/persona-voice-status/${encodeURIComponent(id)}?personaId=${encodeURIComponent(personaId)}`),
     cloneStatus: (id: string) => request<CloneResult>(`/voice-clones/${encodeURIComponent(id)}`),
     cloneWithModel: async (input:{engine:string;name:string;reference:string;text:string;speakerAuthorized:boolean;retryRejected?:boolean})=>requestWithBody<CloneResult>('/voice-model-clones',{...input,reference:(await persistMediaStringsForPlayback([input.reference]))[0]}),
+    savedModelClones:()=>request<Array<{id:string;name:string;engine:string}>>('/voice-model-clones'),
+    savedGrokClones:()=>request<{voices:Array<{id:string;name:string}>}>('/native-voice/grok/voices'),
     modelCloneStatus:(id:string)=>request<CloneResult>(`/voice-model-clones/${encodeURIComponent(id)}`),
     previewVoice: (voiceId: string, text: string, voiceSettings?: Record<string, number>, emotion?: string, speechModel?: string, languageCode?: 'ar' | 'en', activePersona?:Partial<Persona>) => requestWithBody<{ audioUrl: string; voiceId: string }>('/persona-voice-preview', { voiceId, text, voiceSettings, emotion, speechModel, languageCode,activePersona }),
     generateScript: (params: { topic: string; persona: Persona; mode?: string; existingScript?: string; length?: string }) =>

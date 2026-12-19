@@ -38,7 +38,7 @@ import { buildPersonaAuthoredDirections } from '../shared/personaDialogueProfile
 import { mergeVoiceDraft } from '../shared/personaVoiceLifecycle';
 import { prepareVoiceSave } from './personaVoiceSave';
 import { rememberPersonaVoices, removeRememberedVoice } from './personaVoiceLibrary';
-import { personaVoices, ensureLegacyVoiceAccess, accessiblePrivateVoiceIds, readVoiceState, writeVoiceState } from './personaVoiceStore';
+import { savedModelClones, personaVoices, ensureLegacyVoiceAccess, accessiblePrivateVoiceIds, readVoiceState, writeVoiceState } from './personaVoiceStore';
 import { VoiceLifecycleError, voiceAccount, voiceReadiness, VOICE_MODEL } from './personaVoiceLifecycle';
 import { needsDetailedVoiceReply } from '../shared/voiceReplyBudget';
 import { selectedTextModel, runFrontierChat, assertCompleteModelOutput } from './frontierModels';
@@ -1710,6 +1710,12 @@ router.use('/voice-remixes', createVoiceRemixRouter({
   authorizeVoice: (req, voiceId) => assertVoiceAccess(req, voiceId),
 }));
 const modelVoiceClones=new ModelVoiceClones({get:readVoiceState,put:writeVoiceState,claim:claimVoiceState,replace:replaceVoiceState});
+router.get('/voice-model-clones',async(req:AuthenticatedRequest,res:Response)=>{
+  try {
+    res.setHeader('Cache-Control','no-store');
+    res.json(await savedModelClones(req.user.id));
+  } catch(error) { voiceError(res,error); }
+});
 router.post('/voice-model-clones',async(req:AuthenticatedRequest,res:Response)=>{
  try{return res.json(await modelVoiceClones.create(req.user.id,req.body));}
  catch(error){return res.status(error instanceof SelectedSpeechError?error.status:503).json({error:error instanceof Error?error.message:'Clone unavailable'});}

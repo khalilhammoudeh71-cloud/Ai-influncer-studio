@@ -4044,7 +4044,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
 
               <button type="button" aria-label="Chat settings" title="Chat settings" onClick={()=>{setShowEngineSettings(true);}} className="flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-medium text-zinc-200 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477]"><SlidersHorizontal size={17}/><span className="hidden sm:inline">Chat settings</span></button>
               <button type="button" aria-label="New conversation" title="New conversation · keep saved history" disabled={isCallActive || isGenerating} onClick={()=>void resetConversation(activePersona)} className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477] disabled:opacity-40"><Plus size={17}/></button>
-              <NativeVoiceCall voiceSource={activePersona} hideTrigger showSpokenImageNotice personaName={activePersona.name}
+              <NativeVoiceCall voiceLibrary={personas} voiceSource={activePersona} hideTrigger showSpokenImageNotice personaName={activePersona.name}
                 onStudioCall={requestStartCall}
                 studioSettings={<>
                   <p className="text-sm text-zinc-400">Uses your chat model for replies. Supports image requests and Speaker Lock.</p>

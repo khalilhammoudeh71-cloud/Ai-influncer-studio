@@ -84,3 +84,15 @@ export async function accessiblePrivateVoiceIds(owner: string, account: string):
   }
   return ids;
 }
+
+export async function savedModelClones(owner: string) {
+  if (!db) throw new VoiceLifecycleError('Voice persistence is unavailable.', 503);
+  const rows = await db.select({value:workspaceStates.value}).from(workspaceStates).where(and(
+    eq(workspaceStates.userId, voiceStateOwner(owner)), like(workspaceStates.stateKey, 'model-clone:%')
+  ));
+  return rows.flatMap(({value}: {value:string}) => {
+    const op = JSON.parse(value);
+    if (op.owner !== owner || op.status !== 'ready') return [];
+    return [{id:op.id, name:op.name, engine:op.engine}];
+  });
+}
