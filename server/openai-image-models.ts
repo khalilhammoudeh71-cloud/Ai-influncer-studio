@@ -23,9 +23,14 @@ export function directImageOptions(id: string, aspectRatio?: string): {quality?:
   if(isTokenBilledDirectImageModel(id))return {quality:'high',size:landscape?'1536x1024':portrait?'1024x1536':'1024x1024'};
   return {size:landscape?'1792x1024':portrait?'1024x1792':'1024x1024'};
 }
+// Rounded Dec 14–20 project spend, one request per observed variant.
+// Use the same estimate for catalog sorting, display and reservation.
+export function directImageEstimate(id:string) {
+  return id === 'openai:gpt-image-2.5-sunburst' ? 0.05 : 0.04;
+}
 export function directImageModels() {
   return models.slice(1).map(model => ({
     ...model, provider: 'OpenAI', type: 'text-to-image' as const,
-    price: 0.04, apiPath: '', hasEditVariant: true, hasReferenceImage: true,
+    price: directImageEstimate(model.id), apiPath: '', hasEditVariant: true, hasReferenceImage: true,
   }));
 }

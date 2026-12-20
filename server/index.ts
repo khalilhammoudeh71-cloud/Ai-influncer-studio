@@ -28,7 +28,7 @@ import { mediaJobAttemptWhere } from './mediaJobLease';
 import { runProviderCandidates, RouteUnavailable, checkSubmission } from './providerFailover';
 import { bananaImage, bananaPrice } from './nanoBanana3';
 import { generationRoutes, menuModels } from '../shared/modelRouting';
-import { directImageModels, getDirectImageModel, directImageOptions, isTokenBilledDirectImageModel, shouldUseAdultImageFallback } from './openai-image-models';
+import { directImageEstimate, directImageModels, getDirectImageModel, directImageOptions, isTokenBilledDirectImageModel, shouldUseAdultImageFallback } from './openai-image-models';
 import {SEQUENCE_STYLES,validateSequence} from '../shared/carouselSequence';
 import { validateCarousel } from '../shared/carousel';
 import { buildPersonalityInstructions, personalityDelivery } from '../shared/personality';
@@ -300,7 +300,7 @@ const ANGLE_MODEL_CONFIGS: Record<string, { name: string; apiPath: string; image
     apiPath: '/api/v3/bytedance/seedream-v5.0-pro/edit',
     imageField: 'images',
     nsfw: true,
-    providerCostUsd: 0.04,
+    providerCostUsd: 0.0405,
   },
   'angle-seededit-v3': {
     name: 'SeedEdit v3.0 (Uncensored)',
@@ -1053,7 +1053,7 @@ async function calculateGenerationQuote(
         quoteSource = found && found.price>0 ? 'provider-model-catalog' : quoteSource;
       } else if (modelId === 'replit:gpt-image-1' || !!getDirectImageModel(modelId)) {
         provider = 'OpenAI';
-        providerCostUsd = 0.04;
+        providerCostUsd = directImageEstimate(modelId);
         quoteSource = isTokenBilledDirectImageModel(modelId) ? 'configured-openai-estimate' : 'model-catalog';
       } else if (modelId.startsWith('google:')) {
         provider = 'Google';

@@ -50,3 +50,11 @@ Run `node_modules/.bin/tsx scripts/billing/compare-wave.ts` with WAVESPEED_API_K
 At 9 credits the photoshoot would earn about $0.0775 at full Studio plan utilization before fees. 13 Seedream Pro charges exceeded that amount. Match input settings to provider receipts before changing retail rates. Do not treat the model-wide maximum as the price of a standard photoshoot.
 
 OpenAI organization costs and fal usage returned HTTP 403 with application credentials. Obtain scoped billing exports for these and remaining unverified providers. Keep administrative secrets out of the app. Keep live checkout disabled until costs and live configuration have been reviewed.
+
+## December 20 launch review
+
+OpenAI Default project, December 14–20 UTC. The Models tabs in Spend and Usage show one request each for GPT Image 2.5 Sunburst ($0.05) and GPT Image 2.6 Flare ($0.04). These rounded observations support estimates of 8 and 7 credits respectively at the pilot premium rate. They do not establish costs across resolutions or prove which Studio operation sent each request. GPT Realtime 2.1 showed $0.34 for 12 requests. Request counts do not measure call duration. Keep direct calls restricted on credit plans.
+
+WaveSpeed returned $0.0405 for the single-reference Seedream 5 Pro angle settings and $0.0432 for a square two-reference edit. The angle estimate now reflects the quote and still costs 8 credits. The $0.045 photoshoot estimate still covers the two-reference quote at 9 credits. Higher-cost variants need their own quotes before expanding support.
+
+Production checks were read-only. The site returned 200 and unauthenticated billing returned 401. The production Supabase project lacks the validated analysis constraint and wallet version and adjustments tables. Vercel production lacks the Stripe and Studio billing settings. Before accepting purchases, verify the database target and backup, stop legacy writers, settle reservations, migrate, configure the matching live prices and signed endpoint, then verify the deployed release with checkout gated. Test the launch account separately from the sandbox.

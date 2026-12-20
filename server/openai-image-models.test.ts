@@ -34,3 +34,20 @@ test('unknown models cannot silently resolve to GPT Image 2', () => {
   assert.equal(getDirectImageModel('wavespeed:gpt-image-2'), undefined);
   assert.equal(getDirectImageModel('openai:gpt-image-2')?.apiModel, 'gpt-image-2');
 });
+
+import {directImageEstimate} from './openai-image-models';
+import {quoteCredits} from './studioBilling';
+
+test('direct image catalog and credit quotes use the same per-variant estimate',()=>{
+  const catalog=directImageModels();
+  for(const [id,cost,credits] of [
+    ['openai:gpt-image-2.5-sunburst',0.05,8],
+    ['openai:gpt-image-2.6-flare',0.04,7],
+  ] as const){
+    assert.equal(catalog.find(m=>m.id===id)?.price,cost);
+    assert.equal(directImageEstimate(id),cost);
+    assert.equal(quoteCredits('image',cost,1,id),credits);
+    assert.equal(quoteCredits('image',cost,3,id),3*credits);
+  }
+  assert.equal(directImageEstimate('openai:gpt-image-2'),0.04);
+});
