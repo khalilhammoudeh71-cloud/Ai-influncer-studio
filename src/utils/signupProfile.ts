@@ -7,7 +7,9 @@ export function signupProfile(form:FormData){
   if(!/^\d{1,3}$/.test(age)||Number(age)<18||Number(age)>120)
     throw Error('Enter your age in years. You must be at least 18 to join.');
   if(form.get('terms')!=='on')throw Error('Please review and accept the Terms of Service.');
-  return {display_name:name,age_at_signup:Number(age),terms_version:termsVersion,terms_accepted_at:new Date().toISOString()};
+  const code=String(form.get('promotionalCode')??'').trim();
+  if(code.length>64)throw Error('Use a promotional code of up to 64 characters.');
+  return {...(code?{promotional_code:code}:{}),display_name:name,age_at_signup:Number(age),terms_version:termsVersion,terms_accepted_at:new Date().toISOString()};
 }
 
 export function needsSignupProfile(user:{created_at:string;user_metadata?:Record<string,unknown>}){

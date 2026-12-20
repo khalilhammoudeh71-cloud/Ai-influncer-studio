@@ -22,3 +22,14 @@ test('new social accounts need a profile once, legacy accounts are unaffected',(
   assert.equal(profile.age_at_signup,18);
   assert(!needsSignupProfile({...account,user_metadata:profile}));
 });
+test('promotional code is optional and preserves case without extra whitespace',()=>{
+  const f=new FormData();
+  f.set('displayName','Kai');f.set('age','25');f.set('terms','on');
+  assert(!('promotional_code' in signupProfile(f)));
+  f.set('promotionalCode','   ');
+  assert(!('promotional_code' in signupProfile(f)));
+  f.set('promotionalCode','  Launch-01  ');
+  assert.equal(signupProfile(f).promotional_code,'Launch-01');
+  f.set('promotionalCode','x'.repeat(65));
+  assert.throws(()=>signupProfile(f),/promotional code/);
+});

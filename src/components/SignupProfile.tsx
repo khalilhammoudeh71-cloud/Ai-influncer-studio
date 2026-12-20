@@ -13,6 +13,10 @@ export function ProfileFields({name=''}:{name?:string}){
       <input name="age" inputMode="numeric" required maxLength={3} placeholder="18+"
         className="luxury-input mt-1.5 w-full px-3 py-2.5 text-sm font-normal text-white"/>
     </label>
+    <label className={label+' col-span-2'}>Promotional code <span className="normal-case font-normal text-white/60">(optional)</span>
+      <input name="promotionalCode" maxLength={64} autoCapitalize="none" autoComplete="off" spellCheck={false}
+        placeholder="Enter a code" className="luxury-input mt-1.5 w-full px-3 py-2.5 text-sm font-normal text-white normal-case tracking-normal"/>
+    </label>
   </div>;
 }
 
