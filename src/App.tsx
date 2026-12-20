@@ -1,3 +1,5 @@
+import {CompleteSignup} from './components/SignupProfile';
+import {needsSignupProfile} from './utils/signupProfile';
 import {CreditChoices} from './components/StudioBilling';
 import {useWalletBalance} from './useWalletBalance';
 import {WalletCalls} from './components/WalletCallContext';
@@ -864,6 +866,10 @@ function App() {
         </div>
       </div>
     );
+  }
+
+  if (needsSignupProfile(user)) {
+    return <CompleteSignup key={user.id} name={user.user_metadata?.full_name||user.user_metadata?.name||''}/>;
   }
 
   if (showTour) {

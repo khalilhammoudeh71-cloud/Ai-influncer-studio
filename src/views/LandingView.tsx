@@ -1,3 +1,5 @@
+import {ProfileFields,TermsConsent} from '../components/SignupProfile';
+import {signupProfile} from '../utils/signupProfile';
 import { SocialAuth } from '../components/SocialAuth';
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -51,7 +53,7 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
   const [recoverySent, setRecoverySent] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
 
-  const handleAuthSubmit = async (e: React.FormEvent) => {
+  const handleAuthSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setAuthError('');
     if(mismatch){
@@ -81,6 +83,7 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
           email: normalizedEmail,
           password,
           options: {
+            data:signupProfile(new FormData(e.currentTarget)),
             emailRedirectTo: getAuthRedirectUrl(),
           },
         });
@@ -311,8 +314,9 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
                     </div>
                   )}
 
-                  <form onSubmit={handleAuthSubmit} className="space-y-3 relative z-10">
-                    {authError && <p role="alert" className="rounded-xl border border-amber-400/25 p-3 text-sm text-amber-200">{authError}</p>}
+                  <form onSubmit={handleAuthSubmit} className="space-y-2 relative z-10">
+                    {authMode==='signup' && <ProfileFields/>}
+                    {authError && <p role="alert" className="rounded-xl border border-red-400/50 bg-red-500/10 p-3 text-sm text-red-400">{authError}</p>}
                     <div>
                       <label htmlFor="auth-email" className="text-[10px] font-bold text-[var(--accent-primary)] uppercase tracking-wider block mb-1.5">Email Address</label>
                       <input
@@ -362,16 +366,20 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
                           <label htmlFor="auth-confirm-password" className="block mb-1.5 text-[10px] font-bold text-[var(--accent-primary)] uppercase tracking-wider">Confirm password</label>
                           <input id="auth-confirm-password" required autoComplete="new-password"
                             type={showPassword?'text':'password'} value={confirmation}
-                            onChange={event=>setConfirmation(event.target.value)}
-                            onBlur={()=>{if(confirmation)setCheckedConfirmation(true)}}
+                            onChange={event=>{
+                              const value=event.target.value;
+                              setConfirmation(value);
+                              if(password && value.length>=password.length)setCheckedConfirmation(true);
+                            }}
                             aria-invalid={checkedConfirmation&&mismatch}
                             aria-describedby={checkedConfirmation&&mismatch?'password-match-error':undefined}
                             className="luxury-input w-full px-4 py-2.5 text-sm"/>
-                          {checkedConfirmation&&mismatch&&<p role="alert" id="password-match-error" className="mt-1 text-xs text-amber-200">Passwords don’t match. Please re-enter your password.</p>}
+                          {checkedConfirmation&&mismatch&&<p role="alert" id="password-match-error" className="mt-1.5 text-sm text-red-400">Passwords don’t match. Please re-enter your password.</p>}
                         </>}
                       </div>
                     )}
 
+                    {authMode==='signup' && <TermsConsent/>}
                     <button
                       type="submit"
                       disabled={loading || socialBusy}
