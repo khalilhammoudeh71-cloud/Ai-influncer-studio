@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+
+test('fresh Studio database supports billing and preserves existing users on bootstrap replay',
+  {skip: !process.env.PGLITE_MODULE}, async () => {
+    const {PGlite}=await import(process.env.PGLITE_MODULE!);
+    const db=new PGlite();
+    try {
+      await db.exec(`create role anon; create role authenticated; create schema auth;
+        create function auth.uid() returns uuid language sql as $$ select null::uuid $$;`);
+      const dir=new URL('../supabase/migrations/',import.meta.url);
+      const files=readdirSync(dir).filter(name=>name.endsWith('.sql')).sort();
+      const apply=(name:string)=>db.exec(readFileSync(new URL(name,dir),'utf8'));
+      for(const file of files) await apply(file);
+      await db.exec("insert into users(id,email,credits) values ('qa','qa@example.invalid',25)");
+      await apply('20260821000000_studio_bootstrap.sql');
+      const wallet=readFileSync(new URL('../scripts/billing/activate-wallet.sql',import.meta.url),'utf8');
+      await db.exec(wallet);
+      await db.exec(wallet);
+      const insertCost=(kind:string)=>db.query(
+        `insert into generation_costs
+           (id,user_id,kind,provider,quote_source,estimated_provider_cost_microusd,reserved_credits)
+         values ($1,'qa',$1,'test','fixture',0,0)`,[kind]);
+      for(const kind of ['image','video','speech','avatar','analysis']) await insertCost(kind);
+      await assert.rejects(insertCost('unknown'),/generation_costs_kind_check/);
+      const row=async()=> (await db.query(`select credits,
+        has_table_privilege('anon','public.users','select') as readable,
+        has_table_privilege('authenticated','public.users','update') as writable,
+        has_schema_privilege('authenticated','studio_billing','usage') as wallet
+        from users where id='qa'`)).rows[0];
+      assert.deepEqual(await row(),{credits:100,readable:false,writable:false,wallet:false});
+      await db.exec("select studio_billing.spend('qa','job',20,1)");
+      assert.equal((await row()).credits,80);
+      await assert.rejects(db.exec("select studio_billing.spend('qa','other',81,1)"),/Insufficient credits/);
+      await db.exec("select studio_billing.restore('qa','job',20)");
+      assert.equal((await row()).credits,100);
+    } finally { await db.close(); }
+  });

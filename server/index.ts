@@ -82,7 +82,7 @@ import stripeRoutes, { handleStripeWebhook } from './stripe-routes';
 import { requireAuth, isCreatorUser, bypassesInternalCredits, AuthenticatedRequest } from './auth';
 import { finalizeGenerationCredits, reserveGenerationCredits, type GenerationReservation } from './creditBilling';
 import { createGenerationQuote, creditsFromProviderCost, type GenerationKind, type GenerationQuote } from './creditPricing';
-import { db } from './db';
+import { db, isolatedBillingPreview } from './db';
 import { generatedImages, mediaJobs, users, workspaceStates } from '../shared/schema';
 import { DEFAULT_IMAGE_MODEL_ID, DEFAULT_VIDEO_MODEL_ID } from '../shared/mediaDefaults';
 import {
@@ -157,6 +157,12 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), handl
 
 app.use(express.json({ limit: '500mb' }));
 app.use(express.urlencoded({ limit: '500mb', extended: true }));
+// The billing-only preview uses the router's own authentication and never
+// invokes the model catalog, generation endpoints, or shared workspace APIs.
+if (isolatedBillingPreview) {
+  app.use('/api', stripeRoutes);
+  app.use('/api', (_req, res) => res.sendStatus(404));
+}
 let schemaPushed = false;
 app.use(async (req, res, next) => {
   if (process.env.VERCEL && !schemaPushed && req.path.startsWith('/api')) {
@@ -9748,6 +9754,8 @@ sentiment percentages must add to 100.`;
 });
 
 async function pushSchema() {
+  // Sandbox schema and wallet are provisioned separately before deployment.
+  if (isolatedBillingPreview) return;
   try {
     let pool;
     if (process.env.VERCEL) {

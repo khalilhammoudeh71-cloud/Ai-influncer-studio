@@ -2,7 +2,7 @@ import {postGrant} from './postGrant';
 import {Router, type Response} from 'express';
 import Stripe from 'stripe';
 import {eq,sql} from 'drizzle-orm';
-import {db} from './db';
+import {db,isolatedBillingPreview} from './db';
 import {users} from '../shared/schema';
 import {requireAuth,isCreatorUser,type AuthenticatedRequest} from './auth';
 import {creditsEnabled,priceId,planFor,paymentGrant,skuForPrice} from './studioBilling';
@@ -11,7 +11,9 @@ import {products} from '../shared/studioPlans';
 const router=Router();
 const key=process.env.STRIPE_SECRET_KEY;
 const stripe=key?new Stripe(key,{apiVersion:'2023-10-16' as any}):null;
-const origin=process.env.STUDIO_BILLING_ORIGIN;
+const origin=isolatedBillingPreview && process.env.VERCEL_URL
+  ? 'https://' + process.env.VERCEL_URL
+  : process.env.STUDIO_BILLING_ORIGIN;
 const webhook=process.env.STRIPE_WEBHOOK_SECRET;
 const configured=!!(stripe && webhook && db && creditsEnabled() && origin && /^https:\/\/[a-z0-9.-]+$/i.test(origin)
   && (key?.startsWith('sk_test_') || (process.env.VERCEL_ENV==='production' && process.env.STUDIO_LIVE_CHECKOUT==='true' && key?.startsWith('sk_live_'))));

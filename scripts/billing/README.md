@@ -13,3 +13,11 @@ The private preview shows the plans without changing balances. Keep STUDIO_CREDI
 ## Release hold
 
 Live checkout also requires VERCEL_ENV=production and STUDIO_LIVE_CHECKOUT=true. Leave off pending test-mode acceptance, review of the existing two-credit spoken-image cap, verified call duration, asynchronous clone settlement, batch and specialist-tool coverage, payment dispute handling and final pricing review. Legacy reservations must never settle into a converted wallet. Do not roll back to legacy writers against a converted balance. Restore the pre-cutover backup before accepting any payments or reconcile ledger deltas first.
+
+## Protected preview verification, 2026-12-19
+
+The billing-only preview uses codex/billing-sandbox with isolated Supabase Auth and Postgres. Use the branch pooler URL without query parameters and set STUDIO_TEST_DATABASE_CA to the Supabase CA PEM when needed. Verify TLS and keep live checkout disabled. Apply the Studio migrations in order, including the original table bootstrap and the analysis ledger constraint, before activating the test wallet. Existing databases need migration history reconciliation before applying the earlier bootstrap.
+
+A synthetic account with 50 credits bought a 500-credit pack via sandbox Checkout. The CLI forwarded the signed event through authenticated Vercel access. Two accepted deliveries gave one receipt and 550 credits. An unsigned request returned 400, an anonymous billing request returned 401, and a separate user retained 50 credits. A test browser without a Vercel session reached the sign-in wall on return. Direct Stripe delivery to a public endpoint and the signed-in return flow remain unverified.
+
+Synthetic settlement using the app billing functions against the branch charged 37 credits total across image, speech, video, avatar and analysis fixtures. Duplicate failure settlement restored each failed reservation once. The final balance was 513. No AI providers were called. This checks shared settlement logic only. Keep the release hold above until individual tools and the public payment path are verified.

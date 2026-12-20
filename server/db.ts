@@ -1,14 +1,23 @@
 import 'dotenv/config';
 import * as schema from "../shared/schema";
 
-const dbUrl = process.env.DATABASE_URL;
+import {billingPreviewDb} from './billingPreviewDb';
+const isolated = billingPreviewDb(process.env);
+export const isolatedBillingPreview = !!isolated;
+const dbUrl = isolated?.connectionString ?? process.env.DATABASE_URL;
 if (!dbUrl) {
   console.error("[DB] DATABASE_URL is not set! Database operations will fail.");
 }
 
 let db: any;
 
-if (process.env.VERCEL) {
+if (isolated) {
+  const {drizzle} = await import('drizzle-orm/node-postgres');
+  const {default: pg} = await import('pg');
+  const pool = new pg.Pool(isolated);
+  pool.on('error', () => console.warn('Billing sandbox database connection interrupted'));
+  db = drizzle(pool, {schema});
+} else if (process.env.VERCEL) {
   // In serverless (Vercel), use @neondatabase/serverless
   const { drizzle } = await import("drizzle-orm/neon-serverless");
   const { Pool } = await import("@neondatabase/serverless");
