@@ -19,7 +19,7 @@ const origin=isolatedBillingPreview && process.env.VERCEL_URL
   : process.env.STUDIO_BILLING_ORIGIN;
 const webhook=process.env.STRIPE_WEBHOOK_SECRET;
 const configured=!!(stripe && webhook && db && creditsEnabled() && origin && /^https:\/\/[a-z0-9.-]+$/i.test(origin)
-  && (key?.startsWith('sk_test_') || (process.env.VERCEL_ENV==='production' && process.env.STUDIO_LIVE_CHECKOUT==='true' && key?.startsWith('sk_live_'))));
+  && (key?.startsWith('sk_test_') || (process.env.VERCEL_ENV==='production' && process.env.STUDIO_LIVE_CHECKOUT==='true' && /^[sr]k_live_/.test(key ?? ''))));
 
 async function paymentReview(uid:string){
   if(!creditsEnabled())return false;
@@ -128,7 +128,7 @@ export async function handleStripeWebhook(req:any,res:Response){
   let event:Stripe.Event;
   try{event=stripe.webhooks.constructEvent(req.body,req.headers['stripe-signature'],webhook);}
   catch{return res.sendStatus(400);}
-  if(event.livemode!==key!.startsWith('sk_live_'))return res.sendStatus(400);
+  if(event.livemode!==/^[sr]k_live_/.test(key ?? ''))return res.sendStatus(400);
   try{
     const o:any=event.data.object;
     if(['charge.refunded','charge.refund.updated','refund.updated','refund.failed','charge.dispute.created',

@@ -22,3 +22,17 @@ export function billingPreviewDb(env: NodeJS.ProcessEnv) {
   const ca = env.STUDIO_TEST_DATABASE_CA?.replace(/\\n/g, '\n').trim();
   return {connectionString:url.href, ssl:{rejectUnauthorized:true, ...(ca ? {ca} : {})}, max:2, connectionTimeoutMillis:8000, idleTimeoutMillis:5000};
 }
+
+// Hosted Supabase poolers speak PostgreSQL over TLS, not the Neon websocket protocol.
+export function productionWalletDb(env: NodeJS.ProcessEnv) {
+  if(env.VERCEL_ENV!=='production'||!env.STUDIO_DATABASE_CA)return null;
+  const url=new URL(env.DATABASE_URL||'');
+  const ref=new URL(env.VITE_SUPABASE_URL||'').hostname.split('.')[0];
+  if(!/^postgres(ql)?:$/.test(url.protocol)||!url.password||
+    !/^aws-\d+-[a-z0-9-]+\.pooler\.supabase\.com$/.test(url.hostname)||
+    !/^[a-z]{20}$/.test(ref)||url.username!=='postgres.'+ref||url.pathname!=='/postgres'||
+    !['5432','6543'].includes(url.port))throw Error('Production wallet database mismatch');
+  url.search='';
+  return {connectionString:url.href,ssl:{rejectUnauthorized:true,ca:env.STUDIO_DATABASE_CA.replace(/\\n/g,'\n').trim()},
+    max:2,connectionTimeoutMillis:8000,idleTimeoutMillis:5000};
+}

@@ -153,6 +153,19 @@ app.use('/wardrobe', express.static(path.join(__dirname, '..', 'public', 'wardro
 app.use('/api/wardrobe', express.static(path.join(process.cwd(), 'server', 'public', 'wardrobe')));
 app.use('/api/wardrobe', express.static(path.join(process.cwd(), 'public', 'wardrobe')));
 
+// Private deployment probe. Never returns connection details or account data.
+app.get('/api/internal/wallet-ready',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!process.env.STUDIO_PROBE_TOKEN || req.get('Authorization')!=='Bearer '+process.env.STUDIO_PROBE_TOKEN)
+    return res.sendStatus(404);
+  try{
+    const {sql}=await import('drizzle-orm');
+    const {walletReady}=await import('./walletSchema');
+    await db.execute(sql`select id,credits from public.users limit 0`);
+    return res.json({connected:true,ready:await walletReady(db),enabled:creditsEnabled()});
+  }catch{return res.sendStatus(503);}
+});
+
 // Raw buffer endpoint for Stripe Webhook verification
 app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), handleStripeWebhook);
 
@@ -9759,7 +9772,7 @@ sentiment percentages must add to 100.`;
 
 async function pushSchema() {
   // Sandbox schema and wallet are provisioned separately before deployment.
-  if (isolatedBillingPreview) return;
+  if (isolatedBillingPreview || (process.env.VERCEL_ENV==='production' && process.env.STUDIO_DATABASE_CA)) return;
   try {
     let pool;
     if (process.env.VERCEL) {

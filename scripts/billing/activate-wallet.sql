@@ -89,6 +89,7 @@ begin
    insert into studio_billing.allocations values(rid,lot.receipt,used);
    outstanding:=outstanding-used;
  end loop;
+ perform set_config('studio.wallet_reservation',rid,true);
  update public.users set credits=credits-amount, updated_at=now() where id=uid;
 end $$;
 create or replace function studio_billing.restore(uid text, rid text, amount int) returns void language plpgsql as $$

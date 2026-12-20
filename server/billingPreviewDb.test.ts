@@ -20,3 +20,14 @@ test('sandbox pool accepts an escaped PEM while keeping certificate verification
  const ssl=billingPreviewDb({...base,STUDIO_TEST_DATABASE_CA:'first\\nsecond'})?.ssl;
  assert.deepEqual(ssl,{rejectUnauthorized:true,ca:'first\nsecond'});
 });
+
+import {productionWalletDb} from './billingPreviewDb';
+test('production pool verifies TLS and binds to the auth project',()=>{
+ const env={VERCEL_ENV:'production',VITE_SUPABASE_URL:base.VITE_SUPABASE_URL,
+   DATABASE_URL:base.STUDIO_TEST_DATABASE_URL+'?sslmode=disable',STUDIO_DATABASE_CA:'cert'};
+ const options=productionWalletDb(env);
+ assert.equal(options?.connectionString,base.STUDIO_TEST_DATABASE_URL);
+ assert.equal(options?.ssl.rejectUnauthorized,true);
+ assert.throws(()=>productionWalletDb({...env,VITE_SUPABASE_URL:'https://wrong.supabase.co'}));
+ assert.equal(productionWalletDb({...env,VERCEL_ENV:'preview'}),null);
+});
