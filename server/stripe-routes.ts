@@ -19,6 +19,15 @@ const webhook=process.env.STRIPE_WEBHOOK_SECRET;
 const configured=!!(stripe && webhook && db && creditsEnabled() && origin && /^https:\/\/[a-z0-9.-]+$/i.test(origin)
   && (key?.startsWith('sk_test_') || (process.env.VERCEL_ENV==='production' && process.env.STUDIO_LIVE_CHECKOUT==='true' && key?.startsWith('sk_live_'))));
 
+async function paymentReview(uid:string){
+  if(!creditsEnabled())return false;
+  const result=await db.execute(sql`select 1 from studio_billing.adjustments a
+    join studio_billing.receipts r using(receipt)
+    where r.owner_id=${uid} and a.reversed>a.withheld
+    and (r.expires is null or r.expires>now()) limit 1`);
+  return result.rows.length>0;
+}
+
 router.get('/billing',requireAuth,async(req:AuthenticatedRequest,res:Response)=>{
   try{
     const uid=req.user.id;
@@ -37,10 +46,11 @@ router.get('/billing',requireAuth,async(req:AuthenticatedRequest,res:Response)=>
       and expires is not null order by expires limit 1`)).rows[0]:undefined;
     const sales=creator&&creditsEnabled()?(await db.execute(sql`
       select coalesce(sum(amount_cents),0) as cents from studio_billing.receipts where created>=now()-interval '30 days'`)).rows[0]:undefined;
-    res.json({email:user.email,credits:user.credits,subscriptionStatus:user.subscriptionStatus,subscriptionPriceId:user.subscriptionPriceId,
+    const spendingPaused=await paymentReview(uid);
+    res.json({spendingPaused,email:user.email,credits:user.credits,subscriptionStatus:user.subscriptionStatus,subscriptionPriceId:user.subscriptionPriceId,
       stripeCustomerId:user.stripeCustomerId,salesCents:sales?.cents,planName:plan?.name,usage,expiry,enabled:creditsEnabled(),isCreator:creator,
       portal:!!(configured && user.stripeCustomerId),testMode:key?.startsWith('sk_test_')??false,
-      available:configured?products.filter(p=>skuForPrice(priceId(p))===p).map(p=>p.id):[]});
+      available:configured&&!spendingPaused?products.filter(p=>skuForPrice(priceId(p))===p).map(p=>p.id):[]});
   }catch{res.status(503).json({error:'Billing temporarily unavailable.'});}
 });
 
@@ -71,6 +81,7 @@ router.post('/stripe/create-checkout',requireAuth,async(req:AuthenticatedRequest
   const uid=req.user.id;
   try{
     await db.execute(sql`select studio_billing.refresh(${uid})`);
+    if(await paymentReview(uid))return res.status(409).json({error:'Purchases are paused during payment review.'});
     const [owner]=await db.select().from(users).where(eq(users.id,uid));
     if(!owner)return res.status(404).json({error:'Billing account unavailable.'});
     if(subscription && !['none','canceled'].includes(owner.subscriptionStatus))

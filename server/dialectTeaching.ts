@@ -1,3 +1,4 @@
+import {meteredJson} from './meteredJson';
 import { getStudioFlashModel, flashThinkingConfig } from './directModelCatalog';
 import { and, eq, like } from 'drizzle-orm';
 import { db } from './db';
@@ -22,7 +23,7 @@ export function createDialectTeachingRouter(dependencies:Partial<{read:typeof re
  const profile=async(owner:string,id:DialectProfileId)=>await read(owner,key(id))||{id,revision:0,rules:[]};
  const router=Router();router.use((_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
  router.get('/:dialect',async(req:AuthenticatedRequest,res)=>{try{if(!validDialect(req.params.dialect))return res.status(400).json({error:'Choose a supported dialect.'});res.json(await profile(req.user.id,req.params.dialect));}catch{res.status(503).json({error:'Dialect settings could not be loaded.'});}});
- router.post('/:dialect/recordings',async(req:AuthenticatedRequest,res)=>{
+ router.post('/:dialect/recordings',meteredJson('dialect-recording','analysis',async(req:AuthenticatedRequest,res)=>{
   const id=req.params.dialect,body=req.body||{},owner=req.user.id;
   if(!validDialect(id)||typeof body.operationId!=='string'||! /^[a-f0-9-]{36}$/i.test(body.operationId))return res.status(400).json({error:'Invalid recording request.'});
   if(body.targetWord!==undefined&&(typeof body.targetWord!=='string'||!body.targetWord.trim()||body.targetWord.length>160))return res.status(400).json({error:'Choose a word or short phrase under 160 characters.'});
@@ -36,9 +37,10 @@ export function createDialectTeachingRouter(dependencies:Partial<{read:typeof re
   const operationKey='dialect-recording:'+body.operationId,hash=createHash('sha256').update(id+audio+(targetWord?'|target:'+targetWord:'')).digest('hex');
   try{
    const previous=await read(owner,operationKey);
-   if(previous){if(previous.hash!==hash)return res.status(409).json({error:'This request already refers to another recording.'});return res.json({id:body.operationId,targetWord:previous.targetWord,status:previous.status,candidates:previous.candidates||[],error:previous.error});}
+   if(previous){res.locals.unbillable=true;if(previous.hash!==hash)return res.status(409).json({error:'This request already refers to another recording.'});return res.json({id:body.operationId,targetWord:previous.targetWord,status:previous.status,candidates:previous.candidates||[],error:previous.error});}
    const stored=await list(owner);if(stored.filter((r:any)=>r.audio).length>=20)return res.status(400).json({error:'You have 20 reference recordings. Delete unused audio before adding another.'});
-   const duplicate=stored.find((r:any)=>r.hash===hash&&r.status!=='deleted');if(duplicate)return res.json({id:duplicate.id,targetWord:duplicate.targetWord,status:duplicate.status,candidates:duplicate.candidates||[],error:duplicate.error});
+   const duplicate=stored.find((r:any)=>r.hash===hash&&r.status!=='deleted');if(duplicate)res.locals.unbillable=true;
+   if(duplicate)return res.json({id:duplicate.id,targetWord:duplicate.targetWord,status:duplicate.status,candidates:duplicate.candidates||[],error:duplicate.error});
    const operation={hash,dialect:id,targetWord,status:'analyzing',name:String(body.name||'Dialect reference').slice(0,100),audio,createdAt:new Date().toISOString()};
    if(!await claim(owner,operationKey,operation))return res.status(409).json({error:'Recording already submitted. Check its status.'});
    try{
@@ -46,7 +48,7 @@ export function createDialectTeachingRouter(dependencies:Partial<{read:typeof re
     await write(owner,operationKey,{...operation,status:'ready',candidates});res.json({id:body.operationId,targetWord,status:'ready',candidates});
    }catch{await write(owner,operationKey,{...operation,status:'unknown',error:'Analysis did not complete reliably. This request will not be automatically repeated.'});res.status(502).json({error:'Analysis did not complete. Check request status before submitting again.'});}
   }catch{res.status(503).json({error:'Recording could not be stored. Try again later.'});}
- });
+ }));
  router.get('/:dialect/recordings',async(req:AuthenticatedRequest,res)=>{try{const recordings=(await list(req.user.id)).filter((r:any)=>r.dialect===req.params.dialect&&r.status!=='deleted').map(({id,name,status}:any)=>({id,name,status}));res.json({recordings});}catch{res.status(503).json({error:'References could not be loaded.'});}});
  router.delete('/:dialect/recordings/:id',async(req:AuthenticatedRequest,res)=>{try{const record=await read(req.user.id,'dialect-recording:'+req.params.id);if(!record||record.dialect!==req.params.dialect)return res.status(404).json({error:'Recording unavailable.'});if(record.status==='analyzing')return res.status(409).json({error:'Wait for analysis before deleting the recording.'});await write(req.user.id,'dialect-recording:'+req.params.id,{...record,audio:undefined,status:'deleted'});res.json({deleted:true});}catch{res.status(503).json({error:'Audio could not be deleted.'});}});
  router.put('/:dialect/recordings/:id/review',async(req:AuthenticatedRequest,res)=>{try{const stateKey='dialect-recording:'+req.params.id;const record=await read(req.user.id,stateKey);if(!record||record.dialect!==req.params.dialect)return res.status(404).json({error:'Recording unavailable.'});const ids=req.body.candidateIds;if(!Array.isArray(ids)||!ids.length||ids.length>12||ids.some((id:any)=>typeof id!=='string'||!record.candidates?.some((c:any)=>c.id===id)))return res.status(400).json({error:'Choose suggestions from this recording.'});const next={...record,reviewedCandidateIds:[...new Set([...(record.reviewedCandidateIds||[]),...ids])]};if(!await replace(req.user.id,stateKey,record,next))return res.status(409).json({error:'Review changed elsewhere. Try again.'});res.json({reviewed:true});}catch{res.status(503).json({error:'Review could not be saved.'});}});

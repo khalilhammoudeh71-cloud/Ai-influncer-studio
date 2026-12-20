@@ -1,3 +1,8 @@
+import {voiceReservation,recoverVoiceJobs} from './voiceJobBilling';
+import {finalizeGenerationCredits} from './creditBilling';
+import {requiresUsageTracking} from './toolPricing';
+import {creditsEnabled as customerWalletEnabled} from './studioBilling';
+import {bypassesInternalCredits as walletExempt} from './auth';
 import {billCustomerOutput} from './creditBilling';
 import {speechQuote} from './creditPricing';
 import {meteredJson} from './meteredJson';
@@ -534,6 +539,13 @@ function revenueToClient(row: typeof revenueEntries.$inferSelect) {
 router.use((req, res, next) => {
   if (isPublicApiPath(req.path)) return next();
   return requireAuth(req as AuthenticatedRequest, res, next);
+});
+
+router.use((req:AuthenticatedRequest,res,next)=>{
+  if(req.method==='POST' && customerWalletEnabled() && requiresUsageTracking(req.path) && !walletExempt(req.user?.email)){
+    return res.status(503).json({error:'This feature is unavailable on credit plans until usage tracking is ready.'});
+  }
+  next();
 });
 
 router.use(async (req, res, next) => {
@@ -1199,7 +1211,7 @@ function getGeminiClientForRoutes(): GoogleGenAI {
   return new GoogleGenAI({ apiKey, ...(baseUrl ? { httpOptions: { baseUrl } } : {}) });
 }
 
-router.post('/analyze-face', async (req: AuthenticatedRequest, res: Response) => {
+router.post('/analyze-face', meteredJson('analyze-face','analysis',async (req: AuthenticatedRequest, res: Response) => {
   const { personaId, imageBase64 } = req.body as { personaId?: string; imageBase64?: string };
   if (!personaId) return res.status(400).json({ error: 'personaId is required' });
   try {
@@ -1230,9 +1242,9 @@ router.post('/analyze-face', async (req: AuthenticatedRequest, res: Response) =>
     console.error('[API] analyze-face error:', err);
     res.status(500).json({ error: err instanceof Error ? err.message : 'Face analysis failed' });
   }
-});
+}));
 
-router.post('/personas/:personaClientId/analyze-face', async (req: AuthenticatedRequest, res: Response) => {
+router.post('/personas/:personaClientId/analyze-face', meteredJson('analyze-face','analysis',async (req: AuthenticatedRequest, res: Response) => {
   try {
     const personaClientId = req.params.personaClientId as string;
     const { referenceImage: bodyImage } = req.body as { referenceImage?: string };
@@ -1282,7 +1294,7 @@ router.post('/personas/:personaClientId/analyze-face', async (req: Authenticated
     console.error('[API] analyze-face error:', err);
     res.status(500).json({ error: err instanceof Error ? err.message : 'Face analysis failed' });
   }
-});
+}));
 
 export async function extractAudioFromVideoBase64(videoBase64: string): Promise<string> {
   if (!videoBase64) return '';
@@ -1712,7 +1724,7 @@ router.use('/voice-remixes', createVoiceRemixRouter({
   apiKey: elevenKey,
   authorizeVoice: (req, voiceId) => assertVoiceAccess(req, voiceId),
 }));
-const modelVoiceClones=new ModelVoiceClones({get:readVoiceState,put:writeVoiceState,claim:claimVoiceState,replace:replaceVoiceState});
+const modelVoiceClones=new ModelVoiceClones({get:readVoiceState,put:writeVoiceState,claim:claimVoiceState,replace:replaceVoiceState},process.env,fetch,finalizeGenerationCredits);
 router.get('/voice-model-clones',async(req:AuthenticatedRequest,res:Response)=>{
   try {
     res.setHeader('Cache-Control','no-store');
@@ -1720,7 +1732,7 @@ router.get('/voice-model-clones',async(req:AuthenticatedRequest,res:Response)=>{
   } catch(error) { voiceError(res,error); }
 });
 router.post('/voice-model-clones',async(req:AuthenticatedRequest,res:Response)=>{
- try{return res.json(await modelVoiceClones.create(req.user.id,req.body));}
+ try{return res.json(await modelVoiceClones.create(req.user.id,req.body,voiceReservation(req.user,'clone')));}
  catch(error){return res.status(error instanceof SelectedSpeechError?error.status:503).json({error:error instanceof Error?error.message:'Clone unavailable'});}
 });
 router.get('/voice-model-clones/:id',async(req:AuthenticatedRequest,res:Response)=>{
@@ -1897,9 +1909,15 @@ const handleGenerateSpeech = async (req: AuthenticatedRequest, res: Response) =>
 };
 
 router.post('/agent/generate-speech', (req, res, next) => req.body?.engine === 'heygen' ? next() : handleGenerateSpeech(req as AuthenticatedRequest, res));
-const voicePreviewJobs = new VoicePreviewJobs({get:readVoiceState,put:writeVoiceState,claim:claimVoiceState});
+const voicePreviewJobs = new VoicePreviewJobs({get:readVoiceState,put:writeVoiceState,claim:claimVoiceState},process.env,fetch,finalizeGenerationCredits);
+export function recoverQueuedVoices(){
+  return recoverVoiceJobs(async(kind,owner,id)=>{
+    if(kind==='clone')await modelVoiceClones.status(owner,id);
+    else await voicePreviewJobs.status(owner,id);
+  });
+}
 router.post('/voice-preview-jobs', async (req:AuthenticatedRequest,res:Response) => {
- try { res.setHeader('Cache-Control','no-store'); return res.json(await voicePreviewJobs.start(req.user.id,req.body)); }
+ try { res.setHeader('Cache-Control','no-store'); return res.json(await voicePreviewJobs.start(req.user.id,req.body,voiceReservation(req.user,'preview'))); }
  catch(error) { return res.status(error instanceof SelectedSpeechError ? error.status : 502).json({error:error instanceof Error?error.message:'Could not start voice preview.'}); }
 });
 router.get('/voice-preview-jobs/:id', async (req:AuthenticatedRequest,res:Response) => {

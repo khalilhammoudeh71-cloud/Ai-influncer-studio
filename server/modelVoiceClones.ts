@@ -1,3 +1,4 @@
+import {claimPaidJob,type ReserveJob,type FinishJob} from './jobHold';
 import {createHash} from 'node:crypto';
 import {voiceCloningModel} from '../shared/voiceCloningModels';
 import {permanentVoiceReference} from '../shared/personaVoiceLibrary';
@@ -7,8 +8,8 @@ type Store={get(owner:string,key:string):Promise<any>;claim(owner:string,key:str
 const hash=(text:string)=>createHash('sha256').update(text).digest('hex');
 const result=(op:any)=>({id:op.id,name:op.name,engine:op.engine,status:op.status,voiceId:op.status==='ready'?op.voiceId:undefined,audioUrl:op.audioUrl,assetKind:op.assetKind,message:op.message});
 export class ModelVoiceClones {
- constructor(private store:Store,private env:Record<string,string|undefined>=process.env,private fetcher:typeof fetch=fetch){}
- async create(owner:string,input:any){
+ constructor(private store:Store,private env:Record<string,string|undefined>=process.env,private fetcher:typeof fetch=fetch,private finish:FinishJob=async()=>{}){}
+ async create(owner:string,input:any,reserve?:ReserveJob){
   if(input.speakerAuthorized!==true)throw new SelectedSpeechError('Confirm you have the speaker’s permission first.',400);
   const model=voiceCloningModel(input.engine);
   if(!model||!['minimax-clone','mureka-vocal'].includes(model.id))throw new SelectedSpeechError('Choose a supported hosted clone model.',422);
@@ -18,10 +19,12 @@ export class ModelVoiceClones {
   const account=hash(this.env.WAVESPEED_API_KEY),id=hash(JSON.stringify([owner,model.id,permanentVoiceReference(input.reference)]));
   const key=`model-clone:${id}`;
   const op:any={id,owner,account,engine:model.id,name:String(input.name||'My voice').slice(0,120),status:'submitting',assetKind:model.kind==='singing'?'singing':'speech',authorizedAt:new Date().toISOString(),voiceId:model.id==='minimax-clone'?`studioV${id.slice(0,28)}`:undefined};
-  if(!await this.store.claim(owner,key,op)){
-   const previous=await this.store.get(owner,key);
-   if(input.retryRejected!==true||previous?.status!=='failed'||!previous.retryable||!this.store.replace||!await this.store.replace(owner,key,previous,op))return this.status(owner,id);
-  }
+  const previous=await this.store.get(owner,key);
+  if(previous&&!(input.retryRejected===true&&previous.status==='failed'&&previous.retryable&&this.store.replace))
+    return this.status(owner,id);
+  const won=await claimPaidJob(op,()=>previous
+    ?this.store.replace!(owner,key,previous,op):this.store.claim(owner,key,op),this.finish,reserve);
+  if(!won)return this.status(owner,id);
   let submitted=false;
   try{
    const signal=AbortSignal.timeout(45000);
@@ -31,13 +34,13 @@ export class ModelVoiceClones {
    if(!task.id)throw Error('The provider did not return a prediction ID.');
    op.taskId=task.id;op.status='processing';await this.store.put(owner,key,op);
    return result(op);
-  }catch(error){op.retryable=!submitted||(error as any)?.rejected===true;op.status=op.retryable||(error as any)?.terminal?'failed':'unknown';op.message=op.status==='failed'?(error as Error).message:'The submission could not be confirmed. Check status or provider history before creating another clone.';await this.store.put(owner,key,op);return result(op);}
+  }catch(error){op.retryable=!submitted||(error as any)?.rejected===true;op.status=op.retryable||(error as any)?.terminal?'failed':'unknown';op.message=op.status==='failed'?(error as Error).message:'The submission could not be confirmed. Check status or provider history before creating another clone.';await this.store.put(owner,key,op);return this.settle(op);}
  }
  async status(owner:string,id:string){
   const key=`model-clone:${id}`,op=await this.store.get(owner,key);
   if(!op||op.owner!==owner)throw new SelectedSpeechError('This clone is not available in your account.',404);
   if(op.account!==hash(this.env.WAVESPEED_API_KEY||''))throw new SelectedSpeechError('Reconnect the WaveSpeed account used to create this clone.',409);
-  if(!op.taskId||op.status==='ready'||op.status==='failed')return result(op);
+  if(!op.taskId||op.status==='ready'||op.status==='failed')return this.settle(op);
   try{
    const task=await waveRequest(`predictions/${encodeURIComponent(op.taskId)}/result`,undefined,this.env,this.fetcher,AbortSignal.timeout(20000));
    if(task.status!=='completed')return result(op);
@@ -61,7 +64,11 @@ export class ModelVoiceClones {
    op.status='ready';op.message=op.assetKind==='singing'?'Singing voice created. Use this vocal ID with Mureka music models.':'MiniMax voice created and preview generated.';
    await this.store.put(owner,`model-voice:${op.engine}:${op.voiceId}`,{owner,account:op.account,engine:op.engine,voiceId:op.voiceId,status:'ready'});
   }catch(error){if((error as any)?.terminal)op.status='failed';op.message=error instanceof Error?error.message:'Clone status check failed. Check again without resubmitting.';}
-  await this.store.put(owner,key,op);return result(op);
+  await this.store.put(owner,key,op);return this.settle(op);
+ }
+ private async settle(op:any){
+  if(op.hold&&(op.status==='ready'||op.status==='failed'))await this.finish(op.hold,{ok:op.status==='ready'});
+  return result(op);
  }
  async authorize(owner:string,voiceId:string){
   const voice=await this.store.get(owner,`model-voice:minimax-clone:${voiceId}`);

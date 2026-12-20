@@ -35,5 +35,24 @@ test('fresh Studio database supports billing and preserves existing users on boo
       await assert.rejects(db.exec("select studio_billing.spend('qa','other',81,1)"),/Insufficient credits/);
       await db.exec("select studio_billing.restore('qa','job',20)");
       assert.equal((await row()).credits,100);
+      // The pre-existing 100 credits must survive a disputed purchase.
+      await db.exec(`insert into studio_billing.receipts(receipt,owner_id,sku,amount_cents,granted,remaining)
+        values('paid','qa','fixture',500,500,500);
+        update users set credits=credits+500 where id='qa';
+        select studio_billing.spend('qa','queued',80,1);
+        select studio_billing.adjust('paid',500,'opened','charge');
+        select studio_billing.adjust('paid',500,'opened','charge')`);
+      assert.equal((await row()).credits,100);
+      await assert.rejects(db.exec("select studio_billing.spend('qa','blocked',1,1)"),/requires review/);
+      await db.exec("select studio_billing.restore('qa','queued',80)");
+      assert.equal((await row()).credits,100);
+      await db.exec("select studio_billing.spend('qa','allowed',1,1)");
+      await db.exec("select studio_billing.adjust('paid',0,'won','charge')");
+      await db.exec("select studio_billing.adjust('paid',500,'opened','charge')");
+      assert.equal((await row()).credits,599);
+      await db.exec(`select studio_billing.adjust('paid',300,'partial','charge');
+        update studio_billing.receipts set expires=now()-interval '1 day' where receipt='paid';
+        select studio_billing.adjust('paid',0,'after-expiry','charge')`);
+      assert.equal((await row()).credits,99);
     } finally { await db.close(); }
   });

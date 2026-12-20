@@ -22,6 +22,11 @@ export async function reserveGenerationCredits(input: {
 }): Promise<GenerationReservation> {
   const id = nodeCrypto.randomUUID();
   const bypass = bypassesInternalCredits(input.email);
+  if(!bypass&&creditsEnabled()&&(input.quote.quoteSource==='configured-fallback'||
+    !Number.isFinite(input.quote.providerCostUsd)||input.quote.providerCostUsd<=0||
+    !Number.isSafeInteger(input.quote.credits)||input.quote.credits<=0)){
+    throw Error('Current pricing is unavailable for this tool.');
+  }
   const reservedCredits = bypass ? 0 : input.quote.credits;
 
   if (!db) {
