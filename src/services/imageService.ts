@@ -1,3 +1,4 @@
+import {checkCreditShortage} from './creditShortage';
 import { withDeadline } from '../utils/requestDeadline';
 import { Persona } from '../types';
 import { supabase } from '../lib/supabase';
@@ -57,7 +58,7 @@ export async function authFetch(url: string, options: RequestInit = {}) {
     }
   }
 
-  if (response.status === 402 && typeof window !== "undefined") window.dispatchEvent(new Event("studio:balance"));
+  await checkCreditShortage(response);
   return response;
 }
 

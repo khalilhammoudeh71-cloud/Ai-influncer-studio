@@ -28,10 +28,15 @@ export function paymentGrant(event:string,o:any){
   const recurring=event==='invoice.paid';
   if(!recurring && event!=='checkout.session.completed')return;
   if(typeof o?.id!=='string'||typeof o.customer!=='string'||o.currency!=='usd')return;
-  if(recurring && (o.status!=='paid'||!['subscription_create','subscription_cycle'].includes(o.billing_reason)
+  if(recurring && (o.status!=='paid'||!['subscription_create','subscription_cycle','subscription_update'].includes(o.billing_reason)
     ||o.lines?.has_more || o.lines?.data?.length!==1 || o.amount_remaining!==0))return;
   if(!recurring && (o.payment_status!=='paid'||o.mode!=='payment'||o.metadata?.type!=='credits'))return;
   const line=recurring?o.lines.data[0]:null;
+  // Only a full, newly billed month qualifies. Never award a proration.
+  if(recurring && o.billing_reason==='subscription_update' &&
+    (line?.type!=='subscription'||line.proration!==false||line.amount!==o.amount_paid||
+     !Number.isSafeInteger(line.period?.start)||line.period.end-line.period.start<28*86400||
+     line.period.end-line.period.start>31*86400))return;
   const price=recurring?line.price?.id??line.pricing?.price_details?.price:o.metadata?.priceId;
   const sku=skuForPrice(price);
   if(!sku || recurring!==('parallel' in sku) || (recurring?o.amount_paid:o.amount_total)!==sku.dollars*100)return;

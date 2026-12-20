@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useState,useRef,useEffect} from 'react';
 import {studioPlans,topUps,markup,retailCredits,type Category} from '../../shared/studioPlans';
 import {RefreshCcw,Wallet,Check} from 'lucide-react';
 
@@ -77,14 +77,71 @@ export function StudioBilling({account,busy,checkout,portal,refresh}:Props){
           <p className="my-3"><strong className="text-3xl">${p.dollars}</strong><span className="text-zinc-400 text-xs"> / month</span></p>
           <p className="text-sm text-amber-200">{format(p.credits)} credits / month</p>
           <ul className="text-sm my-4 space-y-2">{[`${p.personas??'Unlimited'} personas`,`${p.parallel} concurrent job${p.parallel>1?'s':''}`,`${p.rollover} month${p.rollover>1?'s':''} rollover`].map(text=><li key={text}><Check size={13} className="inline mr-1 text-zinc-400"/>{text}</li>)}</ul>
-          <button className={action+' w-full '+(featured?'bg-[#E7C477] text-black':'')} disabled={!!busy||!!subscribed||!available(p.id)} onClick={()=>checkout(p.id,'subscription')}>{current?'Current plan':busy===p.id?'Opening…':!available(p.id)?'Coming soon':'Choose '+p.name}</button>
+          <button className={action+' w-full '+(featured?'bg-[#E7C477] text-black':'')} disabled={!!busy||!account||!upgrades(account).some(x=>x.id===p.id)||!available(p.id)} onClick={()=>checkout(p.id,'subscription')}>{current?'Current plan':busy===p.id?'Opening…':!available(p.id)?'Coming soon':subscribed?p.dollars>(studioPlans.find(x=>x.name===account.planName)?.dollars??Infinity)?'Upgrade to '+p.name:'Lower tier':'Choose '+p.name}</button>
         </article>;
       })}
     </div>
-    <p className="text-xs text-zinc-400">Plans renew monthly until canceled. Unused monthly credits roll over for the period shown. Credits closest to expiry are spent first.</p>
+    <p className="text-xs text-zinc-400">{subscribed&&'Upgrades charge the full new monthly price immediately and restart billing without a refund for unused days. '}Plans renew monthly until canceled. Unused monthly credits roll over for the period shown. Credits closest to expiry are spent first.</p>
     <div className={panel}><h4 className="font-semibold">One-time top-ups</h4><p className="text-sm text-zinc-400 mt-1 mb-3">Top-up credits never expire.</p>
       <div className="flex flex-wrap gap-2">{topUps.map(p=><button key={p.id} className={action} disabled={!!busy||!available(p.id)} onClick={()=>checkout(p.id,'credits')}>{busy===p.id?'Opening…':`${p.name} · $${p.dollars}`}</button>)}</div>
     </div>
     {account?.isCreator&&<PricingLab usage={account.usage} salesCents={account.salesCents}/>}
   </section>;
+}
+
+function upgrades(a:BillingAccount){
+  if(['none','canceled'].includes(a.subscriptionStatus))return studioPlans;
+  const current=studioPlans.find(p=>p.name===a.planName);
+  return current&&a.subscriptionStatus==='active'?studioPlans.filter(p=>p.dollars>current.dollars):[];
+}
+
+export function CreditChoices({account,checkout,portal,returning}:Pick<Props,'account'|'checkout'|'portal'>&{returning?:boolean}){
+  const dialog=useRef<HTMLDialogElement>(null);
+  const [requested,setRequested]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const previous=useRef<number|undefined>(undefined);
+  const eligible=account?.enabled&&!account.isCreator&&!account.spendingPaused;
+  useEffect(()=>{
+    const shortage=()=>setRequested(true);
+    window.addEventListener('studio:shortage',shortage);
+    return ()=>window.removeEventListener('studio:shortage',shortage);
+  },[]);
+  useEffect(()=>{
+    if(!account)return;
+    if(eligible&&account.credits===0&&previous.current!==0&&(!returning||previous.current!==undefined))setRequested(true);
+    previous.current=account.credits;
+  },[account,eligible,returning]);
+  const open=!!(requested&&eligible&&account?.available?.length);
+  useEffect(()=>{
+    if(open)dialog.current?.showModal();
+  },[open]);
+  if(!open||!account)return null;
+  const plans=upgrades(account).filter(p=>account.available?.includes(p.id));
+  const run=async(fn:()=>unknown)=>{
+    if(busy)return;
+    setBusy(true);setError('');
+    try{await fn()}catch(e){setError(e instanceof Error?e.message:'Could not open Stripe. Please try again.')}
+    finally{setBusy(false)}
+  };
+  return <dialog ref={dialog} aria-labelledby="credit-title" onClose={()=>{setRequested(false);setError('')}}
+    className="m-auto w-[min(94vw,34rem)] max-h-[90dvh] overflow-auto rounded-3xl border border-white/10 bg-[#19191d] p-5 text-white backdrop:bg-black/70">
+    <div className="flex items-center justify-between">
+      <span className="text-sm text-amber-200">{format(account.credits)} credits left</span>
+      <button type="button" aria-label="Close" className="p-2" onClick={()=>dialog.current?.close()}>✕</button>
+    </div>
+    <h2 id="credit-title" className="text-xl font-semibold">{account.credits?'You need more credits':'You’re out of credits'}</h2>
+    {account.testMode&&<p>Stripe test mode</p>}
+    <h3 className="mt-5 font-semibold">Buy more credits</h3>
+    <p className="mb-3 text-sm text-zinc-400">One-time purchase. Keep your plan. Credits never expire.</p>
+    <div className="flex flex-wrap gap-2">{topUps.filter(p=>account.available?.includes(p.id)).map(p=>
+      <button className={action+' grow bg-[#E7C477] text-black'} key={p.id} disabled={busy} onClick={()=>run(()=>checkout(p.id,'credits'))}>{p.name} · ${p.dollars}</button>)}</div>
+    <h3 className="mt-5 border-t border-white/10 pt-4 font-semibold">{plans.length?'Upgrade plan':account.planName==='Studio'?'You’re on the highest plan':'Manage your plan'}</h3>
+    {!!plans.length&&<p className="mb-3 text-sm text-zinc-400">{account.subscriptionStatus==='active'?'Pay the full new monthly price today. Your billing month restarts without a refund for unused days.':'Plans renew monthly until canceled.'}</p>}
+    {plans.map(p=><button key={p.id} disabled={busy} className={action+' mb-2 flex w-full flex-wrap justify-between gap-1'} onClick={()=>run(()=>checkout(p.id,'subscription'))}>
+      <span>{p.name} · {format(p.credits)} credits</span><span>${p.dollars}/month</span></button>)}
+    {!plans.length&&account.portal&&<button disabled={busy} className={action+' mt-2'} onClick={()=>run(portal)}>Manage billing</button>}
+    <p className="mt-2 text-xs text-zinc-400" role="status">{busy?'Opening Stripe…':'Review and confirm on Stripe.'}</p>
+    {error&&<p role="alert" className="text-amber-200">{error}</p>}
+  </dialog>;
 }

@@ -1,3 +1,4 @@
+import {upgradePlan} from './upgradePlan';
 import {walletReady} from './walletSchema';
 import {unitQuote} from './toolPricing';
 import {reconcileCharge} from './paymentAdjustments';
@@ -86,13 +87,17 @@ router.post('/stripe/create-checkout',requireAuth,async(req:AuthenticatedRequest
     if(await paymentReview(uid))return res.status(409).json({error:'Purchases are paused during payment review.'});
     const [owner]=await db.select().from(users).where(eq(users.id,uid));
     if(!owner)return res.status(404).json({error:'Billing account unavailable.'});
-    if(subscription && !['none','canceled'].includes(owner.subscriptionStatus))
-      return res.status(409).json({error:'Manage the existing plan in the billing portal.'});
     const price=await stripe.prices.retrieve(id);
     if(!price.active || price.currency!=='usd' || price.unit_amount!==sku.dollars*100 ||
       (subscription ? price.recurring?.interval!=='month'||price.recurring.interval_count!==1||price.recurring.usage_type!=='licensed':price.type!=='one_time'))
       return res.status(409).json({error:'Price configuration needs review.'});
     let customer=owner.stripeCustomerId;
+    if(subscription && !['none','canceled'].includes(owner.subscriptionStatus)){
+      const session=customer && owner.subscriptionStatus==='active' && owner.subscriptionPriceId
+        ? await upgradePlan(stripe,customer,owner.subscriptionPriceId,price,origin!) : null;
+      if(!session)return res.status(409).json({error:'Unable to upgrade this plan. Check Manage billing or refresh your balance.'});
+      return res.json({url:session.url});
+    }
     if(!customer){
       customer=(await stripe.customers.create({email:req.user.email,metadata:{userId:uid}},{idempotencyKey:'studio-customer-'+uid})).id;
       await db.update(users).set({stripeCustomerId:customer}).where(eq(users.id,uid));

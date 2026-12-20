@@ -1,3 +1,4 @@
+import {CreditChoices} from './components/StudioBilling';
 import {useWalletBalance} from './useWalletBalance';
 import {WalletCalls} from './components/WalletCallContext';
 import MediaResultPreview from './components/MediaResultPreview';
@@ -394,7 +395,7 @@ function App() {
     return {result:params.get('stripe_checkout'),session:params.get('session_id')};
   });
   useEffect(() => {
-    if (!userId || authLoading || !['success','cancel'].includes(checkoutReturn.result || '')) return;
+    if (!userId || authLoading || !['success','cancel','upgrade'].includes(checkoutReturn.result || '')) return;
     const url=new URL(window.location.href);
     url.searchParams.delete('stripe_checkout');
     url.searchParams.delete('session_id');
@@ -404,6 +405,11 @@ function App() {
     if(checkoutReturn.result==='cancel'){
       toast('Checkout cancelled.',options);
       return;
+    }
+    if(checkoutReturn.result==='upgrade'){
+      toast('Checking your plan. Credits appear after payment clears.',options);
+      const timers=[0,2500,6000,12000].map(ms=>window.setTimeout(()=>window.dispatchEvent(new Event('studio:balance')),ms));
+      return ()=>timers.forEach(t=>window.clearTimeout(t));
     }
     const session=checkoutReturn.session;
     if(!session){toast('Refresh your balance to check the payment.',options);return;}
@@ -1265,6 +1271,9 @@ function App() {
         {workspaceSyncStatus === 'pending' && userId && <button type="button" onClick={() => { retryAccountWorkspaceSync(userId); void hydrateAccountLocalStorage(userId).catch(() => setWorkspaceSyncStatus("pending")); }} className="underline underline-offset-2">Retry sync</button>}
       </div>
     )}
+    <CreditChoices returning={!!checkoutReturn.result} key={userId} account={billingInfo}
+      checkout={async(id,type)=>{window.location.assign((await api.billing.createCheckout(id,type)).url)}}
+      portal={async()=>{window.location.assign((await api.billing.portal()).url)}}/>
     <Toaster position="top-right" containerStyle={{ zIndex: 999999 }} toastOptions={{ duration: 4000, style: { background: '#1c1d22', color: '#fff', border: '1px solid rgba(255, 255, 255, 0.12)' } }} />
       <CommandPalette
         isOpen={showCommandPalette}

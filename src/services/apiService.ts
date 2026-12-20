@@ -1,3 +1,4 @@
+import {checkCreditShortage} from './creditShortage';
 import type { PlanningModel } from '../../shared/planningModels';
 import { withDeadline } from '../utils/requestDeadline';
 import { voiceCloningModel } from '../../shared/voiceCloningModels';
@@ -160,6 +161,7 @@ async function requestWithBody<T>(url: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
   if (!res.ok) {
+    await checkCreditShortage(res);
     const errMsg = await extractErrorMessage(res);
     throw Object.assign(new Error(errMsg), { status: res.status });
   }
@@ -215,7 +217,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
       continue;
     }
 
-    if (res.status === 402 && typeof window !== "undefined") window.dispatchEvent(new Event("studio:balance"));
+    await checkCreditShortage(res);
     if (res.ok) return res.json();
     if (shouldRetryApiRequest({ method, attempt, status: res.status })) {
       if (res.status === 401) {
