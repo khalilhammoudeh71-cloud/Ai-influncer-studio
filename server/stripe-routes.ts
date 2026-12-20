@@ -1,3 +1,4 @@
+import {reconcileCharge} from './paymentAdjustments';
 import {postGrant} from './postGrant';
 import {Router, type Response} from 'express';
 import Stripe from 'stripe';
@@ -43,6 +44,24 @@ router.get('/billing',requireAuth,async(req:AuthenticatedRequest,res:Response)=>
   }catch{res.status(503).json({error:'Billing temporarily unavailable.'});}
 });
 
+router.get('/stripe/checkout-status',requireAuth,async(req:AuthenticatedRequest,res:Response)=>{
+  if(!configured||!stripe)return res.sendStatus(503);
+  const sessionId=req.query.session;
+  if(typeof sessionId!=='string'||!/^cs_(test|live)_[a-zA-Z0-9]{10,180}$/.test(sessionId))return res.sendStatus(400);
+  res.set('Cache-Control','no-store');
+  try{
+    const session=await stripe.checkout.sessions.retrieve(sessionId);
+    if(session.metadata?.userId!==req.user.id||typeof session.customer!=='string')return res.sendStatus(404);
+    const receipt=session.mode==='subscription'?session.invoice:session.id;
+    if(session.payment_status!=='paid'||typeof receipt!=='string')return res.json({posted:false});
+    const rows=(await db.execute(sql`select r.granted,coalesce(a.reversed,0) as reversed
+      from studio_billing.receipts r join users u on u.id=r.owner_id
+      left join studio_billing.adjustments a using(receipt)
+      where r.receipt=${receipt} and u.id=${req.user.id} and u.stripe_customer_id=${session.customer}`)).rows;
+    res.json(rows.length===1?{posted:true,...rows[0]}:{posted:false});
+  }catch{return res.sendStatus(503);}
+});
+
 router.post('/stripe/create-checkout',requireAuth,async(req:AuthenticatedRequest,res:Response)=>{
   if(!configured||!stripe)return res.status(503).json({error:'Checkout is not enabled.'});
   const sku=products.find(p=>p.id===req.body?.priceId);
@@ -75,7 +94,7 @@ router.post('/stripe/create-checkout',requireAuth,async(req:AuthenticatedRequest
     const session=await stripe.checkout.sessions.create({
       customer,mode:subscription?'subscription':'payment',payment_method_types:['card'],
       line_items:[{price:id,quantity:1}],metadata:{userId:uid,priceId:id,type:subscription?'subscription':'credits'},
-      success_url:origin+'/?stripe_checkout=success',cancel_url:origin+'/?stripe_checkout=cancel'
+      success_url:origin+'/?stripe_checkout=success&session_id={CHECKOUT_SESSION_ID}',cancel_url:origin+'/?stripe_checkout=cancel'
     },{idempotencyKey:['studio',uid,subscription?'plan':sku.id,Math.floor(Date.now()/60_000)].join('-')});
     res.json({url:session.url});
   }catch{res.status(503).json({error:'Checkout unavailable. Please try again later.'});}
@@ -99,6 +118,13 @@ export async function handleStripeWebhook(req:any,res:Response){
   if(event.livemode!==key!.startsWith('sk_live_'))return res.sendStatus(400);
   try{
     const o:any=event.data.object;
+    if(['charge.refunded','charge.refund.updated','refund.updated','refund.failed','charge.dispute.created',
+      'charge.dispute.updated','charge.dispute.closed','charge.dispute.funds_withdrawn','charge.dispute.funds_reinstated'].includes(event.type)){
+      const chargeId=event.type==='charge.refunded'?o.id:o.charge;
+      if(typeof chargeId!=='string')return res.sendStatus(409);
+      await reconcileCharge(db,stripe,chargeId,event.id);
+      return res.json({received:true});
+    }
     const grant=paymentGrant(event.type,o);
     if(grant){
       const {customer,subscription,price,receipt}=grant;

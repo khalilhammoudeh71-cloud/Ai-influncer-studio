@@ -298,21 +298,6 @@ function App() {
     }
   }, [user]);
 
-  // Check Stripe Checkout parameters
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('stripe_checkout') === 'success') {
-      toast('Checking payment status. Credits appear after payment is verified.', { id: 'stripe-success' });
-      window.history.replaceState({}, document.title, window.location.pathname);
-      if (user) {
-        api.billing.get().then(setBillingInfo).catch(() => {});
-      }
-    } else if (params.get('stripe_checkout') === 'cancel') {
-      toast.error('Payment cancelled.', { id: 'stripe-cancel' });
-      window.history.replaceState({}, document.title, window.location.pathname);
-    }
-  }, [user]);
-
   // ⌘K keyboard shortcut
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -410,6 +395,47 @@ function App() {
   }, []);
 
   const userId = typeof user?.id === 'string' ? user.id : null;
+  const [checkoutReturn] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return {result:params.get('stripe_checkout'),session:params.get('session_id')};
+  });
+  useEffect(() => {
+    if (!userId || authLoading || !['success','cancel'].includes(checkoutReturn.result || '')) return;
+    const url=new URL(window.location.href);
+    url.searchParams.delete('stripe_checkout');
+    url.searchParams.delete('session_id');
+    window.history.replaceState(window.history.state,'',url);
+    replaceView({view:'settings',params:{billing:true}});
+    const options={id:'stripe-return'};
+    if(checkoutReturn.result==='cancel'){
+      toast('Checkout cancelled.',options);
+      return;
+    }
+    const session=checkoutReturn.session;
+    if(!session){toast('Refresh your balance to check the payment.',options);return;}
+    let stopped=false;
+    let timer:number|undefined;
+    toast('Checking your payment…',options);
+    async function check(attempt:number){
+      try{
+        const status=await api.billing.checkoutStatus(session!);
+        if(stopped)return;
+        if(status.posted){
+          const account=await api.billing.get();
+          if(stopped)return;
+          setBillingInfo(account);
+          if(status.reversed)toast('Payment adjusted. Balance updated.',options);
+          else toast.success('Payment verified. '+status.granted+' credits added.',options);
+          return;
+        }
+      }catch{ /* A webhook or the authentication service may still be catching up. */ }
+      if(stopped)return;
+      if(attempt<6)timer=window.setTimeout(()=>check(attempt+1),2500);
+      else toast('Payment not confirmed yet. Refresh your balance before trying again.',options);
+    }
+    void check(0);
+    return ()=>{stopped=true;window.clearTimeout(timer);};
+  },[userId,authLoading,checkoutReturn,replaceView]);
   const [personas, setPersonasLocal] = useState<Persona[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -915,7 +941,7 @@ function App() {
       case 'trends': return <TrendView persona={activePersona} nav={navActions} />;
       case 'create-persona': return <CreatePersonaPage personas={personas} setPersonas={setPersonas} onSelectPersona={setSelectedPersonaId} nav={navActions} editingPersona={targetEditingPersona} />;
       case 'settings': return (
-        <SettingsView 
+        <SettingsView initialBilling={!!params?.billing}
           nav={navActions} 
           personas={personas} 
           user={user} 

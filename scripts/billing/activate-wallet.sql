@@ -34,10 +34,42 @@ begin
  end if;
  return balance-expired;
 end $$;
+create table if not exists studio_billing.adjustments(
+  receipt text primary key references studio_billing.receipts(receipt) on delete cascade,
+  charge text not null unique, reversed int not null check(reversed>=0),
+  withheld int not null check(withheld between 0 and reversed), updated timestamptz not null default now()
+);
+create table if not exists studio_billing.adjustment_events(
+  event_id text primary key, receipt text not null references studio_billing.receipts(receipt) on delete cascade,
+  target int not null, created timestamptz not null default now()
+);
+create or replace function studio_billing.adjust(rid text, target int, eid text, cid text)
+returns void language plpgsql set search_path = '' as $$
+declare lot record; prior record; delta int; uid text;
+begin
+ select owner_id into strict uid from studio_billing.receipts where receipt=rid;
+ perform studio_billing.refresh(uid);
+ select * into strict lot from studio_billing.receipts where receipt=rid for update;
+ if target<0 or target>lot.granted then raise exception 'Invalid reversal'; end if;
+ insert into studio_billing.adjustment_events values(eid,rid,target,now()) on conflict do nothing;
+ if not found then return; end if;
+ insert into studio_billing.adjustments(receipt,charge,reversed,withheld) values(rid,cid,0,0) on conflict(receipt) do nothing;
+ select * into strict prior from studio_billing.adjustments where receipt=rid and charge=cid;
+ -- Only reclaim unused credits from this purchase. Flag any shortfall for review.
+ delta:=least(lot.remaining+prior.withheld,target)-prior.withheld;
+ if lot.expires<=now() then delta:=0; end if;
+ update studio_billing.receipts set remaining=remaining-delta where receipt=rid;
+ update public.users set credits=credits-delta,updated_at=now() where id=uid;
+ update studio_billing.adjustments set reversed=target,
+   withheld=case when lot.expires<=now() then target else withheld+delta end,updated=now() where receipt=rid;
+end $$;
 create or replace function studio_billing.spend(uid text, rid text, amount int, capacity int) returns void language plpgsql as $$
 declare lot record; used int; outstanding int:=amount;
 begin
  if amount<=0 or studio_billing.refresh(uid)<amount then raise exception 'Insufficient credits'; end if;
+ if exists(select 1 from studio_billing.adjustments a join studio_billing.receipts r using(receipt)
+   where r.owner_id=uid and a.reversed>a.withheld and (r.expires is null or r.expires>now())) then
+   raise exception 'Payment reversal requires review'; end if;
  if capacity>0 and (select count(*) from public.generation_costs where user_id=uid and status='reserved' and reserved_credits>0)>=capacity then
    raise exception 'Generation limit reached. Wait for a running job to finish.';
  end if;
@@ -51,11 +83,16 @@ begin
  update public.users set credits=credits-amount, updated_at=now() where id=uid;
 end $$;
 create or replace function studio_billing.restore(uid text, rid text, amount int) returns void language plpgsql as $$
+declare adj record;
 begin
  perform studio_billing.refresh(uid);
- with returned as (delete from studio_billing.allocations where reservation=rid returning *)
+ with returned as (delete from studio_billing.allocations where reservation=rid and receipt in (select receipt from studio_billing.receipts where owner_id=uid) returning *)
  update studio_billing.receipts r set remaining=remaining+a.amount from returned a where r.receipt=a.receipt and owner_id=uid;
  update public.users set credits=credits+amount,updated_at=now() where id=uid;
+ for adj in select a.receipt,a.reversed,a.charge from studio_billing.adjustments a
+   join studio_billing.receipts r using(receipt) where r.owner_id=uid and a.reversed>a.withheld loop
+   perform studio_billing.adjust(adj.receipt,adj.reversed,'restore:'||rid||':'||adj.receipt,adj.charge);
+ end loop;
  perform studio_billing.refresh(uid);
 end $$;
 create or replace function studio_billing.persona_limit() returns trigger language plpgsql as $$

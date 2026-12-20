@@ -514,6 +514,7 @@ export const api = {
   },
 
   billing: {
+    checkoutStatus: (session:string) => request<{posted:boolean;granted?:number;reversed?:number}>('/stripe/checkout-status?session='+encodeURIComponent(session)),
     get: () => request<{ email: string; subscriptionStatus: string; credits: number; stripeCustomerId?: string; subscriptionPriceId?: string }>('/billing'),
     createCheckout: (priceId: string, type: 'subscription' | 'credits') => requestWithBody<{ url: string }>('/stripe/create-checkout', { priceId, type }),
     portal: () => request<{ url: string }>('/stripe/portal', { method: 'POST' }),

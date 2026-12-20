@@ -21,3 +21,7 @@ The billing-only preview uses codex/billing-sandbox with isolated Supabase Auth 
 A synthetic account with 50 credits bought a 500-credit pack via sandbox Checkout. The CLI forwarded the signed event through authenticated Vercel access. Two accepted deliveries gave one receipt and 550 credits. An unsigned request returned 400, an anonymous billing request returned 401, and a separate user retained 50 credits. A test browser without a Vercel session reached the sign-in wall on return. Direct Stripe delivery to a public endpoint and the signed-in return flow remain unverified.
 
 Synthetic settlement using the app billing functions against the branch charged 37 credits total across image, speech, video, avatar and analysis fixtures. Duplicate failure settlement restored each failed reservation once. The final balance was 513. No AI providers were called. This checks shared settlement logic only. Keep the release hold above until individual tools and the public payment path are verified.
+
+## December sandbox follow-up
+
+See [launch audit](LAUNCH-AUDIT.md) for the subsequent direct webhook, signed-in return, refund and dispute tests, required additional events and outstanding tool checks. Live checkout remains on hold.

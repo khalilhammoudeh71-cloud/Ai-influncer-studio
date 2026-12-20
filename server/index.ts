@@ -80,7 +80,7 @@ import { isPublicApiPath } from './publicApiPaths';
 import { getSocialChannelAnalysis, getSocialTrends, isSocialIntelligenceConfigured } from './social-intelligence';
 import stripeRoutes, { handleStripeWebhook } from './stripe-routes';
 import { requireAuth, isCreatorUser, bypassesInternalCredits, AuthenticatedRequest } from './auth';
-import { finalizeGenerationCredits, reserveGenerationCredits, type GenerationReservation } from './creditBilling';
+import { billCustomerOutput, finalizeGenerationCredits, reserveGenerationCredits, type GenerationReservation } from './creditBilling';
 import { createGenerationQuote, creditsFromProviderCost, type GenerationKind, type GenerationQuote } from './creditPricing';
 import { db, isolatedBillingPreview } from './db';
 import { generatedImages, mediaJobs, users, workspaceStates } from '../shared/schema';
@@ -5661,6 +5661,8 @@ const generateImageHandler = async (req: any, res: any) => {
       return res.status(400).json({ error: 'Unknown model ID' });
     }
 
+    if (creditsEnabled() && creditReservation?.reservedCredits &&
+        (imageUrls.length!==count || imageUrls.some(url=>!url))) throw Error('Incomplete image batch');
     if (identityParticipants.length) {
       for (const imageUrl of imageUrls) {
         const quality = await inspectGeneratedImageQuality(imageUrl, identityParticipants, prompt, 1, false, false, !req[OPENING_SCENE_REVIEW]);
@@ -5741,14 +5743,16 @@ app.post('/api/generate-reference', async (req, res) => {
   }
 
   try {
+    const generate=(work:()=>Promise<string>)=>billCustomerOutput((req as AuthenticatedRequest).user,
+      ()=>calculateGenerationQuote(modelId,'image',1),work,url=>typeof url==='string'&&!!url.trim());
     let imageUrl: string;
     let modelName = modelId;
 
     if (modelId === 'replit:gpt-image-1') {
-      imageUrl = await generateWithReplit(prompt);
+      imageUrl = await generate(()=>generateWithReplit(prompt));
       modelName = 'gpt-image-2';
     } else if (!!getDirectImageModel(modelId)) {
-      imageUrl = await generateWithDirectOpenAI(prompt, undefined, undefined, undefined, modelId);
+      imageUrl = await generate(()=>generateWithDirectOpenAI(prompt, undefined, undefined, undefined, modelId));
       modelName = getDirectImageModel(modelId)?.name || 'GPT Image 2';
     } else if (modelId.startsWith('wavespeed:')) {
       const wavespeedModels = await fetchWavespeedModels();
@@ -5757,7 +5761,7 @@ app.post('/api/generate-reference', async (req, res) => {
         return res.status(400).json({ error: 'Unknown or unavailable model ID' });
       }
       modelName = modelInfo.name;
-      imageUrl = await generateWithWavespeed(modelInfo.apiPath, undefined, undefined, prompt);
+      imageUrl = await generate(()=>generateWithWavespeed(modelInfo.apiPath, undefined, undefined, prompt));
     } else {
       return res.status(400).json({ error: 'Unknown model ID' });
     }
@@ -5997,61 +6001,72 @@ app.post('/api/batch-edit-images', async (req, res) => {
 
   try {
     const pLimit = (await import('p-limit')).default;
-    const limit = pLimit(3);
+    const owner=(req as AuthenticatedRequest).user;
+    const customer=creditsEnabled()&&!bypassesInternalCredits(owner.email);
+    // Starter permits one in-flight job. Settle each item independently.
+    const limit = pLimit(customer?1:3);
 
     const results = await Promise.all(
       images.map((img, idx) =>
         limit(async () => {
           try {
-            let resultUrl = '';
-            if (modelId.startsWith('google:')) {
-              const b64 = await resolveImageToDataUrl(img);
-              resultUrl = (await generateWithGoogleImagen(modelId, prompt, b64)) as string;
-            } else if (modelId.startsWith('wavespeed-edit:')) {
-              const editModel = (cachedEditModels || []).find(m => m.id === modelId) || {
-                apiPath: '/api/v3/bytedance/seedream-v5.0-pro/edit',
-                name: 'Seedream 5.0 Pro Edit'
-              };
-              const b64Url = await resolveImageToDataUrl(img);
-              const payload = {
-                prompt,
-                enable_sync_mode: true,
-                enable_base64_output: true,
-                image: b64Url,
-                images: [b64Url]
-              };
-              const url = `https://api.wavespeed.ai${editModel.apiPath}`;
-              const apiRes = await fetch(url, {
-                method: 'POST',
-                headers: {
-                  'Authorization': `Bearer ${WAVESPEED_API_KEY}`,
-                  'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(payload),
-              });
-              const json = await apiRes.json();
-              resultUrl = await extractWavespeedOutput(json);
-            } else {
-              const b64Url = await resolveImageToDataUrl(img);
-              const payload = {
-                prompt,
-                enable_sync_mode: true,
-                enable_base64_output: true,
-                image: b64Url,
-                images: [b64Url]
-              };
-              const apiRes = await fetch('https://api.wavespeed.ai/api/v3/bytedance/seedream-v5.0-pro/edit', {
-                method: 'POST',
-                headers: {
-                  'Authorization': `Bearer ${WAVESPEED_API_KEY}`,
-                  'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(payload),
-              });
-              const json = await apiRes.json();
-              resultUrl = await extractWavespeedOutput(json);
-            }
+            const execute=async()=>{
+              let resultUrl = '';
+              if (modelId.startsWith('google:')) {
+                const b64 = await resolveImageToDataUrl(img);
+                resultUrl = (await generateWithGoogleImagen(modelId, prompt, b64)) as string;
+              } else if (modelId.startsWith('wavespeed-edit:')) {
+                const editModel = (cachedEditModels || []).find(m => m.id === modelId) || {
+                  apiPath: '/api/v3/bytedance/seedream-v5.0-pro/edit',
+                  name: 'Seedream 5.0 Pro Edit'
+                };
+                const b64Url = await resolveImageToDataUrl(img);
+                const payload = {
+                  prompt,
+                  enable_sync_mode: true,
+                  enable_base64_output: true,
+                  image: b64Url,
+                  images: [b64Url]
+                };
+                const url = `https://api.wavespeed.ai${editModel.apiPath}`;
+                const apiRes = await fetch(url, {
+                  method: 'POST',
+                  headers: {
+                    'Authorization': `Bearer ${WAVESPEED_API_KEY}`,
+                    'Content-Type': 'application/json',
+                  },
+                  body: JSON.stringify(payload),
+                });
+                const json = await apiRes.json();
+                resultUrl = await extractWavespeedOutput(json);
+              } else {
+                const b64Url = await resolveImageToDataUrl(img);
+                const payload = {
+                  prompt,
+                  enable_sync_mode: true,
+                  enable_base64_output: true,
+                  image: b64Url,
+                  images: [b64Url]
+                };
+                const apiRes = await fetch('https://api.wavespeed.ai/api/v3/bytedance/seedream-v5.0-pro/edit', {
+                  method: 'POST',
+                  headers: {
+                    'Authorization': `Bearer ${WAVESPEED_API_KEY}`,
+                    'Content-Type': 'application/json',
+                  },
+                  body: JSON.stringify(payload),
+                });
+                const json = await apiRes.json();
+                resultUrl = await extractWavespeedOutput(json);
+              }
 
+              return resultUrl;
+            };
+            const billedModel=modelId.startsWith('google:')||modelId.startsWith('wavespeed-edit:')
+              ?modelId:'wavespeed-edit:bytedance/seedream-v5.0-pro/edit';
+            const resultUrl=await billCustomerOutput(owner,
+              ()=>calculateGenerationQuote(billedModel,'image',1,{edit:true}),execute,
+              url=>typeof url==='string'&&!!url.trim());
             return {
               index: idx,
               originalUrl: img,

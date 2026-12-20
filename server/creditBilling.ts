@@ -113,3 +113,13 @@ export async function finalizeGenerationCredits(
     }).where(and(eq(generationCosts.id, reservation.id), eq(generationCosts.status, 'reserved')));
   });
 }
+
+import {runMeteredOutput} from './meteredOperation';
+
+export async function billCustomerOutput<T>(user:{id:string;email?:string},quote:()=>Promise<GenerationQuote>,work:()=>Promise<T>,valid:(output:T)=>boolean){
+  if(!creditsEnabled()||bypassesInternalCredits(user.email))return work();
+  return runMeteredOutput({
+    reserve:q=>reserveGenerationCredits({userId:user.id,email:user.email,quote:q}),
+    finish:finalizeGenerationCredits,
+  },await quote(),work,valid);
+}

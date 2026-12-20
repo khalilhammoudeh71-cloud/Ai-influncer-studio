@@ -58,3 +58,10 @@ export function createGenerationQuote(input: {
     quoteSource: input.quoteSource,
   };
 }
+
+export function speechQuote(engine:string,text:string){
+  const rate=Number(process.env.SPEECH_PROVIDER_COST_PER_1000_CHARS_USD)||0.30;
+  const minimum=Number(process.env.SPEECH_MINIMUM_PROVIDER_COST_USD)||0.005;
+  return createGenerationQuote({kind:'speech',provider:engine,modelId:engine,
+    providerCostUsd:Math.max(minimum,text.length*rate/1000),quoteSource:'character-estimate'});
+}

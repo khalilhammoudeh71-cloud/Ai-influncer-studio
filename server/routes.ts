@@ -1,3 +1,5 @@
+import {billCustomerOutput} from './creditBilling';
+import {speechQuote} from './creditPricing';
 import {meteredJson} from './meteredJson';
 import { SPOKEN_IMAGE_RECEIPT_PREFIX } from './spokenImageJob';
 import { runGeneralTask } from './agentGeneralTask';
@@ -1790,7 +1792,8 @@ router.post('/persona-voice-preview', async (req: AuthenticatedRequest, res: Res
     const languageCode = req.body.languageCode;
     if (languageCode && !['ar', 'en'].includes(languageCode)) throw new VoiceLifecycleError('Choose Arabic, English, or automatic language.', 400);
     const delivery = buildVoiceDelivery('elevenlabs', model, req.body.text, req.body.activePersona, req.body.voiceSettings, req.body.emotion);
-    const audioUrl = await personaVoices.preview(elevenKey(), id, delivery.text, delivery.settings as any, model, languageCode,await speechDictionaries(req,req.body.activePersona));
+    const audioUrl = await billCustomerOutput(req.user,async()=>speechQuote(model,delivery.text),
+      async()=>personaVoices.preview(elevenKey(), id, delivery.text, delivery.settings as any, model, languageCode,await speechDictionaries(req,req.body.activePersona)), url=>!!url);
     res.setHeader('Cache-Control', 'no-store');
     return res.json({ audioUrl, voiceId: id, model, delivery });
   } catch (error) { return voiceError(res, error); }
@@ -1830,10 +1833,11 @@ const handleGenerateSpeech = async (req: AuthenticatedRequest, res: Response) =>
     if (typeof body.text !== 'string' || !body.text.trim()) return res.status(400).json({ error: 'text is required' });
     const spokenRules = body.activePersona?.id && body.activePersona.id !== 'empty' ? await pronunciationRules(req.user.id, body.activePersona.id, body.preferences || body.activePersona) : [];
     body.text = applyPronunciations(body.text, spokenRules);
-    if (body.engine === 'gemini') return res.json({audioUrl:await geminiStockSpeech(body.text,String(body.voiceId||body.voice||''),cancelled.signal),engine:'gemini'});
+    if (body.engine === 'gemini') return res.json({audioUrl:await billCustomerOutput(req.user,async()=>speechQuote('gemini',body.text),()=>geminiStockSpeech(body.text,String(body.voiceId||body.voice||''),cancelled.signal),url=>!!url),engine:'gemini'});
     const speechModel = body.engine === 'openai' || body.engine === 'openai:tts' ? 'tts-1' : (!body.engine || body.engine === 'elevenlabs') ? (body.speechModel || body.activePersona?.elevenLabsSpeechModel || DEFAULT_SPEECH_MODEL) : body.engine;
     const delivery = buildVoiceDelivery(body.engine || 'elevenlabs', speechModel, body.text, body.activePersona, body.voiceSettings, body.emotion);
     const voiceSettings = delivery.settings;
+    let delivered=0;
     const audioData = async (response: globalThis.Response) => {
       if (!response.ok) throw new SelectedSpeechError(`Selected voice provider returned HTTP ${response.status}. Check voice access and account setup; your saved voice is unchanged.`, response.status === 429 ? 429 : 502);
       if (body.stream === true) {
@@ -1841,7 +1845,7 @@ const handleGenerateSpeech = async (req: AuthenticatedRequest, res: Response) =>
         res.setHeader('Content-Type', 'audio/mpeg');res.setHeader('Cache-Control','no-store');
         res.setHeader('X-Voice-Id', String(body.voiceId || body.voice || ''));res.setHeader('X-Voice-Model',speechModel);
         const reader=response.body?.getReader();if(!reader)throw new SelectedSpeechError('Missing provider audio.',502);
-        try { while(true) { const {value,done}=await reader.read();if(done)break;cancelled.signal.throwIfAborted();if(!res.write(value))await once(res,'drain',{signal:cancelled.signal}); } res.end(); }
+        try { while(true) { const {value,done}=await reader.read();if(done)break;cancelled.signal.throwIfAborted();delivered+=value.byteLength;if(!res.write(value))await once(res,'drain',{signal:cancelled.signal}); } if(!delivered)throw Error('No audio received');streamed=true;res.end(); }
         finally { await reader.cancel().catch(()=>{}); }
         return '';
       }
@@ -1849,7 +1853,8 @@ const handleGenerateSpeech = async (req: AuthenticatedRequest, res: Response) =>
       if (!buffer.length) throw new SelectedSpeechError('The voice provider returned empty audio.', 502);
       return `data:audio/mpeg;base64,${buffer.toString('base64')}`;
     };
-    const result = await dispatchSelectedSpeech({...body, voiceReference: body.voiceReference || body.activePersona?.voiceSampleUrl}, {
+    let streamed=false;
+    const result = await billCustomerOutput(req.user,async()=>speechQuote(String(speechModel),body.text),()=>dispatchSelectedSpeech({...body, voiceReference: body.voiceReference || body.activePersona?.voiceSampleUrl}, {
       elevenlabs: async voiceId => {
         await assertVoiceAccess(req, voiceId);
         const dictionaries=await speechDictionaries(req,body.activePersona);
@@ -1878,7 +1883,7 @@ const handleGenerateSpeech = async (req: AuthenticatedRequest, res: Response) =>
         speed: voiceSettings.speed ?? 1, exaggeration: voiceSettings.style ?? 0.3, signal: cancelled.signal,
         });
       },
-    });
+    }),output=>streamed||!!output.audioUrl);
     if (res.writableEnded) return;
     if (!cancelled.signal.aborted) return res.json({ ...result, model: speechModel, delivery: { emotion: delivery.emotion, settings: voiceSettings, unsupported: delivery.unsupported } });
   } catch (err) {

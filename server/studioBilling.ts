@@ -21,7 +21,7 @@ export function rate(category:Category,model?:string){
   return markup[category];
 }
 export function quoteCredits(category:Category,cost:number,count=1,model?:string){
-  const tier=category==='image' && /^(?:openai:)?gpt-image-2\.[56]-sunburst$/i.test(model||'')?'premium':category;
+  const tier=category==='image' && /^(?:openai:)?gpt-image-2\.[56]-(?:sunburst|flare)$/i.test(model||'')?'premium':category;
   return retailCredits(cost,rate(tier,model),count);
 }
 export function paymentGrant(event:string,o:any){
