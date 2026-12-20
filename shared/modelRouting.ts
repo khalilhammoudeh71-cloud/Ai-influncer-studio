@@ -35,16 +35,23 @@ function compare(a:RoutableModel,b:RoutableModel) {
   const direct=(m:RoutableModel)=>Number(/^(google|openai):/.test(m.id));
   return cost(a)-cost(b)||direct(b)-direct(a)||a.id.localeCompare(b.id);
 }
+// Resolve provider preference only among routes compatible with the request.
+function preferWaveSpeed<T extends RoutableModel>(models:T[]):T[]{
+  const waveKeys=new Set(models.filter(m=>/^wavespeed(?:-\w+)?:/i.test(m.id)
+    || /^wavespeed(?: ai)?$/i.test(m.provider||'')).map(modelKey));
+  return models.filter(m=>!(/^fal(?:-video|-edit)?:/i.test(m.id)||/^fal(?:\.ai)?$/i.test(m.provider||''))
+    || !waveKeys.has(modelKey(m)));
+}
 export function equivalentRoutes<T extends RoutableModel>(selected:T,models:T[]):T[]{
   const key=modelKey(selected);
-  return models.filter(m=>modelKey(m)===key).sort(compare);
+  return preferWaveSpeed(models.filter(m=>modelKey(m)===key)).sort(compare);
 }
 export function generationRoutes<T extends RoutableModel>(selected:T,models:T[],preserveSelectedProvider=false):T[]{
   return preserveSelectedProvider?[selected]:equivalentRoutes(selected,models);
 }
 export function uniqueModels<T extends RoutableModel>(models:T[]):T[]{
   const groups=new Map<string,T>();
-  for(const model of models){
+  for(const model of preferWaveSpeed(models)){
     const key=modelKey(model), current=groups.get(key);
     if(!current || compare(model,current)<0) groups.set(key,model);
   }

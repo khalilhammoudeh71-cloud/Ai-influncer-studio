@@ -38,3 +38,15 @@ test('GPT exact version and variant, tie prefers direct, flat cheaper price wins
  other.price=.03;
  assert.equal(generationRoutes(direct,list)[0],other);
 });
+test('WaveSpeed replaces fal only for equivalent compatible routes',()=>{
+ for(const [prefix,type] of [['','text-to-image'],['-edit','image-to-image'],['-video','image-to-video']]){
+  const fal={...model('fal'+prefix+':a','Example Pro',.01,type),routingPrice:.01};
+  const wave=model('wavespeed'+prefix+':a','Example Pro',.04,type);
+  const direct=model('google:a','Example Pro',.03,type);
+  assert.deepEqual(generationRoutes(fal,[fal,wave,direct]),[direct,wave]);
+  assert.deepEqual(menuModels([fal,wave]).map(m=>m.id),[wave.id]);
+  assert.deepEqual(generationRoutes(fal,[fal]),[fal]);
+  assert.deepEqual(generationRoutes(fal,[fal,wave],true),[fal]);
+  assert.deepEqual(generationRoutes(fal,[fal,{...wave,name:'Example Lite'}]),[fal]);
+ }
+});

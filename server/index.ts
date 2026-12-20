@@ -6622,12 +6622,12 @@ async function runJsonGenerationHandler(
     const selected=available.find(m=>m.id===body.modelId);
     if(selected){
       const references=body.referenceImage || body.sourceImage || (body.personaId && body.personaId!=='none') || (Array.isArray(body.additionalImages)&&body.additionalImages.length);
-      const routes=generationRoutes(selected,available).filter(m=>{
+      const routes=generationRoutes(selected,available.filter(m=>{
         if(image && references && !m.hasReferenceImage && !m.hasEditVariant)return false;
         if(m.id===selected.id)return true;
         if(body.maskImage || body.lora || (image && body.resolution && String(body.resolution).toLowerCase()!=='1k'))return false;
         return edit || !references || m.hasReferenceImage || m.hasEditVariant || m.type==='image-to-video';
-      });
+      }));
       if(!routes.length)return {status:422,payload:{error:'No compatible route for these reference inputs.'}};
       req.__providerRouting=true;
       try {
