@@ -55,6 +55,7 @@ export function SocialAuth({userId,disabled,onStart,onBusy}:Props){
       <p className="mb-4 mt-1 text-sm text-zinc-400">Connect another login to this workspace. Your email and password will still work.</p></>}
     <div className="grid gap-2">
       {(['google','apple'] as const).map(provider=>{
+        if(provider==='apple' && !available?.apple)return null;
         const connected=linked.includes(provider);
         const label=providers[provider];
         const text=busy===provider?'Connecting…':connected?label+' · Connected':!available?label:!available[provider]?label+' · Unavailable':(userId?'Connect ':'Continue with ')+label;

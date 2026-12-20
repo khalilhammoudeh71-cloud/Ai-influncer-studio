@@ -39,6 +39,9 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
   const [authMode, setAuthMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmation,setConfirmation]=useState('');
+  const [checkedConfirmation,setCheckedConfirmation]=useState(false);
+  const mismatch=authMode==='signup' && password!==confirmation;
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -51,6 +54,11 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
+    if(mismatch){
+      setCheckedConfirmation(true);
+      document.getElementById('auth-confirm-password')?.focus();
+      return;
+    }
     setLoading(true);
     try {
       const normalizedEmail = email.trim().toLowerCase();
@@ -112,7 +120,11 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
   const openAuth = (mode: AuthMode) => {
     setAuthMode(mode);
     setEmail('');
+    setShowPassword(false);
+    setAuthError('');
     setPassword('');
+    setConfirmation('');
+    setCheckedConfirmation(false);
     setConfirmationEmail('');
     setRecoveryEmail('');
     setRecoverySent(false);
@@ -124,6 +136,8 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
     setAuthError('');
     setShowPassword(false);
     setPassword('');
+    setConfirmation('');
+    setCheckedConfirmation(false);
     setConfirmationEmail('');
     setRecoveryEmail('');
     setRecoverySent(false);
@@ -202,13 +216,13 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
               role="dialog"
               aria-modal="true"
               aria-labelledby="auth-dialog-title"
-              className="w-full max-w-md bg-[var(--bg-modal)]/95 border border-[var(--border-default)] rounded-3xl p-8 shadow-2xl relative max-h-[calc(100dvh-2rem)] overflow-y-auto backdrop-blur-xl"
+              className="w-full max-w-md bg-[var(--bg-modal)]/95 border border-[var(--border-default)] rounded-3xl p-5 overflow-x-hidden shadow-2xl relative max-h-[calc(100dvh-2rem)] overflow-y-auto backdrop-blur-xl"
             >
               {/* Glow Orbs inside Modal */}
               <div className="absolute -top-10 -left-10 w-24 h-24 bg-[var(--accent-primary)]/10 blur-xl rounded-full" />
-              <div className="absolute -bottom-10 -right-10 w-24 h-24 bg-[var(--accent-secondary)]/10 blur-xl rounded-full" />
+              <div className="pointer-events-none absolute bottom-0 right-0 w-24 h-24 bg-[var(--accent-secondary)]/10 blur-xl rounded-full" />
               
-              <div className="flex items-center justify-between mb-6 relative z-10">
+              <div className="flex items-center justify-between mb-3 relative z-10">
                 <h3 id="auth-dialog-title" className="text-2xl font-black text-white">
                   {confirmationEmail
                     ? 'Check Your Email'
@@ -282,7 +296,7 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
                     <>
                       <SocialAuth disabled={loading || socialBusy} onBusy={setSocialBusy} onStart={onGetStarted}/>
 
-                      <div className="relative z-10 flex items-center gap-3 my-5" aria-hidden="true">
+                      <div className="relative z-10 flex items-center gap-3 my-3" aria-hidden="true">
                         <div className="h-px flex-1 bg-white/10" />
                         <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-white/35">or use email</span>
                         <div className="h-px flex-1 bg-white/10" />
@@ -297,7 +311,7 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
                     </div>
                   )}
 
-                  <form onSubmit={handleAuthSubmit} className="space-y-4 relative z-10">
+                  <form onSubmit={handleAuthSubmit} className="space-y-3 relative z-10">
                     {authError && <p role="alert" className="rounded-xl border border-amber-400/25 p-3 text-sm text-amber-200">{authError}</p>}
                     <div>
                       <label htmlFor="auth-email" className="text-[10px] font-bold text-[var(--accent-primary)] uppercase tracking-wider block mb-1.5">Email Address</label>
@@ -309,7 +323,7 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
                         placeholder="name@example.com"
                         value={email}
                         onChange={event => setEmail(event.target.value)}
-                        className="luxury-input w-full px-4 py-3.5 text-sm"
+                        className="luxury-input w-full px-4 py-2.5 text-sm"
                       />
                     </div>
 
@@ -336,10 +350,25 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
                           placeholder="••••••••"
                           value={password}
                           onChange={event => setPassword(event.target.value)}
-                          className="luxury-input w-full px-4 py-3.5 text-sm"
+                          className="luxury-input w-full px-4 py-2.5 text-sm"
                         />
-                        <button type="button" onClick={() => setShowPassword(value => !value)} aria-pressed={showPassword} className="mt-2 min-h-11 text-xs text-[#E7C477]">{showPassword ? 'Hide password' : 'Show password'}</button>
-                        {authMode === 'signup' && <p className="text-[10px] text-white/35 mt-1.5">Use at least 8 characters.</p>}
+                        <div className="flex items-center justify-between gap-2">
+                          {authMode==='signup' && <span className="text-xs text-white/65">At least 8 characters</span>}
+                          <button type="button" onClick={() => setShowPassword(value => !value)} aria-pressed={showPassword} className="min-h-9 text-xs text-[#E7C477]">
+                            {showPassword?'Hide':'Show'} {authMode==='signup'?'passwords':'password'}
+                          </button>
+                        </div>
+                        {authMode==='signup' && <>
+                          <label htmlFor="auth-confirm-password" className="block mb-1.5 text-[10px] font-bold text-[var(--accent-primary)] uppercase tracking-wider">Confirm password</label>
+                          <input id="auth-confirm-password" required autoComplete="new-password"
+                            type={showPassword?'text':'password'} value={confirmation}
+                            onChange={event=>setConfirmation(event.target.value)}
+                            onBlur={()=>{if(confirmation)setCheckedConfirmation(true)}}
+                            aria-invalid={checkedConfirmation&&mismatch}
+                            aria-describedby={checkedConfirmation&&mismatch?'password-match-error':undefined}
+                            className="luxury-input w-full px-4 py-2.5 text-sm"/>
+                          {checkedConfirmation&&mismatch&&<p role="alert" id="password-match-error" className="mt-1 text-xs text-amber-200">Passwords don’t match. Please re-enter your password.</p>}
+                        </>}
                       </div>
                     )}
 
@@ -358,7 +387,7 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
                     </button>
                   </form>
 
-                  <div className="mt-6 text-center text-xs text-white/60 relative z-10">
+                  <div className="mt-3 text-center text-xs text-white/60 relative z-10">
                     {authMode === 'signin' ? (
                       <p>
                         Don't have an account?{' '}
