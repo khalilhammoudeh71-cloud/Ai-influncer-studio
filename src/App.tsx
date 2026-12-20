@@ -1,3 +1,4 @@
+import {useWalletBalance} from './useWalletBalance';
 import {WalletCalls} from './components/WalletCallContext';
 import MediaResultPreview from './components/MediaResultPreview';
 import type {MediaJob} from './services/mediaJobService';
@@ -288,16 +289,8 @@ function App() {
     };
   }, []);
 
-  // Fetch billing & credits when user changes
-  useEffect(() => {
-    if (user && (user.email_confirmed_at || user.confirmed_at)) {
-      api.billing.get()
-        .then(setBillingInfo)
-        .catch(err => console.error('Failed to load billing info:', err));
-    } else {
-      setBillingInfo(null);
-    }
-  }, [user]);
+  useWalletBalance(user && (user.email_confirmed_at || user.confirmed_at) ? user.id : undefined,
+    api.billing.get, setBillingInfo);
 
   // ⌘K keyboard shortcut
   useEffect(() => {
@@ -950,7 +943,7 @@ function App() {
           activeTheme={activeTheme}
           setActiveTheme={setActiveTheme}
           onBillingUpdate={() => {
-            api.billing.get().then(setBillingInfo).catch(() => {});
+            window.dispatchEvent(new Event('studio:balance'));
           }} 
         />
       );

@@ -30,3 +30,23 @@ Before public rollout, reconcile actual invoices for the enabled routes, exercis
 A single WaveSpeed prompt-optimizer request matched the $0.001 quote in itemized billing. The isolated wallet charged one credit. This verifies only that request. Simulated sign-in and provider replies exercised Persona Chat and Super Agent without a selected agent persona. Each streamed reply used two credits. A failed prompt returned the reservation and an empty wallet blocked dispatch.
 
 Apply the generation analysis migration before wallet activation. Keep the pilot private until remaining estimates, browser reconnects and target Stripe delivery are verified.
+
+## December 20 sandbox and cost checks
+
+The dedicated Vercel preview used a fresh Supabase branch, test prices, a synthetic customer and a Stripe sandbox webhook. The hosted checkout returned the signed-in customer to Billing. A $5 test top-up moved the balance from 50 to 550. A $1 refund left 450 and a $4 refund left 50. Chrome went offline at 50, saw zero after reconnecting to the changed test wallet and showed 50 after restoration. The hosted billing-only router correctly rejected generation with 404. The temporary resources were removed. No live-mode transaction was tested.
+
+Run `node_modules/.bin/tsx scripts/billing/browser-smoke.ts` from the repository root with Node 24, Chrome, Playwright Core and PGlite installed. PLAYWRIGHT_MODULE and PGLITE_MODULE can point to external module entry points. Drizzle also needs to resolve @electric-sql/pglite. The local test uses simulated authentication and provider replies, the real Express routes and wallet SQL, a mock Checkout API and the Stripe SDK signature verifier. It checks a two-credit reply, offline recovery, rejection at zero (402), signature rejection, duplicate delivery, top-up and resumption.
+
+Run `node_modules/.bin/tsx scripts/billing/compare-wave.ts` with WAVESPEED_API_KEY set server-side. The read-only [WaveSpeed billing search](https://wavespeed.ai/docs/check-billings) returned 1,304 completed predictions across 83 models after refund filtering. Model-level matches do not establish which Studio tool, resolution, batch or fallback was used.
+
+| Model | Evidence in USD |
+| --- | --- |
+| Prompt optimizer | All 7 charges matched 0.001 |
+| Qwen multiple angles 2509 | Both charges matched 0.025 |
+| Seedream 5 Pro edit | 268 charges, 0.0405 to 0.0837, mean 0.04370. 20 exceeded the 0.045 photoshoot estimate. A fresh two-image square quote was 0.0432 |
+| Seedream 5.5 edit | 211 charges, 0.0266 to 0.057 |
+| Background remover, clothes changer, Seedance 2 Mini five-second image-to-video | No matching charges. Quotes only, respectively 0.004, 0.12 and 0.48 |
+
+At 9 credits the photoshoot would earn about $0.0775 at full Studio plan utilization before fees. 13 Seedream Pro charges exceeded that amount. Match input settings to provider receipts before changing retail rates. Do not treat the model-wide maximum as the price of a standard photoshoot.
+
+OpenAI organization costs and fal usage returned HTTP 403 with application credentials. Obtain scoped billing exports for these and remaining unverified providers. Keep administrative secrets out of the app. Keep live checkout disabled until costs and live configuration have been reviewed.

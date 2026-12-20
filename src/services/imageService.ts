@@ -57,6 +57,7 @@ export async function authFetch(url: string, options: RequestInit = {}) {
     }
   }
 
+  if (response.status === 402 && typeof window !== "undefined") window.dispatchEvent(new Event("studio:balance"));
   return response;
 }
 

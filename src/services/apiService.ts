@@ -215,6 +215,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
       continue;
     }
 
+    if (res.status === 402 && typeof window !== "undefined") window.dispatchEvent(new Event("studio:balance"));
     if (res.ok) return res.json();
     if (shouldRetryApiRequest({ method, attempt, status: res.status })) {
       if (res.status === 401) {

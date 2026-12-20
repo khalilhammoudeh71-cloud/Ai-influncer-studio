@@ -50,6 +50,7 @@ type ApiStatus = { openai: boolean; gemini: boolean; wavespeed: boolean; elevenl
 export default function SettingsView({ initialBilling, nav, personas, user, billingInfo, onBillingUpdate, activeTheme, setActiveTheme }: Props) {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => (localStorage.getItem('ai_studio_theme') as 'dark' | 'light') || 'dark');
   const [activeSettingsTab, setActiveSettingsTab] = useState<'identity' | 'models' | 'integrations' | 'billing' | 'appearance' | 'account'>(initialBilling?'billing':'identity');
+  useEffect(()=>{if(activeSettingsTab==="billing")window.dispatchEvent(new Event("studio:balance"));},[activeSettingsTab]);
 
   // Creator Profile State
   const [creatorProfile, updateCreatorProfile] = useCreatorProfile();
