@@ -1,9 +1,9 @@
 import {ProfileFields,TermsConsent} from '../components/SignupProfile';
 import {signupProfile} from '../utils/signupProfile';
 import { SocialAuth } from '../components/SocialAuth';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Sparkles, ChevronRight, Image as ImageIcon, Target, Mic, ArrowRight, CheckCircle2, KeyRound, MailCheck } from 'lucide-react';
+import { Pause, Play, Image as ImageIcon, Target, Mic, ArrowRight, CheckCircle2, KeyRound, MailCheck } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import toast from 'react-hot-toast';
 
@@ -146,10 +146,14 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
     setRecoverySent(false);
   };
 
-  const scrollToFeatures = () => {
-    const el = document.getElementById('features-anchor');
-    if (el) el.scrollIntoView({ behavior: 'smooth' });
-  };
+  const [paused,setPaused]=useState(()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  useEffect(()=>{
+    if(paused||showAuthModal)return;
+    const timer=window.setInterval(()=>{
+      if(!document.hidden)setActiveShowcase(i=>(i+1)%SHOWCASE_IMAGES.length);
+    },5000);
+    return ()=>window.clearInterval(timer);
+  },[paused,showAuthModal]);
 
   return (
     <div className="studio-public-theme min-h-screen w-screen overflow-x-hidden bg-[var(--bg-base)] text-[var(--text-primary)] flex flex-col relative selection:bg-[var(--accent-primary)] selection:text-[#161108]">
@@ -157,19 +161,18 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
       <nav className="welcome-nav" aria-label="Welcome navigation">
         <a href="#" className="welcome-brand"><img src="/logo.png" alt="" /><span>AI Influencer Studio</span></a>
         <div className="welcome-nav-actions">
-          <a href="#features-anchor" className="welcome-how-link">How it works</a>
+          <button onClick={() => openAuth('signup')} className="welcome-signup">Sign up</button>
           <button onClick={() => openAuth('signin')} className="btn-gold-secondary px-5 py-2.5">Sign in</button>
         </div>
       </nav>
       <main className="welcome-main">
         <section className="welcome-hero" aria-labelledby="welcome-title">
           <div className="welcome-intro">
-            <p className="welcome-kicker"><Sparkles size={16} /> Your creative studio, powered by AI</p>
             <h1 id="welcome-title">An influencer.<br />A world of possibilities.</h1>
             <p className="welcome-description">Create a digital character with a look and personality of their own. Then bring them to life in photos, videos, and voice.</p>
             <div className="welcome-actions">
               <button onClick={() => openAuth('signup')} className="btn-gold-primary px-7 py-3.5">Create your account <ArrowRight size={17} /></button>
-              <button onClick={scrollToFeatures} className="welcome-text-button">See how it works <ChevronRight size={16} /></button>
+              <span className="welcome-return">Have an account? <button onClick={() => openAuth('signin')}>Sign in</button></span>
             </div>
             <p className="welcome-note">Start with one character. Build at your own pace.</p>
             <div className="welcome-formats" aria-label="What you can create">
@@ -178,12 +181,16 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
           </div>
           <div className="welcome-showcase">
             <figure className="welcome-portrait">
-              <img src={SHOWCASE_IMAGES[activeShowcase]} alt={`${SHOWCASE_CAPTIONS[activeShowcase].name}, an example AI influencer`} fetchPriority="high" />
+              {SHOWCASE_IMAGES.map((src,i)=><img key={src} src={src} alt={SHOWCASE_CAPTIONS[i].name+', an example AI influencer'}
+                aria-hidden={i!==activeShowcase} fetchPriority={i===0?'high':'low'}/>)}
+              <button type="button" className="welcome-play" aria-label={paused?'Play slideshow':'Pause slideshow'} onClick={()=>setPaused(v=>!v)}>
+                {paused?<Play size={16}/>:<Pause size={16}/>}
+              </button>
               <span className="welcome-example-label">AI-generated example</span>
               <figcaption><strong>{SHOWCASE_CAPTIONS[activeShowcase].name}</strong><span>{SHOWCASE_CAPTIONS[activeShowcase].niche}</span></figcaption>
             </figure>
             <div className="welcome-photo-selector" aria-label="Choose an example influencer">
-              {SHOWCASE_IMAGES.map((src, i) => <button key={src} type="button" aria-label={`Show ${SHOWCASE_CAPTIONS[i].name}`} aria-pressed={activeShowcase === i} onClick={() => setActiveShowcase(i)}><img src={src} alt="" /><span>{SHOWCASE_CAPTIONS[i].name.split(' ')[0]}</span></button>)}
+              {SHOWCASE_IMAGES.map((src, i) => <button key={src} type="button" aria-label={`Show ${SHOWCASE_CAPTIONS[i].name}`} aria-pressed={activeShowcase === i} onClick={() => {setActiveShowcase(i);setPaused(true)}}><img src={src} alt="" /></button>)}
             </div>
           </div>
         </section>
