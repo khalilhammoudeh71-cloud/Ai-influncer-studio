@@ -1,5 +1,14 @@
 -- Apply only during a coordinated v2 cutover with legacy writers stopped.
 begin;
+do $$ begin
+ if not exists (
+   select 1 from pg_constraint where conrelid='public.generation_costs'::regclass
+   and conname='generation_costs_kind_check' and convalidated
+   and position('''analysis''' in pg_get_constraintdef(oid))>0
+ ) then
+   raise exception 'Apply 20261219000000_generation_analysis_kind.sql before activating credits';
+ end if;
+end $$;
 create schema if not exists studio_billing;
 revoke all on schema studio_billing from public,anon,authenticated;
 create table if not exists studio_billing.receipts(

@@ -21,7 +21,7 @@ test('customer route settles only successful responses and blocks missing rates 
   },{
     reserve:async input=>{
       assert.equal(input.userId,'fixture');
-      if(denied)throw Error('budget');
+      if(denied)throw Error('Insufficient credits');
       return {id:'r',reservedCredits:1,persisted:true};
     },
     finish:async(_,result)=>{log.push(result.ok);}

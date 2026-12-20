@@ -24,3 +24,9 @@ Studio streaming uses a $0.01 reply estimate, or two credits at the standard cal
 Direct browser sessions, continuous transcription tokens, standalone voice chat, Maya streaming, ElevenLabs clone jobs, remixes and tools remain restricted for wallet customers. A browser timer cannot establish invoiceable usage. Require scoped provider usage records or a server relay with enforced limits. Motion control and the combined talking-avatar route remain paused pending duration-aware pricing. The creator bypass remains in place.
 
 Before public rollout, reconcile actual invoices for the enabled routes, exercise client balance depletion and reconnects, confirm checkout and webhook delivery on the intended deployment, and complete the backup and migration checklist. No live service was activated by this change.
+
+## Private pilot evidence, December 19, 2026
+
+A single WaveSpeed prompt-optimizer request matched the $0.001 quote in itemized billing. The isolated wallet charged one credit. This verifies only that request. Simulated sign-in and provider replies exercised Persona Chat and Super Agent without a selected agent persona. Each streamed reply used two credits. A failed prompt returned the reservation and an empty wallet blocked dispatch.
+
+Apply the generation analysis migration before wallet activation. Keep the pilot private until remaining estimates, browser reconnects and target Stripe delivery are verified.

@@ -10172,6 +10172,7 @@ Return ONLY a valid JSON object in this exact format:
 // Global error handler — always return JSON, never HTML error pages
 app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error('[Server] Unhandled error:', err.message);
+  if (res.headersSent) return _next(err);
   const status = (err as any).status || (err as any).statusCode || 500;
   if ((err as any).type === 'entity.too.large' || err.message?.includes('too large')) {
     return res.status(413).json({ error: 'Request too large. Try using fewer or smaller reference images.' });

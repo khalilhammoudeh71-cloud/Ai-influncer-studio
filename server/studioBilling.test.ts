@@ -45,7 +45,7 @@ test('wallet migration, spend, expiry, refund, replay, limits and isolation',{sk
    await pg.exec(`create role anon;create role authenticated;
     create table users(id text primary key,credits int,updated_at timestamp);
     insert into users values('u',50,now()),('v',1,now());
-    create table generation_costs(user_id text,status text,reserved_credits int);
+    create table generation_costs(user_id text,status text,reserved_credits int,kind text check(kind in ('analysis','image')));
     create table personas(user_id text,client_id text);`);
    await pg.exec(migration);await pg.exec(migration);
    const balance=async()=> (await query("select studio_billing.refresh('u') as n")).n;
@@ -80,7 +80,7 @@ test('Stripe grant transaction only posts once and rolls back wrong customer own
    create table users(id text primary key,email text,credits int,updated_at timestamp,created_at timestamp,
      stripe_customer_id text, subscription_status text,subscription_price_id text);
    insert into users(id,credits,stripe_customer_id)values('u',0,'cus_test');
-   create table generation_costs(user_id text,status text,reserved_credits int);
+   create table generation_costs(user_id text,status text,reserved_credits int,kind text check(kind in ('analysis','image')));
    create table personas(user_id text,client_id text);`);
    await pg.exec(readFileSync(new URL('../scripts/billing/activate-wallet.sql',import.meta.url),'utf8'));
    const database=drizzle(pg);

@@ -1,3 +1,4 @@
+import {walletReady} from './walletSchema';
 import {unitQuote} from './toolPricing';
 import {reconcileCharge} from './paymentAdjustments';
 import {postGrant} from './postGrant';
@@ -51,7 +52,7 @@ router.get('/billing',requireAuth,async(req:AuthenticatedRequest,res:Response)=>
     res.json({spendingPaused,studioReplyCredits:creditsEnabled()&&!creator?unitQuote('studio-reply','call')?.credits??null:null,email:user.email,credits:user.credits,subscriptionStatus:user.subscriptionStatus,subscriptionPriceId:user.subscriptionPriceId,
       stripeCustomerId:user.stripeCustomerId,salesCents:sales?.cents,planName:plan?.name,usage,expiry,enabled:creditsEnabled(),isCreator:creator,
       portal:!!(configured && user.stripeCustomerId),testMode:key?.startsWith('sk_test_')??false,
-      available:configured&&!spendingPaused?products.filter(p=>skuForPrice(priceId(p))===p).map(p=>p.id):[]});
+      available:configured&&!spendingPaused&&await walletReady(db)?products.filter(p=>skuForPrice(priceId(p))===p).map(p=>p.id):[]});
   }catch{res.status(503).json({error:'Billing temporarily unavailable.'});}
 });
 
@@ -74,7 +75,7 @@ router.get('/stripe/checkout-status',requireAuth,async(req:AuthenticatedRequest,
 });
 
 router.post('/stripe/create-checkout',requireAuth,async(req:AuthenticatedRequest,res:Response)=>{
-  if(!configured||!stripe)return res.status(503).json({error:'Checkout is not enabled.'});
+  if(!configured||!stripe||!await walletReady(db))return res.status(503).json({error:'Checkout is not enabled.'});
   const sku=products.find(p=>p.id===req.body?.priceId);
   if(!sku || skuForPrice(priceId(sku))!==sku)return res.status(400).json({error:'Unknown plan or credit pack.'});
   const subscription='parallel' in sku;

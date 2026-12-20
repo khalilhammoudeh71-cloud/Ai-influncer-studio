@@ -40,13 +40,14 @@ test('both chat surfaces share one settlement per provider reply, including part
   app.post('/:surface/:mode',studioTurn(async(req,res,delivered)=>{
     runs++;
     if(req.params.mode==='empty'){res.end();return;}
+    if(req.params.mode==='interrupted'){res.flushHeaders();throw Error('interrupted');}
     if(req.params.mode==='fail')throw Error('offline');
     res.write('data: first\n\n');delivered();
     if(req.params.mode==='partial'){res.end();return;}
     res.write('data: next\n\n');delivered();res.end();
   },{
     reserve:async input=>{
-      if(denied)throw Error('budget');
+      if(denied)throw Error('Insufficient credits');
       assert.equal(input.quote.credits,2);
       return {id:'fixture',reservedCredits:2,persisted:true};
     },
@@ -58,16 +59,29 @@ test('both chat surfaces share one settlement per provider reply, including part
     await new Promise(resolve=>server.once('listening',resolve));
     const call=async(path:string)=>{
       const res=await fetch('http://127.0.0.1:'+(server.address() as any).port+path,{method:'POST'});
-      await res.text();return res.status;
+      const body=await res.text();
+      if(path.endsWith('/interrupted'))assert.match(body,/Voice reply interrupted/);
+      return res.status;
     };
     for(const surface of ['/persona','/agent']){
       assert.equal(await call(surface+'/reply'),200);
       assert.equal(await call(surface+'/empty'),200);
       assert.equal(await call(surface+'/fail'),500);
       assert.equal(await call(surface+'/partial'),200);
+      assert.equal(await call(surface+'/interrupted'),200);
     }
     denied=true;assert.equal(await call('/persona/reply'),402);
-    assert.equal(runs,8);
-    assert.deepEqual(log,[true,false,false,true,true,false,false,true]);
+    assert.equal(runs,10);
+    assert.deepEqual(log,[true,false,false,true,false,true,false,false,true,false]);
   }finally{server.close();}
+});
+
+import {reservationFailure} from './reservationFailure';
+test('wallet failures distinguish balance from outages without exposing SQL',()=>{
+  assert.equal(reservationFailure(Object.assign(new Error('query'),{cause:new Error('Insufficient credits')})).status,402);
+  assert.equal(reservationFailure(new Error('Generation limit reached.')).status,429);
+  assert.equal(reservationFailure(new Error('Payment reversal requires review')).status,403);
+  const failed=reservationFailure(new Error('private query'));
+  assert.equal(failed.status,503);
+  assert.doesNotMatch(failed.error,/private/);
 });

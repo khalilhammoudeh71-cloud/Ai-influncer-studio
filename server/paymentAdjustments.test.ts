@@ -21,7 +21,7 @@ test('reversals are isolated, idempotent, and settle after failures or expiry',{
  await pg.exec(`create role anon;create role authenticated;
  create table users(id text primary key,credits int,updated_at timestamp);
  insert into users values('u',0,now()),('v',10,now());
- create table generation_costs(user_id text,status text,reserved_credits int);
+ create table generation_costs(user_id text,status text,reserved_credits int,kind text check(kind in ('analysis','image')));
  create table personas(user_id text,client_id text);`);
  await pg.exec(readFileSync(new URL('../scripts/billing/activate-wallet.sql',import.meta.url),'utf8'));
  await pg.exec(`insert into studio_billing.receipts(receipt,owner_id,sku,amount_cents,granted,remaining)

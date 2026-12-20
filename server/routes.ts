@@ -3018,7 +3018,8 @@ router.post('/agent/voice-chat-stream', studioTurn(async (req: AuthenticatedRequ
   res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders?.();
 
-  const { messages, activePersona, voiceLlmModel, creatorProfile, memories } = req.body;
+  const { messages, voiceLlmModel, creatorProfile, memories } = req.body;
+  const activePersona = req.body.activePersona ?? {};
   const genAI = getGeminiClientForRoutes();
   const xaiApiKey = process.env.XAI_API_KEY || process.env.xai_api_key || process.env.X_AI_API_KEY || '';
   const VENICE_KEY = process.env.Veniceai_api_key || process.env.veniceai_api_key || process.env.VENICEAI_API_KEY || process.env.VENICE_API_KEY || '';

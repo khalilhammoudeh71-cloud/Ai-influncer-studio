@@ -1,3 +1,4 @@
+import {walletReady} from './walletSchema';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
@@ -16,7 +17,17 @@ test('fresh Studio database supports billing and preserves existing users on boo
       await db.exec("insert into users(id,email,credits) values ('qa','qa@example.invalid',25)");
       await apply('20260821000000_studio_bootstrap.sql');
       const wallet=readFileSync(new URL('../scripts/billing/activate-wallet.sql',import.meta.url),'utf8');
+      const {drizzle}=await import('drizzle-orm/pglite');
+      const client=drizzle(db);
+      assert.equal(await walletReady(client),false);
       await db.exec(wallet);
+      assert.equal(await walletReady(client),true);
+      await db.exec("alter table generation_costs drop constraint generation_costs_kind_check, add constraint generation_costs_kind_check check(kind in ('image','video'))");
+      assert.equal(await walletReady(client),false);
+      await assert.rejects(db.exec(wallet),/Apply 20261219000000/);
+      await db.exec('rollback');
+      await apply('20261219000000_generation_analysis_kind.sql');
+      assert.equal(await walletReady(client),true);
       await db.exec(wallet);
       const insertCost=(kind:string)=>db.query(
         `insert into generation_costs

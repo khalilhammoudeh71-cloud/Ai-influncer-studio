@@ -1,3 +1,4 @@
+import {reservationFailure} from './reservationFailure';
 import type {RequestHandler,Response} from 'express';
 import {creditsEnabled} from './studioBilling';
 import {bypassesInternalCredits} from './auth';
@@ -13,8 +14,14 @@ export function studioTurn(stream:Stream,ledger={reserve:reserveGenerationCredit
       if(!creditsEnabled()||bypassesInternalCredits(req.user.email))return await stream(req,res,()=>{});
       const quote=unitQuote('studio-reply','call');
       if(!quote)return res.status(503).json({error:'Studio call pricing unavailable.'});
-      const hold=await ledger.reserve({userId:req.user.id,email:req.user.email,quote}).catch(()=>null);
-      if(!hold)return res.status(402).json({error:'Unable to reserve credits for this reply.'});
+      let hold;
+      try{
+        hold=await ledger.reserve({userId:req.user.id,email:req.user.email,quote});
+      }catch(error){
+        const failure=reservationFailure(error);
+        return res.status(failure.status).json({error:failure.error});
+      }
+
       let settlement:Promise<void>|undefined;
       const delivered=()=>{
         if(settlement||res.destroyed||res.writableEnded)return;
@@ -26,6 +33,11 @@ export function studioTurn(stream:Stream,ledger={reserve:reserveGenerationCredit
       }finally{
         await (settlement??ledger.finish(hold,{ok:false}));
       }
-    }catch(error){next(error);}
+    }catch(error){
+      if(!res.headersSent)return next(error);
+      if(!res.destroyed&&!res.writableEnded){
+        res.end('data: '+JSON.stringify({error:'Voice reply interrupted. Try again.'})+'\n\n');
+      }
+    }
   };
 }

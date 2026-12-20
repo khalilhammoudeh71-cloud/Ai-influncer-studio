@@ -1,3 +1,4 @@
+import {reservationFailure} from './reservationFailure';
 import {waveVoiceQuote} from './waveQuote';
 import type {RequestHandler,Response} from 'express';
 import {creditsEnabled} from './studioBilling';
@@ -21,8 +22,14 @@ export function meteredJson(unit:string,category:Category,handler:(req:any,res:R
       if(!quote)return res.status(503).json({error:unit==='transcribe'&&process.env.STUDIO_PRICE_PROFILE==='pilot-v1'
         ?'Use a 16 kHz mono PCM WAV recording of up to one minute.'
         :'This tool or model is unavailable on credit plans.'});
-      const reservation=await ledger.reserve({userId:req.user.id,email:req.user.email,quote}).catch(()=>null);
-      if(!reservation)return res.status(402).json({error:`Could not reserve ${quote.credits} credits. Check your balance and running jobs.`});
+      let reservation;
+      try{
+        reservation=await ledger.reserve({userId:req.user.id,email:req.user.email,quote});
+      }catch(error){
+        const failure=reservationFailure(error);
+        return res.status(failure.status).json({error:failure.error});
+      }
+
       let completed=false,sent=false,body:any;
       const original=res.json;
       res.json=(data:any)=>{sent=true;body=data;return res;};
