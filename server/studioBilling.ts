@@ -1,3 +1,4 @@
+import {validTopUp} from '../shared/customCredits';
 import {products,studioPlans,markup,retailCredits,type Category,type Product} from '../shared/studioPlans';
 export const creditsEnabled=()=>process.env.STUDIO_CREDITS_V2==='true';
 export function priceId(p:Product){
@@ -38,6 +39,13 @@ export function paymentGrant(event:string,o:any){
      !Number.isSafeInteger(line.period?.start)||line.period.end-line.period.start<28*86400||
      line.period.end-line.period.start>31*86400))return;
   const price=recurring?line.price?.id??line.pricing?.price_details?.price:o.metadata?.priceId;
+  if(!recurring && price==='custom'){
+    const cents=o.amount_total;
+    if(!validTopUp(cents)||o.metadata.amountCents!==String(cents)||!o.metadata.userId||
+      o.amount_subtotal!==cents||o.status!=='complete')return;
+    return {sku:{id:'custom',credits:cents,dollars:cents/100},customer:o.customer,price,
+      subscription:null,receipt:o.id,periodEnd:null};
+  }
   const sku=skuForPrice(price);
   if(!sku || recurring!==('parallel' in sku) || (recurring?o.amount_paid:o.amount_total)!==sku.dollars*100)return;
   const subscription=recurring?o.subscription??o.parent?.subscription_details?.subscription:null;

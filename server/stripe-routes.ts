@@ -1,3 +1,4 @@
+import {validTopUp} from '../shared/customCredits';
 import {upgradePlan} from './upgradePlan';
 import {walletReady} from './walletSchema';
 import {unitQuote} from './toolPricing';
@@ -53,7 +54,7 @@ router.get('/billing',requireAuth,async(req:AuthenticatedRequest,res:Response)=>
     res.json({spendingPaused,studioReplyCredits:creditsEnabled()&&!creator?unitQuote('studio-reply','call')?.credits??null:null,email:user.email,credits:user.credits,subscriptionStatus:user.subscriptionStatus,subscriptionPriceId:user.subscriptionPriceId,
       stripeCustomerId:user.stripeCustomerId,salesCents:sales?.cents,planName:plan?.name,usage,expiry,enabled:creditsEnabled(),isCreator:creator,
       portal:!!(configured && user.stripeCustomerId),testMode:key?.startsWith('sk_test_')??false,
-      available:configured&&!spendingPaused&&await walletReady(db)?products.filter(p=>skuForPrice(priceId(p))===p).map(p=>p.id):[]});
+      available:configured&&!spendingPaused&&await walletReady(db)?['custom',...products.filter(p=>'parallel' in p&&skuForPrice(priceId(p))===p).map(p=>p.id)]:[]});
   }catch{res.status(503).json({error:'Billing temporarily unavailable.'});}
 });
 
@@ -77,30 +78,44 @@ router.get('/stripe/checkout-status',requireAuth,async(req:AuthenticatedRequest,
 
 router.post('/stripe/create-checkout',requireAuth,async(req:AuthenticatedRequest,res:Response)=>{
   if(!configured||!stripe||!await walletReady(db))return res.status(503).json({error:'Checkout is not enabled.'});
+  const custom=req.body?.priceId==='custom';
+  const cents:unknown=req.body?.amountCents;
+  if(custom && (req.body.type!=='credits'||!validTopUp(cents)))return res.status(400).json({error:'Invalid top-up amount.'});
   const sku=products.find(p=>p.id===req.body?.priceId);
-  if(!sku || skuForPrice(priceId(sku))!==sku)return res.status(400).json({error:'Unknown plan or credit pack.'});
-  const subscription='parallel' in sku;
-  const id=priceId(sku)!;
+  if(!custom && (!sku || skuForPrice(priceId(sku))!==sku || cents!==undefined))return res.status(400).json({error:'Unknown plan or credit pack.'});
   const uid=req.user.id;
   try{
     await db.execute(sql`select studio_billing.refresh(${uid})`);
     if(await paymentReview(uid))return res.status(409).json({error:'Purchases are paused during payment review.'});
     const [owner]=await db.select().from(users).where(eq(users.id,uid));
     if(!owner)return res.status(404).json({error:'Billing account unavailable.'});
+    let customer=owner.stripeCustomerId;
+    if(!customer){
+      customer=(await stripe.customers.create({email:req.user.email,metadata:{userId:uid}},{idempotencyKey:'studio-customer-'+uid})).id;
+      await db.update(users).set({stripeCustomerId:customer}).where(eq(users.id,uid));
+    }
+    if(custom && validTopUp(cents)){
+      const session=await stripe.checkout.sessions.create({
+        customer,mode:'payment',payment_method_types:['card'],
+        line_items:[{quantity:1,price_data:{currency:'usd',unit_amount:cents,
+          product_data:{name:'AI Influencer Studio · '+cents.toLocaleString('en-US')+' credits'}}}],
+        metadata:{userId:uid,type:'credits',priceId:'custom',amountCents:String(cents)},
+        success_url:origin+'/?stripe_checkout=success&session_id={CHECKOUT_SESSION_ID}',cancel_url:origin+'/?stripe_checkout=cancel'
+      },{idempotencyKey:['studio',uid,'custom',cents,Math.floor(Date.now()/60_000)].join('-')});
+      return res.json({url:session.url});
+    }
+    if(!sku)return res.sendStatus(400);
+    const subscription='parallel' in sku;
+    const id=priceId(sku)!;
     const price=await stripe.prices.retrieve(id);
     if(!price.active || price.currency!=='usd' || price.unit_amount!==sku.dollars*100 ||
       (subscription ? price.recurring?.interval!=='month'||price.recurring.interval_count!==1||price.recurring.usage_type!=='licensed':price.type!=='one_time'))
       return res.status(409).json({error:'Price configuration needs review.'});
-    let customer=owner.stripeCustomerId;
     if(subscription && !['none','canceled'].includes(owner.subscriptionStatus)){
       const session=customer && owner.subscriptionStatus==='active' && owner.subscriptionPriceId
         ? await upgradePlan(stripe,customer,owner.subscriptionPriceId,price,origin!) : null;
       if(!session)return res.status(409).json({error:'Unable to upgrade this plan. Check Manage billing or refresh your balance.'});
       return res.json({url:session.url});
-    }
-    if(!customer){
-      customer=(await stripe.customers.create({email:req.user.email,metadata:{userId:uid}},{idempotencyKey:'studio-customer-'+uid})).id;
-      await db.update(users).set({stripeCustomerId:customer}).where(eq(users.id,uid));
     }
     if(subscription){
       const existing=await stripe.subscriptions.list({customer,status:'all',limit:100});
@@ -148,7 +163,12 @@ export async function handleStripeWebhook(req:any,res:Response){
       const {customer,subscription,price,receipt}=grant;
       if(!subscription){
         const items=await stripe.checkout.sessions.listLineItems(receipt,{limit:2});
-        if(items.data.length!==1||items.data[0].price?.id!==price||items.data[0].quantity!==1)return res.sendStatus(400);
+        const item=items.data[0];
+        if(items.has_more||items.data.length!==1||item.quantity!==1)return res.sendStatus(400);
+        if(price==='custom'){
+          if(item.price?.type!=='one_time'||item.price.currency!=='usd'||item.price.unit_amount!==grant.sku.credits||
+             item.amount_total!==grant.sku.credits)return res.sendStatus(400);
+        }else if(item.price?.id!==price)return res.sendStatus(400);
       }
       const sub=subscription?await stripe.subscriptions.retrieve(subscription):null;
       if(sub && sub.customer!==customer)return res.sendStatus(400);

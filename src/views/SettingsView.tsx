@@ -105,10 +105,10 @@ export default function SettingsView({ initialBilling, nav, personas, user, bill
     checkApiStatus();
   };
 
-  const handleCheckout = async (priceId: string, type: 'subscription' | 'credits') => {
+  const handleCheckout = async (priceId: string, type: 'subscription' | 'credits', amountCents?: number) => {
     setStripeLoading(priceId);
     try {
-      const res = await api.billing.createCheckout(priceId, type);
+      const res = await api.billing.createCheckout(priceId, type, amountCents);
       if (res?.url) {
         window.location.href = res.url;
       } else {

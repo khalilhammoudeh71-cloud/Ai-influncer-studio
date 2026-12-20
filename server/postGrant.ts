@@ -12,7 +12,7 @@ export async function postGrant(database:any,grant:NonNullable<ReturnType<typeof
     const months='rollover' in sku?sku.rollover:0;
     const posted=await tx.execute(sql`insert into studio_billing.receipts
       (receipt,owner_id,sku,amount_cents,granted,remaining,subscription,period_end,expires)
-      values(${receipt},${uid},${sku.id},${sku.dollars*100},${sku.credits},${sku.credits},${subscription},
+      values(${receipt},${uid},${sku.id},${sku.id==='custom'?sku.credits:sku.dollars*100},${sku.credits},${sku.credits},${subscription},
       to_timestamp(${periodEnd}::double precision),to_timestamp(${periodEnd}::double precision)+make_interval(months=>${months}))
       on conflict do nothing returning receipt`);
     if(!posted.rows.length)return;

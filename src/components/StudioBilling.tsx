@@ -1,5 +1,6 @@
+import {parseTopUp} from '../../shared/customCredits';
 import {useState,useRef,useEffect} from 'react';
-import {studioPlans,topUps,markup,retailCredits,type Category} from '../../shared/studioPlans';
+import {studioPlans,markup,retailCredits,type Category} from '../../shared/studioPlans';
 import {RefreshCcw,Wallet,Check} from 'lucide-react';
 
 export interface BillingAccount {
@@ -11,7 +12,7 @@ export interface BillingAccount {
 }
 type Props={
   account:BillingAccount|null; busy:string|null;
-  checkout:(id:string,type:'subscription'|'credits')=>void;
+  checkout:(id:string,type:'subscription'|'credits',amountCents?:number)=>void;
   portal:()=>void; refresh:()=>void;
 };
 const format=(n:number)=>n.toLocaleString('en-US');
@@ -82,9 +83,7 @@ export function StudioBilling({account,busy,checkout,portal,refresh}:Props){
       })}
     </div>
     <p className="text-xs text-zinc-400">{subscribed&&'Upgrades charge the full new monthly price immediately and restart billing without a refund for unused days. '}Plans renew monthly until canceled. Unused monthly credits roll over for the period shown. Credits closest to expiry are spent first.</p>
-    <div className={panel}><h4 className="font-semibold">One-time top-ups</h4><p className="text-sm text-zinc-400 mt-1 mb-3">Top-up credits never expire.</p>
-      <div className="flex flex-wrap gap-2">{topUps.map(p=><button key={p.id} className={action} disabled={!!busy||!available(p.id)} onClick={()=>checkout(p.id,'credits')}>{busy===p.id?'Opening…':`${p.name} · $${p.dollars}`}</button>)}</div>
-    </div>
+    <div className={panel}><TopUp busy={busy} enabled={available('custom')} checkout={checkout}/></div>
     {account?.isCreator&&<PricingLab usage={account.usage} salesCents={account.salesCents}/>}
   </section>;
 }
@@ -132,10 +131,8 @@ export function CreditChoices({account,checkout,portal,returning}:Pick<Props,'ac
     </div>
     <h2 id="credit-title" className="text-xl font-semibold">{account.credits?'You need more credits':'You’re out of credits'}</h2>
     {account.testMode&&<p>Stripe test mode</p>}
-    <h3 className="mt-5 font-semibold">Buy more credits</h3>
-    <p className="mb-3 text-sm text-zinc-400">One-time purchase. Keep your plan. Credits never expire.</p>
-    <div className="flex flex-wrap gap-2">{topUps.filter(p=>account.available?.includes(p.id)).map(p=>
-      <button className={action+' grow bg-[#E7C477] text-black'} key={p.id} disabled={busy} onClick={()=>run(()=>checkout(p.id,'credits'))}>{p.name} · ${p.dollars}</button>)}</div>
+    <TopUp busy={busy?'custom':null} enabled={!!account.available?.includes('custom')}
+      checkout={(id,type,cents)=>run(()=>checkout(id,type,cents))}/>
     <h3 className="mt-5 border-t border-white/10 pt-4 font-semibold">{plans.length?'Upgrade plan':account.planName==='Studio'?'You’re on the highest plan':'Manage your plan'}</h3>
     {!!plans.length&&<p className="mb-3 text-sm text-zinc-400">{account.subscriptionStatus==='active'?'Pay the full new monthly price today. Your billing month restarts without a refund for unused days.':'Plans renew monthly until canceled.'}</p>}
     {plans.map(p=><button key={p.id} disabled={busy} className={action+' mb-2 flex w-full flex-wrap justify-between gap-1'} onClick={()=>run(()=>checkout(p.id,'subscription'))}>
@@ -144,4 +141,31 @@ export function CreditChoices({account,checkout,portal,returning}:Pick<Props,'ac
     <p className="mt-2 text-xs text-zinc-400" role="status">{busy?'Opening Stripe…':'Review and confirm on Stripe.'}</p>
     {error&&<p role="alert" className="text-amber-200">{error}</p>}
   </dialog>;
+}
+
+export function TopUp({busy,enabled,checkout}:Pick<Props,'busy'|'checkout'>&{enabled:boolean}){
+  const [amount,setAmount]=useState('');
+  const cents=parseTopUp(amount);
+  const invalid=amount!==''&&!cents;
+  return <div className="mt-2 space-y-3">
+    <h3 className="font-semibold">Buy more credits</h3>
+    <p className="text-sm text-zinc-400">$1 = 100 credits · One-time purchase · Never expires</p>
+    <div className="grid grid-cols-2 items-center gap-3">
+      <label className="min-w-0 text-xs text-zinc-400">Amount (USD)
+        <span className="mt-1 flex items-center gap-2 rounded-xl border border-white/20 px-3 py-2 text-lg text-white focus-within:border-amber-300">
+          $<input inputMode="decimal" placeholder="0.00" value={amount} aria-label="Amount in US dollars"
+            aria-invalid={invalid} onChange={e=>setAmount(e.target.value)}
+            className="min-w-0 w-full bg-transparent outline-none tabular-nums"/>
+        </span>
+      </label>
+      <div className="min-w-0 text-xs text-zinc-400">You receive
+        <output aria-live="polite" className="mt-1 block py-2 text-lg font-semibold text-amber-200 tabular-nums">{cents?format(cents):'—'} credits</output>
+      </div>
+    </div>
+    {invalid&&<p role="alert" className="text-sm text-amber-200">Enter $0.50 to $999,999.99 with up to two decimal places.</p>}
+    <button type="button" className={action+' w-full bg-[#E7C477] text-black'} disabled={!!busy||!enabled||!cents}
+      onClick={()=>cents&&checkout('custom','credits',cents)}>
+      {!enabled?'Top-ups unavailable':busy==='custom'?'Opening Stripe…':cents?'Continue to Stripe · '+money(cents/100):'Continue to Stripe'}
+    </button>
+  </div>;
 }

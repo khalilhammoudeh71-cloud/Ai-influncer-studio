@@ -1272,7 +1272,7 @@ function App() {
       </div>
     )}
     <CreditChoices returning={!!checkoutReturn.result} key={userId} account={billingInfo}
-      checkout={async(id,type)=>{window.location.assign((await api.billing.createCheckout(id,type)).url)}}
+      checkout={async(id,type,cents)=>{window.location.assign((await api.billing.createCheckout(id,type,cents)).url)}}
       portal={async()=>{window.location.assign((await api.billing.portal()).url)}}/>
     <Toaster position="top-right" containerStyle={{ zIndex: 999999 }} toastOptions={{ duration: 4000, style: { background: '#1c1d22', color: '#fff', border: '1px solid rgba(255, 255, 255, 0.12)' } }} />
       <CommandPalette
