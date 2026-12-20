@@ -1,3 +1,4 @@
+import {unitQuote} from './toolPricing';
 import {reconcileCharge} from './paymentAdjustments';
 import {postGrant} from './postGrant';
 import {Router, type Response} from 'express';
@@ -47,7 +48,7 @@ router.get('/billing',requireAuth,async(req:AuthenticatedRequest,res:Response)=>
     const sales=creator&&creditsEnabled()?(await db.execute(sql`
       select coalesce(sum(amount_cents),0) as cents from studio_billing.receipts where created>=now()-interval '30 days'`)).rows[0]:undefined;
     const spendingPaused=await paymentReview(uid);
-    res.json({spendingPaused,email:user.email,credits:user.credits,subscriptionStatus:user.subscriptionStatus,subscriptionPriceId:user.subscriptionPriceId,
+    res.json({spendingPaused,studioReplyCredits:creditsEnabled()&&!creator?unitQuote('studio-reply','call')?.credits??null:null,email:user.email,credits:user.credits,subscriptionStatus:user.subscriptionStatus,subscriptionPriceId:user.subscriptionPriceId,
       stripeCustomerId:user.stripeCustomerId,salesCents:sales?.cents,planName:plan?.name,usage,expiry,enabled:creditsEnabled(),isCreator:creator,
       portal:!!(configured && user.stripeCustomerId),testMode:key?.startsWith('sk_test_')??false,
       available:configured&&!spendingPaused?products.filter(p=>skuForPrice(priceId(p))===p).map(p=>p.id):[]});

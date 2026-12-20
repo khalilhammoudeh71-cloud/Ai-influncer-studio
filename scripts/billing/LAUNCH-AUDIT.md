@@ -1,5 +1,8 @@
 # Studio billing audit · December 19, 2026
 
+**Latest local candidate** — See [pilot rates and remaining release gates](RATES.md). The earlier sandbox notes below predate per-reply billing and the opt-in price table.
+
+
 **Keep live checkout off.** The sandbox verified payments and receipt adjustments. The tool review traces code paths and tests settlement with fixtures. No AI provider invoices were incurred or reconciled.
 
 ## Sandbox evidence

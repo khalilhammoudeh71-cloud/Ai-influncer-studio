@@ -1,3 +1,4 @@
+import {WalletCalls,CallPrice} from '../components/WalletCallContext';
 import { CallCloneOptions } from './CallCloneOptions';
 import { cloneOnlyKey, allowsCall } from '../utils/cloneOnly';
 import { EXPRESSIONS } from '../../shared/voiceCallPreferences';
@@ -10,7 +11,7 @@ import type { QwenVoiceBinding } from '../../shared/qwenVoice';
 import CompanyModelSelect from './CompanyModelSelect';
 import { ELEVENLABS_CALL_MODELS, elevenLabsCallModel } from '../../shared/elevenLabsCallModels';
 import { PronunciationSettings } from './PronunciationSettings';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, ChevronDown, Phone, Mic, MicOff, PhoneOff } from 'lucide-react';
 import { supabase } from '../lib/supabase';
@@ -44,7 +45,8 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
   const routeKey = 'persona-call-route_' + personaId;
   const [locked, setLocked] = useState(false);
   useEffect(() => { setLocked(!!lockKey && accountLocalStorage.getItem(lockKey) === '1'); }, [lockKey, openRequest]);
-  const studio = !!onStudioCall && studioSelected && !locked;
+  const walletCalls=useContext(WalletCalls);
+  const studio = !!onStudioCall && (!!walletCalls||studioSelected) && !locked;
   const [catalog, setCatalog] = useState<readonly string[]>(GEMINI_LIVE_VOICES);
   const [catalogState, setCatalogState] = useState('loading');
   const [search, setSearch] = useState('');
@@ -300,6 +302,7 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
 
   function dial() {
     if (disabled || active || open) return;
+    if(walletCalls&&(!walletCalls.replyCredits||locked)){setOpen(true);return;}
     if (studio) return onStudioCall?.();
     setError(''); setLabel(''); setLiveText(''); setSettingsMessage(''); setAttempted(false);
     setOpen(true);
@@ -347,7 +350,7 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
         <div className="min-h-0 overflow-y-auto overscroll-contain space-y-3 pr-1">
         {checking && <p role="status" className="text-sm text-zinc-300">Connecting to {providerName}…</p>}
         {!active && !checking && <>
-        {voiceSource ? <CallCloneOptions key={personaId} source={voiceSource} personas={voiceLibrary}
+        {walletCalls ? <div><CallPrice/>{locked&&<p>Direct clones are unavailable on credit plans. Turn off cloned voices only to use Studio.</p>}</div> : voiceSource ? <CallCloneOptions key={personaId} source={voiceSource} personas={voiceLibrary}
           grok={grokVoice} selected={cloneId} qwen={qwenVoice?.name} locked={locked}
           value={studio ? 'studio' : provider === 'grok' && grokVoice ? 'grok:'+grokVoice : provider === 'elevenlabs' && cloneId ? 'clone:'+cloneId : provider}
           onSelect={chooseProvider}/> :
@@ -363,7 +366,7 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
               </>}
             </select>
           </label>}
-        {lockKey && <label className="block text-sm">
+        {lockKey && (!walletCalls||locked) && <label className="block text-sm">
           <input type="checkbox" className="mr-2 accent-[#E7C477]" checked={locked} onChange={event => {
             const next = event.target.checked;
             if (rememberSetting(lockKey, next ? '1' : '0')) {
@@ -377,7 +380,7 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
             }
           }} />Cloned voices only
         </label>}
-        {studio ? studioSettings : <>
+        {studio ? studioSettings : walletCalls ? null : <>
         {provider === 'openai' && <label className="block text-sm text-zinc-300">OpenAI Realtime model
           <select aria-label="OpenAI Realtime model" value={openaiModel} className={fieldClass} onChange={event => {
             setOpenaiModel(event.target.value); rememberSetting(modelStorageKey, event.target.value);
@@ -467,12 +470,12 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
         </details>}
         </div>
         {!checking && <footer className="shrink-0 space-y-3 border-t border-white/10 pt-3">
-        {!active && !studio && <p className="text-xs leading-5 text-zinc-400">{providerName} receives mic audio. Transcripts appear here. {showSpokenImageNotice ? 'Images, Speaker Lock and speech checks require Studio.' : 'Studio speech checks are off.'}</p>}
-        {!active && !studio && pushToTalkAvailable && <label className="flex items-center gap-2 text-sm text-zinc-300">
+        {!active && !walletCalls && !studio && <p className="text-xs leading-5 text-zinc-400">{providerName} receives mic audio. Transcripts appear here. {showSpokenImageNotice ? 'Images, Speaker Lock and speech checks require Studio.' : 'Studio speech checks are off.'}</p>}
+        {!active && !walletCalls && !studio && pushToTalkAvailable && <label className="flex items-center gap-2 text-sm text-zinc-300">
           <input type="checkbox" checked={pushToTalk} onChange={event => setPushToTalk(event.target.checked)} /> Push to talk
         </label>}
         <div className="flex flex-wrap gap-3">
-          {!active ? <button type="button" disabled={disabled || (!studio && !ready)} onClick={() => {
+          {!active ? <button type="button" disabled={disabled || (walletCalls ? !studio || !walletCalls.replyCredits : !studio && !ready)} onClick={() => {
             if(studio){setOpen(false);onStudioCall?.();}else void start();
           }} className="flex-1 rounded-xl bg-[#E7C477] text-[#19160f] hover:brightness-105 px-4 py-3 text-sm font-semibold disabled:opacity-40">{attempted && error ? 'Retry connection' : 'Start call'}</button> : <>
             {holdToSpeak ? <button

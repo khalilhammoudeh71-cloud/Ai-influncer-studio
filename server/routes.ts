@@ -1,3 +1,4 @@
+import {studioTurn} from './studioTurn';
 import {voiceReservation,recoverVoiceJobs} from './voiceJobBilling';
 import {finalizeGenerationCredits} from './creditBilling';
 import {requiresUsageTracking} from './toolPricing';
@@ -1732,7 +1733,7 @@ router.get('/voice-model-clones',async(req:AuthenticatedRequest,res:Response)=>{
   } catch(error) { voiceError(res,error); }
 });
 router.post('/voice-model-clones',async(req:AuthenticatedRequest,res:Response)=>{
- try{return res.json(await modelVoiceClones.create(req.user.id,req.body,voiceReservation(req.user,'clone')));}
+ try{return res.json(await modelVoiceClones.create(req.user.id,req.body,voiceReservation(req.user,'clone',req.body?.text)));}
  catch(error){return res.status(error instanceof SelectedSpeechError?error.status:503).json({error:error instanceof Error?error.message:'Clone unavailable'});}
 });
 router.get('/voice-model-clones/:id',async(req:AuthenticatedRequest,res:Response)=>{
@@ -1917,7 +1918,7 @@ export function recoverQueuedVoices(){
   });
 }
 router.post('/voice-preview-jobs', async (req:AuthenticatedRequest,res:Response) => {
- try { res.setHeader('Cache-Control','no-store'); return res.json(await voicePreviewJobs.start(req.user.id,req.body,voiceReservation(req.user,'preview'))); }
+ try { res.setHeader('Cache-Control','no-store'); return res.json(await voicePreviewJobs.start(req.user.id,req.body,voiceReservation(req.user,'preview',req.body?.text))); }
  catch(error) { return res.status(error instanceof SelectedSpeechError ? error.status : 502).json({error:error instanceof Error?error.message:'Could not start voice preview.'}); }
 });
 router.get('/voice-preview-jobs/:id', async (req:AuthenticatedRequest,res:Response) => {
@@ -3007,7 +3008,7 @@ STRICT RULES:
 });
 
 // Real-Time SSE Text Streaming Endpoint for Conversational Voice
-router.post('/agent/voice-chat-stream', async (req: AuthenticatedRequest, res: Response) => {
+router.post('/agent/voice-chat-stream', studioTurn(async (req: AuthenticatedRequest, res: Response, delivered) => {
   const voiceRequestStartedAt = Date.now();
   let providerFirstTokenAt: number | undefined;
   let firstSafeTextAt: number | undefined;
@@ -3116,9 +3117,10 @@ router.post('/agent/voice-chat-stream', async (req: AuthenticatedRequest, res: R
     maxFillers: 1,
   } as const;
   const voicePromptCacheKey = `persona-voice-${String(req.user.id).slice(0, 48)}-${String(activePersona?.id || personaName).slice(0, 48)}`;
-  const writeVoiceText = (text: string) => {
+  const writeVoiceText = (text: string, providerOutput=true) => {
     if (!firstSafeTextAt) firstSafeTextAt = Date.now();
     res.write(`data: ${JSON.stringify({ text })}\n\n`);
+    if(providerOutput&&text.trim())delivered();
   };
 
   const voiceSystemPrompt = `You are ${personaName} on a live voice call with ${creatorName}.${personaContext}${memoryContext}\n${buildPersonalityInstructions(activePersona)}
@@ -3303,19 +3305,19 @@ CRITICAL RULES FOR LIVE VOICE CALL:
 
   if (voiceMediaDraft.status === 'waiting') {
     streamedText = voiceMediaReply(voiceMediaDraft.prompt?'confirm':'details',voiceMediaDraft.type||'image',exactUserPrompt,rawHistory);
-    writeVoiceText(streamedText);
+    writeVoiceText(streamedText,false);
     streamedSuccessfully = true;
   } else if (incompleteMediaRequest) {
     streamedText = voiceMediaReply('details',incompleteMediaRequest,exactUserPrompt,rawHistory);
-    writeVoiceText(streamedText);
+    writeVoiceText(streamedText,false);
     streamedSuccessfully = true;
   } else if (groundedShortReply) {
     streamedText = groundedShortReply;
-    writeVoiceText(streamedText);
+    writeVoiceText(streamedText,false);
     streamedSuccessfully = true;
   } else if (action) {
     streamedText = voiceMediaReply('start',action.type,exactUserPrompt,rawHistory);
-    writeVoiceText(streamedText);
+    writeVoiceText(streamedText,false);
     streamedSuccessfully = true;
   }
 
@@ -3730,8 +3732,7 @@ CRITICAL RULES FOR LIVE VOICE CALL:
     requestedModel: requestedConversationModel,
   })}\n\n`);
   res.end();
-});
-
+}));
 async function handleAgentChat(req: AuthenticatedRequest, res: Response) {
   const generalTask = req.body?.generalTask === true;
   const brainstormReels = !generalTask && req.body?.brainstormReels === true;

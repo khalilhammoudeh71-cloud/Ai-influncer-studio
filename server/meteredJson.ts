@@ -1,6 +1,7 @@
+import {waveVoiceQuote} from './waveQuote';
 import type {RequestHandler,Response} from 'express';
 import {creditsEnabled} from './studioBilling';
-import {unitQuote} from './toolPricing';
+import {requestQuote} from './toolPricing';
 import type {Category} from '../shared/studioPlans';
 import {reserveGenerationCredits,finalizeGenerationCredits} from './creditBilling';
 import {bypassesInternalCredits} from './auth';
@@ -12,8 +13,14 @@ export function meteredJson(unit:string,category:Category,handler:(req:any,res:R
   return async(req:any,res,next)=>{
     try{
       if(!creditsEnabled() || bypassesInternalCredits(req.user.email))return await handler(req,res);
-      const quote=unitQuote(unit,category);
-      if(!quote)return res.status(503).json({error:'Pricing for this tool is not configured.'});
+      const quote=unit==='voice-clone'&&process.env.STUDIO_PRICE_PROFILE==='pilot-v1'
+        ?typeof req.body?.text==='string'&&req.body.text.trim()&&req.body.text.length<=5000
+          ?await waveVoiceQuote('speech','wavespeed:omnivoice',req.body.text,process.env.WAVESPEED_API_KEY||'').catch(()=>undefined)
+          :undefined
+        :requestQuote(unit,category,req.body);
+      if(!quote)return res.status(503).json({error:unit==='transcribe'&&process.env.STUDIO_PRICE_PROFILE==='pilot-v1'
+        ?'Use a 16 kHz mono PCM WAV recording of up to one minute.'
+        :'This tool or model is unavailable on credit plans.'});
       const reservation=await ledger.reserve({userId:req.user.id,email:req.user.email,quote}).catch(()=>null);
       if(!reservation)return res.status(402).json({error:`Could not reserve ${quote.credits} credits. Check your balance and running jobs.`});
       let completed=false,sent=false,body:any;

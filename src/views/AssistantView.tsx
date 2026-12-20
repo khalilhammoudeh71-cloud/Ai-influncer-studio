@@ -1,3 +1,4 @@
+import {WalletCalls,CallPrice} from '../components/WalletCallContext';
 import { cloneOnlyKey } from '../utils/cloneOnly';
 import { createSpokenImageDraft, SpokenImageCallHelp, type SpokenImageDraft } from '../components/SpokenImageCallHelp';
 import { inferVoiceEmotion, type VoiceEmotion } from '../../shared/voiceDelivery';
@@ -23,7 +24,7 @@ import { recognitionLanguage } from '../../shared/personaLanguage';
 import { createPortal } from 'react-dom';
 import { uniqueModels } from '../../shared/modelRouting';
 import { buildPersonalityInstructions } from '../../shared/personality';
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { Send, Bot, ChevronDown, ImageIcon, Video, Loader2, AlertCircle, Camera, MessageSquareQuote, Copy, Bookmark, Check, Phone, PhoneOff, Volume2, VolumeX, Mic, MicOff, RotateCcw, Trash2, Plus, Upload, Music, Film, X, Play, Sparkles, Paperclip, FileText, SlidersHorizontal, Settings, Hand, Maximize2, Download, Shirt, Heart, Pencil, BookOpen, ShieldCheck, Brain, Pin, Search, ArrowUpCircle, Wand2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Persona, NavActions, RelationshipState } from '../types';
@@ -440,6 +441,7 @@ function uid(): string {
 }
 
 export default function AssistantView({ personas, persona: propActivePersona, onSelectPersona, nav }: Props) {
+  const walletCalls=useContext(WalletCalls);
   const [isPro] = useProMode();
   const [selectedPersonaId, setSelectedPersonaId] = useState(propActivePersona.id);
 
@@ -3273,7 +3275,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     // Start independent call setup work together. Waiting for transcription,
     // the greeting, and the local analyser serially made every call opening pay
     // all three latencies even though none depends on the others.
-    const realtimeStartPromise = startRealtimeTranscription();
+    const realtimeStartPromise = walletCalls?Promise.resolve(false):startRealtimeTranscription();
     const greetingPromise = fetchDynamicGreeting(callPersonaRef.current, 'voice');
     void startVadInterruptionMonitor();
     const realtimeStarted = await realtimeStartPromise;
@@ -4039,6 +4041,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               </div>
             </div>
 
+            {walletCalls&&<CallPrice/>}
             {/* Right: Mode Switcher + AI Settings + Quick Actions + Voice Call */}
             <div className="flex shrink-0 items-center gap-1.5">
 

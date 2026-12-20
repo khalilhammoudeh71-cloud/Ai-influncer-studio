@@ -1,3 +1,4 @@
+import {waveReference} from './referenceSpeech';
 import {creditsEnabled} from './studioBilling';
 import {meteredJson} from './meteredJson';
 import { claimSpokenImageMediaJob, definitiveSpokenPrimaryUnavailable, EXACT_SPOKEN_IMAGE, SPOKEN_IMAGE_FALLBACK, SPOKEN_IMAGE_JOB_PREFIX, SPOKEN_IMAGE_PRIMARY, SPOKEN_IMAGE_RECEIPT_PREFIX, shouldTrySpokenImageFallback, SpokenImageError, spokenImageJobId, spokenImageQuoteWithinLimit, verifySpokenImageJob } from './spokenImageJob';
@@ -3925,17 +3926,13 @@ app.post('/api/generate-talking-head', meteredJson('generate-talking-head','avat
     const personaName = persona?.name || 'Model';
     const videoPrompt = prompt || `cinematic talking video portrait of ${personaName}, speaking expressively with subtle head tilt, soft smile, and realistic lip movements, 8k resolution masterwork`;
 
-    // Leverage generateWithWavespeed (Seedance 2.0 Mini)
-    const resultUrl = await generateWithWavespeed(
-      'bytedance/seedance-2.0-mini',
-      'bytedance/seedance-2.0-mini',
-      'image',
-      videoPrompt,
-      image,
-      0.8,
-      false,
-      '9:16'
-    );
+    if(!WAVESPEED_API_KEY)return res.status(503).json({error:'Video generation is unavailable.'});
+    const response=await fetch(WAVESPEED_BASE+'/bytedance/seedance-2.0-mini/image-to-video',{
+      method:'POST',headers:{Authorization:'Bearer '+WAVESPEED_API_KEY,'Content-Type':'application/json'},
+      body:JSON.stringify({image:await resolveImageToDataUrl(image),prompt:videoPrompt,duration:5,aspect_ratio:'9:16'})
+    });
+    if(!response.ok)throw Error('Video submission failed.');
+    const resultUrl=await extractWavespeedVideoOutput(await response.json());
 
     if (resultUrl && typeof resultUrl === 'string') {
       return res.json({ videoUrl: resultUrl, promptUsed: videoPrompt });
@@ -8089,35 +8086,24 @@ async function extractWavespeedAudioOutput(json: Record<string, unknown>): Promi
   throw new Error('No audio output URL found in response');
 }
 
-async function resolveAudioToDataUrl(input: string): Promise<string> {
-  if (input.startsWith('data:')) return input;
-  if (input.startsWith('http')) {
-    const res = await fetch(input);
-    const buffer = Buffer.from(await res.arrayBuffer());
-    const mime = res.headers.get('content-type') || 'audio/mpeg';
-    return `data:${mime};base64,${buffer.toString('base64')}`;
-  }
-  return input;
-}
-
 app.post('/api/voice-clone', meteredJson('voice-clone','clone',async (req, res) => {
   if (!WAVESPEED_API_KEY) return res.status(503).json({ error: 'Wavespeed not configured' });
   const { audio, text } = req.body as { audio: string; text: string };
   if (!audio || !text) return res.status(400).json({ error: 'audio (reference) and text (script) are required' });
 
   try {
-    const resolvedAudio = await resolveAudioToDataUrl(audio);
-    const r = await fetch(`${WAVESPEED_BASE}/wavespeed-ai/omnivoice`, {
+    const resolvedAudio = await waveReference(audio,process.env);
+    const r = await fetch(`${WAVESPEED_BASE}/wavespeed-ai/omnivoice/voice-clone`, {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${WAVESPEED_API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        voice_file: resolvedAudio,
+        audio: resolvedAudio,
         text: text
       }),
     });
     const json = await r.json() as Record<string, unknown>;
     const audioUrl = await extractWavespeedAudioOutput(json);
-    res.json({ audioUrl, model: 'wavespeed-ai/omnivoice' });
+    res.json({ audioUrl, model: 'wavespeed-ai/omnivoice/voice-clone' });
   } catch (err) {
     console.error('[voice-clone] Error:', err);
     res.status(500).json({ error: err instanceof Error ? err.message : 'Voice cloning failed' });
@@ -8135,12 +8121,12 @@ app.post('/api/talking-avatar', meteredJson('talking-avatar','avatar',async (req
   try {
     // 1. Clone voice via OmniVoice
     console.log('[Talking Avatar] Step 1: Cloning voice via OmniVoice...');
-    const resolvedAudio = await resolveAudioToDataUrl(audio);
-    const cloneRes = await fetch(`${WAVESPEED_BASE}/wavespeed-ai/omnivoice`, {
+    const resolvedAudio = await waveReference(audio,process.env);
+    const cloneRes = await fetch(`${WAVESPEED_BASE}/wavespeed-ai/omnivoice/voice-clone`, {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${WAVESPEED_API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        voice_file: resolvedAudio,
+        audio: resolvedAudio,
         text: text
       }),
     });

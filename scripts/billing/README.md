@@ -1,5 +1,8 @@
 # Studio credit rollout
 
+**Latest local candidate** — See [pilot rates and remaining release gates](RATES.md). The earlier sandbox notes below predate per-reply billing and the opt-in price table.
+
+
 The private preview shows the plans without changing balances. Keep STUDIO_CREDITS_V2 unset on shared databases. Checkout and the portal are disabled by default.
 
 ## Isolated test

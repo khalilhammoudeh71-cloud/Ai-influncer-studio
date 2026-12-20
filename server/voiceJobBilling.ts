@@ -1,3 +1,4 @@
+import {waveVoiceQuote} from './waveQuote';
 import {bypassesInternalCredits} from './auth';
 import {reserveGenerationCredits} from './creditBilling';
 import {creditsEnabled} from './studioBilling';
@@ -9,10 +10,13 @@ import {generationCosts as costs} from '../shared/schema';
 import {and,eq,inArray,lt,sql} from 'drizzle-orm';
 
 type Kind='preview'|'clone';
-export function voiceReservation(user:{id:string;email?:string},kind:Kind):ReserveJob{
+export function voiceReservation(user:{id:string;email?:string},kind:Kind,text:unknown):ReserveJob{
   return async(jobId,engine)=>{
     if(!creditsEnabled()||bypassesInternalCredits(user.email))return;
-    const quote=unitQuote(kind+'-'+engine,kind==='clone'?'clone':'speech');
+    const spoken=kind==='clone'?String(text||'Hello. This is my voice preview.').slice(0,2000):String(text||'');
+    const quote=process.env.STUDIO_PRICE_PROFILE==='pilot-v1'
+      ?await waveVoiceQuote(kind,engine,spoken,process.env.WAVESPEED_API_KEY||'')
+      :unitQuote(kind+'-'+engine,kind==='clone'?'clone':'speech');
     if(!quote)throw new SelectedSpeechError('Pricing for this voice is not configured.',503);
     try{
       return await reserveGenerationCredits({userId:user.id,email:user.email,

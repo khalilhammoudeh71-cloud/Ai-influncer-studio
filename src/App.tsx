@@ -1,3 +1,4 @@
+import {WalletCalls} from './components/WalletCallContext';
 import MediaResultPreview from './components/MediaResultPreview';
 import type {MediaJob} from './services/mediaJobService';
 import { withDeadline } from './utils/requestDeadline';
@@ -1246,7 +1247,9 @@ function App() {
       <main id="studio-content" tabIndex={-1} className={cn('relative z-10 min-h-0 flex-1', activeTab === 'assistant' || activeTab === 'agent' ? 'overflow-hidden' : 'overflow-y-auto', 'pb-[calc(72px+env(safe-area-inset-bottom))] lg:pb-0')}>
         <div className={`studio-page w-full h-full ${tabDirectionRef.current === 'right' ? 'tab-enter-right' : 'tab-enter-left'}`} key={activeTab}>
           <Suspense fallback={<div role="status" className="p-6 text-sm text-[var(--text-secondary)]">Loading view…</div>}>
-            {renderContent()}
+            <WalletCalls.Provider value={billingInfo?.enabled&&!billingInfo.isCreator?{replyCredits:billingInfo.studioReplyCredits??null}:null}>
+              {renderContent()}
+            </WalletCalls.Provider>
           </Suspense>
         </div>
       </main>

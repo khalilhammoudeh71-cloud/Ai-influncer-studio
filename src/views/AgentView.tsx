@@ -1,3 +1,4 @@
+import {WalletCalls,CallPrice} from '../components/WalletCallContext';
 import { VoiceAudioBuffer, wavDataUrl } from '../utils/voiceAudioCapture';
 import { StudioVoiceTurns } from '../utils/studioVoiceTurns';
 import { createSpokenImageDraft, SpokenImageCallHelp, type SpokenImageDraft } from '../components/SpokenImageCallHelp';
@@ -551,6 +552,7 @@ export default function AgentView(props: AgentViewProps) {
   return <AgentProjectView key={projectId} {...props} projectId={projectId} projects={projects} onProjectChange={setProjectId} onCreateProject={createProject} />;
 }
 function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelectedPersonaId, onSelectPersona, nav, projectId, projects, onProjectChange, onCreateProject }: AgentViewProps & {projectId:string;projects:AgentProject[];onProjectChange:(id:string)=>void;onCreateProject:(name:string)=>void}) {
+  const walletCalls=React.useContext(WalletCalls);
   const keys = projectKeys(projectId);
   const presetPreferenceKey = `super_agent_production_presets_${projectId}`;
   const [productionPresetsEnabled, setProductionPresetsEnabled] = useState(() => accountLocalStorage.getItem(presetPreferenceKey) === 'true');
@@ -2706,7 +2708,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     setPersonaChatMessages(prev => prev.map((m, idx) => idx === msgIdx ? { ...m, isReading: true } : m));
 
     try {
-      const res = await fetch(studioVoiceFile ? '/api/voice-clone' : '/api/generate-speech', {
+      const res = await authFetch(studioVoiceFile ? '/api/voice-clone' : '/api/generate-speech', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -3770,12 +3772,12 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                 >
                   <Mic size={14} /> {isListening ? 'Stop dictation' : 'Dictate'}
                 </button>
-                <NativeVoiceCall superAgent showSpokenImageNotice openRequest={directCallRequest} personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages}
+                {!walletCalls&&<><NativeVoiceCall superAgent showSpokenImageNotice openRequest={directCallRequest} personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages}
                   onMessage={message=>setMessages(previous=>previous.some(item=>item.id===message.id)?previous.map(item=>item.id===message.id?{...item,content:message.content}:item):[...previous,message])}
                   onPlan={data=>setMessages(previous=>[...previous,{id:crypto.randomUUID(),role:'model',content:data.text||'Studio plan ready for review.',nativeVoicePlan:true,status:'clarifying',suggestedSteps:normalizeAgentSteps(data.suggestedSteps),execSteps:normalizeAgentSteps(data.suggestedSteps).map(step=>({...step,status:'pending' as const}))}])}/>
                 <SpeechEnginePilot personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages} model={voiceLlmModel}
                   onMessage={message=>setMessages(previous=>previous.some(item=>item.id===message.id)?previous.map(item=>item.id===message.id?{...item,content:message.content}:item):[...previous.slice(-35),message])}/>
-              </div>
+              </>}</div>
             </details>
 
               </div>
@@ -4556,17 +4558,17 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                 <button
                   type="button"
                   onClick={startLiveVoiceCall}
-                  disabled={isSending}
+                  disabled={isSending||!!walletCalls&&!walletCalls.replyCredits}
                   aria-label="Start voice call with Super Agent"
                   title="Start a live voice call"
                   className="agent-composer-phone"
                 >
                   <PhoneCall size={20} aria-hidden="true" />
                 </button>
-                <button type="button" onClick={() => setDirectCallRequest(value => value + 1)} disabled={isSending}
+                {walletCalls?<CallPrice/>:<button type="button" onClick={() => setDirectCallRequest(value => value + 1)} disabled={isSending}
                   className="rounded-xl border border-white/15 px-2 py-2 text-xs text-zinc-200 disabled:opacity-40">
                   Call models
-                </button>
+                </button>}
                 <button
                   type="button"
                   onClick={() => sendMessage()}

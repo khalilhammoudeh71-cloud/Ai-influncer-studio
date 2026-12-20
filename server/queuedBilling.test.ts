@@ -81,6 +81,6 @@ test('unpriced or invalid tools never get a default quote',()=>{
   }finally{if(before===undefined)delete process.env.STUDIO_UNIT_COSTS_USD;else process.env.STUDIO_UNIT_COSTS_USD=before;}
 });
 test('unsupported wallet calls guarded without blocking enrollment or preview jobs',()=>{
-  for(const p of ['native-voice/grok/session','native-voice/QWEN/session/','native-voice/agent','agent/voice-chat-stream','agent/voice-chat','voice-remixes/123/save','elevenlabs-tools'])assert.ok(requiresUsageTracking('/'+p));
-  for(const p of ['native-voice/qwen/enroll','voice-model-clones','voice-preview-jobs','agent/chat'])assert.ok(!requiresUsageTracking('/'+p));
+  for(const p of ['native-voice/grok/session','native-voice/QWEN/session/','native-voice/agent','agent/voice-chat','voice-remixes/123/save','elevenlabs-tools'])assert.ok(requiresUsageTracking('/'+p));
+  for(const p of ['agent/voice-chat-stream','native-voice/qwen/enroll','voice-model-clones','voice-preview-jobs','agent/chat'])assert.ok(!requiresUsageTracking('/'+p));
 });
