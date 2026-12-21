@@ -1,3 +1,4 @@
+import {claimPromo,normalizeCode,offerCheckout} from './promotions';
 import {validTopUp} from '../shared/customCredits';
 import {upgradePlan} from './upgradePlan';
 import {walletReady} from './walletSchema';
@@ -32,6 +33,38 @@ async function paymentReview(uid:string){
   return result.rows.length>0;
 }
 
+router.post('/billing/promotions',requireAuth,async(req:AuthenticatedRequest,res:Response)=>{
+  if(!req.user.email_confirmed_at||!isCreatorUser(req.user.email))return res.sendStatus(403);
+  const {code:raw,credits,cents,limit,expires,action}=req.body||{};
+  const code=normalizeCode(raw);
+  try{
+    if(action==='create'){
+      if(!code||!Number.isInteger(credits)||credits<1||credits>1000000||
+        !Number.isInteger(cents)||(cents!==0&&(cents<50||cents>=credits))||
+        !Number.isInteger(limit)||limit<1||limit>1000000||
+        typeof expires!=='string'||!(Date.parse(expires)>Date.now()))
+        return res.status(400).json({error:'Check the code, credits, price, limit and expiration.'});
+      const created=await db.execute(sql`insert into studio_billing.promotions(code,credits,cents,claim_limit,expires)
+        values(${code},${credits},${cents},${limit},${new Date(expires).toISOString()}) on conflict do nothing returning code`);
+      if(!created.rows.length)return res.status(409).json({error:'That code already exists.'});
+    }else if(action==='disable'&&code){
+      await db.execute(sql`update studio_billing.promotions set enabled=false where code=${code}`);
+    }else if(action!=='list')return res.sendStatus(400);
+    const result=await db.execute(sql`select p.*,count(c.id)::int as used from studio_billing.promotions p
+      left join studio_billing.promo_claims c using(code) group by p.code order by p.enabled desc,p.expires desc`);
+    return res.json(result.rows);
+  }catch{return res.status(503).json({error:'Promotions temporarily unavailable.'});}
+});
+
+router.post('/billing/redeem',requireAuth,async(req:AuthenticatedRequest,res:Response)=>{
+  try{
+    if(!creditsEnabled()||!await walletReady(db)||await paymentReview(req.user.id))return res.sendStatus(503);
+    const result=await claimPromo(db,req.user,req.body?.code);
+    if(!result)return res.status(400).json({error:'Code unavailable. Check the code, expiration or account limit.'});
+    return res.json(result);
+  }catch{return res.status(503).json({error:'Try again in Plans & credits.'});}
+});
+
 router.get('/billing',requireAuth,async(req:AuthenticatedRequest,res:Response)=>{
   try{
     const uid=req.user.id;
@@ -51,7 +84,14 @@ router.get('/billing',requireAuth,async(req:AuthenticatedRequest,res:Response)=>
     const sales=creator&&creditsEnabled()?(await db.execute(sql`
       select coalesce(sum(amount_cents),0) as cents from studio_billing.receipts where created>=now()-interval '30 days'`)).rows[0]:undefined;
     const spendingPaused=await paymentReview(uid);
-    res.json({spendingPaused,studioReplyCredits:creditsEnabled()&&!creator?unitQuote('studio-reply','call')?.credits??null:null,email:user.email,credits:user.credits,subscriptionStatus:user.subscriptionStatus,subscriptionPriceId:user.subscriptionPriceId,
+    let promotion;
+    if(creditsEnabled()){
+      try{
+        promotion=(await db.execute(sql`select c.code,c.credits,c.cents,c.paid_at,p.expires,p.enabled and p.expires>now() as active
+          from studio_billing.promo_claims c join studio_billing.promotions p using(code) where owner_id=${uid}`)).rows[0];
+      }catch{ /* Existing balances stay available before the optional migration. */ }
+    }
+    res.json({promotion,spendingPaused,studioReplyCredits:creditsEnabled()&&!creator?unitQuote('studio-reply','call')?.credits??null:null,email:user.email,credits:user.credits,subscriptionStatus:user.subscriptionStatus,subscriptionPriceId:user.subscriptionPriceId,
       stripeCustomerId:user.stripeCustomerId,salesCents:sales?.cents,planName:plan?.name,usage,expiry,enabled:creditsEnabled(),isCreator:creator,
       portal:!!(configured && user.stripeCustomerId),testMode:key?.startsWith('sk_test_')??false,
       available:configured&&!spendingPaused&&await walletReady(db)?['custom',...products.filter(p=>'parallel' in p&&skuForPrice(priceId(p))===p).map(p=>p.id)]:[]});
@@ -78,11 +118,12 @@ router.get('/stripe/checkout-status',requireAuth,async(req:AuthenticatedRequest,
 
 router.post('/stripe/create-checkout',requireAuth,async(req:AuthenticatedRequest,res:Response)=>{
   if(!configured||!stripe||!await walletReady(db))return res.status(503).json({error:'Checkout is not enabled.'});
+  const offer=req.body?.priceId==='offer'&&req.body.type==='credits'&&req.body.amountCents===undefined;
   const custom=req.body?.priceId==='custom';
   const cents:unknown=req.body?.amountCents;
   if(custom && (req.body.type!=='credits'||!validTopUp(cents)))return res.status(400).json({error:'Invalid top-up amount.'});
   const sku=products.find(p=>p.id===req.body?.priceId);
-  if(!custom && (!sku || skuForPrice(priceId(sku))!==sku || cents!==undefined))return res.status(400).json({error:'Unknown plan or credit pack.'});
+  if(!offer && !custom && (!sku || skuForPrice(priceId(sku))!==sku || cents!==undefined))return res.status(400).json({error:'Unknown plan or credit pack.'});
   const uid=req.user.id;
   try{
     await db.execute(sql`select studio_billing.refresh(${uid})`);
@@ -93,6 +134,10 @@ router.post('/stripe/create-checkout',requireAuth,async(req:AuthenticatedRequest
     if(!customer){
       customer=(await stripe.customers.create({email:req.user.email,metadata:{userId:uid}},{idempotencyKey:'studio-customer-'+uid})).id;
       await db.update(users).set({stripeCustomerId:customer}).where(eq(users.id,uid));
+    }
+    if(offer){
+      const url=await offerCheckout(db,stripe,uid,customer,origin!);
+      return url?res.json({url}):res.status(409).json({error:'This offer is no longer available.'});
     }
     if(custom && validTopUp(cents)){
       const session=await stripe.checkout.sessions.create({
@@ -172,7 +217,7 @@ export async function handleStripeWebhook(req:any,res:Response){
       }
       const sub=subscription?await stripe.subscriptions.retrieve(subscription):null;
       if(sub && sub.customer!==customer)return res.sendStatus(400);
-      await postGrant(db,grant,sub,o.metadata?.userId);
+      await postGrant(db,grant,sub,o.metadata?.userId,price==='custom'?o.metadata?.promo:undefined);
     }else if(['customer.subscription.updated','customer.subscription.deleted'].includes(event.type)){
       const sub=await stripe.subscriptions.retrieve(o.id);
       await db.execute(sql`update users set subscription_status=${sub.status},updated_at=now()

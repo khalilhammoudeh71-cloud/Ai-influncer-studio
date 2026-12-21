@@ -1,3 +1,4 @@
+import {PromoPanel,PromoManager,type Promotion} from './Promotions';
 import {parseTopUp} from '../../shared/customCredits';
 import {useState,useRef,useEffect} from 'react';
 import {studioPlans,markup,retailCredits,type Category} from '../../shared/studioPlans';
@@ -7,6 +8,7 @@ export interface BillingAccount {
   credits:number; spendingPaused?:boolean; isCreator?:boolean; subscriptionStatus:string; enabled?:boolean;
   planName?:string; available?:string[]; portal?:boolean; testMode?:boolean;
   expiry?:{remaining:number;expires:string};
+  promotion?:Promotion;
   salesCents?:string;
   usage?:{jobs:number;cost:string;charged:string};
 }
@@ -59,6 +61,9 @@ export function StudioBilling({account,busy,checkout,portal,refresh}:Props){
       <h3 className="text-xl font-semibold flex items-center gap-2"><Wallet size={20} className="text-amber-300"/>Plans & credits</h3>
       <button type="button" className={action} onClick={refresh}><RefreshCcw className="inline mr-2" size={14}/>Refresh</button>
     </div>
+    {account?.enabled&&account.isCreator&&<PromoManager/>}
+    {account?.enabled&&!account.isCreator&&!account.spendingPaused&&<PromoPanel promo={account.promotion}
+      disabled={!!busy||!available('custom')} buy={()=>checkout('offer','credits')}/>}
     <div className={panel}>
       <div className="flex flex-wrap justify-between gap-2 items-center">
         <div><p className="text-xs text-zinc-400">{account?.isCreator?'Owner · No credit deductions':subscribed?account.planName||'Subscribed':'Available balance'}</p>

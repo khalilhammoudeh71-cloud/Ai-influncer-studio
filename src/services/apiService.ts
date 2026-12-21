@@ -517,6 +517,8 @@ export const api = {
   },
 
   billing: {
+    promotions: (body:Record<string,unknown>)=>requestWithBody<{code:string;credits:number;cents:number;expires:string;enabled:boolean;used:number;claim_limit:number}[]>('/billing/promotions',body),
+    redeem: (code:string)=>requestWithBody<{credits:number;cents:number;repeat?:boolean}>('/billing/redeem',{code}),
     checkoutStatus: (session:string) => request<{posted:boolean;granted?:number;reversed?:number}>('/stripe/checkout-status?session='+encodeURIComponent(session)),
     get: () => request<{ email: string; subscriptionStatus: string; credits: number; stripeCustomerId?: string; subscriptionPriceId?: string }>('/billing'),
     createCheckout: (priceId: string, type: 'subscription' | 'credits', amountCents?: number) => requestWithBody<{ url: string }>('/stripe/create-checkout', { priceId, type, amountCents }),

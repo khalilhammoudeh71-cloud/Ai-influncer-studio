@@ -295,6 +295,20 @@ function App() {
   useWalletBalance(user && (user.email_confirmed_at || user.confirmed_at) ? user.id : undefined,
     api.billing.get, setBillingInfo);
 
+  const userId = typeof user?.id === 'string' ? user.id : null;
+  const signupCode=user?.user_metadata?.promotional_code;
+  const promoReady=!!user?.email_confirmed_at&&!needsSignupProfile(user)&&billingInfo?.enabled&&!billingInfo?.isCreator;
+  useEffect(()=>{
+    if(!promoReady||!userId||typeof signupCode!=='string'||!signupCode||billingInfo?.promotion)return;
+    let stopped=false;
+    api.billing.redeem(signupCode).then(result=>{
+      if(stopped)return;
+      if(!result.repeat)toast.success(result.cents?'Offer unlocked in Plans & credits':result.credits+' bonus credits added');
+      window.dispatchEvent(new Event('studio:balance'));
+    }).catch(()=>{if(!stopped)toast.error('Code not applied. Check it in Plans & credits.')});
+    return ()=>{stopped=true};
+  },[userId,promoReady,signupCode,billingInfo?.promotion]);
+
   // ⌘K keyboard shortcut
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -391,7 +405,6 @@ function App() {
     localStorage.setItem('ai_influencer_nav_stack', JSON.stringify([entry]));
   }, []);
 
-  const userId = typeof user?.id === 'string' ? user.id : null;
   const [checkoutReturn] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     return {result:params.get('stripe_checkout'),session:params.get('session_id')};
