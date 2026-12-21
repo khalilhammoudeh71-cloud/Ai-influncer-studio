@@ -106,7 +106,7 @@ export function registerAgentRuns(app: any, db: any, schedule: (id: string, user
                         if (!source)
                             throw new Error('Choose a source image before editing.');
                         kind = 'edit';
-                        request = { sourceImage: source, prompt: p.prompt, aspectRatio: p.aspectRatio, modelId: p.modelId || 'wavespeed:bytedance/seedream-v5.0-pro' };
+                        request = { sourceImage: source, prompt: p.prompt, aspectRatio: p.aspectRatio, modelId: p.modelId || 'openai:gpt-image-2.6-sunburst' };
                     }
                     else if (steps[i].type === 'generate_video') {
                         kind = 'video';
@@ -117,7 +117,7 @@ export function registerAgentRuns(app: any, db: any, schedule: (id: string, user
                     else {
                         kind = 'image';
                         const noPeople = p.usePersona === false || /\b(no people|no person|without people|object only|product only)\b/i.test(p.prompt);
-                        request = noPeople ? { requestMode: 'studio', modelId: p.modelId || 'wavespeed:bytedance/seedream-v5.0-pro', chatPrompt: p.prompt, isChatContext: true, additionalInstructions: p.prompt, aspectRatio: p.aspectRatio || '1:1', identityLock: false, count: 1 } : { type: 'image', persona: { id: r.personaId }, prompt: p.prompt, imageModelId: p.modelId || 'wavespeed:bytedance/seedream-v5.0-pro', aspectRatio: p.aspectRatio || '1:1', strictFidelity: true };
+                        request = noPeople ? { requestMode: 'studio', modelId: p.modelId || 'openai:gpt-image-2.6-sunburst', chatPrompt: p.prompt, isChatContext: true, additionalInstructions: p.prompt, aspectRatio: p.aspectRatio || '1:1', identityLock: false, count: 1 } : { type: 'image', persona: { id: r.personaId }, prompt: p.prompt, imageModelId: p.modelId || 'openai:gpt-image-2.6-sunburst', aspectRatio: p.aspectRatio || '1:1', strictFidelity: true };
                     }
                     jobId = randomUUID();
                     await tx.insert(mediaJobs).values({ id: jobId, agentRunId:r.id, userId: user.id, personaClientId: r.personaId, kind, status: 'queued', request: JSON.stringify(request), createdAt:new Date(),updatedAt:new Date() });

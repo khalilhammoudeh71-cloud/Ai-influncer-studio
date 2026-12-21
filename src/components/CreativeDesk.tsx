@@ -128,7 +128,7 @@ export default function CreativeDesk({id, persona, nav, close}: Props) {
         }}>Save entry</button>
         {error && <p role="alert">{error}</p>}
         {notes.filter(n=>n.group===id).map(n=><div key={n.name} className="space-y-2 border-t border-[var(--border-default)] pt-3 break-words">
-          {n.image&&<><img className="rounded-xl h-40" src={n.image} alt={n.name}/><RenderSet persona={persona} reference={n.image} prompts={[(id==='closet'?directions.closet:directions.scene)+' '+n.text]} label={id==='closet'?'Try on outfit':'Place persona here'}/></>}
+          {n.image&&<><img className="rounded-xl h-40" src={n.image} alt={n.name}/><RenderSet tool={id} persona={persona} reference={n.image} prompts={[(id==='closet'?directions.closet:directions.scene)+' '+n.text]} label={id==='closet'?'Try on outfit':'Place persona here'}/></>}
           <strong>{n.name}</strong><p>{n.text}</p>
           <button className={secondary} onClick={()=>review(n.text)}>Use text in Image Studio</button>
           <button className="ml-4 underline" onClick={()=>{if(window.confirm('Remove this saved entry?')) save(notes.filter(x=>x!==n));}}>Remove</button>
@@ -148,7 +148,7 @@ export default function CreativeDesk({id, persona, nav, close}: Props) {
       {id!=='look'&&<>
         {refs.map(n=><img key={n.group} src={n.image} alt={n.name} className="inline h-24 rounded-lg mr-2"/>)}
         {refs.length>1&&<p>Choose one visual reference at a time. Both descriptions are included in individual prompts.</p>}
-        <RenderSet disabled={refs.length>1} persona={persona} reference={refs[0]?.image} prompts={prompts.map((p,i)=>['Single photograph. Preserve the person from image one across this shoot.',refs.length?(refs[0].group==='closet'?directions.closet:directions.scene):i?'Match styling and continuity of image two.':'',p].join(' '))} label={'Generate all '+prompts.length+' photos'}/>
+        <RenderSet tool={id} disabled={refs.length>1} persona={persona} reference={refs[0]?.image} prompts={prompts.map((p,i)=>['Single photograph. Preserve the person from image one across this shoot.',refs.length?(refs[0].group==='closet'?directions.closet:directions.scene):i?'Match styling and continuity of image two.':'',p].join(' '))} label={'Generate all '+prompts.length+' photos'}/>
       </>}
       <p>Or review a single text prompt in Image Studio.</p>
       {shots.map((shot,i)=><button key={shot} className="block w-full text-left p-4 rounded-xl border border-[var(--border-default)] hover:border-[var(--accent-primary)]" disabled={!scene.trim()} onClick={()=>review(prompts[i])}>{shot} →</button>)}

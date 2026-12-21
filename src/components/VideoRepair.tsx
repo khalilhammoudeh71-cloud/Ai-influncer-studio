@@ -1,3 +1,5 @@
+import {useMode} from './StudioRouting';
+import {videoEditor} from '../../shared/studioRouting';
 import {useEffect,useRef,useState,useMemo} from 'react';
 import {authFetch,type ModelInfo} from '../services/imageService';
 import {studioVideoJob} from '../services/mediaJobService';
@@ -35,7 +37,8 @@ export default function VideoRepair({models,personas,personaId,close}:Props){
   const [quote,price]=useState<{key:string,scan:number,repair:number}>();
   const [quoteError,warn]=useState('');
   const player=useRef<HTMLVideoElement>(null),edited=useRef<HTMLVideoElement>(null),until=useRef(0);
-  const modelId=model||models[0]?.id;
+  const routing=useMode();
+  const modelId=model||videoEditor(models,routing)?.id||models[0]?.id;
   const jobs=ranges((issues||[]).filter((_,i)=>selected.includes(i)),duration);
   const key=(j:typeof jobs[number])=>JSON.stringify([modelId,j]);
   const remaining=jobs.filter(j=>!urls[key(j)]);

@@ -1,3 +1,5 @@
+import {automatic} from '../../shared/studioRouting';
+import {readMode} from './StudioRouting';
 import { authFetch } from '../services/imageService';
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -159,6 +161,7 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           personas: selectedParticipants,
+          modelId:automatic('group-photoshoot',readMode()),
           concept,
           setting,
           aspectRatio

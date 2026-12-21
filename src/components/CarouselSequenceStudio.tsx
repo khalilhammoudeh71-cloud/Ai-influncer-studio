@@ -1,3 +1,5 @@
+import {readMode} from './StudioRouting';
+import {automatic} from '../../shared/studioRouting';
 import CompanyModelSelect from './CompanyModelSelect';
 import React,{useEffect,useRef,useState} from 'react';
 import {Persona} from '../types';
@@ -16,7 +18,7 @@ export default function CarouselSequenceStudio({persona,slides,format,onUpdate,o
  const [models,setModels]=useState<ModelInfo[]>([]),[modelId,setModelId]=useState(''),[modelError,setModelError]=useState(''),[error,setError]=useState(''),[status,setStatus]=useState('');
  const alive=useRef(true),cover=slides[0]?.image;
  useEffect(()=>{alive.current=true;return()=>{alive.current=false};},[]);
- const loadModels=()=>{setModelError('');fetchAllModelTypes().then(c=>{if(!alive.current)return;const compatible=c.models.filter(m=>canUseReference(m,c.models));setModels(compatible);setModelId(old=>compatible.some(m=>m.id===old)?old:compatible[0]?.id||'');if(!compatible.length)setModelError('No reference-image models are currently available.');}).catch(()=>{if(alive.current)setModelError('Could not load your image models. Try again.');});};
+ const loadModels=()=>{setModelError('');fetchAllModelTypes().then(c=>{if(!alive.current)return;const compatible=c.models.filter(m=>canUseReference(m,c.models));setModels(compatible);setModelId(old=>compatible.some(m=>m.id===old)?old:automatic('story',readMode(),false,compatible));if(!compatible.length)setModelError('No reference-image models are currently available.');}).catch(()=>{if(alive.current)setModelError('Could not load your image models. Try again.');});};
  useEffect(loadModels,[]);
  useEffect(()=>{setSuggestions([]);setStatus('');setError('');},[cover,slides.length]);
  const coverReference=slides[0]?.coverReference||persona.referenceImage||persona.avatar||persona.alternateReferenceImage;

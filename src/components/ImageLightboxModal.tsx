@@ -1,3 +1,5 @@
+import {readMode} from './StudioRouting';
+import {automatic} from '../../shared/studioRouting';
 import CompanyModelSelect from './CompanyModelSelect';
 import { pickDefaultImageModel } from '../../shared/mediaDefaults';
 import React, { useState, useEffect } from 'react';
@@ -128,7 +130,7 @@ export default function ImageLightboxModal({
           setSelectedUpscaleModel(preferredUpscaler.id);
         }
         if (em.length > 0) {
-          const preferredEdit = pickDefaultImageModel(em);
+          const preferredEdit = em.find(m=>m.id===automatic('edit',readMode(),true,em));
           if (preferredEdit) setSelectedEditModel(preferredEdit.id);
         }
       }).catch(err => {

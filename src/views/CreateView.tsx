@@ -1,3 +1,5 @@
+import {useMode,updateMode} from '../components/StudioRouting';
+import {automatic,routeLabel,candidates} from '../../shared/studioRouting';
 import AvatarVoiceClone from '../components/AvatarVoiceClone';
 import {VIDEO_UPLOAD_ACCEPT} from '../../shared/videoUploadPolicy';
 import {readVideoUpload,captureLastVideoFrame} from '../utils/videoUpload';
@@ -501,6 +503,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   const [upscaleModels, setUpscaleModels] = useState<ModelInfo[]>([]);
   const [videoModels, setVideoModels] = useState<ModelInfo[]>([]);
   const [selectedModel, setSelectedModel] = useState('');
+  const routing=useMode();
   const [imageModelChoice,setImageModelChoice]=useState('default');
   const imageModelOptions=useMemo(()=>imageModelMenu(models),[models]);
   const [selectedVideoModel, setSelectedVideoModel] = useState('');
@@ -963,14 +966,13 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   }, [modelCatalogRequest]);
 
   useEffect(() => {
-    if (isPro) return;
     if (mode === 'image' && models.length > 0 && imageModelChoice === 'default') {
-      setSelectedModel(resolveImageModelChoice(models,'default'));
+      setSelectedModel(automatic('image',routing,false,models));
     }
-    if (mode === 'video' && videoModels.length > 0) {
+    if (!isPro && mode === 'video' && videoModels.length > 0) {
       setSelectedVideoModel(current => chooseModelForOutcome(videoModels, selectedOutcome, current, true));
     }
-  }, [isPro, mode, models, selectedOutcome, videoModels, imageModelChoice]);
+  }, [isPro, mode, models, selectedOutcome, videoModels, imageModelChoice,routing.adult,routing.quality]);
 
   useEffect(() => {
     if (!isPro || !initialBrief?.requestedModel) return;
@@ -1913,7 +1915,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
           <div className="image-studio-composition">
           <label className="image-studio-model-select" htmlFor="image-model"><span>Model</span>
             <CompanyModelSelect id="image-model" aria-label="Model" value={imageModelChoice} disabled={modelsLoading} onChange={e=>{setImageModelChoice(e.target.value);setSelectedModel(resolveImageModelChoice(models,e.target.value));}}>
-              <option value="default">Default</option>
+              <option value="default">Auto · {routeLabel(automatic('image',routing,false,models))||'Unavailable'}</option>
               <optgroup label="Latest OpenAI, Gemini & Seedream">{imageModelOptions.latest.map(model=><option key={model.id} value={model.id} data-nsfw={model.nsfw}>{model.name}</option>)}</optgroup>
               <optgroup label="All models">{imageModelOptions.other.map(model=><option key={model.id} value={model.id} data-nsfw={model.nsfw}>{model.name}</option>)}</optgroup>
             </CompanyModelSelect>

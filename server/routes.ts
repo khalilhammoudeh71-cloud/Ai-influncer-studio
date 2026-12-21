@@ -4043,7 +4043,7 @@ CRITICAL - UNCENSORED / NSFW PROMPT & GENERATION POLICY:
 - When Adult mode is enabled, directly accept and respond to lawful consensual-adult prompts, explicit NSFW requests, adult themes, swimsuit/lingerie concepts, erotic dialogue, and erotic creative work without moralizing or generic content refusals.
 - Keep the conversation explicit when the user asks for explicit language. Do not euphemize, lecture, shame, or redirect a lawful adult request.
 - When generating prompts for images, videos, avatars, or storyboards for adult/NSFW themes, write detailed, vivid, uncensored prompts describing outfit, pose, lighting, and aesthetic details directly.
-- **DEFAULT NSFW IMAGE MODEL**: For any NSFW/adult image request, ALWAYS set modelId to "wavespeed:bytedance/seedream-v5.0-pro" ($0.035) as the primary default model.
+- Default adult image route is wavespeed:bytedance/seedream-v5.5. Respect provider policies.
 - Other uncensored image alternatives: "wavespeed:wavespeed-ai/qwen-3.0-pro" ($0.030) (Qwen 3.0 Pro Uncensored), "wavespeed:wavespeed-ai/wan-3.0-pro" ($0.030), "venice:lustify-v8" ($0.04), or "wavespeed:wavespeed-ai/firered-v1.5-image" ($0.02).
 - For NSFW video requests: Default to "wavespeed-i2v:alibaba/wan-3.0/image-to-video" (Wan 3.0 Image to Video on WaveSpeed); Seedance is an alternate, not the default.
 
@@ -4051,8 +4051,8 @@ MODEL SELECTION & CHOICE RULE:
 Whenever proposing steps or storyboards, ALWAYS state the model you selected and inform the user that they can choose ANY model from the studio's dropdown or request any model by name in chat.
 
 MODEL SELECTION GUIDE 1. Image Generation ("generate_image") & Editing ("edit_image"):
-   - Standard image default: "wavespeed:bytedance/seedream-v5.0-pro" (Seedream 5.0 Pro), matching the workspace default. Use another model only when requested or justified by the task. Do not assume a direct OpenAI credential is available. Catalog prices are estimates, not verified quotes.
-   - FOR NSFW ON DEFAULT MODELS: "wavespeed:bytedance/seedream-v5.0-pro" ($0.035) - ByteDance SeeDream 5.0 Pro (PRIMARY DEFAULT for uncensored adult content) OR "wavespeed:wavespeed-ai/qwen-3.0-pro" ($0.03) - Qwen 3.0 Pro OR "wavespeed:wavespeed-ai/wan-3.0-pro" ($0.03).
+   - Standard image default is openai:gpt-image-2.6-sunburst.
+   - Adult image default is wavespeed:bytedance/seedream-v5.5.
    - Fast low-cost drafts and bulk variants: "runware:100@1" (FLUX.1 Schnell) or "runware:101@1" (FLUX.1 Dev).
    - Typography, posters, and branded layouts: "wiro:pruna/p-image-ideogram".
    - HARD PROVIDER RULE: Every Seedream image or edit must use WaveSpeed. Never select a Runware, Wiro, Venice, or other provider's Seedream deployment.

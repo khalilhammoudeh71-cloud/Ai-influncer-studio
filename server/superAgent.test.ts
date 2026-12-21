@@ -385,7 +385,7 @@ test('image generation and edits use the Agent mode model without changing video
   assert.equal(standard[0].params.modelId, 'openai:gpt-image-2.6-sunburst');
   assert.equal(standard[1].params.modelId, 'openai:gpt-image-2.6-sunburst');
   const adult = applyAgentImageModels(steps, true);
-  assert.equal(adult[0].params.modelId, 'wavespeed:bytedance/seedream-v5.0-pro');
-  assert.equal(adult[1].params.modelId, 'wavespeed-edit:bytedance/seedream-v5.0-pro/edit');
+  assert.equal(adult[0].params.modelId, 'wavespeed:bytedance/seedream-v5.5');
+  assert.equal(adult[1].params.modelId, 'wavespeed-edit:bytedance/seedream-v5.5/edit');
   assert.deepEqual(adult.slice(2), steps.slice(2));
 });

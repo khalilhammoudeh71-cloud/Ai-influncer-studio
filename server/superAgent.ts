@@ -365,7 +365,9 @@ export function normalizeSuperAgentMediaRouting(
   const params = { ...rawParams };
   const modelId = typeof params.modelId === 'string' ? params.modelId : '';
   if ((stepType === 'generate_image' || stepType === 'edit_image') && /seedream/i.test(modelId)) {
-    params.modelId = stepType === 'edit_image'
+    if(/5[.-]5/.test(modelId)){
+      params.modelId=stepType==='edit_image'?'wavespeed-edit:bytedance/seedream-v5.5/edit':'wavespeed:bytedance/seedream-v5.5';
+    }else params.modelId = stepType === 'edit_image'
       ? 'wavespeed-edit:bytedance/seedream-v5.0-pro/edit'
       : 'wavespeed:bytedance/seedream-v5.0-pro';
   }
@@ -609,7 +611,7 @@ export function applyAgentImageModels<T extends { type: string; params: Record<s
     if (edit && ['bg-remover', 'face-swap', 'virtual-tryon'].includes(step.params.editType)) return step;
     const hasImageSource = edit || Boolean(step.params.sourceImage) || step.params.sourceImageFromStepIndex !== undefined;
     const modelId = adultMode
-      ? (hasImageSource ? 'wavespeed-edit:bytedance/seedream-v5.0-pro/edit' : 'wavespeed:bytedance/seedream-v5.0-pro')
+      ? (hasImageSource ? 'wavespeed-edit:bytedance/seedream-v5.5/edit' : 'wavespeed:bytedance/seedream-v5.5')
       : 'openai:gpt-image-2.6-sunburst';
     return { ...step, params: { ...step.params, modelId } };
   });

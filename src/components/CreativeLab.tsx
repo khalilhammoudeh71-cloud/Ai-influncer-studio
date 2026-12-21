@@ -1,9 +1,11 @@
+import {useAutoEditor} from './StudioRouting';
+
 import {useEffect,useRef,useState} from 'react';
 import type {Persona} from '../types';
-import {authFetch} from '../services/imageService';
+import {authFetch,virtualTryOn} from '../services/imageService';
 import {editImageJob,studioVideoJob} from '../services/mediaJobService';
 import {DEFAULT_VIDEO_MODEL_ID} from '../../shared/mediaDefaults';
-import {subjectModel} from './photoEdits';
+
 import {directions,readMedia,photo,renderSequence} from './creativeMedia';
 import {shelves} from './toolCatalog';
 
@@ -31,14 +33,15 @@ export function PhotoInput({label,onPick,multiple=false,max=1280}:{label:string,
   </label>
 }
 
-type Task={persona:Persona,source?:string,reference?:string,prompts:string[],label:string,clip?:string,disabled?:boolean};
-export function RenderSet({persona,source=base(persona),reference,prompts,label,clip,disabled}:Task){
+type Task={tool:string,persona:Persona,source?:string,reference?:string,prompts:string[],label:string,clip?:string,disabled?:boolean};
+export function RenderSet({tool,persona,source=base(persona),reference,prompts,label,clip,disabled}:Task){
+  const {model,label:editor}=useAutoEditor(tool);
   const [results,show]=useState<string[]>([]),[video,play]=useState('');
   const [status,set]=useState(''),[error,fail]=useState('');
   const stop=useRef(false),running=useRef(false);
   useEffect(()=>()=>{stop.current=true},[]);
   const signature=useRef('');
-  const config=JSON.stringify([source,reference,prompts,clip]);
+  const config=JSON.stringify([model,source,reference,prompts,clip]);
   const resume=signature.current===config&&results.length>0&&(results.length<prompts.length||!!clip&&!video);
   async function run(){
     if(running.current)return;
@@ -48,7 +51,7 @@ export function RenderSet({persona,source=base(persona),reference,prompts,label,
     try{
       const done=await renderSequence(prompts,resume?results:[],()=>stop.current,async(i,anchor)=>{
         set('Creating photo '+(i+1)+' of '+prompts.length+'…');
-        const result=await editImageJob(persona.id,source,prompts[i],subjectModel,reference||anchor);
+        const result=tool==='closet'&&reference?await virtualTryOn(source,reference):await editImageJob(persona.id,source,prompts[i],model,reference||anchor);
         return result.imageUrl;
       },show);
       if(clip&&!stop.current){
@@ -60,8 +63,8 @@ export function RenderSet({persona,source=base(persona),reference,prompts,label,
   }
   return <div className="space-y-3">
     {!source&&<p>Select a persona with a photo or supply a source image.</p>}
-    <p className="text-xs opacity-80">Uses credits for each photo{clip?' and a 5-second video':''}. Keep this tool open until finished.</p>
-    <button type="button" className={button} disabled={disabled||!source||!!status} onClick={run}>{status||(resume?'Resume remaining work':label)}</button>
+    <p className="text-xs opacity-80">{editor} · Uses credits for each photo{clip?' and a 5-second video':''}. Keep this tool open until finished.</p>
+    <button type="button" className={button} disabled={disabled||!source||!!status||(!model&&tool!=='closet')} onClick={run}>{status||(resume?'Resume remaining work':label)}</button>
     {status&&(prompts.length>1||clip)&&<button type="button" className="ml-3 underline" onClick={()=>{stop.current=true;set('Stopping after this step…')}}>Stop after this step</button>}
     {error&&<p className="text-red-400" role="alert">{error}</p>}
     <div className={results.length>1?'grid grid-cols-2 gap-2':''}>{results.map((url,i)=><a key={i} href={url} target="_blank" rel="noopener noreferrer"><img className="rounded-xl max-h-96" alt={'Open result '+(i+1)} src={url}/></a>)}</div>
@@ -103,7 +106,7 @@ export default function CreativeLab({id,persona,close}:{id:string,persona:Person
       {error&&<p role="alert" className="text-red-400">{error}</p>}</>}
       {review&&!repair?<p className="whitespace-pre-wrap">{text}</p>:<>
       <label className="block">{repair?'Review or write corrections':'Extra direction (optional)'}<textarea rows={repair?6:2} className={field} value={text} onChange={e=>write(e.target.value)}/></label>
-      <RenderSet persona={persona} source={src} reference={pics[0]} disabled={pair&&!pics.length||repair&&!text.trim()} prompts={[prompt]} label={repair?'Apply corrections':'Generate photo'}/></>}
+      <RenderSet tool={id} persona={persona} source={src} reference={pics[0]} disabled={pair&&!pics.length||repair&&!text.trim()} prompts={[prompt]} label={repair?'Apply corrections':'Generate photo'}/></>}
     </fieldset>
   </div>
 }

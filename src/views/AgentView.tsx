@@ -1,3 +1,5 @@
+import {useMode,readMode,updateMode} from '../components/StudioRouting';
+import {automatic} from '../../shared/studioRouting';
 import {WalletCalls,CallPrice} from '../components/WalletCallContext';
 import { VoiceAudioBuffer, wavDataUrl } from '../utils/voiceAudioCapture';
 import { StudioVoiceTurns } from '../utils/studioVoiceTurns';
@@ -691,7 +693,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   const stoppedPlans = useRef(new Set<string>());
   const [workspaceBrief, setWorkspaceBrief] = useState(() => readProjectBrief(accountLocalStorage.getItem(keys.brief)).text);
   const [autoApprove, setAutoApprove] = useState(false);
-  const [allowNsfw, setAllowNsfw] = useState(() => localStorage.getItem('agent_allow_nsfw') === 'true');
+  const {adult:allowNsfw}=useMode();
   const [planningModel,setPlanningModel]=useState(()=>accountLocalStorage.getItem("agent_planning_model")||"");
   const controlsRef = useRef<HTMLDetailsElement>(null);
   const controlsTriggerRef = useRef<HTMLElement>(null);
@@ -2933,7 +2935,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
             activeP.referenceImage = memoryFaceImage;
           }
 
-          let modelId = step.params.modelId || DEFAULT_IMAGE_MODEL_ID;
+          let modelId = step.params.modelId || automatic('image',readMode(),false);
           addLocalLog(`Chosen Model ID: ${modelId}`, true, true);
           addLocalLog(`⏳ Spinning up visual generation pipeline...`);
           addLocalLog(`📝 Prompt: "${step.params.prompt}"`);
@@ -3352,7 +3354,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
             if (!res.ok) throw new Error(data.error || 'Virtual try-on failed');
             editedUrl = data.imageUrl;
           } else {
-            const chosenEditModel = step.params.modelId || DEFAULT_IMAGE_MODEL_ID;
+            const chosenEditModel = step.params.modelId || automatic('edit',readMode());
             const data = await editImageJob(
               activeP.id,
               srcImg,
@@ -3610,9 +3612,8 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
             <button
               onClick={() => {
                 const next = !allowNsfw;
-                setAllowNsfw(next);
-                localStorage.setItem('agent_allow_nsfw', String(next));
-                toast(next ? '🔥 Adult Mode Activated — adaptive refusal-reduced text and uncensored media routes' : '🛡️ Standard Safe Mode Active');
+                updateMode({adult:next});
+                toast(next ? 'Adult mode selected. Provider rules still apply.' : '🛡️ Standard Safe Mode Active');
               }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold tracking-wide border transition-all flex items-center gap-1.5 cursor-pointer ${
                 allowNsfw

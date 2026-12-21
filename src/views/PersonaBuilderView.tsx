@@ -1,3 +1,5 @@
+import {readMode} from '../components/StudioRouting';
+import {automatic} from '../../shared/studioRouting';
 import { DEFAULT_IMAGE_MODEL_ID } from '../../shared/mediaDefaults';
 import React, { useRef, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -67,33 +69,21 @@ export default function PersonaBuilderView({ persona: initialPersona, onChange, 
 
     // Helper for robust multi-model fallback cascade
     const generateWithModelCascade = async (targetPersona: any, chatPrompt: string) => {
-      const cascadeModels = [
-        DEFAULT_IMAGE_MODEL_ID,
-        'wavespeed:wavespeed-ai/qwen-3.0-pro',
-        'openai:gpt-image-2',
-        'google:nano-banana-pro'
-      ];
-      for (const modelId of cascadeModels) {
-        try {
-          const res = await generateImage({
-            persona: targetPersona,
-            modelId,
-            chatPrompt,
-            identityLock: true,
-            imageWeight: 1.0,
-            aspectRatio: '3:4',
-            isChatContext: true
-          });
-          const url = Array.isArray(res) ? res[0]?.imageUrl : res.imageUrl;
-          if (url) return url;
-        } catch (mErr) {
-          console.warn(`[IdentitySheet] Model ${modelId} failed, trying next fallback:`, mErr);
-        }
-      }
-      throw new Error('All model cascade attempts failed.');
+      const modelId=automatic('image',readMode(),false);
+      const res = await generateImage({
+        persona: targetPersona,
+        modelId,
+        chatPrompt,
+        identityLock: true,
+        imageWeight: 1.0,
+        aspectRatio: '3:4',
+        isChatContext: true
+      });
+      const url = Array.isArray(res) ? res[0]?.imageUrl : res.imageUrl;
+      if (url) return url;
+      throw Error('No reference image was returned.');
     };
 
-    // PHASE 1: Generate Anchor (Front Portrait) using 1. Seedream 5.0 Pro -> 2. Qwen 3.0 Pro -> 3. GPT Image 2
     let anchorImage = baseImage;
     try {
       const url = await generateWithModelCascade(

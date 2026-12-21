@@ -1,3 +1,5 @@
+import {useMode} from './StudioRouting';
+import {videoEditor} from '../../shared/studioRouting';
 import React,{useState,useRef,useEffect} from 'react';
 import {studioVideoJob} from '../services/mediaJobService';
 import type {ModelInfo} from '../services/imageService';
@@ -29,7 +31,8 @@ export default function VideoRetake({models,personaId,close}:{models:ModelInfo[]
   const [busy,setBusy]=useState(''),[error,setError]=useState(''),[generated,setGenerated]=useState('');
   const player=useRef<HTMLVideoElement>(null),previewing=useRef(false),lock=useRef(false);
   const original=usePlayback(source),result=usePlayback(output);
-  const selected=models.find(m=>m.id===model)??models[0];
+  const routing=useMode();
+  const selected=models.find(m=>m.id===model)??videoEditor(models,routing)??models[0];
   const reset=()=>{setOutput(undefined);setError('');setGenerated('');previewing.current=false;};
   const load=(file:Blob)=>{reset();setDuration(0);setReplacement(undefined);setSource(file);};
   async function sample(){

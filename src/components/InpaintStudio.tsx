@@ -1,3 +1,5 @@
+import StudioRouting,{useMode} from '../components/StudioRouting';
+import {automatic,routeLabel,candidates} from '../../shared/studioRouting';
 import SubjectBrush from "./SubjectBrush";
 import {prepareRetake,inpaintActions,inpaintRequest,type InpaintAction} from './photoEdits';
 import CompanyModelSelect from './CompanyModelSelect';
@@ -44,6 +46,7 @@ const RETAKES = [
   {title:'Repair detail',prompt:'Restore realistic detail and correct visual artifacts without changing the design.',icon:Shirt},
 ];
 const INPAINT_MODELS = [
+  ...[...candidates('image',{adult:false,quality:'balanced'}),...candidates('image',{adult:true,quality:'balanced'})].map(id=>({id,name:routeLabel(id)})),
   { id: 'replit:gpt-image-1', name: 'GPT Image 2 (OpenAI)' },
   { id: 'google:nano-banana-pro', name: 'Nano Banana Pro' },
   { id: 'wavespeed-edit:bytedance/seedream-v5.0-pro/edit', name: 'ByteDance Seedream 5.0 Pro Edit' },
@@ -87,7 +90,9 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
     finally{setReading(false);}
   }
   const [prompt, setPrompt] = useState(retake?RETAKES[0].prompt:'');
-  const [selectedInpaintModel, setSelectedInpaintModel] = useState(INPAINT_MODELS[0].id);
+  const routing=useMode();
+  const [manual,setSelectedInpaintModel]=useState('');
+  const selectedInpaintModel=manual||automatic('inpaint',routing);
   const [isDrawing, setIsDrawing] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [resultImage, setResultImage] = useState<string | null>(null);
@@ -210,7 +215,7 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
       const request=retake ? {
         model:selectedInpaintModel,reference:undefined,
         prompt:`Retake only the detail near the center. ${prompt} Keep the identical framing, identity, position, scale, colors and lighting. Do not move the camera or zoom.`
-      } : inpaintRequest(action,insert?direction:prompt,insert && reference ? selection.current!() : reference,selectedInpaintModel);
+      } : inpaintRequest(action,insert?direction:prompt,insert && reference ? selection.current!() : reference,selectedInpaintModel,automatic('inpaint',routing));
       const res=await editImage(patch.input,request.prompt,request.model,request.reference);
       setResultImage(await patch.apply(res.imageUrl));
       setIsSaved(false);
@@ -407,6 +412,7 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
 
         {/* Right Column: Prompt & Presets & Result */}
         <div className="shrink-0 w-full min-[850px]:w-[375px] border-b lg:border-b-0 lg:border-l border-white/10 overflow-y-auto p-6 space-y-6 bg-black/20">
+          <StudioRouting compact/>
           {!retake && action==='Remove' && <p className="text-sm text-white/80">Cover the whole object and its shadow. The surrounding background will fill the area.</p>}
           {!retake && <div hidden={!insert} className="space-y-3">
             <label className="block text-sm font-semibold">Subject photo
@@ -417,7 +423,7 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
             <p className="text-xs text-white/70">JPG, PNG or WebP up to 12 MB. Use a photo you have permission to use. Brush enough space for the whole subject.</p>
             {reference && <div><SubjectBrush key={reference} ref={selection} src={reference} disabled={isGenerating}/>
               <button disabled={isGenerating} onClick={()=>setReference('')} className="text-sm underline">Remove photo</button></div>}
-            <p className="text-xs text-white/70">Seedream 5.0 Pro receives the marked crop and subject photo when you apply the edit.</p>
+            <p className="text-xs text-white/70">{routeLabel(automatic("inpaint",routing))} receives the marked crop and subject photo when you apply the edit.</p>
           </div>}
           {retake && (
           <div className="space-y-2">
@@ -463,10 +469,11 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
               Editing model
             </label>
             <CompanyModelSelect
-              value={selectedInpaintModel}
-              onChange={e => setSelectedInpaintModel(e.target.value)}
+              value={manual||"auto"}
+              onChange={e => setSelectedInpaintModel(e.target.value==='auto'?'':e.target.value)}
               className="w-full bg-[#121218] border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white outline-none"
             >
+              <option value="auto">Auto · {routeLabel(automatic('inpaint',routing))}</option>
               {INPAINT_MODELS.map(m => (
                 <option key={m.id} value={m.id}>{m.name}</option>
               ))}

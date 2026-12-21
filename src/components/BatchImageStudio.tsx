@@ -1,3 +1,5 @@
+import StudioRouting,{useMode} from '../components/StudioRouting';
+import {automatic,routeLabel,candidates} from '../../shared/studioRouting';
 import CompanyModelSelect from './CompanyModelSelect';
 import { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -58,6 +60,7 @@ const PRESET_INSTRUCTIONS = [
 ];
 
 const EDIT_MODELS = [
+  ...[...candidates('image',{adult:false,quality:'balanced'}),...candidates('image',{adult:true,quality:'balanced'})].map(id=>({id,name:routeLabel(id)})),
   { id: 'replit:gpt-image-1', name: 'GPT Image 2 (OpenAI)' },
   { id: 'google:nano-banana-pro', name: 'Nano Banana Pro' },
   { id: 'wavespeed-edit:bytedance/seedream-v5.0-pro/edit', name: 'ByteDance Seedream 5.0 Pro Edit' },
@@ -69,7 +72,9 @@ const EDIT_MODELS = [
 
 export default function BatchImageStudio({ persona, onClose, onSaveImage }: BatchImageStudioProps) {
   const [items, setItems] = useState<UploadedItem[]>([]);
-  const [selectedModel, setSelectedModel] = useState(EDIT_MODELS[0].id);
+  const routing=useMode();
+  const [manual,setSelectedModel]=useState('');
+  const selectedModel=manual||automatic('batch-edit',routing);
   const [prompt, setPrompt] = useState(PRESET_INSTRUCTIONS[0].prompt);
   const [activePreset, setActivePreset] = useState<number | null>(0);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -320,16 +325,17 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
             />
           </div>
 
-          {/* AI Model */}
+          <StudioRouting compact/>
           <div className="space-y-1.5">
             <label className="text-[10px] font-black text-white/40 uppercase tracking-widest block">
               4. AI Editing Model
             </label>
             <CompanyModelSelect
-              value={selectedModel}
-              onChange={e => setSelectedModel(e.target.value)}
+              value={manual||"auto"}
+              onChange={e => setSelectedModel(e.target.value==='auto'?'':e.target.value)}
               className="w-full bg-[#121218] border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white outline-none"
             >
+              <option value="auto">Auto · {routeLabel(automatic('batch-edit',routing))}</option>
               {EDIT_MODELS.map(m => (
                 <option key={m.id} value={m.id}>{m.name}</option>
               ))}

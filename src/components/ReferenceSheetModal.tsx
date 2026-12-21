@@ -1,3 +1,5 @@
+import {readMode} from './StudioRouting';
+import {automatic} from '../../shared/studioRouting';
 import CompanyModelSelect from './CompanyModelSelect';
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -54,7 +56,7 @@ export default function ReferenceSheetModal({ persona, onClose }: Props) {
     fetchAllModelTypes().then(({ editModels: em, upscaleModels: um }) => {
       setEditModels(em);
       setUpscaleModels(um);
-      if (em.length > 0) setSelectedEditModel(em[0].id);
+      if (em.length > 0) setSelectedEditModel(automatic('edit',readMode(),true,em));
       if (um.length > 0) setSelectedUpscaleModel(um[0].id);
     }).catch(() => {});
   }, []);
@@ -69,7 +71,7 @@ export default function ReferenceSheetModal({ persona, onClose }: Props) {
     try {
       const result = await generateImage({
         persona,
-        modelId: 'openai:gpt-image-2',
+        modelId: automatic('image',readMode(),false),
         chatPrompt: buildHeroPrompt(persona),
         isChatContext: true,
         aspectRatio: '1:1',

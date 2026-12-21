@@ -1,3 +1,4 @@
+import StudioRouting from './components/StudioRouting';
 import {ownerAlerts} from './utils/ownerAlerts';
 import {CompleteSignup} from './components/SignupProfile';
 import {needsSignupProfile} from './utils/signupProfile';
@@ -1275,6 +1276,7 @@ function App() {
       })()}
 
       <ConnectionStatus />
+      {['ai-tools','intelligence','create','assistant','agent','persona-builder','create-persona','personas'].includes(currentNav.view)&&<div className="relative z-30 shrink-0 border-b border-white/10"><StudioRouting/></div>}
       {/* ── Content ─────────────────────────────────────────────── */}
       <main id="studio-content" tabIndex={-1} className={cn('relative z-10 min-h-0 flex-1', activeTab === 'assistant' || activeTab === 'agent' ? 'overflow-hidden' : 'overflow-y-auto', 'pb-[calc(72px+env(safe-area-inset-bottom))] lg:pb-0')}>
         <div className={`studio-page w-full h-full ${tabDirectionRef.current === 'right' ? 'tab-enter-right' : 'tab-enter-left'}`} key={activeTab}>

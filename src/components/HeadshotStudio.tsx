@@ -1,3 +1,5 @@
+import {readMode} from '../components/StudioRouting';
+import {automatic} from '../../shared/studioRouting';
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Sparkles, Loader2, Download, Camera, Briefcase, Building2, TreePine, Palette } from 'lucide-react';
@@ -48,7 +50,7 @@ export default function HeadshotStudio({ persona, onClose }: Props) {
     try {
       const res = await generateImage({
         persona,
-        modelId: 'wavespeed-ai/flux-dev',
+        modelId: automatic('headshot',readMode(),false),
         environment: 'None',
         outfitStyle: 'None',
         framing: 'None',

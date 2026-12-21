@@ -1,3 +1,5 @@
+import {useMode} from '../components/StudioRouting';
+import {videoEditor,automatic,routeLabel} from '../../shared/studioRouting';
 import CreativeLab,{labIds} from '../components/CreativeLab';
 import '../components/ToolDirectory.css';
 import { shelves } from '../components/toolCatalog';
@@ -344,7 +346,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   const [captionCopied, setCaptionCopied] = useState(false);
   const [autoModelReason, setAutoModelReason] = useState('');
   const [showTemplates, setShowTemplates] = useState(false);
-  const [allowNsfw, setAllowNsfw] = useState(false);
+  const mode=useMode();
   const [savedPrompts, setSavedPrompts] = useState<{ label: string; prompt: string; tool: string }[]>(() => {
     try {
       const saved = accountLocalStorage.getItem('ai_tools_saved_prompts');
@@ -475,7 +477,8 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   const [sourceVideo, setSourceVideo] = useState<string | null>(null);
   const [sourceVideoName, setSourceVideoName] = useState<string | null>(null);
   const [videoModels, setVideoModels] = useState<ModelInfo[]>([]);
-  const [selectedVideoModel, setSelectedVideoModel] = useState<string>('');
+  const [videoOverride,setSelectedVideoModel]=useState('');
+  const selectedVideoModel=videoOverride||videoEditor(videoModels,mode)?.id||videoModels[0]?.id||'';
   const [editStrength, setEditStrength] = useState<number>(0.7);
   const [videoPrompt, setVideoPrompt] = useState<string>('');
   const videoInputRef = useRef<HTMLInputElement>(null);
@@ -664,9 +667,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     fetchVideoModels().then(models => {
       const v2vModels = models.filter(m => m.id.startsWith('wavespeed-v2v:'));
       setVideoModels(v2vModels);
-      if (v2vModels.length > 0) {
-        setSelectedVideoModel(v2vModels[0].id);
-      }
+
     });
     fetchAngleModels().then(models => {
       setAngleModels(models);
@@ -775,26 +776,10 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
       return briaExpand?.id || 'wavespeed-edit:bria/expand';
     }
     
-    const seedream45 = editModels.find(m => m.id.includes('seedream-v4.5/edit'));
-    const editFallback = seedream45?.id || editModels.find(m => m.id.startsWith('wavespeed-edit:'))?.id || 'wavespeed-edit:bytedance/seedream-v4.5/edit';
-
-    if (activeTool === 'morph' || activeTool === 'muscle' || activeTool === 'beautify' || activeTool === 'ink' || activeTool === 'teleport') {
-      setAutoModelReason('Seedream v4.5 Edit — specialized instruction-based editor');
-      return editFallback;
-    }
-
-    const fallbackNano = 'google:nano-banana-pro';
-    const fallbackSeedream = editFallback;
-
-    const nsfwKeywords = ['nsfw', 'uncensored', 'sexy', 'naked', 'bikini', 'lingerie', 'underwear', 'lewd', 'adult', 'erotic'];
-    const isNsfw = allowNsfw || nsfwKeywords.some(k => prompt.toLowerCase().includes(k));
-
-    if (isNsfw) {
-      setAutoModelReason('Seedream v4.5 — uncensored model for creative content');
-      return fallbackSeedream;
-    }
-    setAutoModelReason('Nano Banana Pro — best for identity-preserving edits');
-    return fallbackNano;
+    const id=automatic(activeTool||'edit',mode,true,editModels,paintMaskEnabled);
+    if(!id)toast.error('No compatible model is available. Choose a manual model.');
+    setAutoModelReason(routeLabel(id));
+    return id;
   };
 
   const handleExecute = async () => {
@@ -996,7 +981,8 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
           resultUrl = res.imageUrl;
         } else {
           const beautifyPrompt = skinPrompt(skinArea,batchEnhancementStrength);
-          const model = selectedModel === 'auto' ? 'openai:gpt-image-2' : selectedModel;
+          const model = selectedModel === 'auto' ? automatic('skin-enhancer',mode,true,editModels) : selectedModel;
+          if(!model)throw Error('No compatible editor is available.');
           const res = await editImage(base64Data, beautifyPrompt, model);
           resultUrl = res.imageUrl;
         }
@@ -1645,31 +1631,15 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
               </CompanyModelSelect>
             </div>
           )
-        ) : editModels.length > 0 && (
+        ) : ['face-swap','bg-remover','virtual-tryon','upscaler'].includes(activeTool) ? <span className="text-xs">Specialized model</span> : editModels.length > 0 && (
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                const newVal = !allowNsfw;
-                setAllowNsfw(newVal);
-                toast.success(newVal ? 'Uncensored content generation enabled!' : 'Safety filter enabled.');
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-all border ${
-                allowNsfw 
-                  ? 'bg-rose-500/20 border-rose-500 text-rose-400' 
-                  : 'bg-zinc-800/40 border-zinc-700 text-zinc-400 hover:text-zinc-200'
-              }`}
-              title="Toggle safety content filter for image edits"
-            >
-              <Shield size={12} className={allowNsfw ? 'text-rose-400' : 'text-zinc-400'} />
-              {allowNsfw ? '🔞 Uncensored' : '🛡️ Safe Mode'}
-            </button>
             <Settings2 size={14} className="text-[var(--text-tertiary)]" />
             <CompanyModelSelect
               value={selectedModel}
               onChange={(e) => setSelectedModel(e.target.value)}
               className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-lg px-2 py-1 text-xs text-[var(--text-secondary)] outline-none cursor-pointer"
             >
-              <option value="auto">✨ Automatic (Best AI for Tool)</option>
+              <option value="auto">Auto · {activeTool==='canvas'?'Bria Expand':routeLabel(automatic(activeTool||'edit',mode,true,editModels,paintMaskEnabled))||'Unavailable'}</option>
               {editModels.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
             </CompanyModelSelect>
 

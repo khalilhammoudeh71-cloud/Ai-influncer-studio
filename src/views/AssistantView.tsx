@@ -1,3 +1,5 @@
+import {useMode,readMode} from '../components/StudioRouting';
+import {automatic} from '../../shared/studioRouting';
 import {WalletCalls,CallPrice} from '../components/WalletCallContext';
 import { cloneOnlyKey } from '../utils/cloneOnly';
 import { createSpokenImageDraft, SpokenImageCallHelp, type SpokenImageDraft } from '../components/SpokenImageCallHelp';
@@ -977,7 +979,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         type: 'video',
         persona: activePersona,
         prompt: input.prompt,
-        imageModelId: selectedEditModelId || DEFAULT_IMAGE_MODEL_ID,
+        imageModelId: selectedEditModelId || automatic('image',readMode(),false),
         videoModelId: selectedVideoModelId || DEFAULT_VIDEO_MODEL_ID,
         referenceImage: input.imageUrl,
         aspectRatio: input.aspectRatio,
@@ -2787,7 +2789,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
               type: mediaType,
               persona: activePersona,
               prompt: requestPrompt,
-              imageModelId: selectedEditModelId || DEFAULT_IMAGE_MODEL_ID,
+              imageModelId: selectedEditModelId || automatic('image',readMode(),false),
               videoModelId: requestedModelId,
               aspectRatio: '9:16',
               allowNsfw: true,
@@ -3432,6 +3434,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
 
   const [editModels, setEditModels] = useState<ModelInfo[]>([]);
   const [videoModels, setVideoModels] = useState<ModelInfo[]>([]);
+  const routing=useMode();
   const [selectedEditModelId, setSelectedEditModelId] = useState('');
   const [selectedVideoModelId, setSelectedVideoModelId] = useState('');
   const [modelsLoaded, setModelsLoaded] = useState(false);
@@ -3447,6 +3450,9 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     }
   }, [callTranscript, isCallActive]);
 
+  useEffect(()=>{
+    if(editModels.length&&!accountLocalStorage.getItem('persona_chat_image_model'))setSelectedEditModelId(automatic('image',routing,false,editModels));
+  },[editModels,routing.adult,routing.quality]);
   const selectedEditModel = editModels.find(m => m.id === selectedEditModelId);
   const selectedVideoModel = videoModels.find(m => m.id === selectedVideoModelId);
 
@@ -3839,7 +3845,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         const requestedModelId = modelSelection.explicit && modelSelection.matched
           ? modelSelection.modelId
           : mediaType === 'image'
-            ? imageRevision.source?.modelId || selectedEditModelId || DEFAULT_IMAGE_MODEL_ID
+            ? imageRevision.source?.modelId || selectedEditModelId || automatic('image',readMode(),false)
             : selectedVideoModelId || DEFAULT_VIDEO_MODEL_ID;
         replaceMessage(loadingId, {
           type: 'loading',
@@ -3861,7 +3867,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
             type: mediaType,
             prompt: requestPrompt,
             persona: activePersona,
-            imageModelId: mediaType === 'image' ? requestedModelId : selectedEditModelId || DEFAULT_IMAGE_MODEL_ID,
+            imageModelId: mediaType === 'image' ? requestedModelId : selectedEditModelId || automatic('image',readMode(),false),
             videoModelId: mediaType === 'video' ? requestedModelId : selectedVideoModelId || DEFAULT_VIDEO_MODEL_ID,
             referenceImage: activePersona.referenceImage || activePersona.avatar || activePersona.alternateReferenceImage,
             revisionImage: imageRevision.isRevision ? imageRevision.source?.content : undefined,

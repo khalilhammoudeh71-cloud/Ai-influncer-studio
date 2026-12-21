@@ -1,3 +1,5 @@
+import {readMode} from '../components/StudioRouting';
+import {automatic} from '../../shared/studioRouting';
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { X, Sparkles, Loader2, Download, Scissors } from 'lucide-react';
@@ -54,7 +56,7 @@ export default function HairstyleTryOn({ persona, onClose }: Props) {
     try {
       const res = await generateImage({
         persona,
-        modelId: 'wavespeed-ai/flux-dev',
+        modelId: automatic('hair',readMode(),false),
         environment: 'None',
         outfitStyle: 'None',
         framing: 'None',

@@ -1,3 +1,5 @@
+import {readMode} from '../components/StudioRouting';
+import {automatic} from '../../shared/studioRouting';
 import ReferenceAngleDialog from '../components/ReferenceAngleDialog';
 import { approveRenderedReference } from '../../shared/referenceAngle';
 import type { IdentityReference } from '../../shared/personaIdentitySet';
@@ -1120,23 +1122,11 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
       return;
     }
 
-    const generateWithCascade = async (prompt: string): Promise<string> => {
-      const cascade = [
-        DEFAULT_IMAGE_MODEL_ID,
-        'wavespeed:wavespeed-ai/qwen-3.0-pro',
-        'openai:gpt-image-2',
-        'google:nano-banana-pro'
-      ];
-      for (const modelId of cascade) {
-        try {
-          const result = await studioImageJob(undefined, { prompt, modelId });
-          const first = Array.isArray(result) ? result[0] : result;
-          if (first?.imageUrl) return first.imageUrl;
-        } catch (err) {
-          console.warn(`[CreatePersonaPage] Model ${modelId} failed, trying next:`, err);
-        }
-      }
-      throw new Error('All image generation models failed.');
+    const generateWithCascade = async (prompt:string) => {
+      const result=await studioImageJob(undefined,{prompt,modelId:automatic('image',readMode(),false)});
+      const image=Array.isArray(result)?result[0]:result;
+      if(!image?.imageUrl)throw Error('No portrait was returned.');
+      return image.imageUrl;
     };
 
     setIsGeneratingAiAvatar(true);
@@ -1154,23 +1144,11 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
   };
 
   const handleGenerateWizardPersona = async () => {
-    const generateWithCascade = async (prompt: string): Promise<string> => {
-      const cascade = [
-        DEFAULT_IMAGE_MODEL_ID,
-        'wavespeed:wavespeed-ai/qwen-3.0-pro',
-        'openai:gpt-image-2',
-        'google:nano-banana-pro'
-      ];
-      for (const modelId of cascade) {
-        try {
-          const result = await studioImageJob(undefined, { prompt, modelId });
-          const first = Array.isArray(result) ? result[0] : result;
-          if (first?.imageUrl) return first.imageUrl;
-        } catch (err) {
-          console.warn(`[CreatePersonaPage] Model ${modelId} failed, trying next:`, err);
-        }
-      }
-      throw new Error('All image generation models failed.');
+    const generateWithCascade = async (prompt:string) => {
+      const result=await studioImageJob(undefined,{prompt,modelId:automatic('image',readMode(),false)});
+      const image=Array.isArray(result)?result[0]:result;
+      if(!image?.imageUrl)throw Error('No portrait was returned.');
+      return image.imageUrl;
     };
 
     setIsGeneratingAiAvatar(true);

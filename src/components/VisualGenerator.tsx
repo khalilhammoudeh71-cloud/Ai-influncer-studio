@@ -1,3 +1,5 @@
+import {readMode,useMode} from './StudioRouting';
+import {automatic} from '../../shared/studioRouting';
 import CompanyModelSelect from './CompanyModelSelect';
 import ExpressionControls from './ExpressionControls';
 import {withExpression,type ExpressionId,type ExpressionIntensity} from '../../shared/personaExpression';
@@ -276,6 +278,12 @@ const VisualGeneratorInner: React.FC<VisualGeneratorProps> = ({ persona, onClose
   const [upscaleModels, setUpscaleModels] = useState<ModelInfo[]>([]);
   const [videoModels, setVideoModels] = useState<ModelInfo[]>([]);
   const [threeDModels, setThreeDModels] = useState<ModelInfo[]>([]);
+  const routing=useMode();
+  const manualSelection=useRef(false);
+  useEffect(()=>{
+    if(!manualSelection.current&&models.length)setSelectedModel(automatic('image',routing,false,models));
+    if(editModels.length)setSelectedEditModel(automatic('edit',routing,true,editModels));
+  },[routing.adult,routing.quality]);
   const [selectedModel, setSelectedModel] = useState<string>('');
   const [selectedVideoModel, setSelectedVideoModel] = useState<string>('');
   const [modelsLoading, setModelsLoading] = useState(true);
@@ -298,7 +306,7 @@ const VisualGeneratorInner: React.FC<VisualGeneratorProps> = ({ persona, onClose
     const matched = pickModelForGoal(goal, models);
     if (!matched) return;
     setSelectedGoal(goal);
-    setSelectedModel(matched);
+    manualSelection.current=true;setSelectedModel(matched);
   };
 
   const [postAction, setPostAction] = useState<PostGenAction>(null);
@@ -386,7 +394,7 @@ const VisualGeneratorInner: React.FC<VisualGeneratorProps> = ({ persona, onClose
 
         const findDefaultNonProModel = pickDefaultImageModel;
 
-        const preferred = findDefaultNonProModel(m);
+        const preferred=m.find(item=>item.id===automatic('image',readMode(),false,m));
         if (preferred) {
           setSelectedModel(preferred.id);
           setModelA(preferred.id);
@@ -396,7 +404,7 @@ const VisualGeneratorInner: React.FC<VisualGeneratorProps> = ({ persona, onClose
         } else if (m.length > 0) {
           setModelB(m[0].id);
         }
-        if (em.length > 0) setSelectedEditModel(em[0].id);
+        if (em.length > 0) setSelectedEditModel(automatic('edit',readMode(),true,em));
         if (um.length > 0) setSelectedUpscaleModel(um[0].id);
         if (vm.length > 0) setSelectedVideoModel(vm[0].id);
       })
@@ -1018,7 +1026,7 @@ const VisualGeneratorInner: React.FC<VisualGeneratorProps> = ({ persona, onClose
                         <CompanyModelSelect
                           value={selectedModel}
                           onChange={(e) => {
-                            setSelectedModel(e.target.value);
+                            manualSelection.current=true;setSelectedModel(e.target.value);
                             setSelectedGoal('custom');
                           }}
                           className="w-full bg-[#111827]/80 border border-[#334155]/60 focus:border-[#00D4FF] rounded-xl px-3 py-1.5 text-xs text-white outline-none appearance-none pr-8 cursor-pointer shadow-sm transition-all font-semibold"

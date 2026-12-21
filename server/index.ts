@@ -1,3 +1,4 @@
+import {seed,seedEdit,banana} from '../shared/studioRouting';
 import {unitQuote} from './toolPricing';
 import {findings} from '../shared/videoRepair';
 import {waveReference} from './referenceSpeech';
@@ -2898,7 +2899,8 @@ async function mediaRoutes(forceCatalogRefresh=false) {
       allModels,
     );
 
-    const sortedEditModels = mergeModels(localImageModels, editModels, discoveredEditModels);
+    const sortedEditModels = mergeModels(localImageModels, editModels, discoveredEditModels,
+      getGeminiDirectKey()?googleImagenModels.filter(m=>m.id===banana).map(m=>({...m,type:'image-to-image' as const})):[]);
 
     const sortedVideoModels = mergeModels(
       wavespeedVideoModels,
@@ -5183,7 +5185,7 @@ function isNsfwPromptText(promptText: string, allowNsfw?: boolean): boolean {
     'dildo', 'masturbat', 'orgasm', 'sex', 'sexual', 'tits', 'cleavage', 'nip', 'nipples',
     'behind', 'doggy', 'bed', 'bedroom'
   ];
-  return nsfwKeywords.some(kw => lower.includes(kw));
+  return nsfwKeywords.some(kw => new RegExp('\\b'+kw+'\\b').test(lower));
 }
 
 async function performFaceSwapPass(targetImage: string, swapImage: string): Promise<string> {
@@ -5296,21 +5298,10 @@ const generateImageHandler = async (req: any, res: any) => {
   }
 
   let modelId = rawModelId;
-  const fullPromptText = [
-    (rest as any).prompt,
-    (rest as any).chatPrompt,
-    rest.additionalInstructions,
-    rest.environment,
-    rest.outfitStyle,
-    (rest as any).niche,
-    (rest as any).personaName
-  ].filter(Boolean).join(' ');
-
-  const isAdultPrompt = isNsfwPromptText(fullPromptText, (rest as any).allowNsfw) || ((rest as any).niche || '').toLowerCase().includes('adult');
-  if (shouldUseAdultImageFallback(modelId, isAdultPrompt)) {
-    if (exactSpokenImage || req.__providerRouting) return res.status(422).json({ error: 'The selected image model cannot handle this request.' });
-    console.log('[Model Cascade] NSFW/Adult prompt detected — routing fallback to Wavespeed ByteDance Seedream 5.0 Pro');
-    modelId = 'wavespeed:bytedance/seedream-v5.0-pro';
+  const fullPromptText=[req.body.prompt,rest.chatPrompt,rest.additionalInstructions,rest.environment,rest.outfitStyle].filter(Boolean).join(' ');
+  const isAdultPrompt=isNsfwPromptText(fullPromptText,rest.allowNsfw);
+  if (shouldUseAdultImageFallback(modelId,isAdultPrompt) && !modelId.includes('seedream')) {
+    return res.status(422).json({error:'The selected image model cannot process this request. No substitute was used.'});
   }
 
   if (!modelId.startsWith('google:') && 
@@ -5608,12 +5599,7 @@ const generateImageHandler = async (req: any, res: any) => {
       }
       modelName = atlasModel?.name || atlasModelId;
     } else if (modelId.startsWith('google:')) {
-      if (isAdultPrompt) {
-        if (exactSpokenImage || req.__providerRouting) throw new Error('The selected image model cannot handle this request.');
-        console.log('[generate-image] Adult/NSFW content detected for Google model — redirecting to Wavespeed ByteDance Seedream 5.0 Pro');
-        modelName = 'ByteDance Seedream 5.0 Pro (Wavespeed)';
-        imageUrls = [await generateWithWavespeed('/bytedance/seedream-v5.0-pro', undefined, undefined, prompt, referenceImage, imageWeight, false, aspectRatio, additionalImages)];
-      } else {
+
         if (!prompt || prompt.length < 10) prompt = buildPrompt({ ...rest, referenceImage });
         const GOOGLE_NAMES: Record<string, string> = {
           'google:nano-banana-3': 'Nano Banana 3',
@@ -5631,12 +5617,11 @@ const generateImageHandler = async (req: any, res: any) => {
         console.log('[generate-image] Google model:', modelId, '→', modelName, '| hasRef:', !!referenceImage, '| additionalImages:', additionalImages?.length ?? 0, '| count:', count);
         const result = await generateWithGoogleImagen(modelId, prompt, referenceImage || undefined, aspectRatio, additionalImages, count, resolution);
         imageUrls = Array.isArray(result) ? result : [result];
-      }
     } else if (modelId.startsWith('wavespeed:')) {
       const wavespeedModels = await fetchWavespeedModels();
       let modelInfo = wavespeedModels.find(m => m.id === modelId);
       if (!modelInfo) {
-        if (exactSpokenImage || req.__providerRouting) throw new Error('The selected image model is no longer available.');
+        if (exactSpokenImage || req.__providerRouting || modelId.startsWith(seed)) throw new Error('The selected image model is no longer available.');
         console.warn(`[generate-image] Model ${modelId} not found in catalog — auto-fallback to Wavespeed ByteDance Seedream 5.0 Pro`);
         imageUrls = [await generateWithWavespeed('/bytedance/seedream-v5.0-pro', '/bytedance/seedream-v5.0-pro/edit', 'images', prompt, referenceImage, imageWeight, false, aspectRatio, additionalImages)];
         modelName = 'ByteDance Seedream 5.0 Pro';
@@ -5861,7 +5846,9 @@ const editImageHandler = async (req: any, res: any) => {
     const resolvedAdditional = additionalImage ? await resolveImageToDataUrl(additionalImage) : null;
 
     let targetModelId = modelId;
-    if (targetModelId.includes('seedream-v5') || targetModelId.includes('seedream-v5.0-pro') || targetModelId === 'wavespeed:bytedance/seedream-v5.0-pro') {
+    if (targetModelId === seed || targetModelId === seed+'/text-to-image') {
+      targetModelId=seedEdit;
+    } else if (targetModelId === 'wavespeed:bytedance/seedream-v5.0-pro') {
       targetModelId = 'wavespeed-edit:bytedance/seedream-v5.0-pro/edit';
     } else if (targetModelId.startsWith('wavespeed:') && !targetModelId.startsWith('wavespeed-edit:')) {
       targetModelId = targetModelId.replace('wavespeed:', 'wavespeed-edit:');
@@ -5898,7 +5885,7 @@ const editImageHandler = async (req: any, res: any) => {
         }
         modelName = getDirectImageModel(modelId)?.name || 'GPT Image 2';
       } catch (gptErr) {
-        if(req.__providerRouting || activeGenerationContext()?.runId)throw gptErr;
+        if(req.__providerRouting || activeGenerationContext()?.runId || getDirectImageModel(modelId))throw gptErr;
         if (modelId.includes('gpt-image-2.5-')) throw gptErr;
         console.warn('[GPT Image 2 fallback] OpenAI inpaint failed, falling back to Seedream 5.0 Pro:', gptErr instanceof Error ? gptErr.message : gptErr);
         await fetchWavespeedModels();
@@ -5934,7 +5921,7 @@ const editImageHandler = async (req: any, res: any) => {
     } else if (modelId.startsWith('google:')) {
       const resolvedSource = await resolveImageToDataUrl(sourceImage);
       try {
-        imageUrl = await generateWithGoogleImagen(modelId, prompt, resolvedSource) as string;
+        imageUrl = await generateWithGoogleImagen(modelId, prompt, resolvedSource,req.body.aspectRatio,resolvedAdditional?[resolvedAdditional]:undefined) as string;
         const GOOGLE_NAMES: Record<string, string> = {
           'google:nano-banana-2': 'Nano Banana 2',
           'google:nano-banana-pro': 'Nano Banana Pro',
@@ -5943,7 +5930,7 @@ const editImageHandler = async (req: any, res: any) => {
         };
         modelName = GOOGLE_NAMES[modelId] || modelId;
       } catch (geminiError) {
-        if(req.__providerRouting || activeGenerationContext()?.runId)throw geminiError;
+        if(req.__providerRouting || activeGenerationContext()?.runId || modelId===banana)throw geminiError;
         console.warn('[Gemini fallback] Direct Gemini failed, falling back to Seedream via Wavespeed:', geminiError instanceof Error ? geminiError.message : geminiError);
         await fetchWavespeedModels();
         const fallbackModel = (cachedEditModels || []).find(m => m.id.includes('seedream-v5.0-pro/edit')) || 
@@ -5980,7 +5967,9 @@ const editImageHandler = async (req: any, res: any) => {
       }
     } else {
       await fetchWavespeedModels();
-      const editModel = (cachedEditModels || []).find(m => m.id === targetModelId || m.id === modelId) || {
+      const availableEdit=(cachedEditModels || []).find(m => m.id === targetModelId || m.id === modelId);
+      if(!availableEdit && targetModelId===seedEdit)throw new Error('Seedream 5.5 Edit is unavailable. No substitute was used.');
+      const editModel = availableEdit || {
         id: 'wavespeed-edit:bytedance/seedream-v5.0-pro/edit',
         name: 'ByteDance SeeDream 5.0 Pro Edit',
         apiPath: '/api/v3/bytedance/seedream-v5.0-pro/edit'
@@ -6062,7 +6051,7 @@ app.post('/api/batch-edit-images', async (req, res) => {
     return res.status(400).json({ error: 'prompt instruction is required' });
   }
 
-  const modelId = rawModelId || 'wavespeed-edit:bytedance/seedream-v5.0-pro/edit';
+  const modelId = rawModelId || banana;
 
   console.log(`[batch-edit] Processing batch of ${images.length} images with prompt: "${prompt}"`);
 
@@ -6079,10 +6068,14 @@ app.post('/api/batch-edit-images', async (req, res) => {
           try {
             const execute=async()=>{
               let resultUrl = '';
-              if (modelId.startsWith('google:')) {
+              if(getDirectImageModel(modelId)){
+                resultUrl=await generateWithDirectOpenAI(prompt,await resolveImageToDataUrl(img),undefined,undefined,modelId);
+              }else if (modelId.startsWith('google:')) {
                 const b64 = await resolveImageToDataUrl(img);
                 resultUrl = (await generateWithGoogleImagen(modelId, prompt, b64)) as string;
               } else if (modelId.startsWith('wavespeed-edit:')) {
+                await fetchWavespeedModels();
+                if(modelId===seedEdit&&!cachedEditModels?.some(m=>m.id===modelId))throw Error('Seedream 5.5 Edit is unavailable.');
                 const editModel = (cachedEditModels || []).find(m => m.id === modelId) || {
                   apiPath: '/api/v3/bytedance/seedream-v5.0-pro/edit',
                   name: 'Seedream 5.0 Pro Edit'
@@ -6129,7 +6122,7 @@ app.post('/api/batch-edit-images', async (req, res) => {
 
               return resultUrl;
             };
-            const billedModel=modelId.startsWith('google:')||modelId.startsWith('wavespeed-edit:')
+            const billedModel=getDirectImageModel(modelId)||modelId.startsWith('google:')||modelId.startsWith('wavespeed-edit:')
               ?modelId:'wavespeed-edit:bytedance/seedream-v5.0-pro/edit';
             const resultUrl=await billCustomerOutput(owner,
               ()=>calculateGenerationQuote(billedModel,'image',1,{edit:true}),execute,
@@ -7989,7 +7982,7 @@ app.post('/api/face-swap', meteredJson('face-swap','edit',async (req, res) => {
     if (swapMode === 'head') {
       candidates = [
         {
-          path: '/bytedance/seedream-v5.0-pro/edit',
+          path: '/bytedance/seedream-v5.5/edit',
           body: {
             images: [tgt, swp],
             prompt: 'Photorealistic 8k head swap: Replace the entire head, face, and hair of the person in the first image with the exact head, face, facial features, and hair/hairstyle from the second image. Keep the exact body, outfit, pose, lighting, and background of the first image.'
@@ -8010,7 +8003,7 @@ app.post('/api/face-swap', meteredJson('face-swap','edit',async (req, res) => {
     } else if (swapMode === 'body') {
       candidates = [
         {
-          path: '/bytedance/seedream-v5.0-pro/edit',
+          path: '/bytedance/seedream-v5.5/edit',
           body: {
             images: [tgt, swp],
             prompt: 'Photorealistic 8k character swap: Replace the person in the first image with the complete person/character from the second image, matching exact facial features, body structure, and outfit while placing them seamlessly into the environment and lighting of the first image.'
@@ -8031,7 +8024,7 @@ app.post('/api/face-swap', meteredJson('face-swap','edit',async (req, res) => {
     } else {
       candidates = [
         {
-          path: '/bytedance/seedream-v5.0-pro/edit',
+          path: '/bytedance/seedream-v5.5/edit',
           body: {
             images: [tgt, swp],
             prompt: 'Photorealistic 8k face swap: Replace the face of the person in the first image with the exact face, eyes, smile, skin texture, and facial features from the second image. Keep the exact body, clothing, pose, hair length, lighting, and background of the first image.'
@@ -8057,6 +8050,7 @@ app.post('/api/face-swap', meteredJson('face-swap','edit',async (req, res) => {
       ];
     }
 
+    candidates.sort((a,b)=>Number(b.path.startsWith('/wavespeed-ai/'))-Number(a.path.startsWith('/wavespeed-ai/')));
     let lastError: Error | null = null;
     for (const candidate of candidates) {
       try {
@@ -8067,12 +8061,15 @@ app.post('/api/face-swap', meteredJson('face-swap','edit',async (req, res) => {
           body: JSON.stringify(candidate.body),
         });
         const json = await r.json() as Record<string, unknown>;
+        if(!r.ok)checkSubmission(r.status,json);
         const imageUrl = await extractWavespeedOutput(json);
+        if(!imageUrl)throw Error('Missing provider output.');
         if (imageUrl) {
           console.log(`[Swap: ${swapMode}] Success via ${candidate.path}`);
           return res.json({ imageUrl, model: candidate.path.replace(/^\//, '') });
         }
       } catch (err: any) {
+        if(!(err instanceof RouteUnavailable)) throw err;
         console.warn(`[Swap: ${swapMode}] Candidate ${candidate.path} failed:`, err?.message || err);
         lastError = err instanceof Error ? err : new Error(String(err));
       }
@@ -8238,7 +8235,7 @@ app.post('/api/virtual-tryon', meteredJson('virtual-tryon','edit',async (req, re
 
     const candidates = [
       {
-        path: '/bytedance/seedream-v5.0-pro/edit',
+        path: '/bytedance/seedream-v5.5/edit',
         body: {
           images: [person, garment],
           prompt: tryonPrompt
@@ -8260,6 +8257,7 @@ app.post('/api/virtual-tryon', meteredJson('virtual-tryon','edit',async (req, re
       }
     ];
 
+    candidates.sort((a,b)=>Number(b.path.startsWith('/wavespeed-ai/'))-Number(a.path.startsWith('/wavespeed-ai/')));
     let lastError: Error | null = null;
     for (const candidate of candidates) {
       try {
@@ -8270,12 +8268,15 @@ app.post('/api/virtual-tryon', meteredJson('virtual-tryon','edit',async (req, re
           body: JSON.stringify(candidate.body),
         });
         const json = await r.json() as Record<string, unknown>;
+        if(!r.ok)checkSubmission(r.status,json);
         const imageUrl = await extractWavespeedOutput(json);
+        if(!imageUrl)throw Error('Missing provider output.');
         if (imageUrl) {
           console.log(`[Virtual Try-On] Success via ${candidate.path}`);
           return res.json({ imageUrl, model: candidate.path.replace(/^\//, '') });
         }
       } catch (err: any) {
+        if(!(err instanceof RouteUnavailable)) throw err;
         console.warn(`[Virtual Try-On] Candidate ${candidate.path} failed:`, err?.message || err);
         lastError = err instanceof Error ? err : new Error(String(err));
       }
@@ -8368,7 +8369,7 @@ JSON Format:
 // ─── Multi-Persona Crossover Photoshoot ───────────────────────────────────────
 import { groupReferences } from './groupReferences';
 app.post('/api/multi-persona-photoshoot', meteredJson('multi-persona-photoshoot','edit',async (req, res) => {
-  if (!WAVESPEED_API_KEY) return res.status(503).json({ error: 'Wavespeed not configured' });
+
   const { personas = [], concept = 'fashion runway photoshoot', setting = 'Paris Eiffel Tower at sunset', aspectRatio = '1:1' } = req.body as {
     personas: Array<{ name: string; visualStyle?: string; image?: string; avatar?: string }>;
     concept?: string; setting?: string; aspectRatio?: string;
@@ -8378,7 +8379,15 @@ app.post('/api/multi-persona-photoshoot', meteredJson('multi-persona-photoshoot'
   if (!group) return res.status(400).json({error:'Choose two or three people, each with a valid photo.'});
   try {
     const jointPrompt = `${group.prompt} Concept: ${concept}. Setting: ${setting}. Cinematic depth of field, professional editorial photography.`;
-    const model = 'bytedance/seedream-v5.0-pro/edit';
+    const route=req.body.modelId||banana;
+    if(route===banana||getDirectImageModel(route)){
+      const images=await Promise.all(group.images.map(img=>resolveImageToDataUrl(img)));
+      const imageUrl=route===banana?await generateWithGoogleImagen(route,jointPrompt,images[0],aspectRatio,images.slice(1)):
+        await generateWithDirectOpenAI(jointPrompt,images,aspectRatio,undefined,route);
+      return res.json({imageUrl,model:route,jointPrompt});
+    }
+    if(route!==seedEdit||!WAVESPEED_API_KEY)return res.status(400).json({error:'Group photo model unavailable.'});
+    const model = 'bytedance/seedream-v5.5/edit';
     const response = await fetch(`${WAVESPEED_BASE}/${model}`, {
       method:'POST',
       headers:{ Authorization: `Bearer ${WAVESPEED_API_KEY}`, 'Content-Type':'application/json' },

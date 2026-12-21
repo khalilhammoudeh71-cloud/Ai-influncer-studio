@@ -12,7 +12,7 @@ export function prepareFirstShotRevision(steps: RunStep[], input: { baseJobId?: 
     if (takes.length >= 10) throw new Error('This plan has reached its limit of 10 first-shot takes.');
     const video = first.type === 'generate_video';
     const originalModel = first.params.modelId;
-    const modelId = video ? originalModel : !originalModel || originalModel === 'wavespeed:bytedance/seedream-v5.0-pro'
+    const modelId = video ? originalModel : originalModel==='wavespeed:bytedance/seedream-v5.5' ? 'wavespeed-edit:bytedance/seedream-v5.5/edit' : !originalModel || originalModel === 'wavespeed:bytedance/seedream-v5.0-pro'
         ? 'wavespeed-edit:bytedance/seedream-v5.0-pro/edit' : originalModel;
     const prompt = video
         ? `${base.prompt ?? first.params.prompt}\n\nRevision: ${feedback}`

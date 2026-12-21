@@ -1,3 +1,5 @@
+import {readMode} from '../components/StudioRouting';
+import {automatic} from '../../shared/studioRouting';
 import CompanyModelSelect from './CompanyModelSelect';
 import { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -151,7 +153,7 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
         if (chainMode === 'image') {
           const result = await generateImage({
             persona,
-            modelId: 'wavespeed-ai/flux-dev',
+            modelId: automatic('story',readMode(),false),
             environment: 'None',
             outfitStyle: 'None',
             framing: 'None',

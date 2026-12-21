@@ -61,8 +61,8 @@ export function prepareRetake(source:HTMLImageElement,brush:HTMLCanvasElement,ma
 
 export const inpaintActions = ['Remove', 'Replace with text', 'Add from image'] as const;
 export type InpaintAction = typeof inpaintActions[number];
-export const subjectModel = 'wavespeed-edit:bytedance/seedream-v5.0-pro/edit';
-export function inpaintRequest(action:InpaintAction,text:string,reference:string,model:string) {
+export const subjectModel = 'openai:gpt-image-2.6-sunburst';
+export function inpaintRequest(action:InpaintAction,text:string,reference:string,model:string,insertModel=subjectModel) {
   const note=text.trim();
   if(action==='Replace with text'&&!note) throw new Error('Describe the replacement first.');
   const insert=action==='Add from image';
@@ -72,7 +72,7 @@ export function inpaintRequest(action:InpaintAction,text:string,reference:string
     : insert ? `Insert the main subject from image 2, excluding its background. Preserve its likeness and details. Fit the entire subject inside the marked region at a realistic scale. ${note}`
     : `Replace or modify the marked content as follows: ${note}`;
   return {
-    model:insert?subjectModel:model,
+    model:insert?insertModel:model,
     reference:insert?reference:undefined,
     prompt:`Edit image 1. The pink brush overlay indicates the exact edit area. ${instruction} Remove all brush marks. Match local lighting, perspective, shadows and texture. Keep the original square crop and alignment without zooming or moving the camera. Return only the edited first image.`
   };
