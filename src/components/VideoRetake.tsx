@@ -1,8 +1,8 @@
-import {editHint} from '../../shared/videoEditPlan';
+import {Continuity} from './Continuity';
 import {useMode} from './StudioRouting';
 import {videoEditor} from '../../shared/studioRouting';
 import React,{useState,useRef,useEffect} from 'react';
-import {studioVideoJob} from '../services/mediaJobService';
+import {queueEdit} from '../services/mediaJobService';
 import type {ModelInfo} from '../services/imageService';
 import {extractRange,spliceRange,checkRange} from './retakeVideo';
 
@@ -26,6 +26,7 @@ export function dataUrl(file:Blob){
 }
 
 export default function VideoRetake({models,personaId,close}:{models:ModelInfo[];personaId?:string;close:()=>void}){
+  const [enhanced,setEnhanced]=useState(false);
   const [source,setSource]=useState<Blob>(),[replacement,setReplacement]=useState<Blob>(),[output,setOutput]=useState<Blob>();
   const [start,setStart]=useState(0),[end,setEnd]=useState(0),[duration,setDuration]=useState(0);
   const [prompt,setPrompt]=useState(''),[model,setModel]=useState(''),[local,setLocal]=useState(false);
@@ -57,20 +58,14 @@ export default function VideoRetake({models,personaId,close}:{models:ModelInfo[]
         let url=generated;
         if(!retry){
           if(!selected||!prompt.trim())throw new Error('Choose an edit model and describe the change.');
-          setGenerated('');setBusy('Extracting selection…');
-          const part=await extractRange(source,start,end,progress('Extracting'));
-          setBusy('Generating replacement…');
-          const response=await studioVideoJob(personaId,{
-            modelId:selected.id,sourceVideo:await dataUrl(part),duration:end-start,strength:0.7,
-            prompt:`Edit only this shot. ${prompt.trim()} Keep the framing, camera motion, identity and first and last poses consistent for a continuous cut.`
-          },setBusy);
+          const response=await queueEdit(personaId,source,{modelId:selected.id,strength:.7,enhanced,prompt:prompt.trim()},setBusy,[{start,end}]);
           url=response.videoUrl;
           setGenerated(url);
         }
-        setBusy('Loading replacement…');
+        setBusy('Loading edited video…');
         const response=await fetch(url);
         if(!response.ok)throw new Error('Could not retrieve the generated clip. Download it and use Replace with clip.');
-        clip=await response.blob();
+        setOutput(await response.blob());return;
       }
       if(!clip)throw new Error('Choose a replacement clip.');
       setBusy('Exporting…');
@@ -107,15 +102,15 @@ export default function VideoRetake({models,personaId,close}:{models:ModelInfo[]
         {local?<label className="block">Replacement video {replacement?'· loaded':''}<input className="block mt-2" type="file" accept="video/*" onChange={e=>{const f=e.target.files?.[0];if(f){reset();setReplacement(f);}e.target.value='';}}/></label>:<>
           <textarea aria-label="Retake instructions" placeholder="What should change during these seconds?" className={field} value={prompt} onChange={e=>{reset();setPrompt(e.target.value);}}/>
           {selected?<select aria-label="Video editing model" className={field} value={selected.id} onChange={e=>{reset();setModel(e.target.value);}}>{models.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select>:<p>No video editing model available. You can replace the section with a clip.</p>}
-          <p>Only the selected video segment is sent for editing, without audio. {editHint(selected?.id||'',end-start)}</p>
+          <p>Studio stores the original privately. Only the selected section goes to the editor, without audio. <Continuity model={selected?.id||''} seconds={duration} sections={[{start,end}]} enabled={enhanced} change={v=>{reset();setEnhanced(v)}}/></p>
         </>}
-        <p className="text-xs text-[var(--text-secondary)]">The replacement is cropped and retimed to fit. Export re-encodes the video in this browser. Use short clips for best results.</p>
+        <p className="text-xs text-[var(--text-secondary)]">The replacement is cropped and retimed to fit. Local replacements require this tab to stay open.</p>
         {!generated&&<button className={button} disabled={local?!replacement:!selected||!prompt.trim()} onClick={()=>void run()}>{local?'Export MP4 · free':'Generate retake · uses credits'}</button>}
       </>}
     </fieldset>
     {busy&&<p role="status">{busy}</p>}
     {error&&<p role="alert" className="text-red-400">{error}</p>}
-    {generated&&!busy&&<div className="flex gap-4"><a className="underline" href={generated} target="_blank" rel="noreferrer">Open generated segment</a>{!result&&<button onClick={()=>void run(true)}>Retry export · free</button>}</div>}
+    {generated&&!busy&&<div className="flex gap-4"><a className="underline" href={generated} target="_blank" rel="noreferrer">Open edited video</a>{!result&&<button onClick={()=>void run(true)}>Retry export · free</button>}</div>}
     {result&&<><video controls playsInline className="w-full max-h-[42vh]" src={result}/><a className="inline-block underline" download="retake.mp4" href={result}>Download edited MP4</a></>}
   </div>;
 }

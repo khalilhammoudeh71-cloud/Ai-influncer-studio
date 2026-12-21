@@ -82,6 +82,31 @@ export default function MediaJobCenter({ isOpen, onClose, onOpenResult, onJobCom
     finally { setActiveJobId(null); }
   };
 
+  useEffect(()=>{
+    let stopped=false;
+    const check=async()=>{
+      if(document.hidden)return;
+      try{
+        const edits=(await listMediaJobs()).filter(job=>job.id.startsWith('film-'));
+        if(stopped)return;
+        for(const job of edits){
+          if(!['failed','succeeded'].includes(job.status))continue;
+          const key='video-notice:'+job.id;
+          const stamp=job.completedAt||job.updatedAt;
+          if(localStorage.getItem(key)===stamp)continue;
+          localStorage.setItem(key,stamp);
+          if(Date.now()-Date.parse(stamp)>86400000)continue;
+          if(job.status==='failed')toast.error('Video edit paused. Open Jobs to review and retry.',{id:key});
+          else toast.success('Video ready in Jobs.'+(job.stage.startsWith('Review')?' '+job.stage:''),{id:key,duration:8000});
+        }
+      }catch{/* Jobs can still be opened manually. */}
+    };
+    void check();
+    const timer=setInterval(check,45000);
+    document.addEventListener('visibilitychange',check);
+    return ()=>{stopped=true;clearInterval(timer);document.removeEventListener('visibilitychange',check)};
+  },[]);
+
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
     try {

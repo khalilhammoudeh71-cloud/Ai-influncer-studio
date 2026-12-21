@@ -6,6 +6,7 @@
   "functions": {
     "api/index.mjs": {
       "maxDuration": 300,
+      "includeFiles": "video-runtime.gz",
       "excludeFiles": "dist/**"
     }
   },

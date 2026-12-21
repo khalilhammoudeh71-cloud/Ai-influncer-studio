@@ -1,9 +1,10 @@
-import {editPlan} from '../../shared/videoEditPlan';
+import {planSections} from '../../shared/continuity';
+import {Continuity} from './Continuity';
 import {useMode} from './StudioRouting';
 import {videoEditor} from '../../shared/studioRouting';
 import {useEffect,useRef,useState,useMemo} from 'react';
 import {authFetch,type ModelInfo} from '../services/imageService';
-import {singleVideoJob} from '../services/mediaJobService';
+import {queueEdit} from '../services/mediaJobService';
 import {useStudioLibraryRecords} from '../services/studioLibraryService';
 import {resolveWorkspaceValueFromStorage} from '../services/workspaceMediaService';
 import {buildStudioLibrary} from '../utils/studioLibrary';
@@ -34,15 +35,15 @@ export default function VideoRepair({models,personas,personaId,close}:Props){
   const [duration,time]=useState(0),[model,choose]=useState('');
   const [issues,set]=useState<Finding[]>(),[selected,pick]=useState<number[]>([]);
   const [error,fail]=useState(''),[busy,status]=useState('');
-  const [urls,cache]=useState<Record<string,string>>({});
+  const [enhanced,setEnhanced]=useState(false);
   const [quote,price]=useState<{key:string,scan:number,repair:number}>();
   const [quoteError,warn]=useState('');
   const player=useRef<HTMLVideoElement>(null),edited=useRef<HTMLVideoElement>(null),until=useRef(0);
   const routing=useMode();
   const modelId=model||videoEditor(models,routing)?.id||models[0]?.id;
-  const jobs=ranges((issues||[]).filter((_,i)=>selected.includes(i)),duration).flatMap(j=>editPlan(modelId||'',j.end-j.start,j.start).map(part=>({...j,...part})));
-  const key=(j:typeof jobs[number])=>JSON.stringify([modelId,j]);
-  const remaining=jobs.filter(j=>!urls[key(j)]);
+  const sections=ranges((issues||[]).filter((_,i)=>selected.includes(i)),duration);
+  const jobs=planSections(modelId||'',sections,enhanced);
+  const remaining=jobs;
   const request=JSON.stringify({modelId,lengths:remaining.map(j=>j.duration)});
   const estimate=quote?.key===request?quote:null;
   const valid=duration>=.5&&duration<=30;
@@ -55,7 +56,7 @@ export default function VideoRepair({models,personas,personaId,close}:Props){
     return ()=>{active=false};
   },[request,valid,modelId,!!busy]);
   function reset(file:Blob){
-    warn('');time(0);load(file);save(undefined);cache({});fail('');set(undefined);pick([]);until.current=0;
+    warn('');time(0);load(file);save(undefined);fail('');set(undefined);pick([]);until.current=0;
   }
   async function perform(label:string,action:()=>Promise<void>){
     if(busy)return;
@@ -68,27 +69,10 @@ export default function VideoRepair({models,personas,personaId,close}:Props){
     const data=await post('scan',{duration,data:(await dataUrl(copy)).split(',')[1]});
     set(data.issues);pick(data.issues.map((_:Finding,i:number)=>i));
   }
-  const cancel=useRef(false);
-  useEffect(()=>()=>{cancel.current=true},[]);
   async function repair(){
-    cancel.current=false;
-    const parts=[];
-    for(const [i,j] of jobs.entries()){
-      if(cancel.current)return;
-      status('Repairing section '+(i+1)+' of '+jobs.length+'…');
-      let url=urls[key(j)];
-      if(!url){
-        const clip=await extractRange(source!,j.start,j.end,()=>{});
-        if(cancel.current)return;
-        const response=await singleVideoJob(personaId,{modelId,sourceVideo:await dataUrl(clip),duration:j.duration,strength:.55,
-          prompt:'Repair visible defects only. Keep framing, facial appearance, clothes, lighting, motion and boundary poses consistent. Clip starts at '+j.start.toFixed(2)+'s on the original timeline. Corrections use original timestamps. '+j.fix});
-        url=response.videoUrl;
-        cache(prev=>({...prev,[key(j)]:url}));
-      }
-      const clip=await download(url);
-      parts.push({...j,clip});
-    }
-    if(!cancel.current)save(await spliceRanges(source!,parts,n=>status('Joining edits · '+Math.round(n*100)+'%')));
+    const result=await queueEdit(personaId,source!,{modelId,enhanced,strength:.55,
+      prompt:'Repair only the specified defects. Keep facial appearance, clothes, lighting and motion consistent.'},status,sections);
+    save(await download(result.videoUrl));
   }
   function preview(start:number,end:number){
     until.current=end;
@@ -130,13 +114,14 @@ export default function VideoRepair({models,personas,personaId,close}:Props){
           <textarea className={field} aria-label={'Correction '+(i+1)} maxLength={480} value={item.fix} onChange={e=>set(issues.map((x,k)=>i===k?{...x,fix:e.target.value}:x))}/>
         </div>)}
         <select className={field} aria-label="Repair model" value={modelId} onChange={e=>choose(e.target.value)}>{models.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select>
-        <p>{jobs.length} parts after merging overlaps and applying model limits. Only selected sections with a short margin go to the editor. Original audio is preserved. Mouth timing fixes are approximate.</p>
-        <p>{estimate?'Estimated cost · '+estimate.repair+' credits for '+remaining.length+' new edits. Completed edits are reused.':'Checking cost…'}</p>
+        <p>{jobs.length} parts after merging overlaps and applying model limits. Studio stores the original privately. Only selected sections with a short margin go to the editor. Original audio is preserved. Mouth timing fixes are approximate.</p>
+        <Continuity model={modelId} seconds={duration} sections={sections} enabled={enhanced} change={setEnhanced}/>
+        <p>{estimate?'Estimated cost · '+estimate.repair+' credits for '+remaining.length+' edits. Retry failed parts in Jobs.':'Checking cost…'}</p>
         <button className={gold} disabled={!estimate||!jobs.length||selected.some(i=>!issues[i].fix.trim())} onClick={()=>perform('Preparing edits…',repair)}>
           {!remaining.length&&jobs.length?'Export again':selected.length===issues.length?'Repair all':'Repair selected'}</button>
       </>}
     </fieldset>
-    {busy&&<p role="status">{busy} {issues&&jobs.length>1&&<button className="ml-3 underline" onClick={()=>{cancel.current=true}}>Stop after this section</button>}</p>}
+    {busy&&<p role="status">{busy} </p>}
     {(error||quoteError)&&<p role="alert" className="text-red-400">{error||quoteError}</p>}
   </section>
 }

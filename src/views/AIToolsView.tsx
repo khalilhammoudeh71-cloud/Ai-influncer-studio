@@ -1,4 +1,4 @@
-import {editHint} from '../../shared/videoEditPlan';
+import {Continuity} from '../components/Continuity';
 import {useMode} from '../components/StudioRouting';
 import {videoEditor,automatic,routeLabel} from '../../shared/studioRouting';
 import CreativeLab,{labIds} from '../components/CreativeLab';
@@ -477,6 +477,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
 
   // Video Editor specific state
   const [editProgress,setEditProgress]=useState('');
+  const [enhanced,setEnhanced]=useState(false);
   const [editSeconds,setEditSeconds]=useState(0);
   const [sourceVideo, setSourceVideo] = useState<string | null>(null);
   const [sourceVideoName, setSourceVideoName] = useState<string | null>(null);
@@ -925,7 +926,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
         modelId: selectedVideoModel,
         sourceVideo: sourceVideo,
         strength: editStrength,
-      },setEditProgress);
+      enhanced},setEditProgress);
       setResultImage(data.videoUrl);
       setResultHistory(prev => [...prev, { imageUrl: data.videoUrl, timestamp: Date.now(), tool: 'video-edit' }]);
       toast.success('Video edit complete!');
@@ -2105,7 +2106,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
             {activeTool === 'video-edit' && (
               <div className="space-y-4">
                 <div className="space-y-1.5">
-                  <p className="text-xs">{editHint(selectedVideoModel,sourceVideo?editSeconds:0)}</p>
+                  <p className="text-xs">{<Continuity model={selectedVideoModel} seconds={sourceVideo?editSeconds:0} enabled={enhanced} change={setEnhanced}/>}</p>
                   <label className="text-[10px] font-black uppercase tracking-widest text-[var(--text-tertiary)]">Styling Prompt</label>
                   <textarea
                     value={videoPrompt}

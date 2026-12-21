@@ -123,7 +123,7 @@ export function mediaJobLibraryAssets(
   return results.flatMap((result, index) => {
     // Photos belong in the Library even in Studio or without a persona.
     // Keep existing manual-save behavior for Studio videos.
-    if (!isLibraryImageJob(kind, result.mediaType) && (!personaClientId || request.requestMode === 'studio')) return [];
+    if (!jobId.startsWith('film-') && !isLibraryImageJob(kind, result.mediaType) && (!personaClientId || request.requestMode === 'studio')) return [];
     return [{
     clientId: `media-job-${jobId}-${index}`,
     personaClientId: personaClientId || UNASSIGNED_LIBRARY_ID,

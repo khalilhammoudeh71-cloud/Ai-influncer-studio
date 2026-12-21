@@ -357,7 +357,7 @@ export async function generateVideo(
   sourceVideo?: string,
   generateAudio?: boolean,
   strength?: number,
-  personaId?: string, progress?:(s:string)=>void
+  personaId?: string, progress?:(s:string)=>void, enhanced=false
 ): Promise<{ videoUrl: string; model: string; sceneImageUrl?: string; sceneVerified?: boolean }> {
   const body: Record<string, unknown> = { prompt, modelId, ...(personaId ? {personaId} : {}) };
   if (sourceImage) body.sourceImage = sourceImage;
@@ -366,7 +366,7 @@ export async function generateVideo(
   if (aspectRatio) body.aspectRatio = aspectRatio;
   if (duration !== undefined) body.duration = duration;
   if (resolution) body.resolution = resolution;
-  if (sourceVideo) body.sourceVideo = sourceVideo;
+  if (sourceVideo) {body.sourceVideo = sourceVideo;body.enhanced=enhanced;}
   if (generateAudio !== undefined) body.generateAudio = generateAudio;
   if (strength !== undefined) body.strength = strength;
   const { studioVideoJob } = await import('./mediaJobService');

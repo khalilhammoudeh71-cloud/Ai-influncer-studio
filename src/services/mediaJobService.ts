@@ -234,14 +234,39 @@ export async function studioVideoJob(personaClientId:string|undefined,request:Re
   if(typeof url!=='string'||!url||url.startsWith('data:image')||/extend|motion-control|reference-to-video|lip-sync|avatar/i.test(String(request.modelId)))
     return singleVideoJob(personaClientId,request);
   const {editVideo,encodeVideo,loadClip}=await import('./segmentEdits');
+  const source=await loadClip(url);
+  if(String(request.modelId).startsWith('wavespeed-v2v:'))return queueEdit(personaClientId,source,request,progress);
   const {supabase}=await import('../lib/supabase');
   const {data}=await supabase.auth.getSession();
   if(!data.session)throw Error('Please sign in to edit a video.');
-  const source=await loadClip(url);
   return editVideo(source,request,r=>singleVideoJob(personaClientId,r),async blob=>{
     const [url]=await persistMediaStringsForPlayback([await encodeVideo(blob)]);
     return url;
   },JSON.stringify([data.session.user.id,personaClientId]),progress);
+}
+
+export async function queueEdit(persona:string|undefined,source:Blob,settings:Record<string,unknown>,
+  progress:(s:string)=>void,sections?:import('../../shared/continuity').Section[]){
+  const {videoLength}=await import('../components/retakeVideo');
+  const {prepareWorkspaceValueForStorage}=await import('./workspaceMediaService');
+  const {encodeVideo}=await import('./segmentEdits');
+  const measured=await videoLength(source);
+  if(!Number.isFinite(measured)||measured<.5||measured>30.05)throw Error('Choose a clip between 0.5 and 30 seconds.');
+  const length=Math.min(measured,30);
+  progress('Uploading privately… Keep this tab open.');
+  const ref=await prepareWorkspaceValueForStorage(await encodeVideo(new Blob([source],{type:source.type.split(';')[0]||'video/mp4'})));
+  if(!ref.startsWith('supabase-media://'))throw Error('Private upload failed.');
+  const {sourceVideo,enhanced,...request}=settings;
+  const project={source:ref.slice('supabase-media://'.length),length,enhanced:enhanced===true,
+    sections:sections?.map(s=>({...s,end:Math.min(s.end,length)}))??[{start:0,end:length}]};
+  const queued=await createMediaJob('video',persona,{...request,requestMode:'studio',project});
+  const update=(job:MediaJob)=>progress((job.stage||'Queued')+' · Safe to leave. Find it in Jobs.');
+  update(queued);
+  const job=await waitForMediaJob(queued.id,queued,update).catch(e=>{
+    throw Error((e.message||'Edit interrupted.')+' Open Jobs to check or retry this edit without starting over.');
+  });
+  if(!job.result?.url)throw Error('Check Jobs for this edit.');
+  return {videoUrl:job.result.url,model:job.result.model||String(request.modelId),sceneImageUrl:undefined,sceneVerified:undefined};
 }
 
 export async function singleVideoJob(personaClientId: string | undefined, request: Record<string, unknown>) {

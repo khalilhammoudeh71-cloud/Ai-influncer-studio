@@ -1,3 +1,4 @@
+import {videoProject,validateProject,FILM,ContinueVideo,type State as FilmState} from './videoProject';
 import {seed,seedEdit,banana} from '../shared/studioRouting';
 import {unitQuote} from './toolPricing';
 import {findings} from '../shared/videoRepair';
@@ -6229,7 +6230,7 @@ const upscaleImageHandler = async(req:any,res:any)=>{
 };
 app.post('/api/upscale-image', upscaleImageHandler);
 
-async function extractWavespeedVideoOutput(json: Record<string, unknown>): Promise<string> {
+async function extractWavespeedVideoOutput(json: Record<string, unknown>,checkpoint=false): Promise<string> {
   const data = json.data as Record<string, unknown> | undefined;
   console.log('[Wavespeed Video] Response code:', json.code, 'status:', data?.status, 'keys:', data ? Object.keys(data).join(',') : 'none');
 
@@ -6255,8 +6256,9 @@ async function extractWavespeedVideoOutput(json: Record<string, unknown>): Promi
   if (data?.status === 'processing' || data?.status === 'queued' || data?.status === 'completed' || data?.status === 'created' || data?.status === 'pending') {
     const pollUrl = (data?.urls as Record<string, string>)?.get || (data?.id ? `https://api.wavespeed.ai/api/v3/predictions/${data.id}/result` : null);
     if (pollUrl && isAllowedWavespeedUrl(pollUrl)) {
-      console.log('[Wavespeed Video] Polling:', pollUrl.substring(0, 120));
+      const deadline=Date.now()+105000;
       for (let attempt = 0; attempt < 200; attempt++) {
+        if(checkpoint&&Date.now()>deadline)throw new ContinueVideo();
         await new Promise(r => setTimeout(r, 3000));
         const pollRes = await fetch(pollUrl, {
           headers: { Authorization: `Bearer ${WAVESPEED_API_KEY}` },
@@ -6362,6 +6364,9 @@ const generateVideoHandler = async (req: any, res: any) => {
   const authReq = req as AuthenticatedRequest;
   let creditReservation: GenerationReservation | null = null;
   try {
+    const checkpoint=req.body[FILM];
+    if(checkpoint?.state.pending)creditReservation=checkpoint.state.pending.reservation;
+    else {
     const quote = await calculateGenerationQuote(modelId, 'video', 1, { duration, resolution });
     creditReservation = await reserveGenerationCredits({
       userId: authReq.user.id,
@@ -6369,6 +6374,7 @@ const generateVideoHandler = async (req: any, res: any) => {
       quote,
       metadata: { duration, resolution, aspectRatio },
     });
+    }
   } catch (err) {
     return res.status(403).json({ error: err instanceof Error ? err.message : 'Credit check failed' });
   }
@@ -6393,6 +6399,11 @@ const generateVideoHandler = async (req: any, res: any) => {
     return res.json({videoUrl, model,quality,sceneImageUrl:scene.sourceImage,sceneVerified:scene.verified,sceneImageGenerated:scene.generated,sceneImageModel:scene.model});
   };
   try {
+    const film=req.body[FILM];
+    if(film?.state.pending){
+      const url=await extractWavespeedVideoOutput(film.state.pending.submission,true);
+      return await sendVideoSuccess(url,modelId);
+    }
     if (modelId.startsWith('higgsfield-video:')) {
       if (!HIGGSFIELD_CREDENTIALS) throw new Error('Higgsfield is not configured. Add HF_CREDENTIALS on the server.');
       let activeHiggsfieldModelId = modelId;
@@ -6507,6 +6518,7 @@ const generateVideoHandler = async (req: any, res: any) => {
 
     await fetchWavespeedModels();
     let videoModel = (cachedVideoModels || []).find(m => m.id === modelId);
+    if(!videoModel&&film)throw Error('The selected video editor is unavailable. Choose another editor.');
     if (!videoModel) {
       if (modelId.startsWith('wavespeed-v2v:')) {
         const isNsfw = allowNsfw || isNsfwModel(prompt) || ['nsfw', 'uncensored', 'sexy', 'naked', 'bikini', 'lingerie', 'underwear', 'lewd', 'adult', 'erotic'].some(k => prompt.toLowerCase().includes(k));
@@ -6646,6 +6658,10 @@ const generateVideoHandler = async (req: any, res: any) => {
       }
     }
 
+    if(film?.guide){
+      const guide=supported.find(k=>['reference_images','reference_image','images','image_urls'].includes(k));
+      if(guide)payload[guide]=guide==='reference_image'?film.guide:[film.guide];
+    }
     console.log('[Video Gen] Model:', activeModel.name, 'Path:', activeModel.apiPath, 'Type:', isV2V ? 'v2v' : isI2V ? 'i2v' : 't2v', '| hasImage:', !!sourceImage, '| hasVideo:', !!sourceVideo);
     const url = `https://api.wavespeed.ai${activeModel.apiPath}`;
     const apiRes = await fetch(url, {
@@ -6658,10 +6674,21 @@ const generateVideoHandler = async (req: any, res: any) => {
     });
     const json = await apiRes.json();
     checkSubmission(apiRes.status,json);
-    const videoUrl = await extractWavespeedVideoOutput(json);
+    if(film){
+      film.state.pending={submission:json,reservation:creditReservation};
+      await film.save();
+    }
+    const videoUrl = await extractWavespeedVideoOutput(json,!!film);
 
     return await sendVideoSuccess(videoUrl, activeModel.name);
   } catch (err) {
+    if(err instanceof ContinueVideo)throw err;
+    const pending=req.body[FILM];
+    if(pending?.state.pending){
+      if(err instanceof TypeError||err instanceof SyntaxError)throw new ContinueVideo();
+      delete pending.state.pending;
+      await pending.save();
+    }
     console.error('[generate-video] Error:', err instanceof Error ? err.message : err);
     await finalizeGenerationCredits(creditReservation, { ok: false, error: err instanceof Error ? err.message : 'Video generation failed' });
     if (req.__providerRouting && (err instanceof RouteUnavailable || definitiveSpokenPrimaryUnavailable(err))) return res.status(404).json({error:'Model unavailable',definitiveModelUnavailable:true});
@@ -6680,7 +6707,7 @@ async function runJsonGenerationHandler(
   body: Record<string, unknown>,
 ): Promise<{ status: number; payload: any }> {
   const image=handler===generateImageHandler, edit=handler===editImageHandler;
-  if ((image || edit || handler===generateVideoHandler) && !req.__providerRouting && !req[EXACT_SPOKEN_IMAGE] && body?.modelId && !activeGenerationContext()?.runId) {
+  if (!(body as any)?.[FILM] && (image || edit || handler===generateVideoHandler) && !req.__providerRouting && !req[EXACT_SPOKEN_IMAGE] && body?.modelId && !activeGenerationContext()?.runId) {
     const catalog=await mediaRoutes();
     const available=image?catalog.sortedImageModels:edit?catalog.sortedEditModels:catalog.sortedVideoModels;
     const selected=available.find(m=>m.id===body.modelId);
@@ -8989,9 +9016,10 @@ async function executeMediaJob(jobId: string, userId: string, user: any, request
   const cancellation = new Promise<never>((_resolve, reject) => {
     rejectCancellation = reject;
   });
+  const filmJob=jobId.startsWith('film-');
   const heartbeat = async () => {
     const elapsedMs = Date.now() - startedAt.getTime();
-    const progress = mediaJobProgress(kind, elapsedMs);
+    const progress = filmJob?{}:mediaJobProgress(kind, elapsedMs);
     const [updated] = await db.update(mediaJobs).set({
       ...progress,
       updatedAt: new Date(),
@@ -9010,7 +9038,13 @@ async function executeMediaJob(jobId: string, userId: string, user: any, request
       generationRequest,
       { ...request, ...(job.personaClientId ? { personaId: job.personaClientId } : {}) },
     ));
-    const generationPromise = generate(executionRequest);
+    const filmState:FilmState=storedRequest.filmState??{done:0};
+    const checkpoint=async(stage:string,progress:number)=>{
+      const [saved]=await db.update(mediaJobs).set({stage,progress,updatedAt:new Date(),
+        request:JSON.stringify({...storedRequest,filmState})}).where(ownsAttempt()).returning({id:mediaJobs.id});
+      if(!saved)throw new MediaJobCanceledError();
+    };
+    const generationPromise = filmJob?videoProject(storedRequest,jobId,userId,filmState,checkpoint,generate,isAllowedWavespeedUrl):generate(executionRequest);
     // The provider promise may still settle after a cancellation race. Keep a
     // rejection handler attached so it never becomes an unhandled rejection.
     void generationPromise.catch(() => undefined);
@@ -9046,7 +9080,7 @@ async function executeMediaJob(jobId: string, userId: string, user: any, request
       result: JSON.stringify(output),
       error: null,
       progress: 100,
-      stage: 'Completed',
+      stage: filmJob&&generation.payload?.warnings?.length?'Review transitions at '+generation.payload.warnings.join('s, ')+'s':'Completed',
       modelId: exactVoiceJob ? mediaJobModelId(kind, executionRequest) : output.model || mediaJobModelId(kind, executionRequest),
       usedFallback: useFallback || /fallback|failover/i.test(output.model || ''),
       updatedAt: new Date(),
@@ -9090,9 +9124,13 @@ async function executeMediaJob(jobId: string, userId: string, user: any, request
       return;
     }
 
+    if(filmJob&&error instanceof ContinueVideo){
+      await db.update(mediaJobs).set({status:'queued',updatedAt:new Date()}).where(ownsAttempt());
+      return;
+    }
     const status = Number((error as any)?.status) || 500;
     const message = error instanceof Error ? error.message : `${kind} generation failed`;
-    const fallback = !exactVoiceJob && !useFallback && isRetryableMediaJobFailure(status, message)
+    const fallback = !filmJob && !exactVoiceJob && !useFallback && isRetryableMediaJobFailure(status, message)
       ? fallbackModelForJob(kind, mediaJobModelId(kind, executionRequest))
       : null;
     await db.update(mediaJobs).set({
@@ -9221,7 +9259,13 @@ app.post('/api/media-jobs', async (req: AuthenticatedRequest, res) => {
     return res.status(400).json({ error: 'A supported media job kind and request are required' });
   }
 
-  const jobId = nodeCrypto.randomUUID();
+  if(request.filmState!==undefined)return res.status(400).json({error:'Invalid job state.'});
+  if(request.project&&kind==='video'){
+    if(process.env.VERCEL&&!process.env.CRON_SECRET)return res.status(503).json({error:'Background editing unavailable.'});
+    try{validateProject(request,req.user.id)}
+    catch(e:any){return res.status(400).json({error:e.message})}
+  }
+  const jobId = (request.project&&kind==='video'?'film-':'')+nodeCrypto.randomUUID();
   const now = new Date();
   try {
     const [created] = await db.insert(mediaJobs).values({
@@ -9238,6 +9282,7 @@ app.post('/api/media-jobs', async (req: AuthenticatedRequest, res) => {
       createdAt: now,
       updatedAt: now,
     }).returning();
+    if(jobId.startsWith('film-'))scheduleMediaJobExecution(jobId,req.user.id,req.user);
     return res.status(201).json({ job: publicMediaJob(created) });
   } catch (error) {
     console.error('[media-jobs] Could not create job:', error);
@@ -9307,7 +9352,7 @@ app.get('/api/media-jobs/worker', async (req, res) => {
   const recovery=recoverQueuedVoices().catch(()=>console.warn('Voice recovery unavailable'));
   if(process.env.VERCEL)waitUntil(recovery);
   else await recovery;
-  await advanceAgentRuns();
+  await advanceAgentRuns().catch(()=>console.warn('Agent recovery unavailable'));
   const staleBefore = new Date(Date.now() - 90_000);
   const recoverable = await db.select().from(mediaJobs).where(and(
     eq(mediaJobs.cancelRequested, false),
@@ -9394,6 +9439,8 @@ app.post('/api/media-jobs/:jobId/cancel', async (req: AuthenticatedRequest, res)
     return res.json({ job: publicMediaJob(job) });
   }
 
+  if(job.id.startsWith('film-')&&(job.status==='running'||parseMediaJobJson(job.request)?.filmState?.pending))
+    return res.status(409).json({error:'This edit is already processing. Wait for the current part to finish.'});
   const queued = job.status === 'queued';
   const now = new Date();
   const [updated] = await db.update(mediaJobs).set({

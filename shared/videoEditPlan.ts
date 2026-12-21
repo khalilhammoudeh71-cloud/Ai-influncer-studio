@@ -22,5 +22,5 @@ export function editHint(id:string,seconds:number){
   if(seconds>30.05||seconds<.4999)return 'Choose an edit between 0.5 and 30 seconds.';
   const count=editPlan(id,Math.min(30,seconds)).length;
   return count===1?'One AI edit · Uses credits.':
-    count+' AI edits · Each part uses credits. Keep this tab open while we join them with the original audio.';
+    count+' AI edits · Each part uses credits. Original audio is preserved.';
 }

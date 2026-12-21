@@ -1,4 +1,4 @@
-import {editHint} from '../../shared/videoEditPlan';
+import {Continuity} from '../components/Continuity';
 import {useMode,updateMode} from '../components/StudioRouting';
 import {videoEditor,automatic,routeLabel,candidates} from '../../shared/studioRouting';
 import AvatarVoiceClone from '../components/AvatarVoiceClone';
@@ -481,6 +481,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   const [videoSourceImage, setVideoSourceImage] = useState<string | null>(null);
   const [videoSourceImageName, setVideoSourceImageName] = useState<string | null>(null);
   const [videoEditProgress,setVideoEditProgress]=useState('');
+  const [enhanced,setEnhanced]=useState(false);
   const [editSeconds,setEditSeconds]=useState(0);
   const [videoSourceVideo, setVideoSourceVideo] = useState<string | null>(null);
   const [videoSourceVideoName, setVideoSourceVideoName] = useState<string | null>(null);
@@ -1361,7 +1362,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         isV2V ? sourceVid : undefined,
         generateAudioToggle,
         undefined,
-        videoSourcePersonaId !== 'none' ? videoSourcePersonaId : undefined,setVideoEditProgress
+        videoSourcePersonaId !== 'none' ? videoSourcePersonaId : undefined,setVideoEditProgress,enhanced
       );
       setVideoResult(data);
     } catch (err: unknown) {
@@ -2553,7 +2554,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
             >{isGenerating||isExtending?<Loader2 size={19} className="animate-spin"/>:<Video size={19}/>}</button>
           </div>
         </div>
-        {videoSubMode==='edit'&&<p role="status" className="text-xs">{isGenerating?videoEditProgress:editHint(selectedVideoModel,videoSourceVideo?editSeconds:0)}</p>}
+        {videoSubMode==='edit'&&<p role="status" className="text-xs">{isGenerating?videoEditProgress:<Continuity model={selectedVideoModel} seconds={videoSourceVideo?editSeconds:0} enabled={enhanced} change={setEnhanced}/>}</p>}
       </div>
     );
   };
