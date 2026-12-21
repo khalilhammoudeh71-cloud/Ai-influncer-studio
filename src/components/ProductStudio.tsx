@@ -1,3 +1,6 @@
+import {PhotoInput,RenderSet} from './CreativeLab';
+import {directions} from './creativeMedia';
+import type {Persona} from '../types';
 import { useState } from 'react';
 import type { NavActions } from '../types';
 import type { CreationBrief } from '../types/creation';
@@ -8,7 +11,8 @@ const modes = [
   ['talking-avatar', 'UGC Advertisement', 'Choose a presenter or upload a portrait holding the product in Talking Avatar. Review the script and voice before generating.'],
 ] as const;
 
-export default function ProductStudio({ nav }: { nav: NavActions }) {
+export default function ProductStudio({ nav,persona }: { nav: NavActions,persona:Persona }) {
+  const [ref,pick]=useState('');
   const [mode, choose] = useState<typeof modes[number]>(modes[0]);
   const [name, setName] = useState('');
   const [details, setDetails] = useState({ image: '', video: '', 'talking-avatar': '' });
@@ -49,7 +53,12 @@ export default function ProductStudio({ nav }: { nav: NavActions }) {
     {ad && <label className="grid gap-2">Call to action (optional)
       <input maxLength={160} className="rounded-xl bg-[var(--bg-input)] p-3" value={cta} onChange={e => setCta(e.target.value)} />
     </label>}
-    <p className="text-sm text-[var(--text-secondary)]">{description}</p>
+    <PhotoInput label="Product photo" onPick={p=>pick(p[0])}/>
+    {ref&&<><img className="h-32 rounded-xl" src={ref} alt="Product"/>
+      {ad&&<p>Keep the spoken line under 12 words for a five-second ad. For longer scripts use Talking Avatar below.</p>}
+      <RenderSet persona={persona} disabled={!product||(ad&&(!detail||prompt.split(/\s+/).length>12))} reference={ref} prompts={[directions.product+' '+product+'. Vertical lifestyle portrait. '+(ad?'Presenter looks at camera.':detail)]} clip={ad?'Creator speaks to camera with synchronized voice, saying exactly "'+prompt+'". Keep product visible.':kind==='video'?prompt:undefined} label={'Generate '+title}/>
+    </>}
+    <p className="text-sm text-[var(--text-secondary)]">For manual control, open the full studio. {description}</p>
     <button disabled={!product || (ad && !detail)} className="btn-gold-primary px-5 py-3 disabled:opacity-50">Review {ad ? 'script' : 'prompt'} in {ad ? 'Talking Avatar' : kind === 'video' ? 'Video Studio' : 'Image Studio'}</button>
   </form>;
 }

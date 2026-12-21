@@ -1,3 +1,4 @@
+import SubjectBrush from "./SubjectBrush";
 import {prepareRetake,inpaintActions,inpaintRequest,type InpaintAction} from './photoEdits';
 import CompanyModelSelect from './CompanyModelSelect';
 import { useState, useRef, useEffect } from 'react';
@@ -57,6 +58,7 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
   const [sourceImage, setSourceImage] = useState<string | null>(persona.referenceImage || persona.avatar || null);
   const [brushSize, setBrushSize] = useState(30);
   const [action,setAction]=useState<InpaintAction>('Remove');
+  const selection=useRef<()=>string>(null);
   const [reference,setReference]=useState('');
   const [direction,setDirection]=useState('');
   const [reading,setReading]=useState(false);
@@ -208,7 +210,7 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
       const request=retake ? {
         model:selectedInpaintModel,reference:undefined,
         prompt:`Retake only the detail near the center. ${prompt} Keep the identical framing, identity, position, scale, colors and lighting. Do not move the camera or zoom.`
-      } : inpaintRequest(action,insert?direction:prompt,reference,selectedInpaintModel);
+      } : inpaintRequest(action,insert?direction:prompt,insert && reference ? selection.current!() : reference,selectedInpaintModel);
       const res=await editImage(patch.input,request.prompt,request.model,request.reference);
       setResultImage(await patch.apply(res.imageUrl));
       setIsSaved(false);
@@ -406,14 +408,14 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
         {/* Right Column: Prompt & Presets & Result */}
         <div className="shrink-0 w-full min-[850px]:w-[375px] border-b lg:border-b-0 lg:border-l border-white/10 overflow-y-auto p-6 space-y-6 bg-black/20">
           {!retake && action==='Remove' && <p className="text-sm text-white/80">Cover the whole object and its shadow. The surrounding background will fill the area.</p>}
-          {insert && <div className="space-y-3">
+          {!retake && <div hidden={!insert} className="space-y-3">
             <label className="block text-sm font-semibold">Subject photo
               <input type="file" disabled={reading||isGenerating} className="mt-2 block w-full text-xs" accept="image/jpeg,image/png,image/webp" onChange={e=>{
                 const file=e.target.files?.[0];e.target.value='';if(file)void readSubject(file);
               }}/>
             </label>
             <p className="text-xs text-white/70">JPG, PNG or WebP up to 12 MB. Use a photo you have permission to use. Brush enough space for the whole subject.</p>
-            {reference && <div className="flex items-center gap-3"><img alt="Subject preview" src={reference} className="h-24 max-w-full rounded-lg object-contain"/>
+            {reference && <div><SubjectBrush key={reference} ref={selection} src={reference} disabled={isGenerating}/>
               <button disabled={isGenerating} onClick={()=>setReference('')} className="text-sm underline">Remove photo</button></div>}
             <p className="text-xs text-white/70">Seedream 5.0 Pro receives the marked crop and subject photo when you apply the edit.</p>
           </div>}

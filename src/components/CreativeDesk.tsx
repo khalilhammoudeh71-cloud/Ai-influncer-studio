@@ -1,3 +1,5 @@
+import {PhotoInput,RenderSet} from './CreativeLab';
+import {directions} from './creativeMedia';
 import PhotoWorkbench from './PhotoWorkbench';
 import { useEffect, useRef, useState } from 'react';
 import type { Persona, NavActions } from '../types';
@@ -6,7 +8,7 @@ import { shelves } from './toolCatalog';
 
 const collections = { notes: 'Persona details', closet: 'Outfit', places: 'Location' };
 type Collection = keyof typeof collections;
-type Note = { group: Collection; name: string; text: string };
+type Note = { group: Collection; name: string; text: string; image?:string };
 export const deskIds = ['crop','shoot','day','look','frame','quote', ...Object.keys(collections)];
 const field = 'block mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-input)] p-3';
 const primary = 'btn-gold-primary px-4 py-3 disabled:opacity-50';
@@ -92,6 +94,7 @@ export default function CreativeDesk({id, persona, nav, close}: Props) {
   const [name, setName] = useState('');
   const [text, setText] = useState('');
   const [selected, select] = useState<Record<string,string>>({});
+  const [image,pick]=useState('');
   const [scene, setScene] = useState('');
   const [settings, adjust] = useState(choices.map(c=>c[1]));
   const collection = collections[id as Collection];
@@ -99,7 +102,7 @@ export default function CreativeDesk({id, persona, nav, close}: Props) {
     if (!key || getActiveStorageUserId() !== owner) return;
     try {
       localStorage.setItem(key,JSON.stringify(next));
-      update(next); setError(''); setName(''); setText('');
+      pick('');update(next); setError(''); setName(''); setText('');
     } catch { setError('Could not save. Check available browser storage.'); }
   };
   const review = (prompt:string) => {
@@ -108,6 +111,7 @@ export default function CreativeDesk({id, persona, nav, close}: Props) {
   };
   const shots = id==='day' ? day : id==='shoot' ? angles : [settings.join(', ')];
   const prompts = shots.map(shot=>[scene.trim(),shot,...Object.values(selected).filter(Boolean)].join('. '));
+  const refs=notes.filter(n=>n.image&&selected[n.group]===collections[n.group]+' — '+n.name+' — '+n.text);
   return <div className="mx-auto max-w-2xl space-y-5 pb-16 text-sm">
     <button className={secondary} onClick={close}>← Back to tools</button>
     <h1 className="text-2xl font-semibold">{card[1]}</h1>
@@ -115,17 +119,19 @@ export default function CreativeDesk({id, persona, nav, close}: Props) {
     {id==='crop' ? <PhotoWorkbench/> : id==='frame' ? <Frame/> : id==='quote' ? <Quote/> : collection ? <>
       {!key ? <p>Select a persona first to save notes.</p> : <>
         <p>Saved for {persona.name} in this browser. Use these notes in Plan a photoshoot or A day in my life.</p>
+        {id!=='notes'&&<><PhotoInput max={768} label={collection+' photo (optional)'} onPick={p=>pick(p[0])}/>{image&&<button onClick={()=>pick('')}><img className="h-28" src={image} alt="Preview"/>Remove photo</button>}</>}
         <label className="block">Name<input className={field} maxLength={60} value={name} onChange={e=>setName(e.target.value)}/></label>
         <label className="block">{collection} description<textarea className={field} maxLength={400} value={text} onChange={e=>setText(e.target.value)}/></label>
-        <button className={primary} disabled={!name.trim()||!text.trim()} onClick={()=>{
+        <button className={primary} disabled={!name.trim()||(!text.trim()&&!image)} onClick={()=>{
           if(notes.some(n=>n.group===id && n.name===name.trim())) return setError('Choose another name for this entry.');
-          save([...notes,{group:id as Collection,name:name.trim(),text:text.trim()}]);
-        }}>Save description</button>
+          save([...notes,{group:id as Collection,name:name.trim(),image,text:text.trim()||name.trim()}]);
+        }}>Save entry</button>
         {error && <p role="alert">{error}</p>}
         {notes.filter(n=>n.group===id).map(n=><div key={n.name} className="space-y-2 border-t border-[var(--border-default)] pt-3 break-words">
+          {n.image&&<><img className="rounded-xl h-40" src={n.image} alt={n.name}/><RenderSet persona={persona} reference={n.image} prompts={[(id==='closet'?directions.closet:directions.scene)+' '+n.text]} label={id==='closet'?'Try on outfit':'Place persona here'}/></>}
           <strong>{n.name}</strong><p>{n.text}</p>
-          <button className={secondary} onClick={()=>review(n.text)}>Use in Image Studio</button>
-          <button className="ml-4 underline" onClick={()=>{if(window.confirm('Remove this saved description?')) save(notes.filter(x=>x!==n));}}>Remove</button>
+          <button className={secondary} onClick={()=>review(n.text)}>Use text in Image Studio</button>
+          <button className="ml-4 underline" onClick={()=>{if(window.confirm('Remove this saved entry?')) save(notes.filter(x=>x!==n));}}>Remove</button>
         </div>)}
       </>}
     </> : <>
@@ -136,10 +142,15 @@ export default function CreativeDesk({id, persona, nav, close}: Props) {
       {Object.entries(collections).map(([group,label])=>{
         const options = notes.filter(n=>n.group===group);
         return options.length ? <label className="block" key={group}>{label} · {persona.name}
-          <select className={field} onChange={e=>select({...selected,[group]:e.target.value})}><option value="">None</option>{options.map(o=><option key={o.name} value={label+' — '+o.text}>{o.name}</option>)}</select>
+          <select className={field} onChange={e=>select({...selected,[group]:e.target.value})}><option value="">None</option>{options.map(o=><option key={o.name} value={label+' — '+o.name+' — '+o.text}>{o.name}</option>)}</select>
         </label> : null;
       })}
-      <p>Choose one prompt to review in Image Studio. Nothing generates until you request it there.</p>
+      {id!=='look'&&<>
+        {refs.map(n=><img key={n.group} src={n.image} alt={n.name} className="inline h-24 rounded-lg mr-2"/>)}
+        {refs.length>1&&<p>Choose one visual reference at a time. Both descriptions are included in individual prompts.</p>}
+        <RenderSet disabled={refs.length>1} persona={persona} reference={refs[0]?.image} prompts={prompts.map((p,i)=>['Single photograph. Preserve the person from image one across this shoot.',refs.length?(refs[0].group==='closet'?directions.closet:directions.scene):i?'Match styling and continuity of image two.':'',p].join(' '))} label={'Generate all '+prompts.length+' photos'}/>
+      </>}
+      <p>Or review a single text prompt in Image Studio.</p>
       {shots.map((shot,i)=><button key={shot} className="block w-full text-left p-4 rounded-xl border border-[var(--border-default)] hover:border-[var(--accent-primary)]" disabled={!scene.trim()} onClick={()=>review(prompts[i])}>{shot} →</button>)}
       <button className={secondary} disabled={!scene.trim()} onClick={()=>download(new Blob([prompts.join('\n\n')],{type:'text/plain'}),'shot-list.txt')}>Download shot list</button>
     </>}

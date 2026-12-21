@@ -4,7 +4,10 @@ export type Shelf = { category: string; group: string; cards: readonly ToolCard[
 
 export const shelves: Shelf[] = [
   { category: 'Photography', group: 'Plan a shoot', cards: [
-    ['shoot', 'Plan a photoshoot', 'Turn a single idea into nine shot prompts. Choose which to try in Image Studio.', 'Describe a rooftop dinner. Try a wide view of the skyline, then a close-up at the table.', '/examples/showcase_parisian_chic.png'],
+    ['expression', 'Expression Director', 'Choose an emotion and dial in how strongly it shows on the face.', 'Try a subtle smile at 20%.', '/examples/influencer2.png'],
+    ['pose', 'Pose Transfer', 'Borrow a body pose from another photo while keeping your look.', 'Use a full-body pose with visible hands.', '/examples/showcase_aesthetic_fitness.png'],
+    ['scene', 'Scene Lock', 'Reuse a room, its lighting and furniture for a new shot.', 'Upload a clear photo of your set.', '/examples/showcase_amalfi_villa.png'],
+    ['shoot', 'Plan a photoshoot', 'Generate a coordinated set of nine shots or pick one prompt.', 'Describe a rooftop dinner. Try a wide view of the skyline, then a close-up at the table.', '/examples/showcase_parisian_chic.png'],
     ['headshot', 'Professional headshot', 'Make a polished profile portrait of your persona.', 'Choose a studio look for a LinkedIn photo or a press kit.', '/demo/headshot_hero.png'],
     ['camera-angles', 'Camera angles', 'See the same subject from different viewpoints.', 'Start with a portrait and try a side view or a sheet of nine angles.'],
     ['group-photoshoot', 'Group photo', 'Combine two or three people using saved personas or uploaded portraits.', 'Pick your collaborators and describe a shared café table.', '/demo/story_chain_hero.png'],
@@ -12,6 +15,7 @@ export const shelves: Shelf[] = [
     ['teleport', 'Change location', 'Move the subject of a photo into a different setting.', 'Upload a portrait and describe a beach in Bali.'],
   ]},
   { category: 'Photo editing', group: 'Fix a detail or change the frame', cards: [
+    ['repair', 'Smart Repair', 'Spot distorted hands, eyes or teeth and review corrections before applying them.', 'Check a portrait for visual artifacts.', '/toolkit/retake1.jpg'],
     ['retake', 'Selective Retake', 'Brush over closed eyes, hands or a small detail. Redo just that area and keep the rest of the photo.', 'Fix a blink in a group portrait.'],
     ['inpaint', 'Inpaint', 'Brush over an area to remove an object, describe a change or add a subject from another photo.', 'Brush over a distracting cup and ask for an empty tabletop.'],
     ['bg-remover', 'Remove background', 'Cut out the subject so you can reuse it on another background.', 'Upload a product photo and save the transparent cutout.'],
@@ -47,13 +51,15 @@ export const shelves: Shelf[] = [
     ['story', 'Story sequence', 'Create a series of images that tell one story.', 'Show a trip from packing a bag to arriving at the hotel.', '/demo/story_chain_hero.png'],
   ]},
   { category: 'Persona', group: 'Remember details across shoots', cards: [
+    ['identity', 'Identity Inspector', 'Check a portrait for visible differences from your persona reference.', 'Review hair and facial details.', '/examples/feature_identity.png'],
+    ['continuity', 'Continuity Checker', 'Check outfits, accessories and sets across photos or sampled video frames.', 'Compare shots from a campaign.', '/toolkit/story1.jpg'],
     ['notes', 'Persona details', 'Keep reusable notes on identity, expressions and recurring characters.', 'Save a signature smile or a friend’s name and reuse it in photo prompts.', '/examples/influencer1.png'],
-    ['closet', 'Digital closet', 'Save outfit descriptions to use again in later shoots.', 'Name a look “Airport” and describe the jacket, shoes and bag.', '/wardrobe/outfit-leather-moto.jpg'],
-    ['places', 'Saved locations', 'Keep written descriptions of recurring rooms and places.', 'Describe the window, sofa and colors of the same apartment for later scenes.', '/examples/showcase_bali_oasis.png'],
+    ['closet', 'Digital closet', 'Save outfit photos and descriptions and dress your persona.', 'Name a look “Airport” and describe the jacket, shoes and bag.', '/wardrobe/outfit-leather-moto.jpg'],
+    ['places', 'Saved locations', 'Save photos of places and reuse them in new scenes.', 'Describe the window, sofa and colors of the same apartment for later scenes.', '/examples/showcase_bali_oasis.png'],
   ]},
   { category: 'Content', group: 'Plan posts & ads', cards: [
-    ['product-studio', 'Product Studio', 'Prepare a product photo, a video or a short spoken ad.', 'Enter the product and its key feature. Review the draft and add media in the editor.'],
-    ['day', 'A day in my life', 'Plan a connected series of morning-to-evening photos.', 'Try a day in Paris. Choose individual scenes to open in Image Studio.', '/examples/showcase_amalfi_villa.png'],
+    ['product-studio', 'Product Studio', 'Generate a product photo, a video or a short spoken ad.', 'Enter the product and its key feature. Review the draft and add media in the editor.'],
+    ['day', 'A day in my life', 'Generate a connected series of morning-to-evening photos.', 'Try a day in Paris. Choose individual scenes to open in Image Studio.', '/examples/showcase_amalfi_villa.png'],
     ['carousel-creator', 'Carousel creator', 'Build swipeable slides with editable text and photos.', 'Turn five styling tips into an Instagram carousel and export JPGs.'],
   ]},
   { category: 'Content', group: 'Write & adapt', cards: [
