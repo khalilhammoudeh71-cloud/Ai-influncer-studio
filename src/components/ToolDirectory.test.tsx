@@ -44,7 +44,7 @@ test('custom preview files exist and the two video tools have working media sour
   const html=render('All');
   for(const [,path] of html.matchAll(/(?:src|poster)="(\/(?:toolkit|demo-assets)\/[^"]+)"/g))
     assert.ok(existsSync('public'+path),path);
-  assert.equal(html.match(/<video/g)?.length,3);
+  assert.equal(html.match(/<video/g)?.length,5);
   assert.match(html,/part0.mp4.*part1.mp4/s);
 });
 
@@ -52,4 +52,11 @@ test('retired comparison tool stays hidden even in saved lists',()=>{
   for(const filter of ['All','Photo editing','Favorites','Recent'])
     assert.doesNotMatch(render(filter),/data-tool="compare"|Compare two photos/);
   assert.match(render('Photo editing'),/data-tool="crop"/);
+});
+test('image retake and inpaint remain separate from video retake',()=>{
+  const photos=render('Photo editing'),videos=render('Video & voice');
+  assert.match(photos,/data-tool="retake"/);
+  assert.match(photos,/data-tool="inpaint"/);
+  assert.doesNotMatch(photos,/data-tool="video-retake"/);
+  assert.match(videos,/data-tool="video-retake"/);
 });
