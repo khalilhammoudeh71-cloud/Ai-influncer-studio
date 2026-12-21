@@ -10,7 +10,7 @@ import ToolDirectory from './ToolDirectory';
 const cards = shelves.flatMap(s => s.cards);
 const idle = () => {};
 const render = (filter:string) => renderToStaticMarkup(
-  <ToolDirectory entries={[]} open={idle} favorites={['crop']} recent={['join','look']} toggle={idle}
+  <ToolDirectory entries={[]} open={idle} favorites={['crop','compare']} recent={['join','compare','look']} toggle={idle}
     change={idle} filter={filter}/>
 );
 test('All shows every tool once without a search or category selection',()=>{
@@ -38,7 +38,7 @@ test('paired tools display both photos, single examples do not imply a transform
   const html=renderToStaticMarkup(<ToolDirectory entries={[{id:'beautify',icon:Star,demoBefore:'/demo/beautify_before.png',demoAfter:'/demo/beautify_after.png'}]}
     open={idle} favorites={[]} recent={[]} toggle={idle} change={idle} filter="Photo editing"/>);
   assert.match(html,/data-tool="beautify".*beautify_before.png.*>Before<.*beautify_after.png.*>After</s);
-  assert.equal(html.match(/>Before</g)?.length,4);
+  assert.equal(html.match(/>Before</g)?.length,3);
 });
 test('custom preview files exist and the two video tools have working media sources',()=>{
   const html=render('All');
@@ -46,4 +46,10 @@ test('custom preview files exist and the two video tools have working media sour
     assert.ok(existsSync('public'+path),path);
   assert.equal(html.match(/<video/g)?.length,3);
   assert.match(html,/part0.mp4.*part1.mp4/s);
+});
+
+test('retired comparison tool stays hidden even in saved lists',()=>{
+  for(const filter of ['All','Photo editing','Favorites','Recent'])
+    assert.doesNotMatch(render(filter),/data-tool="compare"|Compare two photos/);
+  assert.match(render('Photo editing'),/data-tool="crop"/);
 });

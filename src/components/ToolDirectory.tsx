@@ -59,12 +59,11 @@ export default function ToolDirectory({entries, favorites, recent, toggle, open,
           const entry = entries.find(x => x.id === id);
           const Icon = entry?.icon ?? Calculator;
           const img = photo || entry?.demoAfter;
-          const before = id === 'compare' ? photo : !photo ? entry?.demoBefore : undefined;
-          const after = id === 'compare' ? '/toolkit/compare1.jpg' : img;
+          const before = !photo ? entry?.demoBefore : undefined;
           const saved = favorites.includes(id);
           return <article key={id} className="directory-card">
             <button type="button" data-tool={id} className="directory-open" onClick={() => open(id)} aria-label={title} aria-describedby={'summary-'+id}>
-              <ToolPreview id={id} img={after} before={before} Icon={Icon}/>
+              <ToolPreview id={id} img={img} before={before} Icon={Icon}/>
               <span className="directory-title">{title}</span>
               <span id={'summary-'+id} className="directory-summary">{summary}</span>
             </button>

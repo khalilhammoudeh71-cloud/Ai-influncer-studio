@@ -17,7 +17,6 @@ export const shelves: Shelf[] = [
     ['bg-remover', 'Remove background', 'Cut out the subject so you can reuse it on another background.', 'Upload a product photo and save the transparent cutout.'],
     ['canvas', 'Extend a photo', 'Generate extra space beyond the edges of your picture.', 'Extend the top of a portrait to leave room for a headline.'],
     ['crop', 'Resize for social', 'Crop a photo for a post, story or video cover. Download it free.', 'Choose Story for a vertical image and slide the crop to center your subject.', '/examples/showcase_tokyo_cyberpunk.png'],
-    ['compare', 'Compare two photos', 'Load two photos and drag the divider to spot changes. Free on your device.', 'Compare a product label or facial features against the original. Both photos stay on this device.', '/toolkit/compare0.jpg'],
     ['upscaler', 'Increase resolution', 'Make a small image larger and sharper.', 'Choose a low-resolution photo and compare it with the enlarged version.'],
     ['batch-edit', 'Batch photo editor', 'Work on several photos together instead of editing each separately.', 'Add a set of portraits from one shoot and apply the same edit.'],
     ['3d-studio', 'Create a 3D model', 'Turn a photo or description into a textured 3D object.', 'Try a clear picture of a lamp to create a GLB asset.'],

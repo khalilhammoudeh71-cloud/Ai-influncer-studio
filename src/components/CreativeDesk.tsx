@@ -7,7 +7,7 @@ import { shelves } from './toolCatalog';
 const collections = { notes: 'Persona details', closet: 'Outfit', places: 'Location' };
 type Collection = keyof typeof collections;
 type Note = { group: Collection; name: string; text: string };
-export const deskIds = ['crop','compare','shoot','day','look','frame','quote', ...Object.keys(collections)];
+export const deskIds = ['crop','shoot','day','look','frame','quote', ...Object.keys(collections)];
 const field = 'block mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-input)] p-3';
 const primary = 'btn-gold-primary px-4 py-3 disabled:opacity-50';
 const secondary = 'btn-gold-secondary px-4 py-2 text-sm';
@@ -112,7 +112,7 @@ export default function CreativeDesk({id, persona, nav, close}: Props) {
     <button className={secondary} onClick={close}>← Back to tools</button>
     <h1 className="text-2xl font-semibold">{card[1]}</h1>
     <p>{card[2]} {card[3]}</p>
-    {id==='crop'||id==='compare' ? <PhotoWorkbench compare={id==='compare'}/> : id==='frame' ? <Frame/> : id==='quote' ? <Quote/> : collection ? <>
+    {id==='crop' ? <PhotoWorkbench/> : id==='frame' ? <Frame/> : id==='quote' ? <Quote/> : collection ? <>
       {!key ? <p>Select a persona first to save notes.</p> : <>
         <p>Saved for {persona.name} in this browser. Use these notes in Plan a photoshoot or A day in my life.</p>
         <label className="block">Name<input className={field} maxLength={60} value={name} onChange={e=>setName(e.target.value)}/></label>
