@@ -1,3 +1,4 @@
+import {editHint} from '../../shared/videoEditPlan';
 import {useMode} from './StudioRouting';
 import {videoEditor} from '../../shared/studioRouting';
 import React,{useState,useRef,useEffect} from 'react';
@@ -50,6 +51,7 @@ export default function VideoRetake({models,personaId,close}:{models:ModelInfo[]
     const progress=(stage:string)=>(n:number)=>setBusy(stage+' '+Math.round(n*100)+'%');
     try {
       checkRange(start,end,duration);
+      if(end-start>30.001)throw Error('Select up to 30 seconds for a retake.');
       let clip=replacement;
       if(!local){
         let url=generated;
@@ -61,7 +63,7 @@ export default function VideoRetake({models,personaId,close}:{models:ModelInfo[]
           const response=await studioVideoJob(personaId,{
             modelId:selected.id,sourceVideo:await dataUrl(part),duration:end-start,strength:0.7,
             prompt:`Edit only this shot. ${prompt.trim()} Keep the framing, camera motion, identity and first and last poses consistent for a continuous cut.`
-          });
+          },setBusy);
           url=response.videoUrl;
           setGenerated(url);
         }
@@ -89,7 +91,7 @@ export default function VideoRetake({models,personaId,close}:{models:ModelInfo[]
       </div>
       {original&&<video key={original} className="w-full max-h-[38vh] bg-black rounded-xl" controls playsInline ref={player} src={original}
         onError={()=>setError('Unable to play this file. Try an H.264 MP4.')}
-        onLoadedMetadata={e=>{const d=e.currentTarget.duration;if(!Number.isFinite(d))return;setDuration(d);setStart(0);setEnd(Math.min(d,3));}}
+        onLoadedMetadata={e=>{const d=e.currentTarget.duration;if(!Number.isFinite(d))return;setDuration(d>30&&d<30.05?30:d);setStart(0);setEnd(Math.min(d,3));}}
         onTimeUpdate={e=>{if(previewing.current&&e.currentTarget.currentTime>=end){e.currentTarget.pause();previewing.current=false;}}} onPause={()=>{previewing.current=false;}}/>}
       {duration>0&&<>
         <div className="flex justify-between"><button className="underline" onClick={()=>{if(player.current){player.current.currentTime=start;previewing.current=true;void player.current.play();}}}>Play selection</button><strong>{(end-start).toFixed(2)} seconds</strong></div>
@@ -105,7 +107,7 @@ export default function VideoRetake({models,personaId,close}:{models:ModelInfo[]
         {local?<label className="block">Replacement video {replacement?'· loaded':''}<input className="block mt-2" type="file" accept="video/*" onChange={e=>{const f=e.target.files?.[0];if(f){reset();setReplacement(f);}e.target.value='';}}/></label>:<>
           <textarea aria-label="Retake instructions" placeholder="What should change during these seconds?" className={field} value={prompt} onChange={e=>{reset();setPrompt(e.target.value);}}/>
           {selected?<select aria-label="Video editing model" className={field} value={selected.id} onChange={e=>{reset();setModel(e.target.value);}}>{models.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select>:<p>No video editing model available. You can replace the section with a clip.</p>}
-          <p>Only the selected video segment is sent for editing, without audio. AI generation uses credits. Model duration limits vary.</p>
+          <p>Only the selected video segment is sent for editing, without audio. {editHint(selected?.id||'',end-start)}</p>
         </>}
         <p className="text-xs text-[var(--text-secondary)]">The replacement is cropped and retimed to fit. Export re-encodes the video in this browser. Use short clips for best results.</p>
         {!generated&&<button className={button} disabled={local?!replacement:!selected||!prompt.trim()} onClick={()=>void run()}>{local?'Export MP4 · free':'Generate retake · uses credits'}</button>}

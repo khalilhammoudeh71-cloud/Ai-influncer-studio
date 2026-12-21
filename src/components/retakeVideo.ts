@@ -33,35 +33,75 @@ export async function extractRange(source:Blob,start:number,end:number,progress:
 }
 
 export async function spliceRange(source:Blob,clip:Blob,start:number,end:number,progress:(n:number)=>void){
-  const input=read(source),other=read(clip);
-  try {
-    checkRange(start,end,await input.computeDuration());
-    const track=await other.getPrimaryVideoTrack(),original=await input.getPrimaryVideoTrack();
-    if(!track||!original)throw new Error('Choose two readable video files.');
+  return spliceRanges(source,[{clip,start,end}],progress);
+}
+
+export async function videoLength(source:Blob){
+  const input=read(source);
+  try{
+    const track=await input.getPrimaryVideoTrack();
+    if(!track)throw Error('Choose a readable video file.');
+    return await track.computeDuration();
+  }finally{input.dispose()}
+}
+
+type Replacement={start:number;end:number;clip:Blob};
+async function decoder(part:Replacement,width:number,height:number){
+  const other=read(part.clip);
+  try{
+    const track=await other.getPrimaryVideoTrack();
+    if(!track)throw Error('Missing edited video track.');
     const first=await track.getFirstTimestamp();
     const length=await track.computeDuration()-first;
-    if(!(length>0))throw new Error('The replacement has no playable frames.');
-    const sink=new CanvasSink(track,{width:await original.getDisplayWidth(),height:await original.getDisplayHeight(),fit:'cover',poolSize:3});
-    const frames=sink.canvases();
-    let used=false;
-    try {
-      let current=await frames.next(),next=await frames.next();
-      if(current.done)throw new Error('Could not decode the replacement.');
-      const result=await convert(input,progress,async sample=>{
-        const t=replacementTime(sample.timestamp,start,end,length);
-        if(t===null)return sample;
-        while(!next.done && next.value.timestamp<=first+t){
+    if(!(length>0))throw Error('The replacement has no playable frames.');
+    const frames=new CanvasSink(track,{width,height,fit:'cover',poolSize:3}).canvases();
+    let current=await frames.next(),next=await frames.next();
+    return {
+      async at(t:number){
+        while(!next.done&&next.value.timestamp<=first+t*length){
           current=next;
           next=await frames.next();
         }
-        if(current.done)throw new Error('Missing replacement frame.');
-        used=true;
+        if(current.done)throw Error('Missing replacement frame.');
         return current.value.canvas;
-      });
-      if(!used)throw new Error('The selection contains no video frames.');
-      return result;
-    } finally {await frames.return();}
-  } finally {input.dispose();other.dispose();}
+      },
+      async close(){try{await frames.return()}finally{other.dispose()}}
+    };
+  }catch(e){other.dispose();throw e}
+}
+
+// Keep the original frame clock and audio. Decode only one generated part at a time.
+export async function spliceRanges(source:Blob,parts:Replacement[],progress:(n:number)=>void){
+  const input=read(source);
+  let active:Awaited<ReturnType<typeof decoder>>|undefined;
+  try{
+    const original=await input.getPrimaryVideoTrack();
+    if(!original)throw Error('Choose a readable video.');
+    const duration=await input.computeDuration();
+    parts.forEach((p,i)=>{
+      checkRange(p.start,p.end,duration);
+      if(i&&p.start<parts[i-1].end-.00001)throw Error('Overlapping edits.');
+    });
+    const width=await original.getDisplayWidth(),height=await original.getDisplayHeight();
+    let index=-1;
+    const used=new Set<number>();
+    const result=await convert(input,progress,async sample=>{
+      const t=sample.timestamp;
+      const i=parts.findIndex(p=>p.start<=t&&t<p.end);
+      if(i<0)return sample;
+      const part=parts[i];
+      if(index!==i){
+        await active?.close();
+        active=undefined;
+        active=await decoder(part,width,height);
+        index=i;
+      }
+      used.add(i);
+      return active!.at((t-part.start)/(part.end-part.start));
+    });
+    if(used.size!==parts.length)throw Error('A selection contains no video frames.');
+    return result;
+  }finally{try{await active?.close()}finally{input.dispose()}}
 }
 
 export async function scanCopy(source:Blob){

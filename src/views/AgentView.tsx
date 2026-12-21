@@ -3049,6 +3049,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
               sourceVideo: finalSourceVideo || undefined
             });
           } catch (firstErr: any) {
+            if(finalSourceVideo)throw firstErr;
             addLocalLog(`⚠️ Video model ${modelId} failed. Fallback triggered.`);
             result = await api.images.generateVideo({
               personaClientId: createdPersonaId,

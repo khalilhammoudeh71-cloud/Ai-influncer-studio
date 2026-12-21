@@ -1,5 +1,6 @@
+import {editHint} from '../../shared/videoEditPlan';
 import {useMode,updateMode} from '../components/StudioRouting';
-import {automatic,routeLabel,candidates} from '../../shared/studioRouting';
+import {videoEditor,automatic,routeLabel,candidates} from '../../shared/studioRouting';
 import AvatarVoiceClone from '../components/AvatarVoiceClone';
 import {VIDEO_UPLOAD_ACCEPT} from '../../shared/videoUploadPolicy';
 import {readVideoUpload,captureLastVideoFrame} from '../utils/videoUpload';
@@ -479,6 +480,8 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   const [videoSourcePersonaId, setVideoSourcePersonaId] = useState<string>('none');
   const [videoSourceImage, setVideoSourceImage] = useState<string | null>(null);
   const [videoSourceImageName, setVideoSourceImageName] = useState<string | null>(null);
+  const [videoEditProgress,setVideoEditProgress]=useState('');
+  const [editSeconds,setEditSeconds]=useState(0);
   const [videoSourceVideo, setVideoSourceVideo] = useState<string | null>(null);
   const [videoSourceVideoName, setVideoSourceVideoName] = useState<string | null>(null);
   const [generateAudioToggle, setGenerateAudioToggle] = useState(false);
@@ -513,7 +516,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
 
   useEffect(() => {
     if (!videoSubMode || videoModels.length === 0) return;
-    if (!isPro && selectedOutcome !== 'quality') {
+    if (videoSubMode!=='edit' && !isPro && selectedOutcome !== 'quality') {
       setSelectedVideoModel(current => chooseModelForOutcome(videoModels, selectedOutcome, current, true));
       return;
     }
@@ -522,9 +525,9 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
       : videoSubMode === 'extend' || Boolean(videoSourceImage) || videoSourcePersonaId !== 'none'
         ? 'image-to-video'
         : 'text-to-video';
-    const preferred = pickDefaultVideoModelForType(videoModels, sourceType);
+    const preferred = (videoSubMode==='edit'?videoEditor(videoModels,routing):undefined)??pickDefaultVideoModelForType(videoModels, sourceType);
     setSelectedVideoModel(preferred?.id || '');
-  }, [isPro, selectedOutcome, videoSubMode, videoModels, videoSourceImage, videoSourcePersonaId]);
+  }, [isPro, selectedOutcome, videoSubMode, videoModels, videoSourceImage, videoSourcePersonaId,routing.adult,routing.quality]);
 
   const [selectedVideoAspectRatio, setSelectedVideoAspectRatio] = useState('16:9');
   const [selectedVideoDuration, setSelectedVideoDuration] = useState(5);
@@ -969,7 +972,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     if (mode === 'image' && models.length > 0 && imageModelChoice === 'default') {
       setSelectedModel(automatic('image',routing,false,models));
     }
-    if (!isPro && mode === 'video' && videoModels.length > 0) {
+    if (!isPro && mode === 'video' && videoSubMode!=='edit' && videoModels.length > 0) {
       setSelectedVideoModel(current => chooseModelForOutcome(videoModels, selectedOutcome, current, true));
     }
   }, [isPro, mode, models, selectedOutcome, videoModels, imageModelChoice,routing.adult,routing.quality]);
@@ -1317,7 +1320,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
 
   const handleVideoGenerate = async () => {
     if (!selectedVideoModel || !videoPrompt.trim()) return;
-    setIsGenerating(true);
+    setIsGenerating(true);setVideoEditProgress('Checking video…');
     setGlobalError(null);
     setVideoResult(null);
     setExtendResult(null);
@@ -1336,6 +1339,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
       if (isI2V && !sourceImg && !effectiveRef) {
         throw new Error('Image-to-video models require a source image. Select a persona or upload an image.');
       }
+      if (videoSubMode==='edit' && !isV2V)throw Error('Choose a video editing model.');
       if (videoSubMode==='edit' && !videoSourceVideo) throw new Error('Upload a video to edit.');
       if (isV2V && !sourceVid && !sourceImg && !effectiveRef) {
         throw new Error('Video-to-video/editing models require an uploaded source reference.');
@@ -1357,7 +1361,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         isV2V ? sourceVid : undefined,
         generateAudioToggle,
         undefined,
-        videoSourcePersonaId !== 'none' ? videoSourcePersonaId : undefined
+        videoSourcePersonaId !== 'none' ? videoSourcePersonaId : undefined,setVideoEditProgress
       );
       setVideoResult(data);
     } catch (err: unknown) {
@@ -2260,7 +2264,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     const selectedVideoType = getVideoModelType(selectedVideoInfo || { id: selectedVideoModel });
     const isI2V = selectedVideoType === 'image-to-video';
     const isV2V = selectedVideoType === 'video-to-video';
-    const videoCostHint=selectedVideoInfo?.price ? (billingInfo?.isCreator ? ` · Estimated $${selectedVideoInfo.price.toFixed(3)}` : ` · Estimated ${selectedVideoInfo.price} credits`) : '';
+    const videoCostHint=videoSubMode==='edit'?' · Credits per part':selectedVideoInfo?.price ? (billingInfo?.isCreator ? ` · Estimated $${selectedVideoInfo.price.toFixed(3)}` : ` · Estimated ${selectedVideoInfo.price} credits`) : '';
 
     const videoAspectRatioOptions = [
       { value: '16:9', label: '16:9 Landscape' },
@@ -2374,7 +2378,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
           <div className="video-mode-tabs">{([{id:'generate',label:'Generate'},{id:'edit',label:'Edit'},{id:'extend',label:'Extend'}] as const).map(tab=><button type="button" key={tab.id} aria-pressed={videoSubMode===tab.id} disabled={videoUploadBusy} onClick={()=>{setVideoSubMode(tab.id);setVideoUploadMenuOpen(false);if(tab.id!=='generate'){setVideoSourceImage(null);setVideoSourceImageName(null);setVideoSourcePersonaId('none')}else{setVideoSourceVideo(null);setVideoSourceVideoName(null)}}}>{tab.label}</button>)}</div>
           <div className="video-prompt-body">
             <textarea id="video-scene-description" aria-label="Describe the scene" placeholder="Describe the scene" value={videoPrompt} onChange={e=>setVideoPrompt(e.target.value)}/>
-            {effectiveVideoSource&&<div className="video-reference-chip">{videoSourceVideo?<video src={videoSourceVideo} muted playsInline preload="metadata" aria-label="Uploaded source video"/>:<img src={effectiveVideoSource} alt="Video reference"/>}<span>{videoSourceVideoName||videoSourceImageName||(videoSourcePersonaId!=='none'?personas.find(p=>p.id===videoSourcePersonaId)?.name:'Reference')}</span><button type="button" aria-label="Remove video reference" title="Remove reference" onClick={()=>{setVideoSourcePersonaId('none');setVideoSourceImage(null);setVideoSourceImageName(null);setVideoSourceVideo(null);setVideoSourceVideoName(null);}}><X size={14}/></button></div>}
+            {effectiveVideoSource&&<div className="video-reference-chip">{videoSourceVideo?<video src={videoSourceVideo} onLoadedMetadata={e=>setEditSeconds(e.currentTarget.duration)} muted playsInline preload="metadata" aria-label="Uploaded source video"/>:<img src={effectiveVideoSource} alt="Video reference"/>}<span>{videoSourceVideoName||videoSourceImageName||(videoSourcePersonaId!=='none'?personas.find(p=>p.id===videoSourcePersonaId)?.name:'Reference')}</span><button type="button" aria-label="Remove video reference" title="Remove reference" onClick={()=>{setVideoSourcePersonaId('none');setVideoSourceImage(null);setVideoSourceImageName(null);setVideoSourceVideo(null);setVideoSourceVideoName(null);}}><X size={14}/></button></div>}
           </div>
             <input ref={videoImageLibraryInputRef} type="file" accept={videoSubMode==='generate'?'image/*,video/*':VIDEO_UPLOAD_ACCEPT} hidden onChange={uploadVideoReference}/>
             <input ref={videoImageFilesInputRef} type="file" accept={videoSubMode==='generate'?'image/*,video/*':VIDEO_UPLOAD_ACCEPT} hidden onChange={uploadVideoReference}/>
@@ -2527,7 +2531,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
                     </optgroup>
                   )}
                 </CompanyModelSelect>
-            <VideoIconSelect label="Video duration" value={String(selectedVideoDuration)} options={[3,5,8,12,15].map(n=>({value:String(n),label:`${n} seconds`}))} onChange={value=>setSelectedVideoDuration(Number(value))} icon={<Clock size={17}/>}/>
+            {videoSubMode!=='edit'&&<VideoIconSelect label="Video duration" value={String(selectedVideoDuration)} options={[3,5,8,12,15].map(n=>({value:String(n),label:`${n} seconds`}))} onChange={value=>setSelectedVideoDuration(Number(value))} icon={<Clock size={17}/>}/> }
             <VideoIconSelect label="Video aspect ratio" value={selectedVideoAspectRatio} options={videoAspectRatioOptions} onChange={setSelectedVideoAspectRatio} icon={<Layout size={17}/>}/>
             <VideoIconSelect label="Video resolution" value={selectedVideoResolution} options={videoResolutionOptions} onChange={setSelectedVideoResolution} icon={<Maximize2 size={17}/>}/>
             <VideoIconSelect label="Facial expression" value={expression} options={EXPRESSIONS.map(item=>({value:item.id,label:item.label}))} onChange={value=>setExpression(value as ExpressionId)} icon={<Smile size={17}/>}/>
@@ -2549,7 +2553,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
             >{isGenerating||isExtending?<Loader2 size={19} className="animate-spin"/>:<Video size={19}/>}</button>
           </div>
         </div>
-
+        {videoSubMode==='edit'&&<p role="status" className="text-xs">{isGenerating?videoEditProgress:editHint(selectedVideoModel,videoSourceVideo?editSeconds:0)}</p>}
       </div>
     );
   };

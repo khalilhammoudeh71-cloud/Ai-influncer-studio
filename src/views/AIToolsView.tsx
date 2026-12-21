@@ -1,3 +1,4 @@
+import {editHint} from '../../shared/videoEditPlan';
 import {useMode} from '../components/StudioRouting';
 import {videoEditor,automatic,routeLabel} from '../../shared/studioRouting';
 import CreativeLab,{labIds} from '../components/CreativeLab';
@@ -475,6 +476,8 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   };
 
   // Video Editor specific state
+  const [editProgress,setEditProgress]=useState('');
+  const [editSeconds,setEditSeconds]=useState(0);
   const [sourceVideo, setSourceVideo] = useState<string | null>(null);
   const [sourceVideoName, setSourceVideoName] = useState<string | null>(null);
   const [videoModels, setVideoModels] = useState<ModelInfo[]>([]);
@@ -914,13 +917,15 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     if (!sourceVideo || !selectedVideoModel) return;
     setIsProcessing(true);
     try {
-      const data = await api.images.generateVideo({
+      setEditProgress('Checking video…');
+      const {studioVideoJob}=await import('../services/mediaJobService');
+      const data=await studioVideoJob(persona?.id,{
         personaClientId: persona?.id,
         prompt: videoPrompt || 'Stylize video',
         modelId: selectedVideoModel,
         sourceVideo: sourceVideo,
         strength: editStrength,
-      });
+      },setEditProgress);
       setResultImage(data.videoUrl);
       setResultHistory(prev => [...prev, { imageUrl: data.videoUrl, timestamp: Date.now(), tool: 'video-edit' }]);
       toast.success('Video edit complete!');
@@ -1886,7 +1891,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                 <label className="text-[10px] font-black uppercase tracking-widest text-[var(--text-tertiary)]">Target Video</label>
                 {sourceVideo ? (
                   <div className="relative aspect-video rounded-2xl overflow-hidden border border-[var(--border-default)] group bg-black/40">
-                    <video src={sourceVideo} className="w-full h-full object-cover" muted playsInline />
+                    <video src={sourceVideo} onLoadedMetadata={e=>setEditSeconds(e.currentTarget.duration)} className="w-full h-full object-cover" muted playsInline />
                     <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
                        <button onClick={() => { setSourceVideo(null); setSourceVideoName(null); setResultImage(null); }} className="p-2 bg-rose-500 rounded-full text-white"><X size={16}/></button>
                     </div>
@@ -2100,6 +2105,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
             {activeTool === 'video-edit' && (
               <div className="space-y-4">
                 <div className="space-y-1.5">
+                  <p className="text-xs">{editHint(selectedVideoModel,sourceVideo?editSeconds:0)}</p>
                   <label className="text-[10px] font-black uppercase tracking-widest text-[var(--text-tertiary)]">Styling Prompt</label>
                   <textarea
                     value={videoPrompt}
@@ -2715,7 +2721,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                  <div className="flex flex-col items-center text-white drop-shadow-xl">
                    <Loader2 size={40} className="animate-spin text-[var(--accent-primary)] mb-4" />
                    <div className="px-4 py-2 bg-black/60 backdrop-blur-md rounded-full text-xs font-bold tracking-wide">
-                      {activeTool === 'video-edit' ? 'Applying AI Video Effects...' :
+                      {activeTool === 'video-edit' ? editProgress || 'Applying AI Video Effects...' :
                        activeTool === 'virtual-tryon' ? 'Fusing Garment & Stylizing Outfit...' :
                        activeTool === 'face-swap' ? 'Swapping & Blending Identity...' :
                        activeTool === 'beautify' || (activeTool as string) === 'skin-enhancer' ? 'Enhancing Skin & Retouching Features...' :

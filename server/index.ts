@@ -3445,7 +3445,7 @@ app.post('/api/carousel-sequence', requireAuth, meteredJson('carousel-sequence',
 app.post('/api/video-repair/estimate',requireAuth,async(req:any,res)=>{
   const {modelId,lengths}=req.body||{};
   if(typeof modelId!=='string'||!/^wavespeed-v2v:[\w./:-]{1,180}$/.test(modelId)||
-    !Array.isArray(lengths)||lengths.length>8||lengths.some(n=>!Number.isFinite(n)||n<.499||n>30))
+    !Array.isArray(lengths)||lengths.length>16||lengths.some(n=>!Number.isFinite(n)||n<.499||n>30))
     return res.status(400).json({error:'Invalid repair selection.'});
   try{
     if(!creditsEnabled()||bypassesInternalCredits(req.user.email))return res.json({scan:0,repair:0});
@@ -6626,7 +6626,8 @@ const generateVideoHandler = async (req: any, res: any) => {
         if (sourceVideo.startsWith('data:image')) {
           payload.image = sourceVideo;
         } else {
-          payload.video = sourceVideo;
+          const field=supported.find(k=>['video','video_url','input_video','inputVideo','videos','video_urls','input_videos','reference_video','reference_videos'].includes(k))||'video';
+          payload[field]=field.endsWith('s')?[sourceVideo]:sourceVideo;
         }
         if (strength !== undefined) {
           payload.strength = Number(strength);
@@ -6634,7 +6635,7 @@ const generateVideoHandler = async (req: any, res: any) => {
       }
     }
 
-    if (!payload.image && !payload.video && !payload.images) {
+    if (!payload.image && !payload.video && !payload.images && !Object.keys(payload).some(k=>/video/i.test(k))) {
       const fallbackRef = [sourceImage, sourceVideo].find(s => s && typeof s === 'string' && (s.startsWith('data:') || s.startsWith('http')));
       if (fallbackRef) {
         if (fallbackRef.startsWith('data:image') || fallbackRef.startsWith('http')) {

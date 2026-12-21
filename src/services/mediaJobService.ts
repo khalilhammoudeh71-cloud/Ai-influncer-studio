@@ -229,7 +229,22 @@ export async function studioImageJob(personaClientId: string | undefined, reques
   };
 }
 
-export async function studioVideoJob(personaClientId: string | undefined, request: Record<string, unknown>) {
+export async function studioVideoJob(personaClientId:string|undefined,request:Record<string,unknown>,progress:(s:string)=>void=()=>{}){
+  const url=request.sourceVideo;
+  if(typeof url!=='string'||!url||url.startsWith('data:image')||/extend|motion-control|reference-to-video|lip-sync|avatar/i.test(String(request.modelId)))
+    return singleVideoJob(personaClientId,request);
+  const {editVideo,encodeVideo,loadClip}=await import('./segmentEdits');
+  const {supabase}=await import('../lib/supabase');
+  const {data}=await supabase.auth.getSession();
+  if(!data.session)throw Error('Please sign in to edit a video.');
+  const source=await loadClip(url);
+  return editVideo(source,request,r=>singleVideoJob(personaClientId,r),async blob=>{
+    const [url]=await persistMediaStringsForPlayback([await encodeVideo(blob)]);
+    return url;
+  },JSON.stringify([data.session.user.id,personaClientId]),progress);
+}
+
+export async function singleVideoJob(personaClientId: string | undefined, request: Record<string, unknown>) {
   const compactRequest = await compressRequestImages({ ...request, requestMode: 'studio' });
   if (typeof compactRequest.sourceVideo === 'string') {
     compactRequest.sourceVideo = await prepareStudioVideoSource(compactRequest.sourceVideo, persistMediaStringsForPlayback);
