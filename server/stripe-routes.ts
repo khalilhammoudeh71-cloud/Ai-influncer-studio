@@ -78,6 +78,13 @@ router.get('/billing',requireAuth,async(req:AuthenticatedRequest,res:Response)=>
         coalesce(sum(coalesce(actual_provider_cost_microusd,estimated_provider_cost_microusd)),0)/1000000.0 as cost,
         coalesce(sum(charged_credits),0) as charged
       from generation_costs where status='succeeded' and created_at>=now()-interval '30 days'`)).rows[0]:undefined;
+    const dailyLimit=Number(process.env.STUDIO_DAILY_ALERT_USD);
+    const health=creator ? (await db.execute(sql`
+      select count(*) filter(where status='failed')::int as "failures24h",
+        coalesce(sum(coalesce(actual_provider_cost_microusd,
+          case when status='succeeded' then estimated_provider_cost_microusd else 0 end)),0)/1000000.0 as "spend24h",
+        ${Number.isFinite(dailyLimit)&&dailyLimit>0?dailyLimit:10}::numeric as "alertUsd"
+      from generation_costs where created_at>=now()-interval '24 hours'`)).rows[0]:undefined;
     const expiry=creditsEnabled()?(await db.execute(sql`
       select remaining,expires from studio_billing.receipts where owner_id=${uid} and remaining>0
       and expires is not null order by expires limit 1`)).rows[0]:undefined;
@@ -91,7 +98,7 @@ router.get('/billing',requireAuth,async(req:AuthenticatedRequest,res:Response)=>
           from studio_billing.promo_claims c join studio_billing.promotions p using(code) where owner_id=${uid}`)).rows[0];
       }catch{ /* Existing balances stay available before the optional migration. */ }
     }
-    res.json({promotion,spendingPaused,studioReplyCredits:creditsEnabled()&&!creator?unitQuote('studio-reply','call')?.credits??null:null,email:user.email,credits:user.credits,subscriptionStatus:user.subscriptionStatus,subscriptionPriceId:user.subscriptionPriceId,
+    res.set('Cache-Control','no-store').json({health,promotion,spendingPaused,studioReplyCredits:creditsEnabled()&&!creator?unitQuote('studio-reply','call')?.credits??null:null,email:user.email,credits:user.credits,subscriptionStatus:user.subscriptionStatus,subscriptionPriceId:user.subscriptionPriceId,
       stripeCustomerId:user.stripeCustomerId,salesCents:sales?.cents,planName:plan?.name,usage,expiry,enabled:creditsEnabled(),isCreator:creator,
       portal:!!(configured && user.stripeCustomerId),testMode:key?.startsWith('sk_test_')??false,
       available:configured&&!spendingPaused&&await walletReady(db)?['custom',...products.filter(p=>'parallel' in p&&skuForPrice(priceId(p))===p).map(p=>p.id)]:[]});

@@ -1,3 +1,4 @@
+import {PolicyLinks} from '../components/PolicyLinks';
 import {StudioBilling, type BillingAccount} from '../components/StudioBilling';
 import { SocialAuth } from '../components/SocialAuth';
 import CompanyModelSelect from '../components/CompanyModelSelect';
@@ -328,7 +329,7 @@ export default function SettingsView({ initialBilling, nav, personas, user, bill
         </header>
 
         <nav aria-label="Settings sections" className="sticky top-0 z-30 -mx-2 overflow-x-auto border-b border-white/[0.06] bg-[var(--bg-base)]/95 px-2 py-2 backdrop-blur-xl">
-          <div className="flex min-w-max gap-1.5">
+          <div className="grid grid-cols-3 gap-1 sm:flex sm:gap-1.5">
             {[
               ['identity', 'Your profile'],
               ['models', 'Models'],
@@ -342,7 +343,7 @@ export default function SettingsView({ initialBilling, nav, personas, user, bill
                 type="button"
                 onClick={() => setActiveSettingsTab(id as typeof activeSettingsTab)}
                 aria-current={activeSettingsTab === id ? 'page' : undefined}
-                className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E7C477] ${
+                className={`rounded-xl border px-1 sm:px-3.5 py-2 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E7C477] ${
                   activeSettingsTab === id
                     ? 'border-[#E7C477]/40 bg-[#E7C477]/15 text-[#F2D58D]'
                     : 'border-transparent text-zinc-400 hover:border-white/10 hover:bg-white/[0.04] hover:text-white'
@@ -883,6 +884,7 @@ export default function SettingsView({ initialBilling, nav, personas, user, bill
         <motion.section className={activeSettingsTab === 'account' ? 'block' : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>
           {activeSettingsTab === 'account' && user?.id && <SocialAuth key={user.id} userId={user.id}/>}
           <h3 className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-[0.15em] ml-4 mb-3">Support & Account</h3>
+          <div className="mb-4 px-4"><PolicyLinks/></div>
           <div className="premium-card rounded-2xl overflow-hidden">
             {[
               {

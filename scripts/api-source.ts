@@ -6,5 +6,11 @@ import { app } from '../server/index.js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 export default function handler(req: VercelRequest, res: VercelResponse) {
+  res.once('finish', () => {
+    if (res.statusCode >= 500) {
+      // Exclude identifiers, URLs, request bodies and provider responses.
+      console.error(JSON.stringify({event:'studio_api_error',status:res.statusCode,method:req.method}));
+    }
+  });
   return app(req as any, res as any);
 }

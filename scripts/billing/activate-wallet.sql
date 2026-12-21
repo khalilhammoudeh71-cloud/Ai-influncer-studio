@@ -31,7 +31,7 @@ do $$ begin
    update public.users set credits=credits*4;
  end if;
 end $$;
-create or replace function studio_billing.refresh(uid text) returns integer language plpgsql as $$
+create or replace function studio_billing.refresh(uid text) returns integer language plpgsql set search_path = '' as $$
 declare balance int; expired int;
 begin
  select credits into strict balance from public.users where id=uid for update;
@@ -72,7 +72,7 @@ begin
  update studio_billing.adjustments set reversed=target,
    withheld=case when lot.expires<=now() then target else withheld+delta end,updated=now() where receipt=rid;
 end $$;
-create or replace function studio_billing.spend(uid text, rid text, amount int, capacity int) returns void language plpgsql as $$
+create or replace function studio_billing.spend(uid text, rid text, amount int, capacity int) returns void language plpgsql set search_path = '' as $$
 declare lot record; used int; outstanding int:=amount;
 begin
  if amount<=0 or studio_billing.refresh(uid)<amount then raise exception 'Insufficient credits'; end if;
@@ -92,7 +92,7 @@ begin
  perform set_config('studio.wallet_reservation',rid,true);
  update public.users set credits=credits-amount, updated_at=now() where id=uid;
 end $$;
-create or replace function studio_billing.restore(uid text, rid text, amount int) returns void language plpgsql as $$
+create or replace function studio_billing.restore(uid text, rid text, amount int) returns void language plpgsql set search_path = '' as $$
 declare adj record;
 begin
  perform studio_billing.refresh(uid);
@@ -105,7 +105,7 @@ begin
  end loop;
  perform studio_billing.refresh(uid);
 end $$;
-create or replace function studio_billing.persona_limit() returns trigger language plpgsql as $$
+create or replace function studio_billing.persona_limit() returns trigger language plpgsql set search_path = '' as $$
 declare cap int;
 begin
  perform 1 from public.users where id=new.user_id for update;

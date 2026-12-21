@@ -1,3 +1,4 @@
+import {ownerAlerts} from './utils/ownerAlerts';
 import {CompleteSignup} from './components/SignupProfile';
 import {needsSignupProfile} from './utils/signupProfile';
 import {CreditChoices} from './components/StudioBilling';
@@ -300,6 +301,16 @@ function App() {
     api.billing.get, setBillingInfo);
 
   const userId = typeof user?.id === 'string' ? user.id : null;
+  const alerted = useRef(new Set<string>());
+  useEffect(() => {
+    if (!userId || !billingInfo?.isCreator) return;
+    for (const message of ownerAlerts(billingInfo.health)) {
+      const key = userId + (message.includes('spend') ? '-cost' : '-failures');
+      if (alerted.current.has(key)) continue;
+      alerted.current.add(key);
+      toast(message, {id:key, duration:9000});
+    }
+  },[userId,billingInfo]);
   const signupCode=user?.user_metadata?.promotional_code;
   const promoReady=!!user?.email_confirmed_at&&!needsSignupProfile(user)&&billingInfo?.enabled&&!billingInfo?.isCreator;
   useEffect(()=>{

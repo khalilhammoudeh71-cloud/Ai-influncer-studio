@@ -1,3 +1,4 @@
+import {PolicyLinks} from '../components/PolicyLinks';
 import {ProfileFields,TermsConsent} from '../components/SignupProfile';
 import {signupProfile} from '../utils/signupProfile';
 import { SocialAuth } from '../components/SocialAuth';
@@ -206,7 +207,7 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
         </section>
         <section className="welcome-closing"><div><h2>Your first character starts here.</h2><p>Give your idea a name, a face, and a voice.</p></div><button onClick={() => openAuth('signup')} className="btn-gold-primary px-7 py-3.5">Create your account <ArrowRight size={17} /></button></section>
       </main>
-      <footer className="welcome-footer"><span>AI Influencer Studio</span><span>© {new Date().getFullYear()}</span></footer>
+      <footer className="welcome-footer"><PolicyLinks/><span>© {new Date().getFullYear()}</span></footer>
 
       {/* Auth Modal overlay */}
       <AnimatePresence>

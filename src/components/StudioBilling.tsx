@@ -1,3 +1,5 @@
+import {PolicyLinks} from '../components/PolicyLinks';
+import {ownerAlerts,type GenerationHealth} from '../utils/ownerAlerts';
 import {PromoPanel,PromoManager,type Promotion} from './Promotions';
 import {parseTopUp} from '../../shared/customCredits';
 import {useState,useRef,useEffect} from 'react';
@@ -10,6 +12,7 @@ export interface BillingAccount {
   expiry?:{remaining:number;expires:string};
   promotion?:Promotion;
   salesCents?:string;
+  health?: GenerationHealth;
   usage?:{jobs:number;cost:string;charged:string};
 }
 type Props={
@@ -89,6 +92,13 @@ export function StudioBilling({account,busy,checkout,portal,refresh}:Props){
     </div>
     <p className="text-xs text-zinc-400">{subscribed&&'Upgrades charge the full new monthly price immediately and restart billing without a refund for unused days. '}Plans renew monthly until canceled. Unused monthly credits roll over for the period shown. Credits closest to expiry are spent first.</p>
     <div className={panel}><TopUp busy={busy} enabled={available('custom')} checkout={checkout}/></div>
+    <PolicyLinks/>
+    {account?.isCreator && account.health && <section className={panel}>
+      <h4 className="font-semibold">Generation activity · Last 24 hours</h4>
+      <p className="mt-2 text-sm">{money(Number(account.health.spend24h))} estimated spend · {account.health.failures24h} failed jobs</p>
+      <p className="mt-1 text-xs text-zinc-400">Tracked jobs only. Alerts at ${account.health.alertUsd} or 3 failures. Spending continues.</p>
+      {ownerAlerts(account.health).map(message=><p key={message} role="alert" className="mt-2 text-amber-300">{message}</p>)}
+    </section>}
     {account?.isCreator&&<PricingLab usage={account.usage} salesCents={account.salesCents}/>}
   </section>;
 }

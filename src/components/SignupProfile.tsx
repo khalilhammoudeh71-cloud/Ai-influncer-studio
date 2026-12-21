@@ -27,10 +27,11 @@ export function TermsConsent(){
       <input type="checkbox" name="terms" required aria-label="I agree to the Terms of Service" className="size-4 accent-[#E7C477]"/>I agree to the
     </label>
     <button type="button" className="text-[#E7C477] underline underline-offset-2" onClick={()=>dialog.current?.showModal()}>Terms of Service</button>
+    <a className="text-zinc-300 underline" href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>
     <dialog ref={dialog} aria-labelledby="studio-terms-title" className="m-auto w-[min(92vw,32rem)] max-h-[85dvh] overflow-y-auto rounded-2xl bg-[#202024] p-5 text-white backdrop:bg-black/80">
       <h2 id="studio-terms-title" className="text-xl font-semibold">Terms of Service</h2>
       <div className="space-y-3 py-4 leading-relaxed text-white/85">
-        <p>AI Influencer Studio · December 20, 2026</p>
+        <p>Khalil Hammoudeh PLLC · Texas, USA · December 20, 2026</p>
         <p>You must be at least 18 to use Studio. Provide accurate account details and keep your login secure.</p>
         <p>Only upload material you have permission to use. Get permission before cloning another person’s voice or likeness. Do not use Studio for fraud, harassment, nonconsensual intimate content, sexual content involving minors, or unlawful activity.</p>
         <p>You allow Studio and its service providers to process your inputs to provide the features you request. Review AI outputs for errors and third-party rights before sharing them.</p>
