@@ -9,7 +9,7 @@ export function replacementTime(t:number,start:number,end:number,length:number){
 }
 function read(blob:Blob){return new Input({source:new BlobSource(blob),formats:ALL_FORMATS});}
 
-async function convert(input:Input, progress:(n:number)=>void, process?:(s:VideoSample)=>Promise<VideoSample|HTMLCanvasElement|OffscreenCanvas>,trim?:{start:number;end:number}){
+export async function convert(input:Input, progress:(n:number)=>void, process?:(s:VideoSample)=>Promise<VideoSample|HTMLCanvasElement|OffscreenCanvas>,trim?:{start:number;end:number}){
   const target=new BufferTarget();
   const output=new Output({format:new Mp4OutputFormat(),target});
   const job=await Conversion.init({input,output,tracks:'primary',trim,

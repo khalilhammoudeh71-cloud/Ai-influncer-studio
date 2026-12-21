@@ -1,6 +1,6 @@
 # Studio model audit · December 21, 2026
 
-All 57 Creative Toolkit entries were checked against the directory and routing policy. The columns give intended first choices for automatic jobs. Specific model selections, catalog availability and account restrictions can change the actual route. No paid output benchmark was run.
+All 58 Creative Toolkit entries were checked against the directory and routing policy. The columns give intended first choices for automatic jobs. Specific model selections, catalog availability and account restrictions can change the actual route. No paid output benchmark was run.
 
 ## Reading the choices
 
@@ -45,6 +45,7 @@ For equivalent routes Studio uses known prices and compatible inputs. When WaveS
 | Talking portrait | Specialized | Specialized | Talking avatar or lip-sync workflow. Availability depends on provider and billing plan. |
 | Voice Studio | Specialized | Specialized | Speech and voice services use their own voice selection and consent flow. |
 | Copy a movement | Specialized | Specialized | Motion transfer needs a driving video and a character image. |
+| Video Skin Enhancer | Local | Local | MediaPipe body and face masks with edge-aware smoothing and MP4 export. |
 | Smart Video Repair | Specialized | Specialized | Gemini video scan then selected video editor. Local splice preserves audio. |
 | Video Retake | Specialized | Specialized | General video editor for a time range or local replacement clip. |
 | Edit a video | Specialized | Specialized | Prefer compatible Seedance or Wan editing routes. Manual selection stays available. |

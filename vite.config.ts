@@ -7,6 +7,13 @@ import { defineConfig, Plugin } from "vite";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// Host the decoder locally so uploaded video never needs to leave the browser.
+const visionRoot = ['node_modules', 'src/node_modules']
+  .map(dir => path.join(__dirname, dir, '@mediapipe/tasks-vision/wasm'))
+  .find(dir => fs.existsSync(dir));
+if (!visionRoot) throw Error('Install @mediapipe/tasks-vision before building.');
+fs.cpSync(visionRoot, path.join(__dirname, 'public/skin/runtime'), {recursive:true});
+
 function servePublicStaticAssets(): Plugin {
   return {
     name: 'serve-public-static-assets',

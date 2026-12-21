@@ -13,7 +13,7 @@ export const profiles={
   specialist:'closet camera-angles bg-remover canvas upscaler 3d-studio face-swap batch-face-swap virtual-tryon talk voice motion video-repair video-retake video-edit extend-video join',
   analysis:'identity continuity',
   planning:'look carousel-creator viral-hooks ab-tester platform-adapter repurpose-studio comment-intelligence collab-engine brand-deal media-kit avatar-profiler dream-collab',
-  local:'notes frame crop quote'
+  local:'video-skin notes frame crop quote'
 };
 export function profile(tool:string){
   return Object.entries(profiles).find(([,ids])=>ids.split(' ').includes(tool))?.[0];

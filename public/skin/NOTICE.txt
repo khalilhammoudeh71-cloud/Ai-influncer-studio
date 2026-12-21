@@ -1,0 +1,6 @@
+MediaPipe Tasks Vision runtime by Google and MediaPipe contributors
+https://github.com/google-ai-edge/mediapipe
+Apache License 2.0 included in APACHE-2.0.txt
+
+Selfie multiclass segmentation model from Google MediaPipe
+https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite

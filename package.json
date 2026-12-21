@@ -39,6 +39,7 @@
     "instagram-url-direct": "^2.0.7",
     "jimp": "^1.6.1",
     "lucide-react": "^0.575.0",
+    "@mediapipe/tasks-vision": "0.10.22-rc.20250304",
     "mediabunny": "1.66.8",
     "openai": "^6.32.0",
     "p-limit": "^7.3.0",

@@ -20,3 +20,6 @@ work/
 .playwright-cli/
 __pycache__/
 *.pyc
+
+# MediaPipe runtime copied from the locked dependency by Vite
+/public/skin/runtime/
