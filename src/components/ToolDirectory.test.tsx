@@ -1,3 +1,4 @@
+import { Star } from 'lucide-react';
 import React from 'react';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,4 +32,10 @@ test('Each category includes its subgroups, favorites and recent stay distinct',
   }
   assert.equal(render('Favorites').match(/<article/g)?.length,1);
   assert.match(render('Recent'),/data-tool="join".*data-tool="look"/s);
+});
+test('paired tools display both photos, single examples do not imply a transformation',()=>{
+  const html=renderToStaticMarkup(<ToolDirectory entries={[{id:'beautify',icon:Star,demoBefore:'/demo/beautify_before.png',demoAfter:'/demo/beautify_after.png'}]}
+    open={idle} favorites={[]} recent={[]} toggle={idle} examples={false} setExamples={idle} change={idle} filter="Photo editing"/>);
+  assert.match(html,/data-tool="beautify".*beautify_before.png.*>Before<.*beautify_after.png.*>After</s);
+  assert.equal(html.match(/>Before</g)?.length,2);
 });
