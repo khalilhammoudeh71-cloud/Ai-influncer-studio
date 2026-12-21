@@ -38,7 +38,7 @@ test('paired tools display both photos, single examples do not imply a transform
   const html=renderToStaticMarkup(<ToolDirectory entries={[{id:'beautify',icon:Star,demoBefore:'/demo/beautify_before.png',demoAfter:'/demo/beautify_after.png'}]}
     open={idle} favorites={[]} recent={[]} toggle={idle} change={idle} filter="Photo editing"/>);
   assert.match(html,/data-tool="beautify".*beautify_before.png.*>Before<.*beautify_after.png.*>After</s);
-  assert.equal(html.match(/>Before</g)?.length,3);
+  assert.equal(html.match(/>Before</g)?.length,4);
 });
 test('custom preview files exist and the two video tools have working media sources',()=>{
   const html=render('All');

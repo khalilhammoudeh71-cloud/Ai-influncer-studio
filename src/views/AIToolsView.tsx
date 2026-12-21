@@ -65,6 +65,7 @@ import HairstyleTryOn from '../components/HairstyleTryOn';
 import MotionControlStudio from '../components/MotionControlStudio';
 import ThreeDStudio from '../components/ThreeDStudio';
 import BatchImageStudio from '../components/BatchImageStudio';
+import {skinPrompt,type SkinArea} from '../components/photoEdits';
 import InpaintStudio from '../components/InpaintStudio';
 import BatchFaceSwapStudio from '../components/BatchFaceSwapStudio';
 import GroupPhotoshootStudio from '../components/GroupPhotoshootStudio';
@@ -85,9 +86,10 @@ interface AIToolsViewProps {
   billingInfo?: any;
 }
 
-type ToolType = 'product-studio' | 'carousel-creator' | 'beautify' | 'morph' | 'muscle' | 'ink' | 'teleport' | 'canvas' | 'face-swap' | 'bg-remover' | 'virtual-tryon' | 'video-edit' | 'skin-enhancer' | 'upscaler' | 'camera-angles' | 'inpaint' | '3d-studio' | 'batch-face-swap' | 'batch-edit' | 'group-photoshoot' | null;
+type ToolType = 'retake' | 'product-studio' | 'carousel-creator' | 'beautify' | 'morph' | 'muscle' | 'ink' | 'teleport' | 'canvas' | 'face-swap' | 'bg-remover' | 'virtual-tryon' | 'video-edit' | 'skin-enhancer' | 'upscaler' | 'camera-angles' | 'inpaint' | '3d-studio' | 'batch-face-swap' | 'batch-edit' | 'group-photoshoot' | null;
 
 const TOOLS = [
+  {id:'retake',title:'Selective Retake',icon:Wand2,desc:'Redo a selected area.',color:'from-pink-500 to-rose-500',demoBefore:'/toolkit/retake0.jpg',demoAfter:'/toolkit/retake1.jpg'},
   {id:'product-studio',title:'Product Studio',icon:Package,desc:'Plan product placement photos, videos and UGC ads.',color:'from-[var(--accent-primary)] to-[var(--accent-secondary)]',demoBefore:'/examples/showcase_haute_couture.png',demoAfter:'/examples/showcase_haute_couture.png'},
   {id:'carousel-creator',title:'Carousel Creator',icon:Layers,desc:'Design swipeable Instagram and TikTok posts with editable slides, persona photos, and JPG exports.',color:'from-[var(--accent-primary)] to-[var(--accent-secondary)]',demoBefore:'/demo/carousel-creator.svg',demoAfter:'/demo/carousel-creator.svg'},
   { 
@@ -309,6 +311,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     error?: string;
   }
   const [batchItems, setBatchItems] = useState<BatchItem[]>([]);
+  const [skinArea,setSkinArea]=useState<SkinArea>('Face & body');
   const [batchEnhancementStrength, setBatchEnhancementStrength] = useState<number>(0.75); // 0 to 1
   const [batchUpscaleResolution, setBatchUpscaleResolution] = useState<string>('4k'); // '2k' | '4k'
   const batchFileInputRef = useRef<HTMLInputElement>(null);
@@ -988,7 +991,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
           const res = await upscaleImage(base64Data, upscaleModel, batchUpscaleResolution);
           resultUrl = res.imageUrl;
         } else {
-          const beautifyPrompt = `Natural skin refinement. Subtly soften skin texture to remove blemishes and soften under-eye areas. Enhance skin glow and radiance gently. Maintain 100% of the original facial structure, bone structure, and identity. Keep the person EXACTLY the same, just with a clean skin polish.`;
+          const beautifyPrompt = skinPrompt(skinArea,batchEnhancementStrength);
           const model = selectedModel === 'auto' ? 'openai:gpt-image-2' : selectedModel;
           const res = await editImage(base64Data, beautifyPrompt, model);
           resultUrl = res.imageUrl;
@@ -1475,9 +1478,9 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     return renderAngleToolMode();
   }
 
-  if (activeTool === 'inpaint') {
+  if (activeTool === 'inpaint' || activeTool === 'retake') {
     return (
-      <InpaintStudio
+      <InpaintStudio retake={activeTool === 'retake'}
         persona={persona}
         onClose={() => setActiveTool(null)}
       />
@@ -1678,6 +1681,11 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                   
                   {activeTool === 'skin-enhancer' && (
                     <div className="space-y-2">
+                      <label className="block text-sm">Enhance
+                        <select value={skinArea} disabled={isBatchProcessing} onChange={e=>setSkinArea(e.target.value as SkinArea)} className="mt-2 block w-full rounded-lg bg-[var(--bg-input)] p-2">
+                          <option>Face &amp; body</option><option>Face</option><option>Body</option>
+                        </select>
+                      </label>
                       <div className="flex justify-between items-center text-[11px] font-bold text-[var(--text-secondary)]">
                         <span>Enhancement Strength</span>
                         <span className="text-[var(--accent-primary)] font-mono">{Math.round(batchEnhancementStrength * 100)}%</span>

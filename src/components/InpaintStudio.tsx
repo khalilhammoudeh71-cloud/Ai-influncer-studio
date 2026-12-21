@@ -1,3 +1,4 @@
+import {prepareRetake} from './photoEdits';
 import CompanyModelSelect from './CompanyModelSelect';
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -31,11 +32,18 @@ import toast from 'react-hot-toast';
 import { accountLocalStorage } from '../utils/accountStorage';
 
 interface InpaintStudioProps {
+  retake?: boolean;
   persona: Persona;
   onClose: () => void;
   onSaveImage?: (item: any) => void;
 }
 
+const RETAKES = [
+  {title:'Open eyes',prompt:'Open the closed eyes naturally, matching the gaze, eye color and expression.',icon:Glasses},
+  {title:'Fix hands',prompt:'Correct finger anatomy and the grip while preserving the hand position.',icon:Wand2},
+  {title:'Relax smile',prompt:'Make the smile relaxed and natural while keeping the same expression and identity.',icon:Paintbrush},
+  {title:'Repair detail',prompt:'Restore realistic detail and correct visual artifacts without changing the design.',icon:Shirt},
+];
 const INPAINT_PRESETS = [
   {
     title: 'Anatomy / Penis Edit',
@@ -75,10 +83,11 @@ const INPAINT_MODELS = [
   { id: 'venice:lustify-v8', name: 'Venice Lustify v8 (Uncensored)' },
 ];
 
-export default function InpaintStudio({ persona, onClose, onSaveImage }: InpaintStudioProps) {
+export default function InpaintStudio({ retake=false, persona, onClose, onSaveImage }: InpaintStudioProps) {
   const [sourceImage, setSourceImage] = useState<string | null>(persona.referenceImage || persona.avatar || null);
   const [brushSize, setBrushSize] = useState(30);
-  const [prompt, setPrompt] = useState(INPAINT_PRESETS[0].prompt);
+  const presets=retake?RETAKES:INPAINT_PRESETS;
+  const [prompt, setPrompt] = useState(retake?RETAKES[0].prompt:'');
   const [selectedInpaintModel, setSelectedInpaintModel] = useState(INPAINT_MODELS[0].id);
   const [isDrawing, setIsDrawing] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -95,7 +104,7 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
     if (!sourceImage) return;
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.src = sourceImage;
+    imageRef.current=null;
     img.onload = () => {
       imageRef.current = img;
       const canvas = canvasRef.current;
@@ -108,6 +117,9 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
         }
       }
     };
+    img.onerror=()=>toast.error('Could not load this photo for editing. Try uploading a copy.');
+    img.src = sourceImage;
+    return ()=>{img.onload=null;img.onerror=null;};
   }, [sourceImage]);
 
   const getCanvasCoordinates = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
@@ -136,7 +148,7 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
 
   const startDrawing = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
     setIsDrawing(true);
-    draw(e);
+    draw(e,true);
   };
 
   const stopDrawing = () => {
@@ -148,8 +160,8 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
     }
   };
 
-  const draw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
-    if (!isDrawing) return;
+  const draw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>, first=false) => {
+    if ((!isDrawing && !first) || isGenerating) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -157,7 +169,7 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
 
     const { x, y } = getCanvasCoordinates(e);
 
-    ctx.lineWidth = brushSize;
+    ctx.lineWidth = brushSize * canvas.width / canvas.getBoundingClientRect().width;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
@@ -168,6 +180,7 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
       ctx.globalCompositeOperation = 'destination-out';
     }
 
+    if(first){ctx.beginPath();ctx.moveTo(x-0.01,y);}
     ctx.lineTo(x, y);
     ctx.stroke();
     ctx.beginPath();
@@ -194,18 +207,16 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
     const maskCtx = maskCanvas.getContext('2d');
     if (!maskCtx) return '';
 
-    // Fill background with black (unmasked)
-    maskCtx.fillStyle = '#000000';
-    maskCtx.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
-
     // Draw the painted strokes as solid white (masked area to edit)
     maskCtx.drawImage(canvas, 0, 0);
     const imgData = maskCtx.getImageData(0, 0, maskCanvas.width, maskCanvas.height);
     const data = imgData.data;
 
+    let painted=false;
     for (let i = 0; i < data.length; i += 4) {
       const alpha = data[i + 3];
       if (alpha > 0) {
+        painted=true;
         data[i] = 255;     // Red
         data[i + 1] = 255; // Green
         data[i + 2] = 255; // Blue
@@ -218,6 +229,7 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
       }
     }
 
+    if(!painted) throw new Error("Brush over an area first.");
     maskCtx.putImageData(imgData, 0, 0);
     return maskCanvas.toDataURL('image/png');
   };
@@ -228,21 +240,17 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
 
     setIsGenerating(true);
     setResultImage(null);
-    const toastId = toast.loading('Running AI Inpainting on masked region...');
+    const toastId = toast.loading(retake?'Preparing retake…':'Applying edit…');
 
     try {
-      const maskDataUrl = generateMaskDataUrl();
-      const res = await editImage(
-        sourceImage,
-        prompt,
-        selectedInpaintModel,
-        undefined,
-        maskDataUrl
-      );
-
-      setResultImage(res.imageUrl);
+      if(!canvasRef.current || !imageRef.current) throw new Error('Wait for the photo to load.');
+      const patch=retake?prepareRetake(imageRef.current,canvasRef.current):null;
+      const res=await editImage(patch?.input ?? sourceImage,
+        patch ? `Retake only the detail near the center. ${prompt} Keep the identical framing, identity, position, scale, colors and lighting. Do not move the camera or zoom.` : prompt,
+        selectedInpaintModel,undefined,patch?undefined:generateMaskDataUrl());
+      setResultImage(patch ? await patch.apply(res.imageUrl) : res.imageUrl);
       setIsSaved(false);
-      toast.success('Inpainting completed successfully!', { id: toastId });
+      toast.success(retake?'Retake ready':'Edit ready', { id: toastId });
     } catch (err: any) {
       toast.error(err.message || 'Inpainting failed', { id: toastId });
     } finally {
@@ -269,15 +277,17 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
       const payload = {
         id: `inpaint-${Date.now()}`,
         url: resultImage,
-        prompt: `Inpaint: ${prompt}`,
+        prompt: retake ? `Selective Retake: ${prompt}` : `Inpaint: ${prompt}`,
         timestamp: Date.now(),
-        model: 'Inpaint Studio',
+        model: retake?'Selective Retake':'Inpaint Studio',
         mediaType: 'image' as const
       };
 
+      let savedToVault=false;
       if (persona?.id && persona.id !== 'none') {
         try {
           await api.images.create(persona.id, payload);
+          savedToVault=true;
         } catch (e) {
           console.warn('[InpaintStudio] API save error:', e);
         }
@@ -289,12 +299,12 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
         gallery.unshift(payload);
         accountLocalStorage.setItem('ai_influencer_gallery', JSON.stringify(gallery));
       } catch (e) {
-        console.warn('[InpaintStudio] localStorage save error:', e);
+        if(!savedToVault) throw e;
       }
 
       if (onSaveImage) onSaveImage(payload);
       setIsSaved(true);
-      toast.success(`Saved to ${persona?.name || 'Persona'}'s Vault & Visual Library! 🎨`);
+      toast.success(savedToVault?'Saved to the vault':'Saved on this device only');
     } catch (err) {
       toast.error('Failed to save to library');
     }
@@ -311,31 +321,33 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
       />
 
       {/* Header */}
-      <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between bg-black/40">
+      <div className="px-4 py-3 border-b border-white/10 flex flex-wrap gap-2 items-center justify-between bg-black/40">
         <div className="flex items-center gap-3">
-          <button onClick={onClose} className="p-2 rounded-xl hover:bg-white/5 text-white/60 hover:text-white transition-all">
+          <button aria-label="Close editor" onClick={onClose} className="p-2 rounded-xl hover:bg-white/5 text-white/60 hover:text-white transition-all">
             <X size={20} />
           </button>
           <div>
             <h1 className="text-xl font-black text-white flex items-center gap-2">
-              <Paintbrush size={22} className="text-pink-400 animate-pulse" /> AI Inpaint <span className="text-transparent bg-clip-text bg-gradient-to-r from-pink-400 to-rose-400">Brush Studio</span>
+              <Paintbrush size={22} className="text-pink-400 animate-pulse" /> {retake?'Selective Retake':'Brush & replace'}
             </h1>
             <p className="text-xs text-white/50">
-              Paint over any area of a photo with the brush and describe what to replace, add, or edit.
+              {retake?'Brush over one detail, then choose a fix. Everything outside the brush stays unchanged.':'Paint over an area and describe what should go there.'}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {retake && <button disabled={isGenerating} className="text-xs underline p-2" onClick={()=>{setSourceImage('/toolkit/retake0.jpg');setResultImage(null);clearMask();}}>Try sample</button>}
           <button
             type="button"
+            disabled={isGenerating}
             onClick={() => setIsPickerOpen(true)}
             className="px-4 py-2 rounded-xl text-xs font-bold bg-pink-500/20 hover:bg-pink-500/30 text-pink-300 border border-pink-500/30 flex items-center gap-2 transition-all shadow-lg"
           >
             <FolderHeart size={14} /> Choose from Asset Library
           </button>
           <button
-            onClick={() => fileInputRef.current?.click()}
+            disabled={isGenerating} onClick={() => fileInputRef.current?.click()}
             className="px-4 py-2 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center gap-2 transition-all"
           >
             <Upload size={14} /> Upload Custom Photo
@@ -344,16 +356,16 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
       </div>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+      <div className="flex-1 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
         {/* Left Column: Canvas Mask Editor */}
-        <div className="flex-1 flex flex-col items-center justify-center p-6 bg-[#050508] relative overflow-hidden">
+        <div className="shrink-0 lg:flex-1 flex flex-col items-center justify-center p-6 bg-[#050508] relative lg:overflow-hidden">
           {sourceImage ? (
-            <div className="relative max-w-2xl max-h-[65vh] flex items-center justify-center rounded-2xl overflow-hidden shadow-2xl border border-white/10 select-none">
+            <div className="relative max-w-full lg:max-w-2xl max-h-[65vh] flex items-center justify-center rounded-2xl overflow-hidden shadow-2xl border border-white/10 select-none">
               {/* Underlying Image */}
               <img
                 src={sourceImage}
                 alt="Source to inpaint"
-                className="max-h-[65vh] w-auto object-contain pointer-events-none"
+                className="max-h-[65vh] max-w-full w-auto object-contain pointer-events-none"
               />
 
               {/* Painting Overlay Canvas */}
@@ -425,14 +437,14 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
         </div>
 
         {/* Right Column: Prompt & Presets & Result */}
-        <div className="w-full lg:w-[420px] border-b lg:border-b-0 lg:border-l border-white/10 overflow-y-auto p-6 space-y-6 bg-black/20">
+        <div className="shrink-0 w-full lg:w-[420px] border-b lg:border-b-0 lg:border-l border-white/10 overflow-y-auto p-6 space-y-6 bg-black/20">
           {/* Quick Presets */}
           <div className="space-y-2">
             <label className="text-[10px] font-black text-white/40 uppercase tracking-widest block">
-              Inpaint Idea Presets
+              {retake?'Choose a fix':'Ideas'}
             </label>
             <div className="grid grid-cols-2 gap-2">
-              {INPAINT_PRESETS.map((preset) => {
+              {presets.map((preset) => {
                 const Icon = preset.icon;
                 return (
                   <button
@@ -451,7 +463,7 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
           {/* Prompt Instruction */}
           <div className="space-y-2">
             <label className="text-[10px] font-black text-white/40 uppercase tracking-widest block">
-              Inpaint Instruction Prompt
+              What should change?
             </label>
             <textarea
               value={prompt}
@@ -464,7 +476,7 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
           {/* Model Selector */}
           <div className="space-y-1.5">
             <label className="text-[10px] font-black text-white/40 uppercase tracking-widest block">
-              Inpaint Model & Engine
+              Editing model
             </label>
             <CompanyModelSelect
               value={selectedInpaintModel}
@@ -491,7 +503,7 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
             {isGenerating ? (
               <><Loader2 size={18} className="animate-spin" /> Inpainting Masked Area...</>
             ) : (
-              <><Sparkles size={18} /> Run AI Inpaint</>
+              <><Sparkles size={18} /> {retake?'Retake selection':'Apply edit'}</>
             )}
           </button>
 
@@ -500,7 +512,7 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
             <div className="space-y-3 pt-4 border-t border-white/10">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
-                  <CheckCircle2 size={14} /> Inpainted Result
+                  <CheckCircle2 size={14} /> Result
                 </span>
               </div>
 
@@ -530,7 +542,7 @@ export default function InpaintStudio({ persona, onClose, onSaveImage }: Inpaint
                 </button>
                 <a
                   href={resultImage}
-                  download="inpainted_result.png"
+                  download={retake?'retake.png':'inpainted_result.png'}
                   className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-500/20"
                 >
                   <Download size={14} /> Download

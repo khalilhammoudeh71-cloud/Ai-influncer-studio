@@ -60,7 +60,7 @@ export default function ToolDirectory({entries, favorites, recent, toggle, open,
           const Icon = entry?.icon ?? Calculator;
           const img = photo || entry?.demoAfter;
           const before = id === 'compare' ? photo : !photo ? entry?.demoBefore : undefined;
-          const after = id === 'compare' ? '/demo/beautify_after.png' : img;
+          const after = id === 'compare' ? '/toolkit/compare1.jpg' : img;
           const saved = favorites.includes(id);
           return <article key={id} className="directory-card">
             <button type="button" data-tool={id} className="directory-open" onClick={() => open(id)} aria-label={title} aria-describedby={'summary-'+id}>

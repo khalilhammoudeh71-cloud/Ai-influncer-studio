@@ -1,9 +1,9 @@
 import React from 'react';
 import { type LucideIcon } from 'lucide-react';
 
-const paired = ['ink','look','shoot','bg-remover'];
+const paired = ['retake','ink','look','shoot','bg-remover'];
 const sequences: Record<string,string[]> = {
-  places:['Paris','Bali','Alps'], day:['Morning','Afternoon','Evening'],
+  time:['1920s','1970s','Future'], places:['Paris','Bali','Alps'], day:['Morning','Afternoon','Evening'],
   story:['01','02','03'], closet:['Outerwear','Denim','Accessories']
 };
 const samples: Record<string,string[]> = {

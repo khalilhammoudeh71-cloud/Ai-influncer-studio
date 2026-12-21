@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 const formats = { 'Square · 1:1': [1080,1080], 'Portrait · 4:5': [1080,1350], 'Story · 9:16': [1080,1920], 'Landscape · 16:9': [1920,1080] };
 type Format = keyof typeof formats;
-const samples = ['/demo/beautify_before.png', '/demo/beautify_after.png'];
+const samples = ['/toolkit/compare0.jpg', '/toolkit/compare1.jpg'];
 
 export default function PhotoWorkbench({compare}: {compare:boolean}) {
   const canvas = useRef<HTMLCanvasElement>(null);
