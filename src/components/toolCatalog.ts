@@ -43,6 +43,7 @@ export const shelves: Shelf[] = [
     ['talk', 'Talking portrait', 'Animate a still portrait so it speaks your words.', 'Start with a clear face and add a short greeting.', '/demo/talking_head_hero.png'],
     ['voice', 'Voice Studio', 'Turn a written script into spoken audio.', 'Preview a voiceover and send it to a talking portrait.', '/demo/voice_studio_hero.png'],
     ['motion', 'Copy a movement', 'Guide a character’s movement with a reference video.', 'Use a clip of a dance you have permission to reproduce.', '/assets/create-hub/video-studio.jpg'],
+    ['video-repair','Smart Video Repair','Scan for glitches, preview flagged moments and repair only the sections you choose.','Check a clip for flickering hands or drifting features.'],
     ['video-retake', 'Video Retake', 'Redo a selected time range with AI or another clip. Keep the original audio.', 'Choose the start and end of the section to replace.'],
     ['video-edit', 'Edit a video', 'Describe the changes you want to make to an existing clip.', 'Upload a clip and describe a different visual style.', '/assets/create-hub/video-editor.jpg'],
     ['extend-video', 'Extend a video', 'Continue a clip from its ending in Video Studio.', 'Add your video and describe what happens next. Choose a compatible model.', '/examples/showcase_aesthetic_fitness.png'],

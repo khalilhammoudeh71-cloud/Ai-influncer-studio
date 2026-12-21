@@ -3,7 +3,7 @@
 export const pilotCosts:Record<string,number>={
   'ab-test-captions':.013,'adapt-content':.021,'analyze-brand-deal':.015,
   'analyze-comments':.024,'audience-profile':.018,'carousel-content':.022,
-  'creative-review':.066,'carousel-reference':.018,'carousel-sequence':.022,'create-prompts':.037,
+  'video-repair':.066,'creative-review':.066,'carousel-reference':.018,'carousel-sequence':.022,'create-prompts':.037,
   'dialect-recording':.018,'dream-collab':.018,'generate-media-kit':.014,
   'generate-trend-script':.018,'persona-collab':.018,'repurpose-content':.021,
   'viral-hooks':.018,'predict-viral-score':.018,'pronunciation':.01,

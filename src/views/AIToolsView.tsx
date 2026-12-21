@@ -3,6 +3,7 @@ import '../components/ToolDirectory.css';
 import { shelves } from '../components/toolCatalog';
 import ToolDirectory from '../components/ToolDirectory';
 import {lazy as loadEditor, Suspense as EditorLoading} from 'react';
+const VideoRepair=loadEditor(()=>import('../components/VideoRepair'));
 const VideoRetake=loadEditor(()=>import('../components/VideoRetake'));
 import CreativeDesk, { deskIds } from '../components/CreativeDesk';
 import ProductStudio from '../components/ProductStudio';
@@ -283,7 +284,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     }
     if (toolId === 'join') return nav.push({view:'create', subView:'stitcher'});
     if (toolId === 'extend-video') return nav.push({view:'create', subView:'video', params:{brief:{kind:'video',initialTool:'extend-video',title:'Extend a video',description:'Continue an existing clip',prompt:''}}});
-    if (toolId==='video-retake' || labIds.includes(toolId) || deskIds.includes(toolId)) { returnTo.current = toolId; return setDesk(toolId); }
+    if (toolId==='video-repair'||toolId==='video-retake' || labIds.includes(toolId) || deskIds.includes(toolId)) { returnTo.current = toolId; return setDesk(toolId); }
     if (marketing.some(tool => tool.id === toolId)) return onMarketing?.(toolId);
     const modal = new Map([
       ['time', setShowTimeMachine], ['headshot', setShowHeadshot], ['hair', setShowHairstyle],
@@ -1512,6 +1513,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   }
 
   if(labIds.includes(desk))return <CreativeLab key={persona.id+desk} id={desk} persona={persona} close={()=>setDesk('')}/>;
+  if (desk==='video-repair') return <EditorLoading fallback={<p>Loading video editor…</p>}><VideoRepair models={videoModels} personas={personas||[]} personaId={persona.id} close={()=>setDesk('')}/></EditorLoading>;
   if (desk==='video-retake') return <EditorLoading fallback={<p>Loading video editor…</p>}><VideoRetake models={videoModels} personaId={persona.id} close={()=>setDesk('')}/></EditorLoading>;
   if (desk) return <CreativeDesk key={persona.id + ':' + desk} id={desk} persona={persona} nav={nav} close={() => setDesk('')} />;
 

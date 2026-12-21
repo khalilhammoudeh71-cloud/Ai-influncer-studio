@@ -3,7 +3,7 @@ import {studioVideoJob} from '../services/mediaJobService';
 import type {ModelInfo} from '../services/imageService';
 import {extractRange,spliceRange,checkRange} from './retakeVideo';
 
-function usePlayback(file?:Blob){
+export function usePlayback(file?:Blob){
   const [url,set]=useState('');
   useEffect(()=>{
     if(!file){set('');return;}
@@ -13,7 +13,7 @@ function usePlayback(file?:Blob){
   },[file]);
   return url;
 }
-function dataUrl(file:Blob){
+export function dataUrl(file:Blob){
   return new Promise<string>((resolve,reject)=>{
     const reader=new FileReader();
     reader.onload=()=>resolve(String(reader.result));

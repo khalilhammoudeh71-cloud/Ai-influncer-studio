@@ -40,11 +40,11 @@ test('paired tools display both photos, single examples do not imply a transform
   assert.match(html,/data-tool="beautify".*beautify_before.png.*>Before<.*beautify_after.png.*>After</s);
   assert.equal(html.match(/>Before</g)?.length,3);
 });
-test('custom preview files exist and the two video tools have working media sources',()=>{
+test('custom preview files exist and video tools have working media sources',()=>{
   const html=render('All');
   for(const [,path] of html.matchAll(/(?:src|poster)="(\/(?:toolkit|demo-assets)\/[^"]+)"/g))
     assert.ok(existsSync('public'+path),path);
-  assert.equal(html.match(/<video/g)?.length,5);
+  assert.equal(html.match(/<video/g)?.length,6);
   assert.match(html,/part0.mp4.*part1.mp4/s);
 });
 
@@ -59,4 +59,6 @@ test('image retake and inpaint remain separate from video retake',()=>{
   assert.match(photos,/data-tool="inpaint"/);
   assert.doesNotMatch(photos,/data-tool="video-retake"/);
   assert.match(videos,/data-tool="video-retake"/);
+  assert.match(videos,/data-tool="video-repair"/);
+  assert.doesNotMatch(photos,/data-tool="video-repair"/);
 });

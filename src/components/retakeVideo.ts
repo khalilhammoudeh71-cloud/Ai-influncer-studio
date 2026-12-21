@@ -63,3 +63,21 @@ export async function spliceRange(source:Blob,clip:Blob,start:number,end:number,
     } finally {await frames.return();}
   } finally {input.dispose();other.dispose();}
 }
+
+export async function scanCopy(source:Blob){
+  const input=read(source);
+  try{
+    const track=await input.getPrimaryVideoTrack(),audio=await input.getPrimaryAudioTrack();
+    if(!track)throw Error('No video track found.');
+    const target=new BufferTarget();
+    const output=new Output({format:new Mp4OutputFormat(),target});
+    const job=await Conversion.init({input,output,tracks:'primary',
+      video:{codec:'avc',forceTranscode:true,width:Math.min(512,track.displayWidth),frameRate:6,bitrate:490000},
+      audio:{codec:'aac',bitrate:64000}});
+    if(!job.isValid||!job.utilizedTracks.includes(track)||audio&&!job.utilizedTracks.includes(audio))
+      throw Error('Cannot prepare this video. Try H.264 MP4 with AAC audio in Chrome.');
+    await job.execute();
+    if(target.buffer!.byteLength>2920000)throw Error('Scan copy is too large. Choose a shorter clip.');
+    return new Blob([target.buffer!],{type:'video/mp4'});
+  }finally{input.dispose()}
+}
