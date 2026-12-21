@@ -7,7 +7,7 @@ export const shelves: Shelf[] = [
     ['shoot', 'Plan a photoshoot', 'Turn a single idea into nine shot prompts. Choose which to try in Image Studio.', 'Describe a rooftop dinner. Try a wide view of the skyline, then a close-up at the table.', '/examples/showcase_parisian_chic.png'],
     ['headshot', 'Professional headshot', 'Make a polished profile portrait of your persona.', 'Choose a studio look for a LinkedIn photo or a press kit.', '/demo/headshot_hero.png'],
     ['camera-angles', 'Camera angles', 'See the same subject from different viewpoints.', 'Start with a portrait and try a side view or a sheet of nine angles.'],
-    ['group-photoshoot', 'Group photo', 'Put two or three saved personas in the same scene.', 'Pick your collaborators and describe a shared café table.', '/demo/story_chain_hero.png'],
+    ['group-photoshoot', 'Group photo', 'Combine two or three people using saved personas or uploaded portraits.', 'Pick your collaborators and describe a shared café table.', '/demo/story_chain_hero.png'],
     ['look', 'Camera & lighting', 'Choose a lens, light and time of day to build a photo prompt.', 'Try a phone selfie in window light. Add a reference in Image Studio for an existing scene.', '/examples/showcase_studio_beauty.png'],
     ['teleport', 'Change location', 'Move the subject of a photo into a different setting.', 'Upload a portrait and describe a beach in Bali.'],
   ]},

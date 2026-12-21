@@ -8320,6 +8320,7 @@ JSON Format:
 }));
 
 // ─── Multi-Persona Crossover Photoshoot ───────────────────────────────────────
+import { groupReferences } from './groupReferences';
 app.post('/api/multi-persona-photoshoot', meteredJson('multi-persona-photoshoot','edit',async (req, res) => {
   if (!WAVESPEED_API_KEY) return res.status(503).json({ error: 'Wavespeed not configured' });
   const { personas = [], concept = 'fashion runway photoshoot', setting = 'Paris Eiffel Tower at sunset', aspectRatio = '1:1' } = req.body as {
@@ -8327,58 +8328,20 @@ app.post('/api/multi-persona-photoshoot', meteredJson('multi-persona-photoshoot'
     concept?: string; setting?: string; aspectRatio?: string;
   };
 
-  if (!personas || personas.length < 2) {
-    return res.status(400).json({ error: 'At least 2 personas are required for a multi-persona photoshoot' });
-  }
-
+  const group = groupReferences(personas);
+  if (!group) return res.status(400).json({error:'Choose two or three people, each with a valid photo.'});
   try {
-    const p1 = personas[0];
-    const p2 = personas[1];
-    const p1Img = p1.image || p1.avatar || '';
-    const p2Img = p2.image || p2.avatar || '';
-
-    const jointPrompt = `Photorealistic 8k dual persona photoshoot featuring two distinct people standing together posing for a magazine cover. On the left: ${p1.name} (${p1.visualStyle || 'chic fashion model'}). On the right: ${p2.name} (${p2.visualStyle || 'elegant influencer'}). Concept: ${concept}. Setting: ${setting}. Perfect lighting, ultra-detailed skin textures, flawless clothing detail, cinematic depth of field, professional editorial photography.`;
-
-    const candidates = [
-      {
-        path: '/bytedance/seedream-v5.0-pro/edit',
-        body: {
-          images: p1Img && p2Img ? [p1Img, p2Img] : p1Img ? [p1Img] : [],
-          prompt: jointPrompt,
-          aspect_ratio: aspectRatio
-        }
-      },
-      {
-        path: '/bytedance/seedream-v5.0-pro',
-        body: {
-          prompt: jointPrompt,
-          aspect_ratio: aspectRatio
-        }
-      }
-    ];
-
-    let lastError: Error | null = null;
-    for (const candidate of candidates) {
-      try {
-        console.log(`[Multi-Persona Photoshoot] Executing candidate: ${candidate.path}`);
-        const r = await fetch(`${WAVESPEED_BASE}${candidate.path}`, {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${WAVESPEED_API_KEY}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify(candidate.body),
-        });
-        const json = await r.json() as Record<string, unknown>;
-        const imageUrl = await extractWavespeedOutput(json);
-        if (imageUrl) {
-          console.log(`[Multi-Persona Photoshoot] Success via ${candidate.path}`);
-          return res.json({ imageUrl, model: candidate.path.replace(/^\//, ''), jointPrompt });
-        }
-      } catch (err: any) {
-        console.warn(`[Multi-Persona Photoshoot] Candidate ${candidate.path} failed:`, err?.message || err);
-        lastError = err instanceof Error ? err : new Error(String(err));
-      }
-    }
-
-    throw lastError || new Error('Multi-persona photoshoot endpoints failed');
+    const jointPrompt = `${group.prompt} Concept: ${concept}. Setting: ${setting}. Cinematic depth of field, professional editorial photography.`;
+    const model = 'bytedance/seedream-v5.0-pro/edit';
+    const response = await fetch(`${WAVESPEED_BASE}/${model}`, {
+      method:'POST',
+      headers:{ Authorization: `Bearer ${WAVESPEED_API_KEY}`, 'Content-Type':'application/json' },
+      body:JSON.stringify({images:group.images,prompt:jointPrompt,aspect_ratio:aspectRatio})
+    });
+    if (!response.ok) throw new Error('Group photo request failed. Check your reference images.');
+    const imageUrl = await extractWavespeedOutput(await response.json() as Record<string,unknown>);
+    if (!imageUrl) throw new Error('No group photo returned.');
+    return res.json({imageUrl,model,jointPrompt});
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Multi-persona photoshoot failed' });
   }

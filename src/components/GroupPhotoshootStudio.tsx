@@ -68,7 +68,7 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
   const [creatorProfile] = useCreatorProfile();
   const [selectedPersonaIds, setSelectedPersonaIds] = useState<string[]>(() => {
     if (personas.length >= 2) return [personas[0].id, personas[1].id];
-    if (personas.length === 1) return [personas[0].id, 'creator'];
+    if (personas.length === 1) return creatorProfile.primaryPhoto ? [personas[0].id, 'creator'] : [personas[0].id];
     return [];
   });
   const [selectedPresetId, setSelectedPresetId] = useState(CROSSOVER_PRESETS[0].id);
@@ -78,12 +78,31 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
   const [isGenerating, setIsGenerating] = useState(false);
   const [resultImageUrl, setResultImageUrl] = useState<string | null>(null);
 
+  const [guests,setGuests] = useState<{id:string;name:string;image:string}[]>([]);
+  const [reading,setReading] = useState(false);
+  const addGuest = async (file:File) => {
+    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size>12*1024*1024)
+      return toast.error('Choose a JPG, PNG or WebP up to 12 MB.');
+    setReading(true);
+    try {
+      const bitmap=await createImageBitmap(file);
+      const canvas=document.createElement('canvas');
+      const scale=Math.min(1,1024/Math.max(bitmap.width,bitmap.height));
+      canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+      canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+      try { canvas.getContext('2d')!.drawImage(bitmap,0,0,canvas.width,canvas.height); }
+      finally { bitmap.close(); }
+      const image=canvas.toDataURL('image/jpeg',0.85);
+      if (!image.startsWith('data:image/jpeg;') || image.length>1250000) throw new Error();
+      const id=crypto.randomUUID();
+      setGuests(prev=>[...prev,{id,name:'Guest',image}]);
+      setSelectedPersonaIds(prev=>prev.length<3?[...prev,id]:prev);
+    } catch { toast.error('Could not read that photo. Try a smaller JPG or PNG.'); }
+    finally {setReading(false);}
+  };
+
   const togglePersonaSelection = (id: string) => {
     if (selectedPersonaIds.includes(id)) {
-      if (selectedPersonaIds.length <= 2) {
-        toast.error('Select at least 2 participants for a crossover photoshoot');
-        return;
-      }
       setSelectedPersonaIds(prev => prev.filter(pId => pId !== id));
     } else {
       if (selectedPersonaIds.length >= 3) {
@@ -96,12 +115,14 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
 
   const handleGeneratePhotoshoot = async () => {
     const selectedParticipants = selectedPersonaIds.map(id => {
+      const guest=guests.find(g=>g.id===id);
+      if (guest) return guest;
       if (id === 'creator') {
         return {
           id: 'creator',
           name: creatorProfile.name || 'Creator',
           visualStyle: creatorProfile.appearance || 'Charismatic stylish creator',
-          avatar: creatorProfile.primaryPhoto,
+
           image: creatorProfile.primaryPhoto,
         };
       }
@@ -110,11 +131,15 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
         id: found.id,
         name: found.name,
         visualStyle: found.visualStyle,
-        avatar: found.avatar || found.referenceImage,
+
         image: found.referenceImage || found.avatar,
       } : null;
     }).filter(Boolean);
 
+    if (selectedParticipants.some(p=>!p?.image)) {
+      toast.error('Each participant needs a photo. Deselect anyone missing one.');
+      return;
+    }
     if (selectedParticipants.length < 2) {
       toast.error('Select at least 2 participants');
       return;
@@ -126,7 +151,7 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
 
     setIsGenerating(true);
     setResultImageUrl(null);
-    toast.loading(`Synthesizing dual photoshoot with ${selectedParticipants.map(p => p?.name).join(' & ')}...`, { id: 'group-shoot' });
+    toast.loading(`Creating group photo with ${selectedParticipants.map(p => p?.name).join(' & ')}...`, { id: 'group-shoot' });
 
     try {
       const res = await authFetch('/api/multi-persona-photoshoot', {
@@ -160,19 +185,19 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
           <div>
             <div className="flex items-center gap-2 mb-1">
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-teal-500/20 text-teal-300 border border-teal-500/30 flex items-center gap-1">
-                <Sparkles size={11} /> Dual-Identity AI Engine
+                <Sparkles size={11} /> Group photo
               </span>
             </div>
             <h2 className="text-xl font-black tracking-tight text-white flex items-center gap-2">
-              Multi-Persona & Creator Crossover Shoots
+              Choose who’s in the photo
             </h2>
             <p className="text-xs text-zinc-400 max-w-xl mt-1">
-              Combine your AI Influencers and yourself in the same scene. Dual face-locking ensures all identities remain 100% consistent in a single shot.
+              Mix saved personas with uploaded portraits. Use one person per photo and only photos you have permission to use.
             </p>
           </div>
           <button
             onClick={handleGeneratePhotoshoot}
-            disabled={isGenerating || selectedPersonaIds.length < 2}
+            disabled={isGenerating || reading || selectedPersonaIds.length < 2}
             className="px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 text-white font-black text-xs uppercase tracking-wider hover:opacity-90 transition-all shadow-lg shadow-teal-500/20 flex items-center gap-2 shrink-0 disabled:opacity-50 cursor-pointer"
           >
             {isGenerating ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />}
@@ -190,10 +215,27 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
               <h3 className="text-xs font-bold text-teal-400 uppercase tracking-wider flex items-center gap-1.5">
                 <Users size={14} /> 1. Select Participants ({selectedPersonaIds.length}/3)
               </h3>
-              <span className="text-[11px] text-zinc-400">Pick 2 or 3 (Personas + Creator)</span>
+              <span className="text-[11px] text-zinc-400">Pick 2 or 3 people</span>
             </div>
 
+            <label className="block text-sm">
+              Upload a portrait
+              <input type="file" className="block w-full my-2" accept="image/jpeg,image/png,image/webp"
+                disabled={reading || isGenerating || guests.length>=3 || selectedPersonaIds.length>=3}
+                onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void addGuest(file)}}/>
+              <span className="text-xs text-zinc-400">{selectedPersonaIds.length>=3?'Deselect someone to make room.':'JPG, PNG or WebP up to 12 MB. Selected photos go to the image provider when you generate.'}</span>
+            </label>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+              {guests.map(g=><div key={g.id} className="rounded-xl border border-white/20 p-2">
+                <button type="button" className="flex items-center gap-2" aria-pressed={selectedPersonaIds.includes(g.id)} onClick={()=>togglePersonaSelection(g.id)}>
+                  <img className="size-12 rounded-lg object-cover" src={g.image} alt="Uploaded portrait"/>
+                  {selectedPersonaIds.includes(g.id)?'Selected':'Select'}
+                </button>
+                <button type="button" className="text-xs underline" onClick={()=>{
+                  setGuests(prev=>prev.filter(item=>item.id!==g.id));
+                  setSelectedPersonaIds(prev=>prev.filter(id=>id!==g.id));
+                }}>Remove photo</button>
+              </div>)}
               {/* Creator Card */}
               <button
                 type="button"
@@ -348,7 +390,7 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
               <div className="aspect-square rounded-xl bg-black/40 border border-dashed border-white/10 flex flex-col items-center justify-center p-6 text-center text-zinc-500 gap-2">
                 <Users size={32} className="text-zinc-600 mb-1" />
                 <p className="text-xs font-bold text-zinc-400">No Crossover Shot Generated Yet</p>
-                <p className="text-[11px] text-zinc-500 max-w-[200px]">Select 2 personas on the left and click Generate to see them together!</p>
+                <p className="text-[11px] text-zinc-500 max-w-[200px]">Choose two or three people and generate a group photo.</p>
               </div>
             )}
           </div>

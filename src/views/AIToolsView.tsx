@@ -120,7 +120,7 @@ const TOOLS = [
   },
   { 
     id: 'group-photoshoot', title: 'Group Crossover Shoot', icon: Users, 
-    desc: 'Combine 2-3 created AI Influencers in the same shot with dual face-locking.', 
+    desc: 'Combine saved personas and uploaded portraits.',
     color: 'from-[var(--accent-primary)] to-[var(--accent-secondary)]',
     demoBefore: '/demo/faceswap_before.png',
     demoAfter: '/demo/teleport_after.png',
@@ -247,7 +247,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   useEffect(() => { onToolOpenChange?.(!!activeTool); }, [activeTool, onToolOpenChange]);
   const [filter, changeFilter] = useState('All');
   const [desk, setDesk] = useState('');
-  const [examples, setExamples] = useState(false);
+
   const returnTo = useRef('');
   useEffect(() => {
     if (!returnTo.current || activeTool || desk) return;
@@ -1510,7 +1510,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   if (!activeTool) {
     return (
       <>
-      <ToolDirectory examples={examples} setExamples={setExamples} entries={[...TOOLS, ...marketing]} favorites={favoriteTools}
+      <ToolDirectory entries={[...TOOLS, ...marketing]} favorites={favoriteTools}
         recent={Array.from(new Set([...recentTools, ...marketingRecent])).slice(0, 6)}
         toggle={toggleFavoriteTool} open={openTool} filter={filter} change={changeFilter} />
 
@@ -1584,7 +1584,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                </div>
                <div>
                  <h2 className="text-sm font-bold text-white leading-tight">Group Crossover Photoshoot</h2>
-                 <p className="text-[10px] text-[var(--text-muted)] mt-0.5">Combine 2-3 AI Influencers in the same shot with dual face-locking.</p>
+                 <p className="text-[10px] text-[var(--text-muted)] mt-0.5">Combine saved personas and uploaded portraits.</p>
                </div>
             </div>
           </div>
