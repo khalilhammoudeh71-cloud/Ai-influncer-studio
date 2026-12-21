@@ -1,139 +1,45 @@
-import { motion } from 'framer-motion';
-import {
-  ArrowRight,
-  Bot,
-  Clapperboard,
-  Compass,
-  Image,
-  Layers3,
-  Megaphone,
-  ScanFace,
-  Sparkles,
-  WandSparkles,
-} from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 
-export type LaunchTask =
-  | 'image'
-  | 'video'
-  | 'talking-avatar'
-  | 'edit'
-  | 'planner'
-  | 'content-pack'
-  | 'explore'
-  | 'pro';
+const TASKS = [
+  ['image', 'Generate an image', '/assets/create-hub/image-studio.jpg'],
+  ['video', 'Create a video', '/assets/create-hub/video-studio.jpg'],
+  ['talking-avatar', 'Make a talking avatar', '/assets/create-hub/talking-avatar.jpg'],
+  ['edit', 'Edit media', '/assets/create-hub/edit-upscale.jpg'],
+  ['planner', 'Plan social posts', '/examples/showcase_amalfi_villa.png'],
+  ['content-pack', 'Create a content pack', '/examples/showcase_haute_couture.png'],
+] as const;
 
-interface OnboardingTourProps {
-  onComplete: (task: LaunchTask, proMode?: boolean) => void;
-}
+export type LaunchTask = typeof TASKS[number][0];
 
-const TASKS: Array<{
-  id: Exclude<LaunchTask, 'explore' | 'pro'>;
-  title: string;
-  description: string;
-  icon: typeof Image;
-}> = [
-  { id: 'image', title: 'Generate an image', description: 'Create a polished visual from a simple idea.', icon: Image },
-  { id: 'video', title: 'Create a video', description: 'Turn a concept or image into a short video.', icon: Clapperboard },
-  { id: 'talking-avatar', title: 'Make a talking avatar', description: 'Bring a face and voice to life on camera.', icon: ScanFace },
-  { id: 'edit', title: 'Edit or enhance media', description: 'Upscale, retouch, restyle, or transform a file.', icon: WandSparkles },
-  { id: 'planner', title: 'Plan social content', description: 'Build ideas, captions, hooks, and a posting plan.', icon: Megaphone },
-  { id: 'content-pack', title: 'Create a content pack', description: 'Generate a coordinated mix of creative assets.', icon: Layers3 },
-];
-
-export default function OnboardingTour({ onComplete }: OnboardingTourProps) {
+export default function OnboardingTour({ onComplete }: { onComplete: (task?: LaunchTask) => void }) {
   return (
     <div className="studio-public-theme fixed inset-0 z-[9999] overflow-y-auto bg-[var(--bg-base)] text-[var(--text-primary)]">
-      <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute left-[12%] top-[-18%] h-[520px] w-[520px] rounded-full bg-[#E7C477]/10 blur-[140px]" />
-        <div className="absolute bottom-[-26%] right-[8%] h-[560px] w-[560px] rounded-full bg-cyan-500/[0.07] blur-[150px]" />
-      </div>
-
-      <main className="relative mx-auto flex min-h-full w-full max-w-6xl flex-col justify-center px-5 py-10 sm:px-8 lg:py-14">
-        <motion.header
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="mx-auto mb-8 max-w-3xl text-center"
+      <main className="mx-auto flex min-h-full w-[92%] max-w-[960px] flex-col items-center justify-center py-6 text-center">
+        <h1 className="text-[clamp(35px,5vw,57px)] font-normal leading-[1.06] tracking-[-0.045em]" style={{ fontFamily: 'var(--studio-display)' }}>
+          Choose a starting point
+        </h1>
+        <p className="mb-6 mt-3 text-[15px] text-[var(--text-secondary)]">Pick a task or go straight to your studio.</p>
+        <section aria-label="Choose a task" className="grid w-full grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
+          {TASKS.map(([task, title, photo]) => (
+            <button
+              key={task}
+              type="button"
+              onClick={() => onComplete(task)}
+              className="group relative flex h-[125px] cursor-pointer items-end overflow-hidden rounded-xl border border-white/15 bg-zinc-900 p-3 text-left text-sm font-semibold text-white hover:border-[#e8c578] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e8c578] sm:h-[clamp(110px,21svh,178px)] sm:p-4 sm:text-base"
+            >
+              <img src={photo} alt="" className="absolute inset-0 h-full w-full object-cover object-[center_36%] motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-105" />
+              <span className="absolute inset-0 bg-[linear-gradient(transparent_18%,rgba(8,8,9,.95))]" />
+              <span className="relative">{title}</span>
+            </button>
+          ))}
+        </section>
+        <button
+          type="button"
+          onClick={() => onComplete()}
+          className="mt-6 inline-flex min-h-13 cursor-pointer items-center justify-center gap-5 rounded-xl bg-[#e8c578] px-7 py-4 font-semibold text-[#181511] hover:bg-[#ffda86] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e8c578]"
         >
-          <div className="mx-auto mb-5 grid h-14 w-14 place-items-center rounded-2xl border border-[var(--border-strong)] bg-[var(--accent-muted)] text-[var(--accent-primary)] shadow-[0_14px_44px_rgba(0,0,0,0.28)]">
-            <Sparkles size={24} />
-          </div>
-          <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.34em] text-[var(--accent-primary)]">Your studio is ready</p>
-          <h1 className="font-['Cinzel',serif] text-3xl font-bold tracking-[-0.035em] sm:text-4xl lg:text-5xl">
-            What would you like to make?
-          </h1>
-          <p className="mx-auto mt-4 max-w-2xl text-sm leading-6 text-[var(--text-secondary)] sm:text-base">
-            Start with an outcome. We’ll choose the right tools and guide you through the rest—no AI experience needed.
-          </p>
-        </motion.header>
-
-        <motion.section
-          initial={{ opacity: 0, y: 22 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.08 }}
-          aria-label="Choose a task"
-          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
-        >
-          {TASKS.map((task, index) => {
-            const Icon = task.icon;
-            return (
-              <motion.button
-                key={task.id}
-                type="button"
-                onClick={() => onComplete(task.id, false)}
-                whileHover={{ y: -3 }}
-                whileTap={{ scale: 0.985 }}
-                transition={{ delay: index * 0.025 }}
-                className="group flex min-h-28 cursor-pointer items-center gap-4 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-elevated)]/90 p-4 text-left shadow-[0_16px_42px_rgba(0,0,0,0.16)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--accent-subtle)] sm:p-5"
-              >
-                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-input)] text-[var(--accent-primary)] transition-colors group-hover:border-[var(--border-strong)] group-hover:bg-[var(--accent-muted)]">
-                  <Icon size={20} strokeWidth={1.8} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[15px] font-semibold tracking-[-0.015em]">{task.title}</span>
-                  <span className="mt-1 block text-xs leading-5 text-[var(--text-muted)]">{task.description}</span>
-                </span>
-                <ArrowRight size={16} className="shrink-0 text-[var(--text-muted)] transition-transform group-hover:translate-x-1 group-hover:text-[var(--accent-primary)]" />
-              </motion.button>
-            );
-          })}
-        </motion.section>
-
-        <motion.section
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-          className="mt-5 grid gap-3 lg:grid-cols-2"
-        >
-          <button
-            type="button"
-            onClick={() => onComplete('explore', false)}
-            className="group flex cursor-pointer items-center gap-4 rounded-2xl border border-[var(--border-strong)] bg-[linear-gradient(135deg,rgba(231,196,119,0.12),rgba(255,255,255,0.025))] p-5 text-left transition-all hover:bg-[linear-gradient(135deg,rgba(231,196,119,0.18),rgba(255,255,255,0.04))]"
-          >
-            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[var(--accent-primary)] text-[#17130b] shadow-[0_10px_28px_rgba(231,196,119,0.24)]"><Compass size={21} /></span>
-            <span className="min-w-0 flex-1">
-              <span className="block font-semibold">Not sure? Show me what’s possible</span>
-              <span className="mt-1 block text-xs leading-5 text-[var(--text-secondary)]">Explore recommended tools and examples without committing to a workflow.</span>
-            </span>
-            <ArrowRight size={17} className="text-[var(--accent-primary)] transition-transform group-hover:translate-x-1" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onComplete('pro', true)}
-            className="group flex cursor-pointer items-center gap-4 rounded-2xl border border-cyan-400/25 bg-[linear-gradient(135deg,rgba(34,211,238,0.1),rgba(255,255,255,0.025))] p-5 text-left transition-all hover:border-cyan-300/40 hover:bg-[linear-gradient(135deg,rgba(34,211,238,0.15),rgba(255,255,255,0.04))]"
-          >
-            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-cyan-300/25 bg-cyan-400/10 text-cyan-300"><Bot size={21} /></span>
-            <span className="min-w-0 flex-1">
-              <span className="block font-semibold">I’m a pro—show me everything</span>
-              <span className="mt-1 block text-xs leading-5 text-[var(--text-secondary)]">Open the complete studio with every model, provider, and advanced control.</span>
-            </span>
-            <ArrowRight size={17} className="text-cyan-300 transition-transform group-hover:translate-x-1" />
-          </button>
-        </motion.section>
-
-        <p className="mt-6 text-center text-[11px] text-[var(--text-muted)]">
-          You can switch between Simple and Pro at any time. Nothing is permanently hidden.
-        </p>
+          Continue to App <ArrowRight size={20} aria-hidden="true" />
+        </button>
       </main>
     </div>
   );

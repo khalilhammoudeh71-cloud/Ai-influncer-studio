@@ -751,14 +751,15 @@ function App() {
     setShowTour(localStorage.getItem(launcherKey) !== 'true');
   }, [isLoading, personas, userId]);
 
-  const handleTourComplete = (task: LaunchTask, proMode = false) => {
+  const handleTourComplete = (task?: LaunchTask) => {
     localStorage.setItem('ai_influencer_tour_complete', 'true');
     if (userId) {
       localStorage.setItem(accountStorageKey('ai_influencer_task_launcher_complete', userId), 'true');
       localStorage.removeItem(accountStorageKey('ai_influencer_force_task_launcher', userId));
     }
-    setIsProMode(proMode);
     setShowTour(false);
+    if (!task) return;
+    setIsProMode(false);
 
     const destinations: Record<LaunchTask, NavEntry> = {
       image: { view: 'create', subView: 'image' },
@@ -767,8 +768,6 @@ function App() {
       edit: { view: 'intelligence', params: { initialTool: 'upscaler' } },
       planner: { view: 'planner' },
       'content-pack': { view: 'agent' },
-      explore: { view: 'intelligence' },
-      pro: { view: 'create', subView: 'image' },
     };
     replaceView(destinations[task]);
   };
