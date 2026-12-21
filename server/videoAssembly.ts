@@ -2,7 +2,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createReadStream,createWriteStream} from 'node:fs';
 import {pipeline} from 'node:stream/promises';
-import {createGunzip} from 'node:zlib';
+import {createBrotliDecompress} from 'node:zlib';
 import {randomUUID} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -12,7 +12,7 @@ let executable:Promise<string>|undefined;
 async function unpack(){
   if(!process.env.VERCEL&&process.env.STUDIO_FFMPEG)return process.env.STUDIO_FFMPEG;
   const path=join(tmpdir(),randomUUID());
-  await pipeline(createReadStream(join(process.cwd(),'video-runtime.gz')),createGunzip(),createWriteStream(path,{mode:0o700,flags:'wx'}));
+  await pipeline(createReadStream(join(process.cwd(),'video-runtime.br')),createBrotliDecompress(),createWriteStream(path,{mode:0o700,flags:'wx'}));
   return path;
 }
 async function ff(args:string[]){
