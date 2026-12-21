@@ -1,5 +1,5 @@
 import React from 'react';
-import { Calculator, Star, ArrowUpRight, ChevronDown, type LucideIcon } from 'lucide-react';
+import { Camera, Wand2, Shirt, Clapperboard, UserRound, PenLine, Briefcase, LayoutGrid, History, Calculator, Star, ArrowUpRight, ChevronDown, type LucideIcon } from 'lucide-react';
 import { shelves } from './toolCatalog';
 
 
@@ -16,6 +16,11 @@ type Props = {
 };
 const categories = [...new Set(shelves.map(s => s.category))];
 
+const categoryIcons: Record<string, LucideIcon> = {
+  All: LayoutGrid, Photography: Camera, 'Photo editing': Wand2, Style: Shirt,
+  'Video & voice': Clapperboard, Persona: UserRound, Content: PenLine, Business: Briefcase,
+};
+
 export default function ToolDirectory({entries, favorites, recent, toggle, open, filter, change, examples, setExamples}: Props) {
 
   const all = shelves.flatMap(s => s.cards);
@@ -25,14 +30,27 @@ export default function ToolDirectory({entries, favorites, recent, toggle, open,
   return <div className="studio-directory">
     <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
       <h1 className="text-2xl font-semibold tracking-tight">Creative toolkit</h1>
+      <div className="directory-actions">
+        {['Favorites', 'Recent'].map(name => {
+          const Icon = name === 'Favorites' ? Star : History;
+          return <button key={name} type="button" aria-pressed={filter === name}
+            onClick={() => change(filter === name ? 'All' : name)}>
+            <Icon size={16} aria-hidden="true"/>{name}
+          </button>;
+        })}
       <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
         <input className="accent-[#e7c477] size-4" type="checkbox" checked={examples} onChange={e => setExamples(e.target.checked)} />
         Show all examples
       </label>
+      </div>
     </div>
-    <nav aria-label="Tool categories" className="flex flex-wrap gap-1.5">
-      {['All', ...categories, 'Favorites', 'Recent'].map(name =>
-        <button key={name} type="button" className="directory-tab" aria-pressed={filter === name} onClick={() => change(name)}>{name}</button>)}
+    <nav aria-label="Tool categories" className="directory-categories">
+      {['All', ...categories].map(name => {
+        const Icon = categoryIcons[name] ?? LayoutGrid;
+        return <button key={name} type="button" className="directory-tab" aria-pressed={filter === name} onClick={() => change(name)}>
+          <Icon size={21} strokeWidth={1.7} aria-hidden="true"/>{name}
+        </button>;
+      })}
     </nav>
     {groups.map(({category, group, cards}, index) => <section key={group} className="mt-6" aria-label={group}>
       {groups[index-1]?.category !== category && <h2 className="text-xl font-semibold">{category}</h2>}

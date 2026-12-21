@@ -1,8 +1,23 @@
 .studio-directory {container-type:inline-size;color:var(--text-primary);padding-bottom:5rem}
 .studio-directory :is(button,summary) {cursor:pointer}
 .studio-directory :is(button,summary):focus-visible {outline:2px solid var(--accent-primary);outline-offset:2px}
-.directory-tab {padding:9px 13px;border-radius:22px;border:1px solid var(--border-default);font-size:13px;color:var(--text-secondary)}
-.directory-tab[aria-pressed=true] {background:#e7c477;color:#17130c;font-weight:650}
+.directory-actions,.directory-actions button {display:flex;align-items:center;gap:6px}
+.directory-actions {flex-wrap:wrap;gap:4px 16px;color:var(--text-secondary)}
+.directory-actions button,.directory-actions label {font-size:13px;min-height:40px}
+.directory-actions label {padding-left:16px;border-left:1px solid var(--border-default)}
+.directory-categories {display:grid;grid-template-columns:repeat(8,minmax(0,1fr));border-bottom:1px solid var(--border-default)}
+.directory-tab {display:flex;flex-direction:column;align-items:center;gap:7px;padding:10px 0;font-size:13px;color:var(--text-secondary);border-bottom:2px solid transparent}
+.directory-tab:hover,.directory-actions button:hover,.directory-actions button[aria-pressed=true],.directory-tab[aria-pressed=true] {color:var(--accent-primary)}
+.directory-tab[aria-pressed=true] {border-color:currentColor;background:linear-gradient(transparent,#e7c47712)}
+@container (max-width:759px) {
+  .directory-categories {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .directory-tab {font-size:12px;gap:4px;padding:8px 0}
+}
+@container (max-width:375px) {
+  .directory-actions {gap:8px;justify-content:space-between;width:100%}
+  .directory-actions label {padding-left:0;border:0}
+  .directory-actions :is(button,label),.directory-tab {font-size:11px}
+}
 .directory-grid {display:grid;gap:14px;margin-top:12px;grid-template-columns:minmax(0,1fr);align-items:start}
 @container (min-width: 560px) {.directory-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container (min-width: 890px) {.directory-grid {grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -25,5 +40,5 @@
 .directory-card summary::-webkit-details-marker {display:none}
 .directory-card details[open] summary svg {transform:rotate(180deg)}
 .directory-link {position:absolute;right:0;top:0}
-.directory-card:has(.directory-open:hover),.directory-tab:hover {border-color:var(--accent-primary)}
+.directory-card:has(.directory-open:hover) {border-color:var(--accent-primary)}
 @container (max-width:559px){.directory-summary{min-height:auto}.directory-photo{height:clamp(190px,65cqw,320px)}}
