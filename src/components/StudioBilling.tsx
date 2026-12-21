@@ -71,7 +71,7 @@ export function StudioBilling({account,busy,checkout,portal,refresh}:Props){
         {account?.portal&&<button disabled={!!busy} className={action} onClick={portal}>Manage billing</button>}
       </div>
       {account?.expiry&&<p className="text-sm mt-2">{format(account.expiry.remaining)} credits expire on {new Date(account.expiry.expires).toLocaleDateString()}.</p>}
-      {account?.enabled&&!account.spendingPaused&&!account.isCreator&&account.credits<100&&<p role="status" className="mt-2 text-amber-300 text-sm">Low balance · Fewer than 100 credits left</p>}
+      {account?.enabled&&!account.spendingPaused&&!account.isCreator&&account.credits<10&&<p role="status" className="mt-2 text-amber-300 text-sm">{account.credits <= 0 ? 'Out of credits' : 'Low balance · Fewer than 10 credits left'}</p>}
     </div>
     {account?.spendingPaused?<p role="alert" className="text-sm text-amber-300">Spending and purchases are paused while we review a refund or dispute. Contact support before buying more credits.</p>:!account?.available?.length?<p className="text-sm text-zinc-400">Plan preview · Purchases are disabled. Your balance is unchanged.</p>:account.testMode&&<p className="text-sm text-amber-200">Stripe test mode · No real payments</p>}
     <div className="grid gap-3" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,190px),1fr))'}}>

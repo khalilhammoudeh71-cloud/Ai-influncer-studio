@@ -22,3 +22,11 @@ test('free generation does not invent an identity reference policy',()=>{
  const prompt=buildPrompt({prompt:'A smiling fictional character in a garden',identityLock:false} as any);
  assert.doesNotMatch(prompt,/EXPRESSION FREEDOM:/);
 });
+test('standalone image requests keep the scene without inventing people or face constraints',()=>{
+ const scene='A blue ceramic sailboat';
+ for(const referenceImage of [undefined,'boat.png']){
+  const input={personaName:'',additionalInstructions:scene,environment:'None',referenceImage,identityLock:true,naturalLook:true} as any;
+  assert.equal(buildPrompt(input),scene);
+  assert.equal(buildPrompt({...input,mood:'Playful'},true),scene+'\nMood: Playful.');
+ }
+});

@@ -223,11 +223,10 @@ export function getStoredUserName(): string {
   try {
     const stored = accountLocalStorage.getItem(USER_NAME_KEY);
     if (!stored || INVALID_NAMES.has(stored.toLowerCase().trim())) {
-      accountLocalStorage.setItem(USER_NAME_KEY, 'Dr. H');
-      return 'Dr. H';
+      return getCreatorProfile().name;
     }
     return stored.trim();
-  } catch { return 'Dr. H'; }
+  } catch { return 'Creator'; }
 }
 
 export function setStoredUserName(name: string) {
@@ -384,14 +383,13 @@ function getAttachmentRevisionSource(attachment?: ChatAttachment | null): Genera
 
 const VOICE_CALIBRATION_SENTENCES = [
   'Generate an image of Leen Hassan and Rawan Hassan using Seedream 5.0 Pro.',
-  'Create a video of Dr. H using Seedance 2.5 from Wavespeed.',
+  'Create a video of me using Seedance 2.5 from Wavespeed.',
   'Use GPT Image 2 or Qwen 3.0 Pro for this request.',
 ];
 
 const VOICE_CALIBRATION_TERMS = [
   'Leen Hassan',
   'Rawan Hassan',
-  'Dr. H',
   'Seedream 5.0 Pro',
   'Seedance 2.5',
   'Wavespeed',
@@ -3153,7 +3151,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   // Dynamic context-aware greeting generator that picks up from last conversation
   const fetchDynamicGreeting = useCallback(async (persona: Persona, mode: 'voice' | 'chat'): Promise<string> => {
     const creator = getCreatorProfile();
-    const cName = creator?.name || 'Dr. H';
+    const cName = creator?.name || 'Creator';
     const isAdultOrFlirty = (persona.niche || '').toLowerCase().includes('adult') || 
                             (persona.tone || '').toLowerCase().includes('seductive') || 
                             (persona.tone || '').toLowerCase().includes('flirty') ||
@@ -4537,7 +4535,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                     <div className="mt-3 font-mono text-3xl font-black text-white">{voiceEnrollmentSeconds}s</div>
                     <p className="mt-2 text-sm font-bold text-emerald-200">Speak naturally in your usual voice</p>
                     <p className="mt-2 text-xs leading-relaxed text-zinc-400">
-                      Try: “Hi, this is Dr. H. I’m setting up my voice so {activePersona.name} knows when I’m talking.”
+                      Try: “Hi, I’m setting up my voice so {activePersona.name} knows when I’m talking.”
                     </p>
                     <button
                       type="button"
@@ -4825,7 +4823,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                           )}
                         </div>
                         <p className="text-xs text-zinc-400 mt-0.5">
-                          Enroll Dr. H's voice so longer turns from other people can be ignored.
+                          Enroll your voice so longer turns from other people can be ignored.
                         </p>
                       </div>
                       {voiceEnrollmentStatus !== 'recording' && (

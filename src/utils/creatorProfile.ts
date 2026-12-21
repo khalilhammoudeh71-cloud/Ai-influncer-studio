@@ -1,37 +1,41 @@
 import { useState, useEffect, useCallback } from 'react';
 import { CreatorProfile } from '../types';
-import { accountLocalStorage } from './accountStorage';
+import { accountLocalStorage, getActiveStorageUserId } from './accountStorage';
 
 export const CREATOR_PROFILE_KEY = 'ai_studio_creator_profile';
 export const CREATOR_PROFILE_EVENT = 'ai_studio_creator_profile_updated';
 
 export const DEFAULT_CREATOR_PROFILE: CreatorProfile = {
-  name: 'Dr. H',
-  role: 'Creator & Creative Director',
-  appearance: 'Completely bald, smooth clean-shaven bald head (no hair on head), trimmed dark beard, sharp masculine facial features, athletic muscular build',
-  bio: 'Visionary digital creator, studio director, and AI influencer architect.',
-  gender: 'Male',
-  photos: [],
-  primaryPhoto: undefined,
-  customDynamic: 'Close creative partners with natural banter, intellectual depth, and mutual inspiration'
+  name: 'Creator', role: '', appearance: '', bio: '', photos: [],
 };
 
+let sessionCreator: {id: string; name: string} | undefined;
+
+export function setCreatorSession(user: {id: string; user_metadata?: Record<string, unknown>} | null) {
+  const meta = user?.user_metadata;
+  const name = [meta?.display_name, meta?.full_name, meta?.name]
+    .find((v): v is string => typeof v === 'string' && !!v.trim());
+  sessionCreator = user && name ? {id: user.id, name: name.trim().slice(0, 80)} : undefined;
+}
+
 export function getCreatorProfile(): CreatorProfile {
+  const defaults = {...DEFAULT_CREATOR_PROFILE, photos: [] as string[]};
+  if (sessionCreator && sessionCreator.id === getActiveStorageUserId()) defaults.name = sessionCreator.name;
   try {
     const raw = accountLocalStorage.getItem(CREATOR_PROFILE_KEY);
     if (!raw) {
-      return DEFAULT_CREATOR_PROFILE;
+      return defaults;
     }
     const parsed = JSON.parse(raw);
     return {
-      ...DEFAULT_CREATOR_PROFILE,
+      ...defaults,
       ...parsed,
       photos: Array.isArray(parsed.photos) ? parsed.photos : [],
       primaryPhoto: parsed.primaryPhoto || (Array.isArray(parsed.photos) && parsed.photos.length > 0 ? parsed.photos[0] : undefined),
     };
   } catch (err) {
     console.error('Failed to load creator profile from localStorage:', err);
-    return DEFAULT_CREATOR_PROFILE;
+    return defaults;
   }
 }
 

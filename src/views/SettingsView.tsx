@@ -58,7 +58,7 @@ export default function SettingsView({ initialBilling, nav, personas, user, bill
   const [creatorRole, setCreatorRole] = useState(creatorProfile.role);
   const [creatorAppearance, setCreatorAppearance] = useState(creatorProfile.appearance);
   const [creatorBio, setCreatorBio] = useState(creatorProfile.bio);
-  const [creatorGender, setCreatorGender] = useState(creatorProfile.gender || 'Male');
+  const [creatorGender, setCreatorGender] = useState(creatorProfile.gender || '');
   const [creatorPhotos, setCreatorPhotos] = useState<string[]>(creatorProfile.photos || []);
   const [primaryPhoto, setPrimaryPhoto] = useState<string | undefined>(creatorProfile.primaryPhoto);
   const [customDynamic, setCustomDynamic] = useState(creatorProfile.customDynamic || '');
@@ -72,7 +72,7 @@ export default function SettingsView({ initialBilling, nav, personas, user, bill
     setCreatorRole(creatorProfile.role);
     setCreatorAppearance(creatorProfile.appearance);
     setCreatorBio(creatorProfile.bio);
-    setCreatorGender(creatorProfile.gender || 'Male');
+    setCreatorGender(creatorProfile.gender || '');
     setCreatorPhotos(creatorProfile.photos || []);
     setPrimaryPhoto(creatorProfile.primaryPhoto);
     setCustomDynamic(creatorProfile.customDynamic || '');
@@ -305,7 +305,7 @@ export default function SettingsView({ initialBilling, nav, personas, user, bill
     || creatorRole !== creatorProfile.role
     || creatorAppearance !== creatorProfile.appearance
     || creatorBio !== creatorProfile.bio
-    || creatorGender !== (creatorProfile.gender || 'Male')
+    || creatorGender !== (creatorProfile.gender || '')
     || customDynamic !== (creatorProfile.customDynamic || '')
     || primaryPhoto !== creatorProfile.primaryPhoto
     || JSON.stringify(creatorPhotos) !== JSON.stringify(creatorProfile.photos || []);
@@ -433,7 +433,7 @@ export default function SettingsView({ initialBilling, nav, personas, user, bill
                 type="text"
                 value={creatorName}
                 onChange={e => setCreatorName(e.target.value)}
-                placeholder="e.g., Dr. H, Alex, Chris"
+                placeholder="e.g., Alex or Chris"
                 className="w-full bg-[var(--bg-elevated)] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#E7C477]/60 focus:ring-1 focus:ring-[#E7C477]/40 transition-all font-medium"
               />
             </div>

@@ -501,17 +501,16 @@ const VisualGeneratorInner: React.FC<VisualGeneratorProps> = ({ persona, onClose
       if (includeCreator && creatorProfile.primaryPhoto && !extraRefs.includes(creatorProfile.primaryPhoto)) {
         extraRefs.push(creatorProfile.primaryPhoto);
       }
-      const personaForGen = primaryRef
-        ? { ...activePersonaObj, referenceImage: primaryRef }
-        : activePersonaObj;
+      const subject = activePersonaObj ?? { id: 'none', name: '', niche: '', tone: '' };
+      const personaForGen = primaryRef ? { ...subject, referenceImage: primaryRef } : subject;
 
       const creatorDuoPrompt = includeCreator
-        ? ` Duo photoshoot: featuring ${persona.name} standing and posing alongside the creator (${creatorProfile.name || 'Dr. H'}, ${creatorProfile.appearance || 'stylish creator'}), interacting naturally together in frame, high aesthetic fashion shoot.`
+        ? ` Duo photoshoot: featuring ${activePersonaObj?.name || 'the subject'} standing and posing alongside the creator (${creatorProfile.name || 'Creator'}, ${creatorProfile.appearance || 'stylish creator'}), interacting naturally together in frame, high aesthetic fashion shoot.`
         : '';
       const effectiveInstructions = withExpression(`${prompt}${creatorDuoPrompt}`.trim(),expression,expressionIntensity);
 
       const params = {
-        persona: (personaForGen || persona) as any,
+        persona: personaForGen as any,
         environment: selectedEnv,
         outfitStyle: selectedOutfit,
         framing: selectedFraming,
@@ -576,17 +575,16 @@ const VisualGeneratorInner: React.FC<VisualGeneratorProps> = ({ persona, onClose
       if (includeCreator && creatorProfile.primaryPhoto && !extraRefs.includes(creatorProfile.primaryPhoto)) {
         extraRefs.push(creatorProfile.primaryPhoto);
       }
-      const personaForGen = primaryRef
-        ? { ...activePersonaObj, referenceImage: primaryRef }
-        : activePersonaObj;
+      const subject = activePersonaObj ?? { id: 'none', name: '', niche: '', tone: '' };
+      const personaForGen = primaryRef ? { ...subject, referenceImage: primaryRef } : subject;
 
       const creatorDuoPrompt = includeCreator
-        ? ` Duo photoshoot: featuring ${persona.name} standing and posing alongside the creator (${creatorProfile.name || 'Dr. H'}, ${creatorProfile.appearance || 'stylish creator'}), interacting naturally together in frame, high aesthetic fashion shoot.`
+        ? ` Duo photoshoot: featuring ${activePersonaObj?.name || 'the subject'} standing and posing alongside the creator (${creatorProfile.name || 'Creator'}, ${creatorProfile.appearance || 'stylish creator'}), interacting naturally together in frame, high aesthetic fashion shoot.`
         : '';
       const effectiveInstructions = withExpression(`${prompt}${creatorDuoPrompt}`.trim(),expression,expressionIntensity);
 
       const genResult = await generateImage({
-        persona: (personaForGen || persona) as any,
+        persona: personaForGen as any,
         modelId: selectedModel,
         environment: selectedEnv,
         outfitStyle: selectedOutfit,

@@ -1031,7 +1031,7 @@ export default function VoiceCloneStudioModal({
                       type="text"
                       value={voiceName}
                       onChange={(e) => setVoiceName(e.target.value)}
-                      placeholder="e.g. Dr. H Dentist Voice"
+                      placeholder="e.g. My studio voice"
                       className="w-full px-3 py-2 bg-black/50 border border-white/10 rounded-lg text-xs font-medium text-white placeholder:text-zinc-600 focus:outline-none focus:border-[#E7C477]/50"
                     />
                   </div>

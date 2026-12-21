@@ -58,6 +58,7 @@ const CreatePersonaPage = lazy(() => import('./views/CreatePersonaPage'));
 import PersonaAvatar from './components/PersonaAvatar';
 import PasswordRecoveryView from './views/PasswordRecoveryView';
 import { prepareWorkspaceValueForStorage, resolveWorkspaceValueFromStorage } from './services/workspaceMediaService';
+import { setCreatorSession } from './utils/creatorProfile';
 import {
   accountStorageKey,
   configureAccountStorageSync,
@@ -265,12 +266,14 @@ function App() {
       if (error) console.error('[Auth] Could not restore session:', error.message);
       const sessionUser = data?.session?.user ?? null;
       setActiveStorageUserId(sessionUser?.id);
+      setCreatorSession(sessionUser);
       setUser(sessionUser);
       setAuthLoading(false);
     }).catch((error) => {
       if (cancelled || receivedAuthEvent) return;
       console.error('[Auth] Could not restore session:', error);
       setActiveStorageUserId(null);
+      setCreatorSession(null);
       setUser(null);
       setAuthLoading(false);
     });
@@ -282,6 +285,7 @@ function App() {
       if (event === 'SIGNED_OUT') setIsPasswordRecovery(false);
       const sessionUser = session?.user ?? null;
       setActiveStorageUserId(sessionUser?.id);
+      setCreatorSession(sessionUser);
       setUser(sessionUser);
       setAuthLoading(false);
     });

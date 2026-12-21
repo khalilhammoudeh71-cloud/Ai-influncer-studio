@@ -2089,7 +2089,7 @@ router.post('/agent/voice-chat', async (req: AuthenticatedRequest, res: Response
       storedCreator,
       savedPersonas,
       requestedUserName: req.body.userName || activePersona?.userProfile?.name,
-      fallbackName: 'Dr. H',
+      fallbackName: 'Creator',
     });
     const effectiveCreator = creatorIdentity.creatorProfile;
 
@@ -3047,7 +3047,7 @@ router.post('/agent/voice-chat-stream', studioTurn(async (req: AuthenticatedRequ
     storedCreator,
     savedPersonas,
     requestedUserName: req.body.userName,
-    fallbackName: 'Dr. H',
+    fallbackName: 'Creator',
   });
   const creatorName = creatorIdentity.creatorName;
   const personaName = activePersona?.name || 'a real-time AI persona';

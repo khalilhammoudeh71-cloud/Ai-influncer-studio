@@ -125,7 +125,7 @@ export function resolveCreatorPersona(
   if (profileReference) {
     return {
       id: configuredId || 'creator-profile-owner',
-      name: creatorProfile?.name || 'Dr. H',
+      name: creatorProfile?.name || 'Creator',
       faceDescriptor: creatorProfile?.appearance,
       referenceImage: profileReference,
       isCreator: true,

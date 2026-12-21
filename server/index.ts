@@ -1205,6 +1205,17 @@ function withExpressionFreedom(prompt: string, body: {referenceImage?: string|nu
 }
 
 export function buildPrompt(body: ImageGenRequest, useEditInstructionStyle = false): string {
+  // A standalone reference can be an object or landscape. Apply only selected scene controls.
+  if (!body.personaName?.trim() && !body.isChatContext && !body.chatPrompt &&
+      !(body as ImageGenRequest & {prompt?: string}).prompt && !body.faceDescriptor) {
+    const parts = [body.additionalInstructions?.trim() || ''];
+    for (const [label, value] of Object.entries({
+      Environment: body.environment, Outfit: body.outfitStyle, Framing: body.framing, Mood: body.mood,
+    })) {
+      if (value && value !== 'None' && value !== 'Custom') parts.push(`${label}: ${value}.`);
+    }
+    return parts.filter(Boolean).join('\n');
+  }
   return withExpressionFreedom(buildBasePrompt(body, useEditInstructionStyle), body);
 }
 
