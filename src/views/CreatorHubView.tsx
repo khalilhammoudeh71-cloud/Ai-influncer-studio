@@ -1,3 +1,4 @@
+import { shelves } from '../components/toolCatalog';
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -108,18 +109,6 @@ export default function CreatorHubView({ persona: activePersona, personas, nav, 
   const [recentMarketingTools, setRecentMarketingTools] = useState<string[]>(() => {
     try { const stored = JSON.parse(accountLocalStorage.getItem('marketing_recent_tools') || '[]'); return Array.isArray(stored) ? stored.filter(id => TOOLS_CONFIG.some(tool => tool.id === id)).slice(0, 4) : []; } catch { return []; }
   });
-  const [creativeToolOpen, setCreativeToolOpen] = useState(!!initialTool);
-  const [toolboxSection, setToolboxSection] = useState<'all' | 'creative' | 'marketing'>('all');
-
-  useEffect(() => {
-    if (initialTool) {
-      setToolboxSection('creative');
-    } else {
-      setActiveTool(null);
-      setToolboxSection('all');
-    }
-  }, [initialTool]);
-
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [copiedText, setCopiedText] = useState<string | null>(null);
@@ -281,209 +270,20 @@ export default function CreatorHubView({ persona: activePersona, personas, nav, 
       return next;
     });
     setActiveTool(toolId);
-    // If it's a generator-style tool with no user inputs required, automatically execute it on open if no result yet
-    if (toolId === 'media-kit' && !mediaKitResult) {
-      handleRunTool('media-kit');
-    }
-    if (toolId === 'avatar-profiler' && !avatarResult) {
-      handleRunTool('avatar-profiler');
-    }
-    if (toolId === 'dream-collab' && dreamCollabResult.length === 0) {
-      handleRunTool('dream-collab');
-    }
   };
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto min-h-full select-none">
-      {!creativeToolOpen && !activeTool && <><header className="mb-6 flex flex-col md:flex-row justify-between items-start md:items-center border-b border-[#E7C477]/10 pb-4">
-        <div>
-          <h1 className="text-3xl md:text-4xl font-serif text-[#F5F1E8] tracking-tight flex items-center gap-3">
-            Editing tools
-
-          </h1>
-          <p className="text-xs md:text-sm text-[#8C909A] mt-1 font-sans">
-            Edit photos, improve videos, or plan content for{' '}
-            <span className="text-[#F2D58D] font-medium">{activePersona.name || 'your persona'}</span>.
-          </p>
-        </div>
-      </header>
-
-      {/* Segment Switcher */}
-      <div className="flex w-full max-w-full justify-start overflow-x-auto pb-2 mb-6 sm:justify-center sm:mb-8">
-        <div className="relative flex min-w-max p-1.5 bg-[#18181B] border border-[#E7C477]/20 rounded-2xl backdrop-blur-md shadow-lg shadow-black/40">
-          <button
-            onClick={() => setToolboxSection('all')}
-            className={`relative px-4 sm:px-6 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all duration-300 z-10 cursor-pointer ${
-              toolboxSection === 'all' ? 'text-[#141416]' : 'text-[#8C909A] hover:text-[#F5F1E8]'
-            }`}
-          >
-            {!creativeToolOpen && !activeTool && toolboxSection !== 'creative' && recentMarketingTools.length > 0 && <section aria-label="Recent content tasks" className="mb-5"><p className="mb-2 text-xs text-[var(--text-muted)]">Recent content tasks</p><div className="flex flex-wrap gap-2">{recentMarketingTools.map(id => { const tool = TOOLS_CONFIG.find(item => item.id === id); return tool ? <button key={id} type="button" onClick={() => handleOpenTool(id)} className="rounded-lg border border-[var(--border-default)] px-3 py-2 text-xs text-[var(--text-secondary)] hover:border-[var(--accent-primary)]">{tool.title}</button> : null; })}</div></section>}
-      {toolboxSection === 'all' && (
-              <motion.div
-                layoutId="toolboxTabBg"
-                className="absolute inset-0 bg-gradient-to-r from-[#F2D58D] to-[#B99655] rounded-xl -z-10 shadow-md shadow-amber-950/40"
-                transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-              />
-            )}
-            <span className="flex items-center gap-2">
-              <Sparkles size={14} /> All tasks
-            </span>
-          </button>
-          <button
-            onClick={() => setToolboxSection('creative')}
-            className={`relative px-4 sm:px-6 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all duration-300 z-10 cursor-pointer ${
-              toolboxSection === 'creative' ? 'text-[#141416]' : 'text-[#8C909A] hover:text-[#F5F1E8]'
-            }`}
-          >
-            {toolboxSection === 'creative' && (
-              <motion.div
-                layoutId="toolboxTabBg"
-                className="absolute inset-0 bg-gradient-to-r from-[#F2D58D] to-[#B99655] rounded-xl -z-10 shadow-md shadow-amber-950/40"
-                transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-              />
-            )}
-            <span className="flex items-center gap-2">
-              <Sparkles size={14} /> Edit photos & videos
-            </span>
-          </button>
-          <button
-            onClick={() => setToolboxSection('marketing')}
-            className={`relative px-4 sm:px-6 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all duration-300 z-10 cursor-pointer ${
-              toolboxSection === 'marketing' ? 'text-[#141416]' : 'text-[#8C909A] hover:text-[#F5F1E8]'
-            }`}
-          >
-            {toolboxSection === 'marketing' && !activeTool && (
-              <motion.div
-                layoutId="toolboxTabBg"
-                className="absolute inset-0 bg-gradient-to-r from-[#F2D58D] to-[#B99655] rounded-xl -z-10 shadow-md shadow-amber-950/40"
-                transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-              />
-            )}
-            <span className="flex items-center gap-2">
-              <Wrench size={14} /> Plan content & partnerships
-            </span>
-          </button>
-        </div>
-      </div>
-
-
-
-      </>}
-      {toolboxSection === 'all' && (
-        <div className="space-y-12">
-              {/* Creative Section */}
-              <div className="space-y-4">
-                <AIToolsView
-                  persona={activePersona}
-                  personas={personas}
-                  onSelectPersona={() => {}}
-                  nav={nav}
-                  onToolOpenChange={setCreativeToolOpen}
-                  initialTool={null}
-                  billingInfo={billingInfo}
-                />
-              </div>
-
-              {/* Marketing Section */}
-              <div hidden={creativeToolOpen || !!activeTool} className="space-y-4">
-                <div className="flex items-center gap-2.5 pb-2 border-b border-[#E7C477]/10">
-                  <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#F2D58D] to-[#B99655] flex items-center justify-center text-[#141416] shadow-sm">
-                    <Wrench size={14} />
-                  </div>
-                  <h2 className="text-sm font-bold text-[#F5F1E8] uppercase tracking-wider">Content and marketing tools</h2>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {TOOLS_CONFIG.map((tool) => {
-                    const Icon = tool.icon;
-                    return (
-                      <motion.button
-                        type="button"
-                        key={tool.id}
-                        whileHover={{ y: -3, scale: 1.01 }}
-                        onClick={() => handleOpenTool(tool.id)}
-                        className="p-6 rounded-2xl bg-[#18181B] border border-white/10 hover:border-[#E7C477]/40 flex flex-col justify-between cursor-pointer group relative overflow-hidden h-[190px] text-left shadow-lg transition-all duration-300"
-                      >
-                        <div
-                          className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
-                          style={{
-                            background: `radial-gradient(circle at 10% 10%, rgba(231,196,119,0.15) 0%, transparent 60%)`
-                          }}
-                        />
-                        <div>
-                          <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${tool.color} p-2.5 text-white flex items-center justify-center mb-3.5 shadow-md shadow-black/40`}>
-                            <Icon size={22} />
-                          </div>
-                          <h3 className="text-base font-bold text-[#F5F1E8] group-hover:text-[#F2D58D] transition-colors">{tool.title}</h3>
-                          <p className="text-xs text-[#8C909A] mt-1.5 line-clamp-2 leading-relaxed">{tool.desc}</p>
-                        </div>
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-[#D9BA72] mt-3 uppercase tracking-wider opacity-0 group-hover:opacity-100 transform translate-x-[-10px] group-hover:translate-x-0 transition-all duration-300">
-                          Launch Tool <ChevronRight size={13} className="mt-0.5 animate-pulse text-[#E7C477]" />
-                        </div>
-                      </motion.button>
-                    );
-                  })}
-                </div>
-              </div>
-        </div>
-      )}
-
-      {toolboxSection === 'creative' && (
-        <AIToolsView 
-          persona={activePersona} 
-          personas={personas} 
-          onSelectPersona={() => {}} 
-          nav={nav} 
-          onToolOpenChange={setCreativeToolOpen}
-          initialTool={initialTool}
-          billingInfo={billingInfo}
-        />
-      )}
-
-      {toolboxSection === 'marketing' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {TOOLS_CONFIG.map((tool) => {
-            const Icon = tool.icon;
-            return (
-              <motion.button
-                type="button"
-                key={tool.id}
-                whileHover={{ y: -3, scale: 1.01 }}
-                onClick={() => handleOpenTool(tool.id)}
-                className="premium-card p-6 flex flex-col justify-between cursor-pointer group relative overflow-hidden h-[180px] text-left"
-                style={{
-                  boxShadow: `0 8px 30px rgba(0, 0, 0, 0.2), inset 0 0 0 1px rgba(255,255,255,0.02)`
-                }}
-              >
-                <div 
-                  className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
-                  style={{
-                    background: `radial-gradient(circle at 10% 10%, ${tool.glow} 0%, transparent 60%)`
-                  }}
-                />
-
-                <div>
-                  <div className={`w-12 h-12 rounded-xl bg-gradient-to-br ${tool.color} p-3 text-white flex items-center justify-center mb-4`}>
-                    <Icon size={24} />
-                  </div>
-                  <h3 className="text-lg font-bold text-white group-hover:text-[var(--accent-primary)] transition-colors">{tool.title}</h3>
-                  <p className="text-xs text-[var(--text-tertiary)] mt-1.5 line-clamp-2">{tool.desc}</p>
-                </div>
-
-                <div className="flex items-center gap-1 text-[11px] font-black text-[var(--accent-primary)] mt-3 uppercase tracking-wider opacity-0 group-hover:opacity-100 transform translate-x-[-10px] group-hover:translate-x-0 transition-all duration-300">
-                  Launch Tool <ChevronRight size={12} className="mt-0.5 animate-pulse" />
-                </div>
-              </motion.button>
-            );
-          })}
-        </div>
-      )}
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto min-h-full">
+      <AIToolsView persona={activePersona} personas={personas} onSelectPersona={() => {}}
+        nav={nav} initialTool={initialTool} billingInfo={billingInfo}
+        marketing={TOOLS_CONFIG} onMarketing={handleOpenTool} marketingRecent={recentMarketingTools} />
 
       {/* Modal/Drawer Container */}
       <AnimatePresence>
         {activeTool && (() => {
           const config = TOOLS_CONFIG.find(t => t.id === activeTool);
           if (!config) return null;
+          const guide = shelves.flatMap(s=>s.cards).find(c=>c[0]===activeTool);
           const Icon = config.icon;
 
           return (
@@ -509,12 +309,12 @@ export default function CreatorHubView({ persona: activePersona, personas, nav, 
                       <Icon size={20} />
                     </div>
                     <div>
-                      <h2 className="text-lg font-bold text-white">{config.title}</h2>
-                      <p className="text-[11px] text-[var(--text-tertiary)]">{config.desc}</p>
+                      <h2 className="text-lg font-bold text-white">{guide?.[1] ?? config.title}</h2>
+                      <p className="text-[11px] text-[var(--text-tertiary)]">{guide?.[2] ?? config.desc}</p>
                     </div>
                   </div>
                   <button
-                    onClick={() => setActiveTool(null)}
+                    aria-label="Close tool" onClick={() => setActiveTool(null)}
                     className="p-2 hover:bg-white/5 rounded-xl text-[var(--text-secondary)] hover:text-white transition-colors"
                   >
                     <X size={20} />
@@ -524,6 +324,10 @@ export default function CreatorHubView({ persona: activePersona, personas, nav, 
                 {/* Content Panel (Scrollable) */}
                 <div className="flex-1 overflow-y-auto p-6">
                   
+                  {!loading && ((activeTool === 'media-kit' && !mediaKitResult) ||
+                    (activeTool === 'avatar-profiler' && !avatarResult) ||
+                    (activeTool === 'dream-collab' && !dreamCollabResult.length)) &&
+                    <button type="button" className="btn-gold-primary px-5 py-3" onClick={() => handleRunTool(activeTool)}>{activeTool === 'media-kit' ? 'Generate media kit' : activeTool === 'avatar-profiler' ? 'Generate audience profiles' : 'Suggest partners'}</button>}
                   {/* Tool 1: Brand Deal Analyzer */}
                   {activeTool === 'brand-deal' && (
                     <div className="space-y-6">

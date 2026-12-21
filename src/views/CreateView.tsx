@@ -915,7 +915,8 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
       if (initialBrief.kind === 'video') setSelectedVideoAspectRatio(initialBrief.aspectRatio);
       else setSelectedAspectRatio(initialBrief.aspectRatio);
     }
-    if (initialBrief.kind === 'video') setVideoPrompt(initialBrief.prompt);
+    if (initialBrief.initialTool === 'extend-video') setVideoSubMode('extend');
+    else if (initialBrief.kind === 'video') setVideoPrompt(initialBrief.prompt);
     else if (initialBrief.kind === 'talking-avatar') setAvatarScript(initialBrief.prompt);
     else setImagePrompt(initialBrief.prompt);
   }, [initialBrief]);

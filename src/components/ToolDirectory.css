@@ -1,0 +1,23 @@
+.studio-directory {container-type:inline-size;color:var(--text-primary);padding-bottom:5rem}
+.studio-directory :is(button,summary) {cursor:pointer}
+.studio-directory :is(button,summary):focus-visible {outline:2px solid var(--accent-primary);outline-offset:2px}
+.directory-tab {padding:9px 13px;border-radius:22px;border:1px solid var(--border-default);font-size:13px;color:var(--text-secondary)}
+.directory-tab[aria-pressed=true] {background:#e7c477;color:#17130c;font-weight:650}
+.directory-grid {display:grid;gap:14px;margin-top:12px;grid-template-columns:minmax(0,1fr);align-items:start}
+@container (min-width: 560px) {.directory-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (min-width: 890px) {.directory-grid {grid-template-columns:repeat(3,minmax(0,1fr))}}
+.directory-card {position:relative;border-radius:16px;border:1px solid var(--border-default);background:var(--bg-elevated);padding:0 15px}
+.directory-open {display:grid;width:100%;text-align:left;grid-template-columns:54px 1fr;align-items:center;gap:10px 12px;padding:14px 0 10px}
+.directory-open>span:first-of-type:not(.directory-summary),.directory-icon+span {padding-right:30px}
+.directory-open img,.directory-icon {width:54px;height:54px;border-radius:11px;object-fit:cover;object-position:center 35%}
+.directory-open .directory-icon {display:grid;place-items:center;color:var(--accent-primary);background:var(--accent-muted);padding:0!important}
+.directory-summary {grid-column:1/-1;color:var(--text-secondary);font-size:14px;line-height:1.45;min-height:4.35em}
+.directory-star {position:absolute;right:6px;top:19px;width:42px;height:42px;display:grid;place-items:center;color:var(--text-secondary)}
+.directory-star[aria-pressed=true],.directory-star:hover,.directory-link,.directory-open:hover,.directory-card summary:hover {color:var(--accent-primary)}
+.directory-footer {position:relative;border-top:1px solid var(--border-default)}
+.directory-card summary,.directory-link {display:flex;align-items:center;gap:5px;font-size:13px;min-height:42px;width:fit-content}
+.directory-card summary::-webkit-details-marker {display:none}
+.directory-card details[open] summary svg {transform:rotate(180deg)}
+.directory-link {position:absolute;right:0;top:0}
+.directory-card:has(.directory-open:hover),.directory-tab:hover {border-color:var(--accent-primary)}
+@container (max-width:559px){.directory-summary{min-height:auto}}

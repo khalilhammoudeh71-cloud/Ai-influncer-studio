@@ -1,3 +1,9 @@
+import '../components/ToolDirectory.css';
+import { shelves } from '../components/toolCatalog';
+import ToolDirectory from '../components/ToolDirectory';
+import CreativeDesk, { deskIds } from '../components/CreativeDesk';
+import ProductStudio from '../components/ProductStudio';
+import { Package } from 'lucide-react';
 import CompanyModelSelect from '../components/CompanyModelSelect';
 import CarouselCreator from '../components/CarouselCreator';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
@@ -67,6 +73,9 @@ import { accountLocalStorage, accountSessionStorage } from '../utils/accountStor
 import toast from 'react-hot-toast';
 
 interface AIToolsViewProps {
+  marketing?: {id:string; icon:typeof Package}[];
+  marketingRecent?: string[];
+  onMarketing?: (id:string) => void;
   persona: Persona;
   personas: Persona[];
   onSelectPersona: (id: string) => void;
@@ -76,9 +85,10 @@ interface AIToolsViewProps {
   billingInfo?: any;
 }
 
-type ToolType = 'carousel-creator' | 'beautify' | 'morph' | 'muscle' | 'ink' | 'teleport' | 'canvas' | 'face-swap' | 'bg-remover' | 'virtual-tryon' | 'video-edit' | 'skin-enhancer' | 'upscaler' | 'camera-angles' | 'inpaint' | '3d-studio' | 'batch-face-swap' | 'batch-edit' | 'group-photoshoot' | null;
+type ToolType = 'product-studio' | 'carousel-creator' | 'beautify' | 'morph' | 'muscle' | 'ink' | 'teleport' | 'canvas' | 'face-swap' | 'bg-remover' | 'virtual-tryon' | 'video-edit' | 'skin-enhancer' | 'upscaler' | 'camera-angles' | 'inpaint' | '3d-studio' | 'batch-face-swap' | 'batch-edit' | 'group-photoshoot' | null;
 
 const TOOLS = [
+  {id:'product-studio',title:'Product Studio',icon:Package,desc:'Plan product placement photos, videos and UGC ads.',color:'from-[var(--accent-primary)] to-[var(--accent-secondary)]',demoBefore:'/examples/showcase_haute_couture.png',demoAfter:'/examples/showcase_haute_couture.png'},
   {id:'carousel-creator',title:'Carousel Creator',icon:Layers,desc:'Design swipeable Instagram and TikTok posts with editable slides, persona photos, and JPG exports.',color:'from-[var(--accent-primary)] to-[var(--accent-secondary)]',demoBefore:'/demo/carousel-creator.svg',demoAfter:'/demo/carousel-creator.svg'},
   { 
     id: 'beautify', title: 'Beautify Core', icon: Droplets, 
@@ -232,11 +242,20 @@ const DISTANCE_OPTIONS = [
   { id: 2,  label: 'Wide Shot'    },
 ];
 
-export default function AIToolsView({ persona, personas, onSelectPersona, nav, initialTool, billingInfo, onToolOpenChange }: AIToolsViewProps) {
+export default function AIToolsView({ marketing = [], marketingRecent = [], onMarketing, persona, personas, onSelectPersona, nav, initialTool, billingInfo, onToolOpenChange }: AIToolsViewProps) {
   const [activeTool, setActiveTool] = useState<ToolType>(initialTool || null);
   useEffect(() => { onToolOpenChange?.(!!activeTool); }, [activeTool, onToolOpenChange]);
-  const [toolSearch, setToolSearch] = useState('');
-  const [toolListMode, setToolListMode] = useState<'all' | 'favorites' | 'recent'>('all');
+  const [filter, changeFilter] = useState('All');
+  const [desk, setDesk] = useState('');
+  const [examples, setExamples] = useState(false);
+  const returnTo = useRef('');
+  useEffect(() => {
+    if (!returnTo.current || activeTool || desk) return;
+    const button = document.querySelector<HTMLButtonElement>(`[data-tool="${returnTo.current}"]`);
+    button?.focus({preventScroll:true});
+    button?.scrollIntoView({block:'nearest'});
+    returnTo.current = '';
+  },[activeTool, desk]);
   const [favoriteTools, setFavoriteTools] = useState<string[]>(() => {
     try { return JSON.parse(accountLocalStorage.getItem('ai_toolbox_favorites') || '[]'); } catch { return []; }
   });
@@ -245,10 +264,11 @@ export default function AIToolsView({ persona, personas, onSelectPersona, nav, i
   });
 
   useEffect(() => {
+    setDesk('');
     setActiveTool(initialTool || null);
   }, [initialTool]);
 
-  const openTool = (toolId: ToolType) => {
+  const openTool = (toolId: string) => {
     if (toolId) {
       setRecentTools(previous => {
         const next = [toolId, ...previous.filter(id => id !== toolId)].slice(0, 6);
@@ -256,7 +276,17 @@ export default function AIToolsView({ persona, personas, onSelectPersona, nav, i
         return next;
       });
     }
-    setActiveTool(toolId);
+    if (toolId === 'join') return nav.push({view:'create', subView:'stitcher'});
+    if (toolId === 'extend-video') return nav.push({view:'create', subView:'video', params:{brief:{kind:'video',initialTool:'extend-video',title:'Extend a video',description:'Continue an existing clip',prompt:''}}});
+    if (deskIds.includes(toolId)) { returnTo.current = toolId; return setDesk(toolId); }
+    if (marketing.some(tool => tool.id === toolId)) return onMarketing?.(toolId);
+    const modal = new Map([
+      ['time', setShowTimeMachine], ['headshot', setShowHeadshot], ['hair', setShowHairstyle],
+      ['voice', setShowVoiceStudio], ['talk', setShowTalkingHead], ['motion', setShowMotionControl], ['story', setShowStoryChain],
+    ]).get(toolId);
+    if (modal) return modal(true);
+    returnTo.current = toolId;
+    setActiveTool(TOOLS.find(tool => tool.id === toolId)?.id ?? null);
   };
 
   const toggleFavoriteTool = (toolId: string) => {
@@ -1426,6 +1456,13 @@ export default function AIToolsView({ persona, personas, onSelectPersona, nav, i
     );
   };
 
+  if (activeTool === 'product-studio') {
+    return <div className="p-4 sm:p-6 space-y-5">
+      <button type="button" onClick={() => setActiveTool(null)} className="btn-gold-secondary px-4 py-2 text-sm">Back to tools</button>
+      <ProductStudio nav={nav} />
+    </div>;
+  }
+
   if (activeTool === 'carousel-creator') {
     return <div className="p-4 sm:p-6 space-y-5">
       <button type="button" onClick={() => setActiveTool(null)} className="btn-gold-secondary px-4 py-2 text-sm">Back to tools</button>
@@ -1468,267 +1505,14 @@ export default function AIToolsView({ persona, personas, onSelectPersona, nav, i
     );
   }
 
-  if (!activeTool) {
-    const visibleTools = TOOLS.filter(tool => {
-      const matchesSearch = !toolSearch.trim() || `${tool.title} ${tool.desc}`.toLowerCase().includes(toolSearch.toLowerCase());
-      const matchesMode = toolListMode === 'all'
-        || (toolListMode === 'favorites' && favoriteTools.includes(tool.id))
-        || (toolListMode === 'recent' && recentTools.includes(tool.id));
-      return matchesSearch && matchesMode;
-    }).sort((a, b) => toolListMode === 'recent' ? recentTools.indexOf(a.id) - recentTools.indexOf(b.id) : 0);
+  if (desk) return <CreativeDesk key={persona.id + ':' + desk} id={desk} persona={persona} nav={nav} close={() => setDesk('')} />;
 
+  if (!activeTool) {
     return (
       <>
-      <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar pb-20 px-6 lg:px-12 py-8 bg-[#0E0E10]">
-        <div className="max-w-6xl mx-auto space-y-8">
-          <div className="flex flex-col gap-4 border-b border-[#E7C477]/10 pb-6">
-            <div>
-              <h2 className="text-2xl font-serif text-[#F5F1E8] tracking-tight">Photo and video tools</h2>
-              <p className="text-xs md:text-sm text-[#8C909A] mt-1.5 font-medium">Choose a tool to edit your photos or videos.</p>
-            </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="relative w-full sm:max-w-sm">
-                <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
-                <input
-                  value={toolSearch}
-                  onChange={event => setToolSearch(event.target.value)}
-                  placeholder="Search creative tools…"
-                  className="w-full rounded-xl border border-white/10 bg-[#141416] py-2.5 pl-9 pr-3 text-sm text-white outline-none transition-colors placeholder:text-zinc-600 focus:border-[#E7C477]/50"
-                />
-              </div>
-              <div className="flex gap-1 rounded-xl border border-white/10 bg-[#141416] p-1">
-                {([
-                  ['all', Sparkles, 'All'],
-                  ['favorites', Star, 'Favorites'],
-                  ['recent', Clock, 'Recent'],
-                ] as const).map(([id, Icon, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setToolListMode(id)}
-                    className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold transition-colors ${toolListMode === id ? 'bg-[#E7C477]/15 text-[#F2D58D]' : 'text-zinc-400 hover:text-white'}`}
-                  >
-                    <Icon size={12} /> {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {/* Core Editor Tools */}
-            {visibleTools.map((tool) => {
-              const Icon = tool.icon;
-              return (
-                <div
-                  key={tool.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => openTool(tool.id as ToolType)}
-                  onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); openTool(tool.id as ToolType); } }}
-                  className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#18181B] text-left shadow-lg transition-all hover:-translate-y-1 hover:border-[#E7C477]/40 hover:shadow-2xl hover:shadow-black/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E7C477]"
-                >
-                  <button
-                    type="button"
-                    onClick={event => { event.stopPropagation(); toggleFavoriteTool(tool.id); }}
-                    aria-label={favoriteTools.includes(tool.id) ? `Remove ${tool.title} from favorites` : `Add ${tool.title} to favorites`}
-                    className={`absolute right-3 top-3 z-20 grid h-8 w-8 place-items-center rounded-lg border backdrop-blur-md transition-colors ${favoriteTools.includes(tool.id) ? 'border-[#E7C477]/50 bg-[#E7C477]/20 text-[#F2D58D]' : 'border-white/15 bg-black/55 text-white hover:bg-black/80'}`}
-                  >
-                    <Star size={14} fill={favoriteTools.includes(tool.id) ? 'currentColor' : 'none'} />
-                  </button>
-                  <div className="relative h-48 w-full flex bg-black overflow-hidden shrink-0">
-                    {tool.id === 'carousel-creator' ? (
-                      <img src={tool.demoBefore} alt="Three coordinated carousel slides" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" />
-                    ) : <>
-                    {/* Before Image */}
-                    <div className="relative w-1/2 h-full border-r border-white/10 overflow-hidden">
-                      {tool.demoBefore.endsWith('.mp4') ? (
-                        <video src={tool.demoBefore} autoPlay loop muted playsInline className="w-full h-full object-cover opacity-80 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" />
-                      ) : (
-                        <img src={tool.demoBefore} alt="Before" className="w-full h-full object-cover opacity-80 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" />
-                      )}
-                      <div className="absolute top-3 left-3 px-2 py-0.5 bg-black/70 backdrop-blur-md rounded text-[8px] font-black text-white uppercase tracking-widest shadow-md border border-white/10">Before</div>
-                    </div>
-                    {/* After Image */}
-                    <div className="relative w-1/2 h-full overflow-hidden">
-                      {tool.demoAfter.endsWith('.mp4') ? (
-                        <video src={tool.demoAfter} autoPlay loop muted playsInline className="w-full h-full object-cover opacity-80 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" />
-                      ) : (
-                        <img src={tool.demoAfter} alt="After" className="w-full h-full object-cover opacity-80 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" />
-                      )}
-                      <div className="absolute top-3 right-3 px-2 py-0.5 bg-[#E7C477] text-[#141416] backdrop-blur-md rounded text-[8px] font-black uppercase tracking-widest shadow-xl border border-[#E7C477]/40">After</div>
-                    </div>
-                    
-                    {/* Center Icon */}
-                    <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-[#18181B] border border-[#E7C477]/40 flex items-center justify-center z-10 shadow-2xl group-hover:rotate-180 transition-transform duration-700 text-[#F2D58D]">
-                       <Wand2 size={13} />
-                    </div>
-                    </>}
-                  </div>
-                  
-                  <div className="p-5 relative flex-1 flex flex-col justify-center">
-                    <div className="flex items-center gap-3 mb-2">
-                      <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${tool.color} flex items-center justify-center text-white shadow-lg shadow-black/40 shrink-0`}>
-                        <Icon size={18} />
-                      </div>
-                      <h3 className="text-base font-bold text-[#F5F1E8] group-hover:text-[#F2D58D] tracking-tight transition-colors">{tool.title}</h3>
-                    </div>
-                    <p className="text-xs text-[#8C909A] font-normal leading-relaxed">{tool.desc}</p>
-                  </div>
-                </div>
-              );
-            })}
-
-            {visibleTools.length === 0 && (
-              <div className="col-span-full rounded-2xl border border-dashed border-white/10 px-6 py-12 text-center">
-                <Search size={22} className="mx-auto text-zinc-600" />
-                <p className="mt-3 text-sm font-semibold text-zinc-300">No tools match this view</p>
-                <button type="button" onClick={() => { setToolSearch(''); setToolListMode('all'); }} className="mt-2 text-xs font-bold text-[#E7C477]">Clear filters</button>
-              </div>
-            )}
-
-            {/* Voice Studio */}
-            <button
-              onClick={() => setShowVoiceStudio(true)}
-              className="group relative flex flex-col rounded-2xl bg-[#18181B] border border-white/10 hover:border-[#E7C477]/40 transition-all overflow-hidden text-left shadow-lg hover:shadow-2xl hover:-translate-y-1 cursor-pointer"
-            >
-              <div className="relative h-48 w-full bg-black overflow-hidden">
-                <img src="/demo/voice_studio_hero.png" alt="Voice Studio" className="w-full h-full object-cover opacity-80 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" />
-              </div>
-              <div className="p-5 flex-1 flex flex-col justify-center">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#F2D58D] to-[#B99655] flex items-center justify-center text-[#141416] shadow-lg">
-                    <Mic size={18} />
-                  </div>
-                  <h3 className="text-base font-bold text-[#F5F1E8] group-hover:text-[#F2D58D] tracking-tight transition-colors">Voice Studio</h3>
-                  <span className="text-[8px] font-bold px-2 py-0.5 rounded bg-[#E7C477]/20 text-[#F2D58D] border border-[#E7C477]/30 uppercase tracking-widest">Included</span>
-                </div>
-                <p className="text-xs text-[#8C909A] font-normal leading-relaxed">AI Text-to-Speech script generator & multi-engine cloner.</p>
-              </div>
-            </button>
-
-            {/* Talking Head */}
-            <button
-              onClick={() => setShowTalkingHead(true)}
-              className="group relative flex flex-col rounded-2xl bg-[#18181B] border border-white/10 hover:border-[#E7C477]/40 transition-all overflow-hidden text-left shadow-lg hover:shadow-2xl hover:-translate-y-1 cursor-pointer"
-            >
-              <div className="relative h-48 w-full bg-black overflow-hidden">
-                <img src="/demo/talking_head_hero.png" alt="Talking Head" className="w-full h-full object-cover opacity-80 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" />
-              </div>
-              <div className="p-5 flex-1 flex flex-col justify-center">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-pink-500 to-rose-600 flex items-center justify-center text-white shadow-lg">
-                    <Video size={18} />
-                  </div>
-                  <h3 className="text-base font-bold text-[#F5F1E8] group-hover:text-[#F2D58D] tracking-tight transition-colors">Talking Head</h3>
-                  <span className="text-[8px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 uppercase tracking-widest">AI Video</span>
-                </div>
-                <p className="text-xs text-[#8C909A] font-normal leading-relaxed">Animate any portrait image with perfectly lip-synced audio.</p>
-              </div>
-            </button>
-
-            {/* Story Chain */}
-            <button
-              onClick={() => setShowStoryChain(true)}
-              className="group relative flex flex-col rounded-2xl bg-[#18181B] border border-white/10 hover:border-[#E7C477]/40 transition-all overflow-hidden text-left shadow-lg hover:shadow-2xl hover:-translate-y-1 cursor-pointer"
-            >
-              <div className="relative h-48 w-full bg-black overflow-hidden">
-                <img src="/demo/story_chain_hero.png" alt="Story Chain" className="w-full h-full object-cover opacity-80 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" />
-              </div>
-              <div className="p-5 flex-1 flex flex-col justify-center">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 flex items-center justify-center text-white shadow-lg">
-                    <Video size={18} />
-                  </div>
-                  <h3 className="text-base font-bold text-[#F5F1E8] group-hover:text-[#F2D58D] tracking-tight transition-colors">Story Chain</h3>
-                  <span className="text-[8px] font-bold px-2 py-0.5 rounded bg-[#E7C477]/20 text-[#F2D58D] border border-[#E7C477]/30 uppercase tracking-widest">Studio</span>
-                </div>
-                <p className="text-xs text-[#8C909A] font-normal leading-relaxed">Generate sequential images with consistent identity.</p>
-              </div>
-            </button>
-
-            {/* Pro Headshot */}
-            <button
-              onClick={() => setShowHeadshot(true)}
-              className="group relative flex flex-col rounded-2xl bg-[#18181B] border border-white/10 hover:border-[#E7C477]/40 transition-all overflow-hidden text-left shadow-lg hover:shadow-2xl hover:-translate-y-1 cursor-pointer"
-            >
-              <div className="relative h-48 w-full bg-black overflow-hidden">
-                <img src="/demo/headshot_hero.png" alt="Pro Headshot" className="w-full h-full object-cover opacity-80 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" />
-              </div>
-              <div className="p-5 flex-1 flex flex-col justify-center">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--accent-primary)] to-[var(--accent-primary)] flex items-center justify-center text-white shadow-lg">
-                    <Camera size={18} />
-                  </div>
-                  <h3 className="text-base font-bold text-[#F5F1E8] group-hover:text-[#F2D58D] tracking-tight transition-colors">Pro Headshot</h3>
-                  <span className="text-[8px] font-bold px-2 py-0.5 rounded bg-[var(--accent-primary)]/20 text-[var(--accent-primary)] border border-[var(--accent-primary)]/30 uppercase tracking-widest">HD</span>
-                </div>
-                <p className="text-xs text-[#8C909A] font-normal leading-relaxed">Professional studio headshots for business & social media.</p>
-              </div>
-            </button>
-
-            {/* Time Machine */}
-            <button
-              onClick={() => setShowTimeMachine(true)}
-              className="group relative flex flex-col rounded-2xl bg-[#18181B] border border-white/10 hover:border-[#E7C477]/40 transition-all overflow-hidden text-left shadow-lg hover:shadow-2xl hover:-translate-y-1 cursor-pointer"
-            >
-              <div className="relative h-48 w-full bg-black overflow-hidden">
-                <img src="/demo/time_machine_hero.png" alt="Time Machine" className="w-full h-full object-cover opacity-80 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" />
-              </div>
-              <div className="p-5 flex-1 flex flex-col justify-center">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--accent-primary)] to-[var(--accent-primary)] flex items-center justify-center text-white shadow-lg">
-                    <Settings2 size={18} />
-                  </div>
-                  <h3 className="text-base font-bold text-[#F5F1E8] group-hover:text-[#F2D58D] tracking-tight transition-colors">Time Machine</h3>
-                  <span className="text-[8px] font-bold px-2 py-0.5 rounded bg-[var(--accent-primary)]/20 text-[var(--accent-primary)] border border-[var(--accent-primary)]/30 uppercase tracking-widest">Creative</span>
-                </div>
-                <p className="text-xs text-[#8C909A] font-normal leading-relaxed">Travel through 14 eras — 1920s to Cyberpunk 2077.</p>
-              </div>
-            </button>
-
-            {/* Hairstyle Try-On */}
-            <button
-              onClick={() => setShowHairstyle(true)}
-              className="group relative flex flex-col rounded-2xl bg-[#18181B] border border-white/10 hover:border-[#E7C477]/40 transition-all overflow-hidden text-left shadow-lg hover:shadow-2xl hover:-translate-y-1 cursor-pointer"
-            >
-              <div className="relative h-48 w-full bg-black overflow-hidden">
-                <img src="/demo/hairstyle_hero.png" alt="Hairstyle Try-On" className="w-full h-full object-cover opacity-80 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" />
-              </div>
-              <div className="p-5 flex-1 flex flex-col justify-center">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-pink-500 to-rose-500 flex items-center justify-center text-white shadow-lg">
-                    <Sparkles size={18} />
-                  </div>
-                  <h3 className="text-base font-bold text-[#F5F1E8] group-hover:text-[#F2D58D] tracking-tight transition-colors">Hairstyle Try-On</h3>
-                  <span className="text-[8px] font-bold px-2 py-0.5 rounded bg-pink-500/20 text-pink-300 border border-pink-500/30 uppercase tracking-widest">New</span>
-                </div>
-                <p className="text-xs text-[#8C909A] font-normal leading-relaxed">Preview 144 haircut & color combos instantly.</p>
-              </div>
-            </button>
-
-            {/* Motion Control */}
-            <button
-              onClick={() => setShowMotionControl(true)}
-              className="group relative flex flex-col rounded-2xl bg-[#18181B] border border-white/10 hover:border-[#E7C477]/40 transition-all overflow-hidden text-left shadow-lg hover:shadow-2xl hover:-translate-y-1 cursor-pointer"
-            >
-              <div className="relative h-48 w-full bg-black overflow-hidden">
-                <img src="https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?auto=format&fit=crop&w=800&q=80" alt="Motion Control" className="w-full h-full object-cover opacity-80 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" />
-              </div>
-              <div className="p-5 flex-1 flex flex-col justify-center">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--accent-primary)] to-[var(--accent-primary)] flex items-center justify-center text-white shadow-lg">
-                    <Video size={18} />
-                  </div>
-                  <h3 className="text-base font-bold text-[#F5F1E8] group-hover:text-[#F2D58D] tracking-tight transition-colors">Motion Control</h3>
-                  <span className="text-[8px] font-bold px-2 py-0.5 rounded bg-[var(--accent-primary)]/20 text-[var(--accent-primary)] border border-[var(--accent-primary)]/30 uppercase tracking-widest">AI Video</span>
-                </div>
-                <p className="text-xs text-[#8C909A] font-normal leading-relaxed">Replicate any movement or dance from video templates.</p>
-              </div>
-            </button>
-          </div>
-        </div>
-      </div>
+      <ToolDirectory examples={examples} setExamples={setExamples} entries={[...TOOLS, ...marketing]} favorites={favoriteTools}
+        recent={Array.from(new Set([...recentTools, ...marketingRecent])).slice(0, 6)}
+        toggle={toggleFavoriteTool} open={openTool} filter={filter} change={changeFilter} />
 
       <VoiceStudio
         isOpen={showVoiceStudio}
@@ -1812,6 +1596,7 @@ export default function AIToolsView({ persona, personas, onSelectPersona, nav, i
     );
   }
 
+  const guide = shelves.flatMap(s => s.cards).find(c=>c[0]===activeTool);
   const currentToolDetails = TOOLS.find(t => t.id === activeTool);
   const ToolIcon = currentToolDetails?.icon || (activeTool === 'face-swap' ? ArrowLeftRight : Sparkles);
 
@@ -1831,8 +1616,8 @@ export default function AIToolsView({ persona, personas, onSelectPersona, nav, i
                 <ToolIcon size={16} />
              </div>
              <div>
-               <h2 className="text-sm font-bold text-white leading-tight">{currentToolDetails?.title}</h2>
-               <p className="text-[10px] text-[var(--text-muted)] mt-0.5">{currentToolDetails?.desc}</p>
+               <h2 className="text-sm font-bold text-white leading-tight">{guide?.[1] ?? currentToolDetails?.title}</h2>
+               <p className="text-[10px] text-[var(--text-muted)] mt-0.5">{guide?.[2] ?? currentToolDetails?.desc}</p>
              </div>
           </div>
         </div>

@@ -1,0 +1,73 @@
+// Each entry gives a recognizable action, its outcome, then an example for the expandable guide.
+export type ToolCard = readonly [id: string, title: string, summary: string, example: string, image?: string];
+export type Shelf = { category: string; group: string; cards: readonly ToolCard[] };
+
+export const shelves: Shelf[] = [
+  { category: 'Photography', group: 'Plan a shoot', cards: [
+    ['shoot', 'Plan a photoshoot', 'Turn a single idea into nine shot prompts. Choose which to try in Image Studio.', 'Describe a rooftop dinner. Try a wide view of the skyline, then a close-up at the table.', '/examples/showcase_parisian_chic.png'],
+    ['headshot', 'Professional headshot', 'Make a polished profile portrait of your persona.', 'Choose a studio look for a LinkedIn photo or a press kit.', '/demo/headshot_hero.png'],
+    ['camera-angles', 'Camera angles', 'See the same subject from different viewpoints.', 'Start with a portrait and try a side view or a sheet of nine angles.'],
+    ['group-photoshoot', 'Group photo', 'Put two or three saved personas in the same scene.', 'Pick your collaborators and describe a shared café table.', '/demo/story_chain_hero.png'],
+    ['look', 'Camera & lighting', 'Choose a lens, light and time of day to build a photo prompt.', 'Try a phone selfie in window light. Add a reference in Image Studio for an existing scene.', '/examples/showcase_studio_beauty.png'],
+    ['teleport', 'Change location', 'Move the subject of a photo into a different setting.', 'Upload a portrait and describe a beach in Bali.'],
+  ]},
+  { category: 'Photo editing', group: 'Fix a detail or change the frame', cards: [
+    ['inpaint', 'Brush & replace', 'Paint over one area and describe what should go there.', 'Brush over a distracting cup and ask for an empty tabletop.'],
+    ['bg-remover', 'Remove background', 'Cut out the subject so you can reuse it on another background.', 'Upload a product photo and save the transparent cutout.'],
+    ['canvas', 'Extend a photo', 'Generate extra space beyond the edges of your picture.', 'Extend the top of a portrait to leave room for a headline.'],
+    ['crop', 'Resize for social', 'Crop a photo for a post, story or video cover. Download it free.', 'Choose Story for a vertical image and slide the crop to center your subject.', '/examples/showcase_tokyo_cyberpunk.png'],
+    ['compare', 'Compare two photos', 'Slide between two pictures to check small differences yourself.', 'Compare a product label or facial features against the original. Both photos stay on this device.', '/demo/beautify_before.png'],
+    ['upscaler', 'Increase resolution', 'Make a small image larger and sharper.', 'Choose a low-resolution photo and compare it with the enlarged version.'],
+    ['batch-edit', 'Batch photo editor', 'Work on several photos together instead of editing each separately.', 'Add a set of portraits from one shoot and apply the same edit.'],
+    ['3d-studio', 'Create a 3D model', 'Turn a photo or description into a textured 3D object.', 'Try a clear picture of a lamp to create a GLB asset.'],
+  ]},
+  { category: 'Photo editing', group: 'Faces & retouching', cards: [
+    ['beautify', 'Portrait retouch', 'Adjust facial details such as nose contours or under-eye shadows.', 'Start with a front-facing portrait and make a subtle adjustment.'],
+    ['skin-enhancer', 'Skin texture', 'Reduce blemishes and refine skin detail in portraits.', 'Try a close-up with uneven lighting and check the texture before saving.'],
+    ['time', 'Time machine', 'Restyle your persona for a different historical era.', 'Pick an era to change the styling of the portrait.', '/demo/time_machine_hero.png'],
+    ['face-swap', 'Face swap', 'Use an authorized face reference in another photo.', 'Add the target photo first, then the face you have permission to use.'],
+    ['batch-face-swap', 'Batch face swap · adults', 'Apply one authorized adult face to a set of photos.', 'Use a consistent reference across several approved poses.'],
+  ]},
+  { category: 'Style', group: 'Clothes, hair & body', cards: [
+    ['virtual-tryon', 'Try on an outfit', 'See how clothes from a reference photo look on your persona.', 'Add a full-length portrait and a clear photo of the jacket.'],
+    ['hair', 'Try a hairstyle', 'Preview a new cut or hairstyle on your persona.', 'Try a bob before using it in a full shoot.', '/demo/hairstyle_hero.png'],
+    ['ink', 'Add a tattoo', 'Place a tattoo design on a specific part of the body.', 'Choose a visible arm and describe a small botanical design.'],
+    ['morph', 'Body shape', 'Adjust the silhouette of a subject in a photo.', 'Use a clear full-body shot and review the surrounding background too.'],
+    ['muscle', 'Muscle definition', 'Change the appearance of muscle tone in a photo.', 'Try a subtle definition change on a fitness portrait.'],
+  ]},
+  { category: 'Video & voice', group: 'Bring a photo or script to life', cards: [
+    ['talk', 'Talking portrait', 'Animate a still portrait so it speaks your words.', 'Start with a clear face and add a short greeting.', '/demo/talking_head_hero.png'],
+    ['voice', 'Voice Studio', 'Turn a written script into spoken audio.', 'Preview a voiceover and send it to a talking portrait.', '/demo/voice_studio_hero.png'],
+    ['motion', 'Copy a movement', 'Guide a character’s movement with a reference video.', 'Use a clip of a dance you have permission to reproduce.', '/assets/create-hub/video-studio.jpg'],
+    ['video-edit', 'Edit a video', 'Describe the changes you want to make to an existing clip.', 'Upload a clip and describe a different visual style.', '/assets/create-hub/video-editor.jpg'],
+    ['extend-video', 'Extend a video', 'Continue a clip from its ending in Video Studio.', 'Add your video and describe what happens next. Choose a compatible model.', '/examples/showcase_aesthetic_fitness.png'],
+    ['join', 'Join clips', 'Arrange video clips into a single sequence.', 'Put an introduction, a product demo and an ending together.', '/demo/story_chain_hero.png'],
+    ['frame', 'Save a video frame', 'Pause a clip and download a still photo on this device. No credits needed.', 'Scrub to a smile and save it as a PNG for your thumbnail.', '/examples/showcase_red_carpet.png'],
+    ['story', 'Story sequence', 'Create a series of images that tell one story.', 'Show a trip from packing a bag to arriving at the hotel.', '/demo/story_chain_hero.png'],
+  ]},
+  { category: 'Persona', group: 'Remember details across shoots', cards: [
+    ['notes', 'Persona details', 'Keep reusable notes on identity, expressions and recurring characters.', 'Save a signature smile or a friend’s name and reuse it in photo prompts.', '/examples/influencer1.png'],
+    ['closet', 'Digital closet', 'Save outfit descriptions to use again in later shoots.', 'Name a look “Airport” and describe the jacket, shoes and bag.', '/wardrobe/outfit-leather-moto.jpg'],
+    ['places', 'Saved locations', 'Keep written descriptions of recurring rooms and places.', 'Describe the window, sofa and colors of the same apartment for later scenes.', '/examples/showcase_bali_oasis.png'],
+  ]},
+  { category: 'Content', group: 'Plan posts & ads', cards: [
+    ['product-studio', 'Product Studio', 'Prepare a product photo, a video or a short spoken ad.', 'Enter the product and its key feature. Review the draft and add media in the editor.'],
+    ['day', 'A day in my life', 'Plan a connected series of morning-to-evening photos.', 'Try a day in Paris. Choose individual scenes to open in Image Studio.', '/examples/showcase_amalfi_villa.png'],
+    ['carousel-creator', 'Carousel creator', 'Build swipeable slides with editable text and photos.', 'Turn five styling tips into an Instagram carousel and export JPGs.'],
+  ]},
+  { category: 'Content', group: 'Write & adapt', cards: [
+    ['viral-hooks', 'Opening lines', 'Generate different ways to start a short video.', 'Enter a topic such as packing light for a weekend.'],
+    ['ab-tester', 'Compare captions', 'Get a simulated comparison of two captions and a combined draft.', 'Compare a question with a short statement. Predictions are estimates.'],
+    ['platform-adapter', 'Adapt a post', 'Rewrite one idea for different social networks.', 'Turn an Instagram caption into a LinkedIn post.'],
+    ['repurpose-studio', 'Reuse long content', 'Turn a transcript or article into shorter social posts.', 'Paste an interview to draft a carousel or short script.'],
+    ['comment-intelligence', 'Understand comments', 'Summarize audience reactions and draft replies.', 'Paste comments to find recurring questions.'],
+    ['collab-engine', 'Write a collaboration', 'Plan content that combines two personas’ voices.', 'Pick two personas to pitch a joint travel post.'],
+  ]},
+  { category: 'Business', group: 'Work with brands', cards: [
+    ['quote', 'Campaign quote', 'Calculate a project fee from deliverables, revisions and licensing.', 'Price three videos and two extra edits. Download a breakdown in US dollars.'],
+    ['brand-deal', 'Review a brand offer', 'Find points to clarify and draft a counteroffer.', 'Paste a proposal to review deliverables and payment terms. Seek professional advice for contract decisions.'],
+    ['media-kit', 'Media kit', 'Draft a profile and rate card to send to brands.', 'Check the suggested numbers against your actual performance before sharing.'],
+    ['avatar-profiler', 'Audience profiles', 'Draft examples of people your content could appeal to.', 'Use these hypothetical profiles for planning, not as measured audience data.'],
+    ['dream-collab', 'Find partners', 'Suggest potential collaborators and draft a pitch.', 'Review the suggested fit and edit the pitch before sending it.'],
+  ]},
+];
