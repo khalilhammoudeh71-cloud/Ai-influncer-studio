@@ -13,7 +13,7 @@ export const shelves: Shelf[] = [
   ]},
   { category: 'Photo editing', group: 'Fix a detail or change the frame', cards: [
     ['retake', 'Selective Retake', 'Brush over closed eyes, hands or a small detail. Redo just that area and keep the rest of the photo.', 'Fix a blink in a group portrait.'],
-    ['inpaint', 'Brush & replace', 'Paint over one area and describe what should go there.', 'Brush over a distracting cup and ask for an empty tabletop.'],
+    ['inpaint', 'Inpaint', 'Brush over an area to remove an object, describe a change or add a subject from another photo.', 'Brush over a distracting cup and ask for an empty tabletop.'],
     ['bg-remover', 'Remove background', 'Cut out the subject so you can reuse it on another background.', 'Upload a product photo and save the transparent cutout.'],
     ['canvas', 'Extend a photo', 'Generate extra space beyond the edges of your picture.', 'Extend the top of a portrait to leave room for a headline.'],
     ['crop', 'Resize for social', 'Crop a photo for a post, story or video cover. Download it free.', 'Choose Story for a vertical image and slide the crop to center your subject.', '/examples/showcase_tokyo_cyberpunk.png'],

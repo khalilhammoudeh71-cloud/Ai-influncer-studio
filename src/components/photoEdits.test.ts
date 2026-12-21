@@ -16,3 +16,23 @@ test('skin area and strength change the instructions',()=>{
   assert.match(skinPrompt('Body',0.9),/face untouched.*90%/);
   assert.match(skinPrompt('Face & body',0.5),/face and body.*50%/);
 });
+import {inpaintRequest,subjectModel} from './photoEdits';
+test('remove needs no prompt and ignores stale reference and instructions',()=>{
+  const r=inpaintRequest('Remove','stale','private','model');
+  assert.equal(r.reference,undefined);
+  assert.doesNotMatch(r.prompt,/stale|private/);
+  assert.match(r.prompt,/Reconstruct/);
+});
+test('text replace requires instructions and never sends an upload',()=>{
+  assert.throws(()=>inpaintRequest('Replace with text',' ','private','model'));
+  const r=inpaintRequest('Replace with text','blue mug','private','model');
+  assert.equal(r.reference,undefined);
+  assert.match(r.prompt,/blue mug/);
+});
+test('insert requires an image, routes two inputs, and allows optional directions',()=>{
+  assert.throws(()=>inpaintRequest('Add from image','','','model'));
+  const r=inpaintRequest('Add from image','','reference','model');
+  assert.equal(r.model,subjectModel);
+  assert.equal(r.reference,'reference');
+  assert.match(inpaintRequest('Add from image','face left','reference','model').prompt,/face left/);
+});

@@ -27,7 +27,7 @@ export function blend(original:Uint8ClampedArray,edited:Uint8ClampedArray,mask:U
   }
 }
 
-export function prepareRetake(source:HTMLImageElement,brush:HTMLCanvasElement){
+export function prepareRetake(source:HTMLImageElement,brush:HTMLCanvasElement,markSelection=false){
   const {width,height}=brush;
   const mask=brush.getContext('2d')!.getImageData(0,0,width,height);
   const {x,y,size}=selection(mask.data,width);
@@ -37,6 +37,7 @@ export function prepareRetake(source:HTMLImageElement,brush:HTMLCanvasElement){
   c.fillStyle='#808080';
   c.fillRect(0,0,crop.width,crop.height);
   c.drawImage(source,x,y,size,size,0,0,crop.width,crop.height);
+  if(markSelection) c.drawImage(brush,x,y,size,size,0,0,crop.width,crop.height);
   return {
     input:crop.toDataURL('image/jpeg',0.95),
     async apply(url:string){
@@ -55,5 +56,24 @@ export function prepareRetake(source:HTMLImageElement,brush:HTMLCanvasElement){
       ctx.putImageData(pixels,0,0);
       return output.toDataURL('image/png');
     }
+  };
+}
+
+export const inpaintActions = ['Remove', 'Replace with text', 'Add from image'] as const;
+export type InpaintAction = typeof inpaintActions[number];
+export const subjectModel = 'wavespeed-edit:bytedance/seedream-v5.0-pro/edit';
+export function inpaintRequest(action:InpaintAction,text:string,reference:string,model:string) {
+  const note=text.trim();
+  if(action==='Replace with text'&&!note) throw new Error('Describe the replacement first.');
+  const insert=action==='Add from image';
+  if(insert&&!reference) throw new Error('Choose a subject photo first.');
+  const instruction=action==='Remove'
+    ? 'Remove the marked object completely. Reconstruct the background behind it with no new objects.'
+    : insert ? `Insert the main subject from image 2, excluding its background. Preserve its likeness and details. Fit the entire subject inside the marked region at a realistic scale. ${note}`
+    : `Replace or modify the marked content as follows: ${note}`;
+  return {
+    model:insert?subjectModel:model,
+    reference:insert?reference:undefined,
+    prompt:`Edit image 1. The pink brush overlay indicates the exact edit area. ${instruction} Remove all brush marks. Match local lighting, perspective, shadows and texture. Keep the original square crop and alignment without zooming or moving the camera. Return only the edited first image.`
   };
 }
