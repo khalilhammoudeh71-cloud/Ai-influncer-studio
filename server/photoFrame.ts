@@ -19,7 +19,18 @@ export async function preparePhotoFrame(url:string,frame:PhotoFrame,mask?:string
   const input=square(extending?0x000000ff:0x808080ff).composite(source.clone().resize(dims),x,y);
   let stencil:string|undefined;
   if(extending){
-    stencil=await png(square(0xffffffff).composite(new Jimp({width:dims.w,height:dims.h,color:0x000000ff}),x,y));
+    // Put the generated transition under the restored source, never at its visible edge.
+    const insetX=Math.min(20,Math.floor((dims.w-1)/4));
+    const insetY=Math.min(20,Math.floor((dims.h-1)/4));
+    const keep=new Jimp({width:dims.w-2*insetX,height:dims.h-2*insetY,color:0x000000ff});
+    stencil=await png(square(0xffffffff).composite(keep,x+insetX,y+insetY));
+    // Replicate edge colors so latent downsampling cannot sample a black frame.
+    for(let j=Math.max(0,y-24);j<Math.min(1024,y+dims.h+24);j++){
+      for(let i=Math.max(0,x-24);i<Math.min(1024,x+dims.w+24);i++){
+        const u=Math.max(x,Math.min(i,x+dims.w-1)),v=Math.max(y,Math.min(j,y+dims.h-1));
+        if(i!==u||j!==v)input.setPixelColor(input.getPixelColor(u,v),i,j);
+      }
+    }
   }else if(mask){
     const region=(await decode(mask)).resize(dims);
     const padded=square(0x000000ff);
