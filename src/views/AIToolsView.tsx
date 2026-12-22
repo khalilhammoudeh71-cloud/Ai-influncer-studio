@@ -394,6 +394,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   const [angleSaved, setAngleSaved] = useState(false);
 
   // Virtual Try-On specific state with Auto-Persistence
+  const [wornGarment,setWornGarment]=useState(true);
   const [tryOnMode, setTryOnMode] = useState<'single' | 'multiple'>(() => {
     try { return (accountLocalStorage.getItem('ai_toolbox_tryon_mode') as any) || 'single'; } catch { return 'single'; }
   });
@@ -839,33 +840,32 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
 
   const handleVirtualTryOnExecute = async () => {
     if (!sourceImage) return;
-    const targetOutfits = tryOnMode === 'multiple' && garmentImages.length > 0 
-      ? garmentImages 
-      : (garmentImage ? [garmentImage] : []);
-
-    if (targetOutfits.length === 0) return;
+    const outfits = tryOnMode === 'multiple' ? garmentImages : garmentImage ? [garmentImage] : [];
+    if (!outfits.length || isProcessing) return;
+    const model = wornGarment ? automatic('worn-garment', mode, true, editModels) : '';
+    if (wornGarment && !model) return toast.error('No compatible reference editor available.');
+    const prompt = [
+      'Edit only the clothing in image 1. Keep the original camera framing, subject scale, head position, face, expression, hair, hands, pose, background and any gray padding exactly unchanged.',
+      'Use image 2 only for garment design, color, materials and fit. Ignore its person, pose, camera and background. Fit the clothes to the visible body in image 1 without zooming out or adding body parts.',
+      garmentDescription.trim()
+    ].join(' ');
     setIsProcessing(true);
+    let completed = 0;
     try {
-      if (targetOutfits.length === 1) {
-        const data = await virtualTryOn(sourceImage, targetOutfits[0], garmentDescription || undefined);
+      for (const outfit of outfits) {
+        if (outfits.length > 1) toast.loading(`Processing outfit ${completed+1} of ${outfits.length}…`, {id:'tryon-batch'});
+        const data = wornGarment
+          ? await editImageJob(persona.id,sourceImage,prompt,model,outfit,undefined,undefined,{kind:'body'})
+          : await virtualTryOn(sourceImage,outfit,garmentDescription || undefined);
         setResultImage(data.imageUrl);
-        setResultHistory(prev => [...prev, { imageUrl: data.imageUrl, timestamp: Date.now(), tool: 'virtual-tryon' }]);
-        toast.success('Virtual try-on complete!');
-      } else {
-        const results: { imageUrl: string; timestamp: number; tool: string }[] = [];
-        for (let i = 0; i < targetOutfits.length; i++) {
-          toast.loading(`Processing outfit ${i + 1} of ${targetOutfits.length}...`, { id: 'tryon-batch' });
-          const data = await virtualTryOn(sourceImage, targetOutfits[i], garmentDescription ? `${garmentDescription} (Outfit #${i + 1})` : undefined);
-          results.push({ imageUrl: data.imageUrl, timestamp: Date.now(), tool: 'virtual-tryon' });
-        }
-        toast.dismiss('tryon-batch');
-        setResultImage(results[0].imageUrl);
-        setResultHistory(prev => [...prev, ...results]);
-        toast.success(`Successfully generated try-ons for all ${results.length} outfits!`);
+        setResultHistory(prev => [...prev, { imageUrl:data.imageUrl, timestamp:Date.now(), tool:'virtual-tryon' }]);
+        completed++;
       }
+      toast.dismiss('tryon-batch');
+      toast.success('Virtual try-on complete!');
     } catch (err: any) {
       toast.dismiss('tryon-batch');
-      toast.error(err.message || 'Try-on failed');
+      toast.error((completed ? completed+' completed. ' : '') + (err.message || 'Try-on failed'));
     } finally {
       setIsProcessing(false);
     }
@@ -1630,7 +1630,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
               </CompanyModelSelect>
             </div>
           )
-        ) : ['face-swap','bg-remover','virtual-tryon','upscaler','canvas'].includes(activeTool) ? <span className="text-xs">Specialized model</span> : editModels.length > 0 && (
+        ) : activeTool==='virtual-tryon' && wornGarment ? <span className="text-xs">Auto · {routeLabel(automatic('worn-garment',mode,true,editModels))||'Unavailable'}</span> : ['face-swap','bg-remover','virtual-tryon','upscaler','canvas'].includes(activeTool) ? <span className="text-xs">Specialized model</span> : editModels.length > 0 && (
           <div className="flex items-center gap-2">
             <Settings2 size={14} className="text-[var(--text-tertiary)]" />
             <CompanyModelSelect
@@ -2443,7 +2443,13 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
 
             {activeTool === 'virtual-tryon' && (
               <div className="space-y-4">
-                {/* Single vs Multiple Outfits Mode Toggle */}
+                <label className="block text-sm">Garment reference
+                  <select disabled={isProcessing} className="mt-2 w-full rounded-xl bg-[var(--bg-elevated)] p-3" value={wornGarment?'worn':'alone'} onChange={e=>setWornGarment(e.target.value==='worn')}>
+                    <option value="worn">Worn by a person</option>
+                    <option value="alone">Clothing alone</option>
+                  </select>
+                </label>
+                <p className="text-xs text-[var(--text-muted)]">Each outfit uses credits. Choose the same reference type for the whole batch.</p>
                 <div className="flex bg-[var(--bg-elevated)] p-1 rounded-xl border border-white/10">
                   <button
                     type="button"
@@ -2686,7 +2692,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                     {activeTool === 'bg-remover' 
                       ? 'Remove Background' 
                       : activeTool === 'virtual-tryon' 
-                        ? (tryOnMode === 'multiple' ? `Try On ${garmentImages.length || 1} Outfits ($${((garmentImages.length || 1) * 0.02).toFixed(2)})` : 'Try On Outfit ($0.02)') 
+                        ? (tryOnMode === 'multiple' ? `Try On ${garmentImages.length || 1} Outfits` : 'Try On Outfit')
                         : activeTool === 'video-edit' 
                           ? 'Stylize Video' 
                           : 'Apply Effect'}
