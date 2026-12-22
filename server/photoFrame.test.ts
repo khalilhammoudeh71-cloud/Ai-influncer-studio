@@ -36,3 +36,11 @@ test('athletic preset preserves build and shape slider is relative',()=>{
   assert.match(bodyDirection('morph',20,'lean'),/subtly fuller/);
   assert.match(bodyDirection('morph',-70,'lean'),/noticeably slimmer/);
 });
+test('brightness correction stays outside the source and fades out',async()=>{
+  const {matchBorder}=await import('./photoFrame');
+  const image=new Jimp({width:320,height:320,color:0x707070ff});
+  image.composite(new Jimp({width:240,height:240,color:0x808080ff}),40,40);
+  matchBorder(image.bitmap,40,40,240,240);
+  for(const x of [39,40,279,280]) assert.equal(image.getPixelColor(x,150),0x808080ff);
+  assert.equal(image.getPixelColor(10,150),0x707070ff);
+});

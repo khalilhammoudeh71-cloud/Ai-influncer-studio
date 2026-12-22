@@ -47,6 +47,38 @@ export async function preparePhotoFrame(url:string,frame:PhotoFrame,mask?:string
     image.crop({x:Math.round(p.x*sx),y:Math.round(p.y*sy),w:Math.max(1,Math.round(p.w*sx)),h:Math.max(1,Math.round(p.h*sy))})
       .resize({w:Math.max(1,Math.round(p.w*ratio)),h:Math.max(1,Math.round(p.h*ratio))});
     if(extending)image.composite(source.resize({w:Math.round(source.width*ratio),h:Math.round(source.height*ratio)}),Math.round(p.left*ratio),Math.round(p.top*ratio));
+    if(extending) matchBorder(image.bitmap,Math.round(p.left*ratio),Math.round(p.top*ratio),source.width,source.height);
     return png(image);
   }};
+}
+
+// Fade local brightness and color differences into the generated margin only.
+export function matchBorder({data,width,height}:{data:Uint8Array,width:number,height:number},x:number,y:number,w:number,h:number){
+  const band=Math.min(80,Math.floor(Math.min(w,h)/12));
+  if(band<12)return;
+  function edge(start:number,step:number,out:number,length:number,space:number){
+    if(space<=0)return;
+    for(let c=0;c<3;c++){
+      const delta=Array.from({length},(_,i)=>{
+        const k=start+i*step+c;
+        return Math.max(-36,Math.min(36,data[k]-data[k+out]));
+      });
+      const sums=[0];
+      for(const d of delta)sums.push(sums[sums.length-1]+d);
+      for(let j=1;j<=Math.min(space,band);j++){
+        const radius=2+Math.floor(j/2), weight=(1-(j-1)/band)**2;
+        for(let i=0;i<length;i++){
+          const a=Math.max(0,i-radius),b=Math.min(length,i+radius+1);
+          const k=start+i*step+c+j*out;
+          const change=(sums[b]-sums[a])/(b-a)*weight;
+          data[k]=Math.max(0,Math.min(255,Math.round(data[k]+change)));
+        }
+      }
+    }
+  }
+  const row=width*4;
+  edge(y*row+x*4,row,-4,h,x);
+  edge(y*row+(x+w-1)*4,row,4,h,width-x-w);
+  edge(y*row,4,-row,width,y);
+  edge((y+h-1)*row,4,row,width,height-y-h);
 }
