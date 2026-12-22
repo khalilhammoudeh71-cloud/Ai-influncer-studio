@@ -48,11 +48,16 @@ export default function ThreeDStudio({ persona, personas, onSelectPersona, onClo
   useEffect(() => {
     fetch3DModels().then(m => {
       setModels(m);
-      if (m.length > 0) setSelectedModel(m[0].id);
+
     }).catch(err => {
       console.error('[3D Studio] Failed to load 3D models:', err);
     });
   }, []);
+
+  const compatible=models.filter(m=>m.type===activeTab+'-to-3d');
+  useEffect(()=>{
+    setSelectedModel(models.find(m=>m.type===activeTab+'-to-3d')?.id||'');
+  },[models,activeTab]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -187,7 +192,7 @@ export default function ThreeDStudio({ persona, personas, onSelectPersona, onClo
                 onChange={e => setSelectedModel(e.target.value)}
                 className="w-full bg-[#0e0e15] border border-white/10 rounded-xl px-4 py-3 text-sm font-semibold text-white focus:border-cyan-500 outline-none transition-all"
               >
-                {models.map(m => (
+                {compatible.map(m => (
                   <option key={m.id} value={m.id} className="bg-[#0e0e15] text-white">
                     {m.name} ({m.provider}) — ${m.price.toFixed(3)}
                   </option>
@@ -195,7 +200,8 @@ export default function ThreeDStudio({ persona, personas, onSelectPersona, onClo
               </CompanyModelSelect>
             </div>
 
-            {/* Prompt Input */}
+            {!compatible.length && <p role="status">No compatible model available.</p>}
+            {activeTab==='text' && (
             <div className="space-y-2">
               <label className="text-xs font-bold uppercase tracking-wider text-gray-300 flex items-center justify-between">
                 <span>3D Asset Description</span>
@@ -210,7 +216,7 @@ export default function ThreeDStudio({ persona, personas, onSelectPersona, onClo
               />
             </div>
 
-            {/* Image Reference Upload (Image-to-3D) */}
+            )}
             {activeTab === 'image' && (
               <div className="space-y-3">
                 <label className="text-xs font-bold uppercase tracking-wider text-gray-300">
@@ -251,7 +257,7 @@ export default function ThreeDStudio({ persona, personas, onSelectPersona, onClo
           {/* GENERATE BUTTON */}
           <button
             onClick={handleGenerate}
-            disabled={isGenerating}
+            disabled={isGenerating || !selectedModel}
             className="w-full py-4 rounded-xl font-black text-sm tracking-wider uppercase bg-gradient-to-r from-cyan-500 via-fuchsia-500 to-violet-600 hover:opacity-90 transition-all shadow-lg shadow-cyan-500/20 flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {isGenerating ? (
@@ -299,7 +305,7 @@ export default function ThreeDStudio({ persona, personas, onSelectPersona, onClo
 
               {/* 3D Asset Display Canvas / Video Preview */}
               <div className="w-full flex-1 min-h-[300px] bg-black/40 rounded-xl border border-white/5 flex flex-col items-center justify-center p-4 relative">
-                {result.modelUrl.endsWith('.glb') || result.modelUrl.endsWith('.gltf') ? (
+                {/\.(glb|gltf)(?:[?#]|$)/i.test(result.modelUrl) ? (
                   <div className="flex flex-col items-center justify-center text-center gap-3">
                     <Box className="w-16 h-16 text-cyan-400 animate-pulse" />
                     <p className="text-xs text-gray-300 font-mono max-w-sm truncate">{result.modelUrl}</p>

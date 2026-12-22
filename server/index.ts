@@ -55,6 +55,7 @@ try { ffmpegPath = require('ffmpeg-static'); } catch {}
 import OpenAI, { toFile } from 'openai';
 import { GoogleGenAI } from '@google/genai';
 import convert from 'heic-convert';
+import {requestMesh,meshUrl} from './mesh';
 import {preparePhotoFrame} from './photoFrame';
 import {fillId,upscaleId} from '../shared/photoFrame';
 import { Jimp } from 'jimp';
@@ -837,7 +838,7 @@ async function fetchWavespeedModels(force = false): Promise<ModelInfo[]> {
       m.type === 'text-to-3d' || m.type === 'image-to-3d' || m.type === '3d' ||
       /3d|tripo|sf3d|rodin|hunyuan3d|meshy/i.test(m.model_id)
     );
-    const parsed3D: ModelInfo[] = raw3D.map((m: { model_id: string; base_price: number; description?: string }) => {
+    const parsed3D: ModelInfo[] = raw3D.filter(m=>/^(image|text)-to-3d$/.test(m.type)||/\/(image|text)-to-3d$/.test(m.model_id)).map((m: { type:string; model_id: string; base_price: number; description?: string }) => {
       const apiPath = resolveApiPath(m);
       const providerSlash = m.model_id.indexOf('/');
       const provider = m.model_id.slice(0, providerSlash);
@@ -852,7 +853,7 @@ async function fetchWavespeedModels(force = false): Promise<ModelInfo[]> {
         id: `wavespeed-3d:${m.model_id}`,
         name: friendlyName,
         provider: PROVIDER_NAMES[provider] || provider,
-        type: 'text-to-3d' as const,
+        type: m.type==='image-to-3d'||m.model_id.endsWith('/image-to-3d')?'image-to-3d':'text-to-3d',
         routingPrice: Number(m.base_price),
         price: applySubscriptionPricing(m.model_id, m.base_price),
         description: m.description || '3D mesh model generation',
@@ -7077,20 +7078,12 @@ app.post('/api/generate-3d', requireAuth, meteredJson('generate-3d','image',asyn
   }
 
   try {
-    const rawModelId = (modelId || 'wavespeed-3d:tripo3d/tripo-v2.0').replace(/^wavespeed-3d:/, '');
-    const apiPath = `/api/v3/${rawModelId}`;
-    
-    console.log('[generate-3d] Calling Wavespeed 3D:', rawModelId, '| prompt:', prompt, '| hasRef:', !!sourceImage);
-    const modelUrl = await generateWithWavespeed(
-      apiPath,
-      undefined,
-      undefined,
-      prompt || 'High quality 3D asset mesh',
-      sourceImage,
-      0.35,
-      false,
-      undefined
-    );
+    await fetchWavespeedModels();
+    const selected=cachedThreeDModels?.find(m=>m.id===modelId);
+    if(!selected || selected.type!==(sourceImage?'image-to-3d':'text-to-3d'))
+      return res.status(400).json({error:'Choose a 3D model matching your input.'});
+    const prediction=await requestMesh(selected.id,prompt,sourceImage,WAVESPEED_API_KEY||'');
+    const modelUrl=meshUrl(await extractWavespeedVideoOutput(prediction));
 
     return res.json({ modelUrl, model: modelId || 'Wavespeed 3D' });
   } catch (err: any) {
