@@ -77,36 +77,27 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
   const [selectedPreview, setSelectedPreview] = useState<BatchEditResult | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFilesSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-
-    if (items.length + files.length > 12) {
-      toast.error('Maximum 12 images per batch');
-      return;
+  const [reading,setReading]=useState(false);
+  const handleFilesSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    // FileList is live. Snapshot it before clearing the picker for repeated selections.
+    const files=Array.from(e.currentTarget.files ?? []);
+    e.currentTarget.value='';
+    if(!files.length || reading || isProcessing) return;
+    if(items.length+files.length>12) return void toast.error('Maximum 12 images per batch');
+    setReading(true);
+    try {
+      const loaded=await Promise.all(files.map(file=>new Promise<UploadedItem>((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onerror=reader.onabort=()=>reject(new Error('Could not read '+file.name));
+        reader.onload=()=>resolve({id:crypto.randomUUID(),name:file.name,dataUrl:String(reader.result)});
+        reader.readAsDataURL(file);
+      })));
+      setItems(prev=>[...prev,...loaded]);
+    } catch(error) {
+      toast.error(error instanceof Error ? error.message : 'Upload failed');
+    } finally {
+      setReading(false);
     }
-
-    const newItems: UploadedItem[] = [];
-    let loaded = 0;
-
-    Array.from(files).forEach((file, index) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        newItems[index] = {
-          id: `item-${Date.now()}-${index}`,
-          name: file.name,
-          dataUrl: reader.result as string
-        };
-        loaded++;
-        if (loaded === files.length) {
-          setItems(prev => [...prev, ...newItems]);
-          toast.success(`Loaded ${files.length} images for batch editing`);
-        }
-      };
-      reader.readAsDataURL(file);
-    });
-
-    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const removeItem = (id: string) => {
@@ -202,7 +193,7 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
       {/* Hidden File Input */}
       <input
         type="file"
-        disabled={isProcessing} ref={fileInputRef}
+        disabled={reading || isProcessing} ref={fileInputRef}
         onChange={handleFilesSelect}
         multiple
         accept="image/*"
@@ -353,7 +344,7 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
           {/* Execute Button */}
           <button
             onClick={runBatchProcessing}
-            disabled={isProcessing || items.length === 0}
+            disabled={reading || isProcessing || items.length === 0}
             className={cn(
               'w-full py-4 rounded-xl font-bold flex items-center justify-center gap-2 transition-all shadow-xl',
               isProcessing || items.length === 0
