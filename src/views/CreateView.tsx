@@ -1,3 +1,4 @@
+import { ANONYMOUS_PERSONA } from '../utils/anonymousPersona';
 import {Continuity} from '../components/Continuity';
 import {useMode,updateMode} from '../components/StudioRouting';
 import {videoEditor,automatic,routeLabel,candidates} from '../../shared/studioRouting';
@@ -199,23 +200,7 @@ const LIPSYNC_MODELS: LipSyncModel[] = [
   { id: 'pixverse', name: 'PixVerse Lip-Sync', provider: 'PixVerse', inputType: 'video', desc: 'Pixverse character lipsync editor' },
 ];
 
-const ANONYMOUS_PERSONA: Persona = {
-  id: 'none',
-  name: '',
-  niche: '',
-  tone: 'Photorealistic',
-  platform: '',
-  status: 'Draft',
-  avatar: '',
-  personalityTraits: [],
-  visualStyle: 'Realistic, highly detailed',
-  audienceType: '',
-  contentBoundaries: '',
-  bio: '',
-  brandVoiceRules: '',
-  contentGoals: '',
-  personaNotes: '',
-};
+
 
 interface CreateViewProps {
   persona: Persona;

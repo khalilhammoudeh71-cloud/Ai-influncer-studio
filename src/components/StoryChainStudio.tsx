@@ -1,3 +1,4 @@
+import { storySubject } from './storySubject';
 import {readMode} from '../components/StudioRouting';
 import {automatic} from '../../shared/studioRouting';
 import CompanyModelSelect from './CompanyModelSelect';
@@ -152,7 +153,7 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
       try {
         if (chainMode === 'image') {
           const result = await generateImage({
-            persona,
+            ...storySubject(updated[i].description, persona),
             modelId: automatic('story',readMode(),false),
             environment: 'None',
             outfitStyle: 'None',
@@ -160,7 +161,6 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
             mood: 'None',
             additionalInstructions: `Scene ${i + 1} of ${updated.length}: ${updated[i].description}`,
             naturalLook: true,
-            identityLock: true,
           });
 
           const singleResult = Array.isArray(result) ? result[0] : result;
