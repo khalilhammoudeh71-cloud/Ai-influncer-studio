@@ -7,7 +7,7 @@ const base={VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'codex/billing-sandbox',S
 test('only isolated test pool with matching auth is accepted',()=>{
  assert.equal(billingPreviewDb(base)?.ssl.rejectUnauthorized,true);
  for(const override of [{STUDIO_TEST_DATABASE_URL:''},{DATABASE_URL:base.STUDIO_TEST_DATABASE_URL},
- {STUDIO_TEST_DATABASE_URL:base.STUDIO_TEST_DATABASE_URL+'?sslmode=disable'},{SUPABASE_URL:'https://other.supabase.co'},
+ {STUDIO_TEST_DATABASE_URL:base.STUDIO_TEST_DATABASE_URL.replace('6543','5432')+'?sslmode=disable'},{SUPABASE_URL:'https://other.supabase.co'},
  {VERCEL_ENV:'production'},{STRIPE_SECRET_KEY:'sk_live_example'},{STUDIO_TEST_PROJECT_REF:'rccpmlxvhklmcdktwsbs'}])
    assert.throws(()=>billingPreviewDb({...base,...override}));
 });
@@ -24,7 +24,7 @@ test('sandbox pool accepts an escaped PEM while keeping certificate verification
 import {productionWalletDb} from './billingPreviewDb';
 test('production pool verifies TLS and binds to the auth project',()=>{
  const env={VERCEL_ENV:'production',VITE_SUPABASE_URL:base.VITE_SUPABASE_URL,
-   DATABASE_URL:base.STUDIO_TEST_DATABASE_URL+'?sslmode=disable',STUDIO_DATABASE_CA:'cert'};
+   DATABASE_URL:base.STUDIO_TEST_DATABASE_URL.replace('6543','5432')+'?sslmode=disable',STUDIO_DATABASE_CA:'cert'};
  const options=productionWalletDb(env);
  assert.equal(options?.connectionString,base.STUDIO_TEST_DATABASE_URL);
  assert.equal(options?.ssl.rejectUnauthorized,true);

@@ -33,6 +33,8 @@ export function productionWalletDb(env: NodeJS.ProcessEnv) {
     !/^[a-z]{20}$/.test(ref)||url.username!=='postgres.'+ref||url.pathname!=='/postgres'||
     !['5432','6543'].includes(url.port))throw Error('Production wallet database mismatch');
   url.search='';
+  // Serverless instances must release the shared backend between transactions.
+  url.port="6543";
   return {connectionString:url.href,ssl:{rejectUnauthorized:true,ca:env.STUDIO_DATABASE_CA.replace(/\\n/g,'\n').trim()},
     max:2,connectionTimeoutMillis:8000,idleTimeoutMillis:5000};
 }
