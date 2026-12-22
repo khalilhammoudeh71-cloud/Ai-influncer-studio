@@ -51,6 +51,7 @@ export default function TimeMachine({ persona, onClose }: Props) {
         additionalInstructions: `TIME MACHINE PORTRAIT — ${era.name} (${era.label})
 Transport this EXACT person back in time to the ${era.label} era.
 Style: ${era.desc}
+Single-subject portrait. Show exactly one person and one face. Use an empty period studio with era-specific fabrics and props. No crowds, bystanders, reflections, portraits, posters or human figures in the background.
 The person's face and identity must remain PERFECTLY consistent — same face, same features, same person.
 Only the clothing, hairstyle, setting, and photographic style should change to match the ${era.label} era.
 Make it look like an authentic photograph or painting from that time period.

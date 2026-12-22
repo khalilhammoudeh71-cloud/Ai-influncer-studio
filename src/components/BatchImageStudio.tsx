@@ -21,7 +21,8 @@ import {
   FolderPlus
 } from 'lucide-react';
 import { Persona } from '../types';
-import { processBatchEdit, type BatchEditResult } from '../services/imageService';
+import {editImageJob} from '../services/mediaJobService';
+import type { BatchEditResult } from '../services/imageService';
 import { api } from '../services/apiService';
 import { cn } from '../utils/cn';
 import toast from 'react-hot-toast';
@@ -61,13 +62,6 @@ const PRESET_INSTRUCTIONS = [
 
 const EDIT_MODELS = [
   ...[...candidates('image',{adult:false,quality:'balanced'}),...candidates('image',{adult:true,quality:'balanced'})].map(id=>({id,name:routeLabel(id)})),
-  { id: 'replit:gpt-image-1', name: 'GPT Image 2 (OpenAI)' },
-  { id: 'google:nano-banana-pro', name: 'Nano Banana Pro' },
-  { id: 'wavespeed-edit:bytedance/seedream-v5.0-pro/edit', name: 'ByteDance Seedream 5.0 Pro Edit' },
-  { id: 'wavespeed-edit:wavespeed-ai/wan-2.7-pro/edit', name: 'Wan 7 Pro Edit' },
-  { id: 'wavespeed-edit:wavespeed-ai/qwen-2.0-pro/edit', name: 'Qwen 2 Pro Edit' },
-  { id: 'wavespeed-edit:wavespeed-ai/seededit-v3.0', name: 'SeedEdit v3.0 (Fast Batch)' },
-  { id: 'google:imagen-4-ultra', name: 'Google Imagen 4 Ultra Edit' },
 ];
 
 export default function BatchImageStudio({ persona, onClose, onSaveImage }: BatchImageStudioProps) {
@@ -98,11 +92,11 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
     Array.from(files).forEach((file, index) => {
       const reader = new FileReader();
       reader.onload = () => {
-        newItems.push({
+        newItems[index] = {
           id: `item-${Date.now()}-${index}`,
           name: file.name,
           dataUrl: reader.result as string
-        });
+        };
         loaded++;
         if (loaded === files.length) {
           setItems(prev => [...prev, ...newItems]);
@@ -132,14 +126,28 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
     setIsProcessing(true);
     setProcessedCount(0);
     setResults([]);
+    setSelectedPreview(null);
 
     const imageUrls = items.map(i => i.dataUrl);
     const toastId = toast.loading(`Processing batch of ${items.length} images...`);
 
     try {
-      const batchResults = await processBatchEdit(imageUrls, prompt, selectedModel);
-      setResults(batchResults);
-      toast.success(`Batch processing completed! ${batchResults.filter(r => r.status === 'success').length}/${items.length} succeeded.`, { id: toastId });
+      const batchResults: BatchEditResult[] = [];
+      for (const [index, originalUrl] of imageUrls.entries()) {
+        try {
+          const {imageUrl} = await editImageJob(persona.id,originalUrl,prompt,selectedModel,
+            undefined,undefined,undefined,{kind:'body'});
+          batchResults.push({index, originalUrl, resultUrl:imageUrl, status:'success'});
+        } catch (err) {
+          batchResults.push({index, originalUrl, resultUrl:'', status:'error',
+            error:err instanceof Error ? err.message : 'Edit failed'});
+        }
+        setResults([...batchResults]);
+        setProcessedCount(index+1);
+      }
+      const count=batchResults.filter(r=>r.status==='success').length;
+      const notify=count===items.length ? toast.success : toast.error;
+      notify(`${count} of ${items.length} photos edited.`,{id:toastId});
     } catch (err: any) {
       toast.error(err.message || 'Batch processing failed', { id: toastId });
     } finally {
@@ -194,7 +202,7 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
       {/* Hidden File Input */}
       <input
         type="file"
-        ref={fileInputRef}
+        disabled={isProcessing} ref={fileInputRef}
         onChange={handleFilesSelect}
         multiple
         accept="image/*"
@@ -204,22 +212,22 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
       {/* Header */}
       <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between bg-black/40">
         <div className="flex items-center gap-3">
-          <button onClick={onClose} className="p-2 rounded-xl hover:bg-white/5 text-white/60 hover:text-white transition-all">
+          <button aria-label="Close batch editor" disabled={isProcessing} onClick={onClose} className="p-2 rounded-xl hover:bg-white/5 text-white/60 hover:text-white transition-all">
             <X size={20} />
           </button>
           <div>
             <h1 className="text-xl font-black text-white flex items-center gap-2">
-              <Layers size={22} className="text-pink-400 animate-pulse" /> Batch Person <span className="text-transparent bg-clip-text bg-gradient-to-r from-pink-400 to-violet-400">Extractor & Enhancer</span>
+              <Layers size={22} className="text-pink-400 animate-pulse" /> Batch photo editor
             </h1>
             <p className="text-xs text-white/50">
-              Upload 8-12 photos to isolate individuals, clean backgrounds, and enhance facial details in bulk.
+              Apply one instruction to up to 12 photos. Each edit uses credits.
             </p>
           </div>
         </div>
 
         {items.length > 0 && (
           <div className="flex items-center gap-3">
-            <button onClick={clearAll} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white/5 hover:bg-rose-500/20 text-white/60 hover:text-rose-300 border border-white/10 transition-all">
+            <button disabled={isProcessing} onClick={clearAll} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white/5 hover:bg-rose-500/20 text-white/60 hover:text-rose-300 border border-white/10 transition-all">
               Clear All ({items.length})
             </button>
             <button
@@ -251,8 +259,8 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
                   <Upload size={28} />
                 </div>
                 <div>
-                  <p className="text-sm font-bold text-white">Click or drag photos here</p>
-                  <p className="text-xs text-white/40 mt-1">Select 8 to 12 group or portrait photos</p>
+                  <p className="text-sm font-bold text-white">Choose photos</p>
+                  <p className="text-xs text-white/40 mt-1">Select up to 12 photos</p>
                 </div>
               </div>
             ) : (
@@ -262,7 +270,7 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
                     <img src={item.dataUrl} alt="" className="w-full h-full object-cover" />
                     <span className="absolute top-1 left-1 bg-black/70 text-[9px] font-bold px-1.5 rounded text-white">{idx + 1}</span>
                     <button
-                      onClick={() => removeItem(item.id)}
+                      disabled={isProcessing} onClick={() => removeItem(item.id)}
                       className="absolute top-1 right-1 p-1 bg-black/80 text-white/60 hover:text-rose-400 rounded opacity-0 group-hover:opacity-100 transition-opacity"
                     >
                       <X size={12} />
@@ -276,7 +284,7 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
           {/* Presets */}
           <div className="space-y-2">
             <label className="text-[10px] font-black text-white/40 uppercase tracking-widest block">
-              2. Select AI Extraction Preset
+              2. Choose a preset
             </label>
             <div className="space-y-2">
               {PRESET_INSTRUCTIONS.map((preset, idx) => {
@@ -284,7 +292,7 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
                 const isSelected = activePreset === idx;
                 return (
                   <button
-                    key={preset.title}
+                    disabled={isProcessing} key={preset.title}
                     onClick={() => {
                       setActivePreset(idx);
                       setPrompt(preset.prompt);
@@ -314,7 +322,7 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
             <label className="text-[10px] font-black text-white/40 uppercase tracking-widest block">
               3. Custom Prompt Instruction
             </label>
-            <textarea
+            <textarea disabled={isProcessing}
               value={prompt}
               onChange={e => {
                 setPrompt(e.target.value);
@@ -354,9 +362,9 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
             )}
           >
             {isProcessing ? (
-              <><Loader2 size={18} className="animate-spin" /> Processing Batch...</>
+              <><Loader2 size={18} className="animate-spin" /> Editing {processedCount + 1} of {items.length}…</>
             ) : (
-              <><Sparkles size={18} /> Extract & Enhance ({items.length} Photos)</>
+              <><Sparkles size={18} /> Edit photos ({items.length})</>
             )}
           </button>
         </div>
@@ -392,14 +400,14 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
                 </div>
               </div>
 
-              {/* Grid of Original vs Extracted Results */}
+              {/* Grid of Original vs Edited Results */}
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {results.map((res, i) => (
                   <div key={i} className="rounded-2xl border border-white/10 bg-white/[0.02] p-3 space-y-3">
                     <div className="flex items-center justify-between text-xs text-white/60">
                       <span className="font-bold">Image #{i + 1}</span>
                       {res.status === 'success' ? (
-                        <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/20 px-2 py-0.5 rounded">Extracted ✓</span>
+                        <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/20 px-2 py-0.5 rounded">Edited ✓</span>
                       ) : (
                         <span className="text-[10px] font-bold text-rose-400 bg-rose-500/20 px-2 py-0.5 rounded">Failed</span>
                       )}
@@ -414,8 +422,8 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
                       <div className="relative group bg-black/60 flex items-center justify-center">
                         {res.status === 'success' && res.resultUrl ? (
                           <>
-                            <img src={res.resultUrl} alt="Extracted" className="w-full h-full object-cover" />
-                            <span className="absolute bottom-1 right-1 bg-pink-500 text-[8px] font-black text-black px-1.5 py-0.5 rounded">Extracted</span>
+                            <img src={res.resultUrl} alt="Edited" className="w-full h-full object-cover" />
+                            <span className="absolute bottom-1 right-1 bg-pink-500 text-[8px] font-black text-black px-1.5 py-0.5 rounded">Edited</span>
                           </>
                         ) : (
                           <div className="text-center p-2">
@@ -448,7 +456,7 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
               </div>
               <h3 className="text-lg font-bold text-white mb-2">Batch Person Isolator & Enhancer</h3>
               <p className="text-xs text-white/40 max-w-md leading-relaxed">
-                Upload up to 12 images on the left, select an extraction preset or write a custom instruction, and click Run Batch Edit to isolate and enhance all subjects in parallel.
+                Choose photos, then pick a preset or write one instruction. Keep this window open until all edits finish.
               </p>
             </div>
           )}

@@ -66,3 +66,19 @@ test('preserves account-scoped Library photos for chat and Studio, including all
   assert.equal(mediaJobLibraryAssets('job-4','p1','video',{requestMode:'studio'},{url:'https://example.com/video.mp4'}).length,0);
   assert.equal(mediaJobLibraryAssets('job-5','p1','image',{requestMode:'studio'},{}).length,0);
 });
+
+test('single photo response sends one copy and keeps the stored job intact',()=>{
+  const url='data:image/png;base64,'+'A'.repeat(2594550);
+  const date=new Date();
+  const job={id:'portrait',kind:'image',status:'succeeded',request:'{}',createdAt:date,updatedAt:date,result:JSON.stringify({url,imageUrl:url})};
+  const view=publicMediaJob(job);
+  assert.deepEqual(view.result,{url});
+  assert.ok(JSON.stringify(view).length<3_000_000);
+  assert.equal(JSON.parse(job.result).imageUrl,url);
+});
+test('paid edits survive a heartbeat gap through the full function lifetime',()=>{
+  const time=new Date();
+  assert.equal(isMediaJobStale(time,+time+301000,'edit'),false);
+  assert.equal(isMediaJobStale(time,+time+330000,'edit'),true);
+  assert.equal(isMediaJobStale(time,+time+90000,'video'),true);
+});

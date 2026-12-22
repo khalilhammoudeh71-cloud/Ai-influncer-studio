@@ -293,7 +293,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     if (toolId==='video-skin'||toolId==='video-repair'||toolId==='video-retake' || labIds.includes(toolId) || deskIds.includes(toolId)) { returnTo.current = toolId; return setDesk(toolId); }
     if (marketing.some(tool => tool.id === toolId)) return onMarketing?.(toolId);
     const modal = new Map([
-      ['time', setShowTimeMachine], ['headshot', setShowHeadshot], ['hair', setShowHairstyle],
+      ['batch-edit', setShowBatchEditor], ['time', setShowTimeMachine], ['headshot', setShowHeadshot], ['hair', setShowHairstyle],
       ['voice', setShowVoiceStudio], ['talk', setShowTalkingHead], ['motion', setShowMotionControl], ['story', setShowStoryChain],
     ]).get(toolId);
     if (modal) return modal(true);
@@ -495,6 +495,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   const [showTalkingHead, setShowTalkingHead] = useState(false);
   const [showStoryChain, setShowStoryChain] = useState(false);
   const [showHeadshot, setShowHeadshot] = useState(false);
+  const [showBatchEditor,setShowBatchEditor]=useState(false);
   const [showTimeMachine, setShowTimeMachine] = useState(false);
   const [showHairstyle, setShowHairstyle] = useState(false);
   const [showMotionControl, setShowMotionControl] = useState(false);
@@ -975,7 +976,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
           resultUrl = res.imageUrl;
         } else {
           const beautifyPrompt = skinPrompt(skinArea,batchEnhancementStrength);
-          const res = await editImage(base64Data, beautifyPrompt, batchModel);
+          const res = await editImageJob(persona.id,base64Data,beautifyPrompt,batchModel,undefined,undefined,undefined,{kind:'body'});
           resultUrl = res.imageUrl;
         }
 
@@ -1534,6 +1535,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
       {showHeadshot && (
         <HeadshotStudio persona={persona} onClose={() => setShowHeadshot(false)} />
       )}
+      {showBatchEditor && <BatchImageStudio persona={persona} onClose={()=>setShowBatchEditor(false)} />}
       {showTimeMachine && (
         <TimeMachine persona={persona} onClose={() => setShowTimeMachine(false)} />
       )}

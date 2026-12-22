@@ -116,10 +116,10 @@ import {
   ensureHiggsfieldMediaUrl,
   runHiggsfieldGeneration,
 } from './higgsfieldProvider';
-import { and, desc, eq, lt, or } from 'drizzle-orm';
+import { and, desc, eq, lt, ne, or } from 'drizzle-orm';
 import {
   fallbackModelForJob,
-  isMediaJobStale,
+  isMediaJobStale, EDIT_STALE_MS, MEDIA_JOB_STALE_AFTER_MS,
   isRetryableMediaJobFailure,
   mediaJobLibraryAssets,
   parseMediaJobJson,
@@ -8982,9 +8982,18 @@ async function executeMediaJob(jobId: string, userId: string, user: any, request
     eq(mediaJobs.id, jobId),
     eq(mediaJobs.userId, userId),
   ));
-  if (!job || job.cancelRequested || job.status === 'succeeded' || job.status === 'canceled') return;
-  if (job.status === 'running' && !isMediaJobStale(job.updatedAt)) return;
+  if (!job || job.cancelRequested || !['queued','running'].includes(job.status)) return;
+  if (job.status === 'running' && !isMediaJobStale(job.updatedAt,Date.now(),job.kind)) return;
 
+  // A lost heartbeat does not prove the paid provider request stopped.
+  // Allow the full 300s function lifetime, then require a deliberate retry.
+  if (job.kind==='edit' && job.status==='running') {
+    await db.update(mediaJobs).set({status:'failed',stage:'Needs attention',progress:100,
+      error:'Edit interrupted. Check your results before retrying. A retry may use credits.',
+      completedAt:new Date(),updatedAt:new Date()})
+      .where(and(mediaJobAttemptWhere(jobId,userId,job.attempt,false),eq(mediaJobs.updatedAt,job.updatedAt)));
+    return;
+  }
   const exactVoiceJob = job.id.startsWith(SPOKEN_IMAGE_JOB_PREFIX);
   if (exactVoiceJob && job.attempt > 0) {
     if (job.status === 'running') {
@@ -9325,7 +9334,7 @@ app.get('/api/media-jobs', async (req: AuthenticatedRequest, res) => {
       : ownership;
     const rows = await db.select().from(mediaJobs).where(where).orderBy(desc(mediaJobs.createdAt)).limit(100);
     rows
-      .filter((row: any) => row.status === 'queued' || (row.status === 'running' && isMediaJobStale(row.updatedAt)))
+      .filter((row: any) => row.status === 'queued' || (row.status === 'running' && isMediaJobStale(row.updatedAt,Date.now(),row.kind)))
       .slice(0, 3)
       .forEach((row: any) => scheduleMediaJobExecution(row.id, req.user.id, req.user, Boolean(row.usedFallback)));
     return res.json({ jobs: rows.map((row: any) => publicMediaJob(row)) });
@@ -9378,12 +9387,13 @@ app.get('/api/media-jobs/worker', async (req, res) => {
   if(process.env.VERCEL)waitUntil(recovery);
   else await recovery;
   await advanceAgentRuns().catch(()=>console.warn('Agent recovery unavailable'));
-  const staleBefore = new Date(Date.now() - 90_000);
+  const staleBefore = new Date(Date.now() - MEDIA_JOB_STALE_AFTER_MS);
   const recoverable = await db.select().from(mediaJobs).where(and(
     eq(mediaJobs.cancelRequested, false),
     or(
       eq(mediaJobs.status, 'queued'),
-      and(eq(mediaJobs.status, 'running'), lt(mediaJobs.updatedAt, staleBefore)),
+      and(eq(mediaJobs.status, 'running'), lt(mediaJobs.updatedAt, staleBefore),
+        or(ne(mediaJobs.kind,'edit'),lt(mediaJobs.updatedAt,new Date(Date.now()-EDIT_STALE_MS)))),
     ),
   )).orderBy(mediaJobs.createdAt).limit(5);
   const jobsWithOwners = await Promise.all(recoverable.map(async (job: any) => {
@@ -9404,7 +9414,7 @@ app.get('/api/media-jobs/:jobId', async (req: AuthenticatedRequest, res) => {
     eq(mediaJobs.userId, req.user.id),
   ));
   if (!job) return res.status(404).json({ error: 'Media job not found' });
-  if (job.status === 'queued' || (job.status === 'running' && isMediaJobStale(job.updatedAt))) {
+  if (job.status === 'queued' || (job.status === 'running' && isMediaJobStale(job.updatedAt,Date.now(),job.kind))) {
     scheduleMediaJobExecution(job.id, req.user.id, req.user, Boolean(job.usedFallback));
   }
   return res.json({ job: publicMediaJob(job) });
@@ -9423,7 +9433,7 @@ app.post('/api/media-jobs/:jobId/run', async (req: AuthenticatedRequest, res) =>
   if (job.id.startsWith(SPOKEN_IMAGE_JOB_PREFIX) && job.attempt > 0 && job.status !== 'running') {
     return res.status(409).json({ error: 'Say a new image command to authorize another attempt.', job: publicMediaJob(job) });
   }
-  if (job.status === 'running' && !isMediaJobStale(job.updatedAt)) {
+  if (job.status === 'running' && !isMediaJobStale(job.updatedAt,Date.now(),job.kind)) {
     return res.status(202).json({ job: publicMediaJob(job) });
   }
 

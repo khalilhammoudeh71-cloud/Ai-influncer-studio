@@ -41,9 +41,10 @@ export function summarizeMediaJobRequest(request: Record<string, any>): string {
   return prompt.trim().slice(0, 240);
 }
 
-export function isMediaJobStale(updatedAt: Date | string, now = Date.now()): boolean {
+export const EDIT_STALE_MS = 330_000;
+export function isMediaJobStale(updatedAt: Date | string, now = Date.now(), kind?:string): boolean {
   const value = new Date(updatedAt).getTime();
-  return Number.isFinite(value) && now - value >= MEDIA_JOB_STALE_AFTER_MS;
+  return Number.isFinite(value) && now - value >= (kind==='edit' ? EDIT_STALE_MS : MEDIA_JOB_STALE_AFTER_MS);
 }
 
 export function isRetryableMediaJobFailure(status: number, message: string): boolean {
@@ -76,7 +77,9 @@ export function fallbackModelForJob(kind: MediaJobKind, currentModelId?: string 
 export function publicMediaJob(record: MediaJobRecordLike, now = Date.now()) {
   const request = parseMediaJobJson(record.request) || {};
   const result = parseMediaJobJson(record.result);
-  const stale = record.status === 'running' && isMediaJobStale(record.updatedAt, now);
+  // A duplicated base64 image can exceed the serverless response limit.
+  if (result?.url && result.imageUrl === result.url) delete result.imageUrl;
+  const stale = record.status === 'running' && isMediaJobStale(record.updatedAt, now, record.kind);
   return {
     id: record.id,
     personaClientId: record.personaClientId || null,
