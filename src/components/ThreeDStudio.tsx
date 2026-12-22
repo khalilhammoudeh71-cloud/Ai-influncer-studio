@@ -46,14 +46,20 @@ export default function ThreeDStudio({ persona, personas, onSelectPersona, onClo
   const [saved, setSaved] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [catalogState, setCatalogState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
   useEffect(() => {
-    fetch3DModels().then(m => {
-      setModels(m);
-
-    }).catch(err => {
-      console.error('[3D Studio] Failed to load 3D models:', err);
+    let current = true;
+    setCatalogState('loading');
+    fetch3DModels().then(items => {
+      if (!current) return;
+      setModels(items);
+      setCatalogState('ready');
+    }).catch(() => {
+      if (current) setCatalogState('failed');
     });
-  }, []);
+    return () => { current = false; };
+  }, [catalogAttempt]);
 
   const compatible=models.filter(m=>m.type===activeTab+'-to-3d');
   useEffect(()=>{
@@ -214,7 +220,13 @@ export default function ThreeDStudio({ persona, personas, onSelectPersona, onClo
               </CompanyModelSelect>
             </div>
 
-            {!compatible.length && <p role="status">No compatible model available.</p>}
+            {!compatible.length && <div role="status">
+              {catalogState === 'loading' ? 'Loading 3D models…' : <>
+                {catalogState === 'failed' ? 'Could not load 3D models.' : 'No compatible model available.'}
+                <button type="button" className="ml-2 underline"
+                  onClick={() => setCatalogAttempt(n => n + 1)}>Retry model list</button>
+              </>}
+            </div>}
             {activeTab==='text' && (
             <div className="space-y-2">
               <label className="text-xs font-bold uppercase tracking-wider text-gray-300 flex items-center justify-between">

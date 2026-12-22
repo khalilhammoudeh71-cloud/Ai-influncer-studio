@@ -42,6 +42,7 @@ interface StoryScene {
   title: string;
   description: string;
   result?: GenerateImageResult;
+  imageFailed?: boolean;
   videoUrl?: string;
   lastFrameUrl?: string;
   isGenerating?: boolean;
@@ -135,8 +136,8 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
     toast.success(`Applied "${template.name}" template`);
   };
 
-  const generateSequentialChain = async () => {
-    const emptyScenes = scenes.filter(s => !s.description.trim());
+  const generateSequentialChain = async (onlyFrame?: number) => {
+    const emptyScenes = scenes.filter((s,i) => (onlyFrame === undefined || onlyFrame === i) && !s.description.trim());
     if (emptyScenes.length > 0) return toast.error(`${emptyScenes.length} segments have empty descriptions`);
 
     setIsGeneratingAll(true);
@@ -146,7 +147,9 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
     let currentSourceImage: string | undefined = persona.referenceImage || undefined;
 
     for (let i = 0; i < updated.length; i++) {
-      updated[i] = { ...updated[i], isGenerating: true };
+      if (onlyFrame !== undefined && onlyFrame !== i) continue;
+      updated[i] = { ...updated[i], isGenerating: true,
+        ...(chainMode === 'image' ? { imageFailed: false } : {}) };
       setScenes([...updated]);
       setActiveScene(i);
 
@@ -203,6 +206,7 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
         }
       } catch (err: any) {
         updated[i] = { ...updated[i], isGenerating: false };
+        if (chainMode === 'image') updated[i].imageFailed = true;
         toast.error(`Segment ${i + 1} failed: ${err.message}`);
       }
 
@@ -219,6 +223,10 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
       }
     }
 
+    if (chainMode === 'image' && updated.some(scene => scene.imageFailed || !scene.result)) {
+      toast.error('Story incomplete. Retry the failed images.');
+      return;
+    }
     toast.success('Story chain sequence complete!');
   };
 
@@ -380,6 +388,14 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
                 className="w-full bg-[#0d0d12] border border-white/5 rounded-lg p-2 text-xs text-white outline-none resize-none placeholder:text-white/20 h-14"
               />
 
+              {chainMode === 'image' && scene.imageFailed && (
+                <div role="status" className="text-xs text-amber-300">
+                  {scene.result ? 'Generation failed. Showing the previous image.' : 'Generation failed.'}
+                  <button type="button" className="ml-2 underline"
+                    disabled={isGeneratingAll || !scene.description.trim()}
+                    onClick={() => generateSequentialChain(i)}>Retry image {i + 1}</button>
+                </div>
+              )}
               {scene.lastFrameUrl && (
                 <div className="mt-2 flex items-center gap-2 text-[9px] text-amber-300/80">
                   <Scissors size={10} /> Extracted last frame passed to next clip
@@ -391,7 +407,7 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
           {/* Action Buttons */}
           <div className="space-y-2 pt-2">
             <button
-              onClick={generateSequentialChain}
+              onClick={() => generateSequentialChain()}
               disabled={isGeneratingAll || isStitching || scenes.some(s => !s.description.trim())}
               className={cn(
                 'w-full py-3.5 rounded-xl font-bold flex items-center justify-center gap-2 transition-all shadow-lg',
