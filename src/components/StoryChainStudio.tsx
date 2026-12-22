@@ -91,7 +91,7 @@ const VIDEO_MODELS = [
 ];
 
 export default function StoryChainStudio({ persona, onClose }: StoryChainStudioProps) {
-  const [chainMode, setChainMode] = useState<'image' | 'video'>('video');
+  const [chainMode, setChainMode] = useState<'image' | 'video'>('image');
   const [scenes, setScenes] = useState<StoryScene[]>([
     { id: `s-${Date.now()}`, title: 'Segment 1', description: '' },
     { id: `s-${Date.now() + 1}`, title: 'Segment 2', description: '' },
@@ -241,7 +241,7 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
     }
   };
 
-  const completedCount = scenes.filter(s => s.result || s.videoUrl).length;
+  const completedCount = scenes.filter(s => chainMode === 'image' ? s.result : s.videoUrl).length;
 
   return (
     <div className="fixed inset-0 z-[9999] bg-[#08080d] backdrop-blur-xl flex flex-col text-white">
@@ -253,10 +253,10 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
           </button>
           <div>
             <h1 className="text-xl font-black text-white flex items-center gap-2">
-              <Film size={22} className="text-amber-400 animate-pulse" /> Sequential Multi-Scene <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-orange-400">Video Studio</span>
+              <Film size={22} className="text-amber-400 animate-pulse" /> <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-orange-400">{chainMode === 'image' ? 'Story sequence' : 'Video sequence'}</span>
             </h1>
             <p className="text-xs text-white/50">
-              Generate sequential video segments using frame-chaining & stitch into 1 long video.
+              {chainMode === 'image' ? 'Describe each scene. Each image uses credits.' : 'Generate connected clips and combine them into one video.'}
             </p>
           </div>
         </div>
@@ -265,20 +265,20 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
         <div className="flex items-center gap-3">
           <div className="flex bg-white/5 p-1 rounded-xl border border-white/10">
             <button
-              onClick={() => setChainMode('video')}
+              disabled={isGeneratingAll || isStitching} aria-pressed={chainMode === 'video'} onClick={() => setChainMode('video')}
               className={cn("flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all",
                 chainMode === 'video' ? "bg-gradient-to-r from-amber-500 to-orange-500 text-black shadow-md" : "text-white/60 hover:text-white"
               )}
             >
-              <Video size={14} /> 1-Min Video Chain
+              <Video size={14} /> Video sequence
             </button>
             <button
-              onClick={() => setChainMode('image')}
+              disabled={isGeneratingAll || isStitching} aria-pressed={chainMode === 'image'} onClick={() => setChainMode('image')}
               className={cn("flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all",
                 chainMode === 'image' ? "bg-gradient-to-r from-amber-500 to-orange-500 text-black shadow-md" : "text-white/60 hover:text-white"
               )}
             >
-              <ImageIcon size={14} /> Image Story Chain
+              <ImageIcon size={14} /> Image sequence
             </button>
           </div>
 
@@ -403,7 +403,7 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
               {isGeneratingAll ? (
                 <><Loader2 size={16} className="animate-spin" /> Generating Chain ({completedCount}/{scenes.length})...</>
               ) : (
-                <><Sparkles size={16} /> Run Sequential Video Chain ({scenes.length} Clips)</>
+                <><Sparkles size={16} /> {chainMode === 'image' ? 'Generate '+scenes.length+' images' : 'Generate '+scenes.length+' video clips'}</>
               )}
             </button>
 
@@ -423,7 +423,7 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
         {/* Preview Area (Right) */}
         <div className="flex-1 flex flex-col items-center justify-between p-6 overflow-hidden bg-[#07070a]">
           {/* Stitched Video Result Banner */}
-          {stitchedVideoUrl && (
+          {chainMode === 'video' && stitchedVideoUrl && (
             <div className="w-full max-w-3xl bg-gradient-to-r from-emerald-950/60 via-emerald-900/40 to-emerald-950/60 border border-emerald-500/30 rounded-2xl p-4 flex flex-col md:flex-row items-center justify-between gap-4 mb-4">
               <div className="flex items-center gap-3">
                 <div className="p-2.5 bg-emerald-500/20 rounded-xl border border-emerald-500/40">
@@ -447,21 +447,21 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
 
           {/* Active Segment Preview / Video Player */}
           <div className="w-full max-w-3xl flex-1 flex flex-col items-center justify-center">
-            {stitchedVideoUrl ? (
+            {chainMode === 'video' && stitchedVideoUrl ? (
               <video
                 src={stitchedVideoUrl}
                 controls
                 autoPlay
                 className="max-h-[55vh] rounded-2xl shadow-2xl border border-white/10"
               />
-            ) : scenes[activeScene]?.videoUrl ? (
+            ) : chainMode === 'video' && scenes[activeScene]?.videoUrl ? (
               <video
                 src={scenes[activeScene].videoUrl}
                 controls
                 autoPlay
                 className="max-h-[55vh] rounded-2xl shadow-2xl border border-white/10"
               />
-            ) : scenes[activeScene]?.result ? (
+            ) : chainMode === 'image' && scenes[activeScene]?.result ? (
               <img
                 src={scenes[activeScene].result!.imageUrl}
                 alt=""
@@ -471,7 +471,7 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
               <div className="w-full aspect-[16/9] max-h-[50vh] rounded-2xl bg-white/[0.02] border border-white/10 flex items-center justify-center">
                 <div className="text-center space-y-3">
                   <Loader2 size={36} className="text-amber-400 animate-spin mx-auto" />
-                  <p className="text-sm font-bold text-white/70">Generating Segment {activeScene + 1} Video...</p>
+                  <p className="text-sm font-bold text-white/70">Generating {chainMode} {activeScene + 1}…</p>
                 </div>
               </div>
             ) : (
@@ -479,7 +479,7 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
                 <div className="space-y-2">
                   <Film size={40} className="text-white/20 mx-auto" />
                   <p className="text-sm text-white/40 font-medium">
-                    Configure your segments on the left and run the Sequential Video Chain to generate & stitch video clips.
+                    {chainMode === 'image' ? 'Add a description for each image to start.' : 'Describe each clip to start your video.'}
                   </p>
                 </div>
               </div>
@@ -498,9 +498,9 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
                     activeScene === i ? 'border-amber-500 ring-2 ring-amber-500/30' : 'border-white/10 hover:border-white/25'
                   )}
                 >
-                  {scene.videoUrl ? (
+                  {chainMode === 'video' && scene.videoUrl ? (
                     <video src={scene.videoUrl} className="w-full h-full object-cover" />
-                  ) : scene.result ? (
+                  ) : chainMode === 'image' && scene.result ? (
                     <img src={scene.result.imageUrl} alt="" className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full bg-white/[0.03] flex items-center justify-center">
