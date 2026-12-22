@@ -55,6 +55,8 @@ try { ffmpegPath = require('ffmpeg-static'); } catch {}
 import OpenAI, { toFile } from 'openai';
 import { GoogleGenAI } from '@google/genai';
 import convert from 'heic-convert';
+import {preparePhotoFrame} from './photoFrame';
+import {upscaleId} from '../shared/photoFrame';
 import { Jimp } from 'jimp';
 import { createFalClient } from '@fal-ai/client';
 // Pool is imported dynamically in pushSchema to support different environments
@@ -5833,7 +5835,7 @@ app.post('/api/generate-reference', async (req, res) => {
 });
 
 const editImageHandler = async (req: any, res: any) => {
-  const { sourceImage, prompt, modelId, additionalImage, maskImage } = req.body;
+  let { sourceImage, prompt, modelId, additionalImage, maskImage } = req.body;
 
   if (!sourceImage || !prompt || !modelId) {
     return res.status(400).json({ error: 'sourceImage, prompt, and modelId are required' });
@@ -5842,6 +5844,14 @@ const editImageHandler = async (req: any, res: any) => {
   let reservation:GenerationReservation|null=null;
   try {
     reservation=await reserveGenerationCredits({userId:req.user.id,email:req.user.email,quote:await calculateGenerationQuote(modelId,'image',1,{edit:true})});
+    const frame=req.body.photoFrame;
+    const prepared=frame?.kind==='body'||frame?.kind==='extend'
+      ? await preparePhotoFrame(await resolveImageToDataUrl(sourceImage),frame,maskImage)
+      : undefined;
+    if(prepared){
+      sourceImage=prepared.input;
+      maskImage=prepared.mask;
+    }
     let imageUrl: string;
     let modelName = modelId;
     const resolvedAdditional = additionalImage ? await resolveImageToDataUrl(additionalImage) : null;
@@ -6022,6 +6032,7 @@ const editImageHandler = async (req: any, res: any) => {
       imageUrl = await extractWavespeedOutput(json);
     }
 
+    if(prepared) imageUrl=await prepared.finish(await resolveImageToDataUrl(imageUrl));
     await finalizeGenerationCredits(reservation,{ok:true});
     return res.json({ imageUrl, model: modelName });
   } catch (err) {
@@ -6174,19 +6185,21 @@ const performUpscale = async (req: any, res: any) => {
   }
 
   try {
-    await fetchWavespeedModels();
-    const upscaleModel = (cachedUpscaleModels || []).find(m => m.id === modelId) || (cachedUpscaleModels || [])[0];
-    if (!upscaleModel) {
-      const imageUrl = await upscaleWithRunware(sourceImage, 2);
-      return res.json({ imageUrl, model: 'Runware Ultra HD (2x)' });
-    }
-
+    const dedicated = !modelId || modelId===upscaleId || modelId.startsWith('runware');
+    if (!dedicated) await fetchWavespeedModels();
+    const upscaleModel = dedicated
+      ? {name:'WaveSpeed Image Upscaler',apiPath:'/api/v3/wavespeed-ai/image-upscaler',editImageField:'image'}
+      : cachedUpscaleModels?.find(m => m.id === modelId);
+    if (!upscaleModel) throw new Error('Selected upscaler unavailable');
     const b64Url = await resolveImageToDataUrl(sourceImage);
     const payload: Record<string, unknown> = {
       enable_sync_mode: true,
       enable_base64_output: true,
     };
-    if (targetResolution) {
+    if (dedicated) {
+      payload.target_resolution = targetResolution==='2k' || targetResolution==='2x' || upscaleFactor===2 ? '2k' : '4k';
+      payload.output_format = 'jpeg';
+    } else if (targetResolution) {
       payload.target_resolution = targetResolution;
     }
     if (upscaleModel.editImageField === 'images') {
@@ -6204,6 +6217,7 @@ const performUpscale = async (req: any, res: any) => {
       },
       body: JSON.stringify(payload),
     });
+    if(!apiRes.ok) throw new Error('WaveSpeed upscale failed (HTTP '+apiRes.status+').');
     const json = await apiRes.json();
     const imageUrl = await extractWavespeedOutput(json);
 
@@ -6215,10 +6229,10 @@ const performUpscale = async (req: any, res: any) => {
 };
 
 const upscaleImageHandler = async(req:any,res:any)=>{
-  if(!creditsEnabled() || bypassesInternalCredits(req.user.email))return performUpscale(req,res);
+  if(req.body.modelId!==upscaleId && (!creditsEnabled() || bypassesInternalCredits(req.user.email)))return performUpscale(req,res);
   const id=req.body.modelId||'runware:upscale';
-  await fetchWavespeedModels();
-  const cost=cachedUpscaleModels?.find(m=>m.id===id)?.price || (id.startsWith('runware')?Number(process.env.RUNWARE_UPSCALE_COST_USD):0);
+  if(id!==upscaleId) await fetchWavespeedModels();
+  const cost=id===upscaleId?0.01:cachedUpscaleModels?.find(m=>m.id===id)?.price || (id.startsWith('runware')?Number(process.env.RUNWARE_UPSCALE_COST_USD):0);
   if(!Number.isFinite(cost)||cost<=0)return res.status(503).json({error:'Upscale pricing unavailable.'});
   const quote=createGenerationQuote({kind:'image',category:'edit',modelId:id,provider:id.split(':')[0],providerCostUsd:cost,quoteSource:'upscale-estimate'});
   const reservation=await reserveGenerationCredits({userId:req.user.id,email:req.user.email,quote}).catch(()=>null);

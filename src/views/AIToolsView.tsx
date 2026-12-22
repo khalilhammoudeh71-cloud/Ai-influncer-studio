@@ -1,3 +1,5 @@
+import {bodyDirection,upscaleId,type PhotoFrame} from '../../shared/photoFrame';
+import {editImageJob} from '../services/mediaJobService';
 import {Continuity} from '../components/Continuity';
 import {useMode} from '../components/StudioRouting';
 import {videoEditor,automatic,routeLabel} from '../../shared/studioRouting';
@@ -733,55 +735,20 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   const getToolPrompt = () => {
     switch (activeTool) {
       case 'beautify': return 'Natural beauty refinement. Subtly soften the skin texture to remove blemishes and soften under-eye areas. Gently refine the nose contour for a polished look. CRITICAL: Maintain 100% of the original facial structure, bone structure, and identity. Do NOT change the shape of the eyes, lips, or overall face. Keep the person EXACTLY the same, just with a clean skin polish.';
-      case 'morph': {
-        const pct = Math.abs(morphValue);
-        let weightDesc = '';
-        if (morphValue < 0) {
-          if (pct >= 80) weightDesc = `extremely thin, ultra-slender, very slim, with curves such as breasts and buttocks shrinking proportionately to an ultra-thin frame (${pct}% weight reduction)`;
-          else if (pct >= 60) weightDesc = `significantly thinner, very slender, highly athletic frame (${pct}% weight reduction)`;
-          else if (pct >= 30) weightDesc = `noticeably thinner, leaner, and slimmer frame (${pct}% weight reduction)`;
-          else weightDesc = `slightly thinner and more slender frame (${pct}% weight reduction)`;
-          return `Photorealistic edit, identical subject face, alter body composition to appear ${weightDesc}, maintaining original outfits and background perfectly.`;
-        }
-        if (morphValue > 0) {
-          if (pct >= 80) weightDesc = `extremely fuller, exceptionally thicker, heavily curvy, with curves such as breasts and buttocks increasing proportionately to an ultra-thick frame (${pct}% weight increase)`;
-          else if (pct >= 60) weightDesc = `significantly fuller, much thicker, curvy, and heavier frame (${pct}% weight increase)`;
-          else if (pct >= 30) weightDesc = `noticeably fuller, thicker, and more voluptuous frame (${pct}% weight increase)`;
-          else weightDesc = `slightly fuller and thicker frame (${pct}% weight increase)`;
-          return `Photorealistic edit, identical subject face, alter body composition to appear ${weightDesc}, maintaining original outfits and background perfectly.`;
-        }
-        return 'Slight upscale, minimal change.';
-      }
+      case 'morph':
       case 'muscle':
-        if (muscleLevel === 'lean') return 'Photorealistic edit, identical subject face, enhance baseline muscle definition slightly, lean athletic tone, light vascularity.';
-        if (muscleLevel === 'athletic') return 'Photorealistic edit, identical subject face, strong athletic physique, high muscle definition, moderate vascularity, shredded appearance.';
-        return 'Photorealistic edit, identical subject face, massive bodybuilder physique, extreme muscle mass and peak vascularity.';
+        return bodyDirection(activeTool,morphValue,muscleLevel);
       case 'ink': return `Photorealistic edit, identical subject face. Apply a highly detailed tattoo matching description: "${inkDesc}" to the subject's ${inkPlacement}. The tattoo should wrap naturally with the skin topology and lighting.`;
       case 'teleport': return `Photorealistic edit, identical subject face and outfit. Flawlessly replace the background to match exact location: "${teleportLoc}". Perfect composite lighting, shadows must match the new realistic environment.`;
-      case 'canvas': {
-        const dirs: string[] = [];
-        if (outpaintDirections.includes('left')) dirs.push('Extend Left');
-        if (outpaintDirections.includes('right')) dirs.push('Extend Right');
-        if (outpaintDirections.includes('up')) dirs.push('Extend Upward');
-        if (outpaintDirections.includes('down')) dirs.push('Extend Downward (show full body / legs)');
-        if (outpaintDirections.includes('zoom')) dirs.push(`Zoom Out by ${outpaintZoomScale}%`);
-
-        const dirString = dirs.length > 0 ? dirs.join(', ') : 'Extend Downward';
-        return `Photorealistic outpaint canvas expansion. Keep 100% of the original photo, subject face, body, clothes, and pose completely identical and pixel-locked in the center. Do NOT alter the person or their pose. Seamlessly zoom out the camera framing and draw the expanded surrounding background environment and room on sides: ${dirString}.`;
-      }
+      case 'canvas':
+        return 'Complete all empty space around the photograph to the edges of the square. Continue the original scene, perspective, lighting, hair and anatomy seamlessly beyond its boundaries. Keep the existing photograph in exactly its current position and scale. No borders, repeated subjects or text.';
       default: return '';
     }
   };
 
   const getAutoModel = (prompt: string) => {
     if (editModels.length === 0) return '';
-    if (activeTool === 'canvas') {
-      const briaExpand = editModels.find(m => m.id.includes('bria/expand'));
-      setAutoModelReason('Bria Expand — specialized for outpainting & frame extension');
-      return briaExpand?.id || 'wavespeed-edit:bria/expand';
-    }
-    
-    const id=automatic(activeTool||'edit',mode,true,editModels,paintMaskEnabled);
+    const id=automatic(activeTool==='canvas'?'inpaint':activeTool||'edit',mode,true,editModels,paintMaskEnabled);
     if(!id)toast.error('No compatible model is available. Choose a manual model.');
     setAutoModelReason(routeLabel(id));
     return id;
@@ -797,7 +764,12 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     
     try {
       const maskImage = paintMaskEnabled ? (generateOpenAIMask() || undefined) : undefined;
-      const data = await editImage(sourceImage, prompt, modelToUse, undefined, maskImage);
+      if (activeTool==='morph' && morphValue===0) return toast.error('Move the slider to choose a shape change.');
+      if (activeTool==='canvas' && !outpaintDirections.length) return toast.error('Choose an edge or Zoom out.');
+      const frame:PhotoFrame|undefined = activeTool==='canvas'
+        ? {kind:'extend',directions:outpaintDirections,zoom:outpaintZoomScale}
+        : activeTool==='morph'||activeTool==='muscle' ? {kind:'body'} : undefined;
+      const data = await editImageJob(persona.id,sourceImage,prompt,modelToUse,undefined,maskImage,undefined,frame);
       setResultImage(data.imageUrl);
       setResultHistory(prev => [...prev, { imageUrl: data.imageUrl, timestamp: Date.now(), tool: activeTool || '' }]);
       // Generate auto-caption
@@ -998,7 +970,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
 
         let resultUrl = '';
         if (activeTool === 'upscaler') {
-          const upscaleModel = upscaleModels[0]?.id || 'wavespeed-upscale:google-veo-4k';
+          const upscaleModel = upscaleId;
           const res = await upscaleImage(base64Data, upscaleModel, batchUpscaleResolution);
           resultUrl = res.imageUrl;
         } else {
@@ -1035,7 +1007,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
         url: item.resultUrl!,
         prompt: activeTool === 'upscaler' ? 'Upscaled Image' : 'Skin Enhanced Image',
         timestamp: Date.now(),
-        model: activeTool === 'upscaler' ? (upscaleModels[0]?.id || 'wavespeed-upscale:google-veo-4k') : selectedModel,
+        model: activeTool === 'upscaler' ? (upscaleId) : selectedModel,
         mediaType: 'image' as const,
       }));
 
@@ -1664,7 +1636,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
               onChange={(e) => setSelectedModel(e.target.value)}
               className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-lg px-2 py-1 text-xs text-[var(--text-secondary)] outline-none cursor-pointer"
             >
-              <option value="auto">Auto · {activeTool==='canvas'?'Bria Expand':routeLabel(automatic(activeTool||'edit',mode,true,editModels,paintMaskEnabled))||'Unavailable'}</option>
+              <option value="auto">Auto · {routeLabel(automatic(activeTool==='canvas'?'inpaint':activeTool||'edit',mode,true,editModels,paintMaskEnabled))||'Unavailable'}</option>
               {editModels.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
             </CompanyModelSelect>
 
@@ -2298,7 +2270,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                           type="button"
                           onClick={() => {
                             setOutpaintDirections(prev => 
-                              isChecked ? prev.filter(d => d !== dir.id) : [...prev, dir.id]
+                              isChecked ? prev.filter(d => d !== dir.id) : dir.id==='zoom' ? ['zoom'] : [...prev.filter(d=>d!=='zoom'),dir.id]
                             );
                           }}
                           className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
@@ -2850,7 +2822,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                           if (!resultImage || isUpscaling) return;
                           setIsUpscaling(true);
                           try {
-                            const data = await upscaleImage(resultImage, upscaleModels[0].id);
+                            const data = await upscaleImage(resultImage, upscaleId);
                             setResultImage(data.imageUrl);
                             setResultHistory(prev => [...prev, { imageUrl: data.imageUrl, timestamp: Date.now(), tool: '4k-enhance' }]);
                             toast.success('Image upscaled to 4K!');
@@ -2915,7 +2887,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                           if (!resultImage || isUpscaling) return;
                           setIsUpscaling(true);
                           try {
-                            const data = await upscaleImage(resultImage, upscaleModels[0].id);
+                            const data = await upscaleImage(resultImage, upscaleId);
                             setResultImage(data.imageUrl);
                             setResultHistory(prev => [...prev, { imageUrl: data.imageUrl, timestamp: Date.now(), tool: '4k-enhance' }]);
                             toast.success('Image upscaled to 4K!');

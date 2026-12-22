@@ -287,6 +287,7 @@ export async function editImageJob(
   additionalImage?: string,
   maskImage?: string,
   aspectRatio?: string,
+  photoFrame?: import("../../shared/photoFrame").PhotoFrame,
 ) {
   const compressedSource = await compressForUpload(sourceImage);
   const compressedAdditional = additionalImage ? await compressForUpload(additionalImage) : undefined;
@@ -297,6 +298,7 @@ export async function editImageJob(
     modelId,
     additionalImage: compressedAdditional,
     maskImage: compressedMask,
+    photoFrame,
     aspectRatio,
   });
   if (!job.result?.url) throw new Error(job.error || 'Image editing failed');
