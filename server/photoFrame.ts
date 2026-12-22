@@ -16,10 +16,10 @@ export async function preparePhotoFrame(url:string,frame:PhotoFrame,mask?:string
   const dims={w:Math.max(1,px(source.width)),h:Math.max(1,px(source.height))};
   const square=(color:number)=>new Jimp({width:1024,height:1024,color});
   const extending=frame.kind==='extend';
-  const input=square(extending?0:0x808080ff).composite(source.clone().resize(dims),x,y);
+  const input=square(extending?0x000000ff:0x808080ff).composite(source.clone().resize(dims),x,y);
   let stencil:string|undefined;
   if(extending){
-    stencil=await png(square(0).composite(new Jimp({width:dims.w,height:dims.h,color:0x000000ff}),x,y));
+    stencil=await png(square(0xffffffff).composite(new Jimp({width:dims.w,height:dims.h,color:0x000000ff}),x,y));
   }else if(mask){
     const region=(await decode(mask)).resize(dims);
     const padded=square(0x000000ff);

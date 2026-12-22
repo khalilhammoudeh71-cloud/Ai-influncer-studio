@@ -56,7 +56,7 @@ import OpenAI, { toFile } from 'openai';
 import { GoogleGenAI } from '@google/genai';
 import convert from 'heic-convert';
 import {preparePhotoFrame} from './photoFrame';
-import {upscaleId} from '../shared/photoFrame';
+import {fillId,upscaleId} from '../shared/photoFrame';
 import { Jimp } from 'jimp';
 import { createFalClient } from '@fal-ai/client';
 // Pool is imported dynamically in pushSchema to support different environments
@@ -5841,6 +5841,7 @@ const editImageHandler = async (req: any, res: any) => {
     return res.status(400).json({ error: 'sourceImage, prompt, and modelId are required' });
   }
 
+  if(req.body.photoFrame?.kind==='extend')modelId=fillId;
   let reservation:GenerationReservation|null=null;
   try {
     reservation=await reserveGenerationCredits({userId:req.user.id,email:req.user.email,quote:await calculateGenerationQuote(modelId,'image',1,{edit:true})});
@@ -5866,7 +5867,17 @@ const editImageHandler = async (req: any, res: any) => {
       if (!targetModelId.endsWith('/edit')) targetModelId += '/edit';
     }
 
-    if (modelId.startsWith('fal-edit:') || modelId.startsWith('wiro-edit:')) {
+    if (frame?.kind==='extend') {
+      const response=await fetch('https://api.wavespeed.ai/api/v3/wavespeed-ai/flux-fill-dev',{
+        method:'POST',headers:{Authorization:'Bearer '+WAVESPEED_API_KEY,'Content-Type':'application/json'},
+        body:JSON.stringify({image:sourceImage,mask_image:maskImage,width:1024,height:1024,
+          prompt:'A seamless natural photograph. Continue the scene, matching the existing light, textures and perspective.',enable_sync_mode:false})
+      });
+      const json=await response.json();
+      if(!response.ok){checkSubmission(response.status,json);throw Error('Photo expansion failed ('+response.status+')');}
+      imageUrl=await extractWavespeedOutput(json);
+      modelName='FLUX Fill';
+    } else if (modelId.startsWith('fal-edit:') || modelId.startsWith('wiro-edit:')) {
       await fetchProviderCatalog();
       const catalogModel = discoveredCatalogModel(modelId);
       if (!catalogModel) throw new Error(`This provider model is no longer available: ${modelId}`);

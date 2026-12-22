@@ -1,4 +1,4 @@
-import {bodyDirection,upscaleId,type PhotoFrame} from '../../shared/photoFrame';
+import {bodyDirection,fillId,upscaleId,type PhotoFrame} from '../../shared/photoFrame';
 import {editImageJob} from '../services/mediaJobService';
 import {Continuity} from '../components/Continuity';
 import {useMode} from '../components/StudioRouting';
@@ -748,7 +748,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
 
   const getAutoModel = (prompt: string) => {
     if (editModels.length === 0) return '';
-    const id=automatic(activeTool==='canvas'?'inpaint':activeTool||'edit',mode,true,editModels,paintMaskEnabled);
+    const id=automatic(activeTool||'edit',mode,true,editModels,paintMaskEnabled);
     if(!id)toast.error('No compatible model is available. Choose a manual model.');
     setAutoModelReason(routeLabel(id));
     return id;
@@ -757,7 +757,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   const handleExecute = async () => {
     if (!sourceImage || !activeTool || (!selectedModel && selectedModel !== 'auto')) return;
     const prompt = getToolPrompt();
-    const modelToUse = selectedModel === 'auto' ? getAutoModel(prompt) : selectedModel;
+    const modelToUse = activeTool==='canvas' ? fillId : selectedModel === 'auto' ? getAutoModel(prompt) : selectedModel;
     if (!modelToUse) return;
 
     setIsProcessing(true);
@@ -1628,7 +1628,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
               </CompanyModelSelect>
             </div>
           )
-        ) : ['face-swap','bg-remover','virtual-tryon','upscaler'].includes(activeTool) ? <span className="text-xs">Specialized model</span> : editModels.length > 0 && (
+        ) : ['face-swap','bg-remover','virtual-tryon','upscaler','canvas'].includes(activeTool) ? <span className="text-xs">Specialized model</span> : editModels.length > 0 && (
           <div className="flex items-center gap-2">
             <Settings2 size={14} className="text-[var(--text-tertiary)]" />
             <CompanyModelSelect
@@ -1636,7 +1636,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
               onChange={(e) => setSelectedModel(e.target.value)}
               className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-lg px-2 py-1 text-xs text-[var(--text-secondary)] outline-none cursor-pointer"
             >
-              <option value="auto">Auto · {routeLabel(automatic(activeTool==='canvas'?'inpaint':activeTool||'edit',mode,true,editModels,paintMaskEnabled))||'Unavailable'}</option>
+              <option value="auto">Auto · {routeLabel(automatic(activeTool||'edit',mode,true,editModels,paintMaskEnabled))||'Unavailable'}</option>
               {editModels.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
             </CompanyModelSelect>
 

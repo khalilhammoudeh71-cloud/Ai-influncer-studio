@@ -16,6 +16,9 @@ test('body preserves tall framing and transparency inside a brush mask',async()=
 });
 test('zoom restores source pixels even when the model repaints everything',async()=>{
   const frame=await preparePhotoFrame(await sample(200,100,0xff0000ff),{kind:'extend',directions:['zoom'],zoom:50});
+  const stencil=await read(frame.mask!);
+  assert.equal(stencil.getPixelColor(0,0),0xffffffff);
+  assert.equal(stencil.getPixelColor(512,512),0x000000ff);
   const result=await read(await frame.finish(await sample(1024,1024,0x00ff00ff)));
   assert.deepEqual([result.width,result.height],[300,150]);
   assert.equal(result.getPixelColor(49,25),0x00ff00ff);

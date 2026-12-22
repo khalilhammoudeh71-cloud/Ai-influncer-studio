@@ -17,3 +17,5 @@ export function bodyDirection(kind:'morph'|'muscle',value:number,level:string){
     : (level==='lean'?'Subtly clarify the existing muscle contours.':level==='athletic'?'Give the subject natural athletic tone. Keep muscle size nearly unchanged and softly define existing shoulders and arms.':'Build a stronger muscular silhouette within realistic anatomy.');
   return change+' Preserve natural resting posture, soft skin texture and the original veins. Avoid prominent veins, striations, exaggerated bulk and harsh shadows. Keep face, hands, clothing, pose, lighting, perspective and background identical. Preserve the exact framing and any solid padding. No zoom or reframing.';
 }
+
+export const fillId='wavespeed-edit:wavespeed-ai/flux-fill-dev';
