@@ -1,4 +1,4 @@
-import { storySubject } from './storySubject';
+import { storySubject, storyReference, continuationPrompt } from './storySubject';
 import {readMode} from '../components/StudioRouting';
 import {automatic} from '../../shared/studioRouting';
 import CompanyModelSelect from './CompanyModelSelect';
@@ -24,6 +24,7 @@ import {
 import { Persona } from '../types';
 import {
   generateImage,
+  editImage,
   generateVideo,
   extractLastFrame,
   stitchVideos,
@@ -43,6 +44,7 @@ interface StoryScene {
   description: string;
   result?: GenerateImageResult;
   imageFailed?: boolean;
+  referenceKey?: string;
   videoUrl?: string;
   lastFrameUrl?: string;
   isGenerating?: boolean;
@@ -103,6 +105,7 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
   const [isGeneratingAll, setIsGeneratingAll] = useState(false);
   const [isStitching, setIsStitching] = useState(false);
   const [stitchedVideoUrl, setStitchedVideoUrl] = useState<string | null>(null);
+  const [keepSubject, setKeepSubject] = useState(true);
   const [activeScene, setActiveScene] = useState(0);
   const [showTemplates, setShowTemplates] = useState(false);
   const filmstripRef = useRef<HTMLDivElement>(null);
@@ -144,6 +147,7 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
     setStitchedVideoUrl(null);
 
     const updated = [...scenes];
+    const mode = readMode();
     let currentSourceImage: string | undefined = persona.referenceImage || undefined;
 
     for (let i = 0; i < updated.length; i++) {
@@ -155,19 +159,30 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
 
       try {
         if (chainMode === 'image') {
-          const result = await generateImage({
-            ...storySubject(updated[i].description, persona),
-            modelId: automatic('story',readMode(),false),
-            environment: 'None',
-            outfitStyle: 'None',
-            framing: 'None',
-            mood: 'None',
-            additionalInstructions: `Scene ${i + 1} of ${updated.length}: ${updated[i].description}`,
-            naturalLook: true,
-          });
-
-          const singleResult = Array.isArray(result) ? result[0] : result;
-          updated[i] = { ...updated[i], result: singleResult, isGenerating: false };
+          const { description } = updated[i];
+          const subject = storySubject(description, persona);
+          const referenceKey = JSON.stringify([mode.adult, subject.identityLock, subject.persona.id]);
+          const source = keepSubject && storyReference(updated, i, referenceKey);
+          let singleResult: GenerateImageResult;
+          if (source) {
+            const prompt = continuationPrompt(description, !subject.identityLock);
+            const edited = await editImage(source, prompt, automatic('story', mode, true));
+            singleResult = { ...edited, promptUsed: prompt };
+          } else {
+            const result = await generateImage({
+              ...subject,
+              modelId: automatic('story', mode, false),
+              environment: 'None',
+              outfitStyle: 'None',
+              framing: 'None',
+              mood: 'None',
+              additionalInstructions: `Scene ${i + 1} of ${updated.length}: ${description}`,
+              naturalLook: true,
+            });
+            singleResult = Array.isArray(result) ? result[0] : result;
+          }
+          if (!singleResult?.imageUrl) throw new Error('No image returned');
+          updated[i] = { ...updated[i], referenceKey, result: singleResult, isGenerating: false };
         } else {
           // ── VIDEO CHAIN MODE (Sequential Frame Chaining) ──
           toast.loading(`Generating Video Segment ${i + 1} of ${updated.length}...`, { id: `gen-${i}` });
@@ -353,6 +368,16 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
               <Plus size={12} /> Add Segment
             </button>
           </div>
+
+          {chainMode === 'image' && (
+            <label className="flex gap-2 items-start text-sm text-white">
+              <input type="checkbox" checked={keepSubject} disabled={isGeneratingAll}
+                onChange={event => setKeepSubject(event.target.checked)} className="mt-1 accent-amber-400" />
+              <span>Keep the same subject
+                <span className="block text-xs text-white/60">Use the first matching photo as a reference for later scenes.</span>
+              </span>
+            </label>
+          )}
 
           {scenes.map((scene, i) => (
             <div
