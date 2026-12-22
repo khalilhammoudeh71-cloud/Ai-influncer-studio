@@ -59,6 +59,7 @@ const INPAINT_MODELS = [
 
 export default function InpaintStudio({ retake=false, persona, onClose, onSaveImage }: InpaintStudioProps) {
   const [sourceImage, setSourceImage] = useState<string | null>(persona.referenceImage || persona.avatar || null);
+  const [editError,setEditError]=useState('');
   const [brushSize, setBrushSize] = useState(30);
   const [action,setAction]=useState<InpaintAction>('Remove');
   const selection=useRef<()=>string>(null);
@@ -206,7 +207,7 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
     if (retake && !prompt.trim()) return toast.error('Describe the fix first.');
 
     setIsGenerating(true);
-    setResultImage(null);
+    setEditError(''); setResultImage(null);
     const toastId = toast.loading(retake?'Preparing retake…':'Applying edit…');
 
     try {
@@ -221,7 +222,12 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
       setIsSaved(false);
       toast.success(retake?'Retake ready':'Edit ready', { id: toastId });
     } catch (err: any) {
-      toast.error(err.message || 'Inpainting failed', { id: toastId });
+      const detail = err?.message || 'The edit failed.';
+      const message = /safety system|content policy|safety filter/i.test(detail)
+        ? 'The image provider declined this edit during its safety check. Your original photo and selection are still here.'
+        : detail;
+      setEditError(message);
+      toast.dismiss(toastId);
     } finally {
       setIsGenerating(false);
     }
@@ -233,7 +239,7 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
     const reader = new FileReader();
     reader.onload = ev => {
       setSourceImage(ev.target?.result as string);
-      setResultImage(null);
+      setEditError(''); setResultImage(null);
     };
     reader.readAsDataURL(file);
   };
@@ -306,7 +312,7 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button disabled={isGenerating} className="text-xs underline p-2" onClick={()=>{setSourceImage(retake?'/toolkit/retake0.jpg':'/demo/inpaint_before.jpg');setResultImage(null);clearMask();}}>Try sample</button>
+          <button disabled={isGenerating} className="text-xs underline p-2" onClick={()=>{setSourceImage(retake?'/toolkit/retake0.jpg':'/demo/inpaint_before.jpg');setEditError(''); setResultImage(null);clearMask();}}>Try sample</button>
           <button
             type="button"
             disabled={isGenerating}
@@ -326,7 +332,7 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
 
       {!retake && <div role="group" aria-label="Inpaint action" className="grid grid-cols-3 gap-1 p-2 max-w-xl w-full mx-auto bg-black/30 rounded-xl">
         {inpaintActions.map(item=><button key={item} type="button" disabled={isGenerating||reading}
-          aria-pressed={item===action} onClick={()=>{if(action!==item){setAction(item);setResultImage(null);}}}
+          aria-pressed={item===action} onClick={()=>{if(action!==item){setAction(item);setEditError(''); setResultImage(null);}}}
           className={cn('text-sm font-semibold rounded-lg px-1 py-3',item===action?'bg-[#e7c477] text-black':'text-white/80 hover:bg-white/10')}>{item}</button>)}
       </div>}
       {/* Main Content */}
@@ -498,6 +504,7 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
             )}
           </button>
 
+          {editError && <p role="alert" className="text-sm text-red-400 break-words">{editError}</p>}
           {/* Result Showcase */}
           {resultImage && (
             <div className="space-y-3 pt-4 border-t border-white/10">
@@ -549,7 +556,7 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
         onClose={() => setIsPickerOpen(false)}
         onSelectAsset={(url) => {
           setSourceImage(url);
-          setResultImage(null);
+          setEditError(''); setResultImage(null);
         }}
         title="Select Image to Inpaint from Asset Library"
         currentPersona={persona}
