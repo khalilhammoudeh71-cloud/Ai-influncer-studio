@@ -31,3 +31,32 @@ export function meshUrl(value:string){
   if(url.protocol!=='https:'||!/[.](glb|gltf)$/i.test(url.pathname))throw Error('The provider did not return a GLB or glTF model.');
   return value;
 }
+
+import {createHmac,timingSafeEqual} from 'node:crypto';
+import type {GenerationReservation} from './creditBilling';
+type Ticket={id:string;user:string;reservation?:GenerationReservation;expires?:number};
+function signature(body:string,key:string){
+  if(!key)throw Error('Missing mesh credentials');
+  return createHmac('sha256',key).update('studio-mesh-v1:'+body).digest('base64url');
+}
+export function meshTicket(data:Ticket,key:string){
+  const body=Buffer.from(JSON.stringify({...data,expires:Date.now()+86400000})).toString('base64url');
+  return body+'.'+signature(body,key);
+}
+export function readMeshTicket(value:string,user:string,key:string):Ticket{
+  const [body,mac,...extra]=value.split('.');
+  const expected=Buffer.from(signature(body,key));
+  if(extra.length||!mac||Buffer.byteLength(mac)!==expected.length||!timingSafeEqual(Buffer.from(mac),expected))throw Error('Invalid ticket');
+  const ticket=JSON.parse(Buffer.from(body,'base64url').toString()) as Ticket;
+  if(ticket.user!==user||!ticket.expires||ticket.expires<Date.now()||!/^[\w-]+$/.test(ticket.id))throw Error('Invalid ticket');
+  return ticket;
+}
+export function meshResult(payload:any):string|null{
+  const data=payload?.data;
+  if(!data||data.status==='failed'||data.status==='cancelled')throw Error('3D generation failed. Check the source photo and model.');
+  for(const url of [...(Array.isArray(data.outputs)?data.outputs:[]),data.output,data.url]){
+    if(typeof url==='string')try{return meshUrl(url)}catch{/* Skip thumbnail files. */}
+  }
+  if(['queued','pending','processing','created'].includes(data.status))return null;
+  throw Error('No GLB or glTF file returned by the 3D provider.');
+}

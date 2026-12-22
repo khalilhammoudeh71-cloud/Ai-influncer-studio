@@ -55,7 +55,9 @@ try { ffmpegPath = require('ffmpeg-static'); } catch {}
 import OpenAI, { toFile } from 'openai';
 import { GoogleGenAI } from '@google/genai';
 import convert from 'heic-convert';
-import {requestMesh,meshUrl} from './mesh';
+import {requestQuote} from './toolPricing';
+import {reservationFailure} from './reservationFailure';
+import {requestMesh,meshResult,meshTicket,readMeshTicket} from './mesh';
 import {preparePhotoFrame} from './photoFrame';
 import {fillId,upscaleId} from '../shared/photoFrame';
 import { Jimp } from 'jimp';
@@ -7071,26 +7073,56 @@ const personaMediaHandler = async (req: AuthenticatedRequest, res: any) => {
 
 app.post('/api/persona/media-request', personaMediaHandler);
 
-app.post('/api/generate-3d', requireAuth, meteredJson('generate-3d','image',async (req, res) => {
-  const { prompt, modelId, sourceImage } = req.body;
-  if (!prompt && !sourceImage) {
-    return res.status(400).json({ error: 'Prompt or source image is required for 3D generation.' });
+app.post('/api/generate-3d', requireAuth, async (req:any,res) => {
+  const {prompt,modelId,sourceImage}=req.body;
+  await fetchWavespeedModels();
+  const selected=cachedThreeDModels?.find(m=>m.id===modelId);
+  if(!selected || selected.type!==(sourceImage?'image-to-3d':'text-to-3d'))
+    return res.status(400).json({error:'Choose a 3D model matching your input.'});
+  let reservation:GenerationReservation|undefined;
+  if(creditsEnabled() && !bypassesInternalCredits(req.user.email)){
+    const quote=requestQuote('generate-3d','image',req.body);
+    if(!quote)return res.status(503).json({error:'This model is unavailable on credit plans.'});
+    try{reservation=await reserveGenerationCredits({userId:req.user.id,email:req.user.email,quote});}
+    catch(error){const failure=reservationFailure(error);return res.status(failure.status).json({error:failure.error});}
   }
-
-  try {
-    await fetchWavespeedModels();
-    const selected=cachedThreeDModels?.find(m=>m.id===modelId);
-    if(!selected || selected.type!==(sourceImage?'image-to-3d':'text-to-3d'))
-      return res.status(400).json({error:'Choose a 3D model matching your input.'});
-    const prediction=await requestMesh(selected.id,prompt,sourceImage,WAVESPEED_API_KEY||'');
-    const modelUrl=meshUrl(await extractWavespeedVideoOutput(prediction));
-
-    return res.json({ modelUrl, model: modelId || 'Wavespeed 3D' });
-  } catch (err: any) {
-    console.error('[API] /api/generate-3d error:', err);
-    return res.status(500).json({ error: err.message || '3D generation failed' });
+  try{
+    const prediction=await requestMesh(selected.id,prompt,sourceImage,WAVESPEED_API_KEY);
+    const modelUrl=meshResult(prediction);
+    if(!modelUrl){
+      const id=(prediction.data as any)?.id;
+      if(typeof id!=='string'||!/^[\w-]+$/.test(id))throw Error('Missing 3D job ID.');
+      return res.status(202).json({ticket:meshTicket({id,user:req.user.id,reservation},WAVESPEED_API_KEY)});
+    }
+    await finalizeGenerationCredits(reservation,{ok:true});
+    return res.json({modelUrl,model:modelId});
+  }catch(err:any){
+    await finalizeGenerationCredits(reservation,{ok:false});
+    return res.status(502).json({error:err.message||'3D generation failed.'});
   }
-}));
+});
+
+app.post('/api/generate-3d/status',requireAuth,async(req:any,res)=>{
+  let job;
+  try{job=readMeshTicket(req.body.ticket,req.user.id,WAVESPEED_API_KEY);}
+  catch{return res.status(403).json({error:'Invalid or expired 3D job.'});}
+  try{
+    const response=await fetch(WAVESPEED_BASE+'/predictions/'+job.id+'/result',{
+      headers:{Authorization:'Bearer '+WAVESPEED_API_KEY},signal:AbortSignal.timeout(15000)
+    });
+    if(!response.ok)return res.status(503).json({error:'Unable to check 3D progress.'});
+    const payload=await response.json();
+    let modelUrl;
+    try{modelUrl=meshResult(payload);}
+    catch(err:any){
+      await finalizeGenerationCredits(job.reservation,{ok:false});
+      return res.status(422).json({error:err.message});
+    }
+    if(!modelUrl)return res.status(202).json({pending:true});
+    await finalizeGenerationCredits(job.reservation,{ok:true});
+    return res.json({modelUrl});
+  }catch{return res.status(503).json({error:'Unable to check 3D progress.'});}
+});
 
 app.post('/api/extract-last-frame', async (req, res) => {
   const { videoUrl } = req.body;

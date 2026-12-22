@@ -36,3 +36,17 @@ test('accept signed model URLs and reject previews',()=>{
  assert.equal(meshUrl(url),url);
  assert.throws(()=>meshUrl('https://example.com/photo.png'));
 });
+
+test('mesh polling stays pending until a model is available and skips previews',async()=>{
+ const mesh=await import('./mesh');
+ assert.equal(mesh.meshResult({data:{status:'processing',outputs:[]}}),null);
+ assert.equal(mesh.meshResult({data:{status:'completed',outputs:['https://cdn.test/a.png','https://cdn.test/a.glb']}}),'https://cdn.test/a.glb');
+ assert.throws(()=>mesh.meshResult({data:{status:'failed'}}));
+});
+test('only the submitting account can poll a mesh ticket',async()=>{
+ const mesh=await import('./mesh');
+ const ticket=mesh.meshTicket({id:'abc123',user:'a'},'key');
+ assert.equal(mesh.readMeshTicket(ticket,'a','key').id,'abc123');
+ assert.throws(()=>mesh.readMeshTicket(ticket,'b','key'));
+ assert.throws(()=>mesh.readMeshTicket(ticket+'x','a','key'));
+});

@@ -1,3 +1,4 @@
+import { accountSessionStorage } from '../utils/accountStorage';
 import CompanyModelSelect from './CompanyModelSelect';
 import { authFetch } from '../services/imageService';
 import React, { useState, useEffect, useRef } from 'react';
@@ -21,7 +22,7 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { Persona, GeneratedImage } from '../types';
-import { generate3DModel, fetch3DModels, type ModelInfo } from '../services/imageService';
+import { pollMesh, MeshStatusError, generate3DModel, fetch3DModels, type ModelInfo } from '../services/imageService';
 import { processImageFile } from '../utils/imageProcessing';
 import toast from 'react-hot-toast';
 
@@ -71,12 +72,22 @@ export default function ThreeDStudio({ persona, personas, onSelectPersona, onClo
     }
   };
 
+  const [pending,setPending]=useState<{ticket:string;modelId:string}|null>(()=>{
+    try{return JSON.parse(accountSessionStorage.getItem('pendingMesh')||'null');}catch{return null;}
+  });
+  function remember(job:typeof pending){
+    setPending(job);
+    try{
+      if(job)accountSessionStorage.setItem('pendingMesh',JSON.stringify(job));
+      else accountSessionStorage.removeItem('pendingMesh');
+    }catch{ /* Polling can continue without browser storage. */ }
+  }
   const handleGenerate = async () => {
-    if (activeTab === 'text' && !prompt.trim()) {
+    if (!pending && activeTab === 'text' && !prompt.trim()) {
       toast.error('Please enter a 3D prompt description');
       return;
     }
-    if (activeTab === 'image' && !sourceImage) {
+    if (!pending && activeTab === 'image' && !sourceImage) {
       toast.error('Please select or upload a reference image');
       return;
     }
@@ -85,18 +96,21 @@ export default function ThreeDStudio({ persona, personas, onSelectPersona, onClo
     setError(null);
     setResult(null);
 
-    const t = toast.loading('Generating 3D asset mesh (this may take 1-2 minutes)...');
+    const t = toast.loading('Generating 3D asset mesh (this may take several minutes)...');
 
     try {
-      const res = await generate3DModel(
+      const res = pending ? await pollMesh(pending.ticket,pending.modelId) : await generate3DModel(
         activeTab === 'text' ? prompt : (prompt || '3D character model reconstruction'),
         selectedModel,
-        activeTab === 'image' ? (sourceImage || undefined) : undefined
+        activeTab === 'image' ? (sourceImage || undefined) : undefined,
+        ticket=>remember({ticket,modelId:selectedModel})
       );
 
+      remember(null);
       setResult(res);
       toast.success('3D Mesh generated successfully!', { id: t });
     } catch (err: any) {
+      if(err instanceof MeshStatusError)remember(null);
       console.error('[3D Studio] Error:', err);
       const errMsg = err.message || '3D generation failed';
       setError(errMsg);
@@ -257,7 +271,7 @@ export default function ThreeDStudio({ persona, personas, onSelectPersona, onClo
           {/* GENERATE BUTTON */}
           <button
             onClick={handleGenerate}
-            disabled={isGenerating || !selectedModel}
+            disabled={isGenerating || (!pending && !selectedModel)}
             className="w-full py-4 rounded-xl font-black text-sm tracking-wider uppercase bg-gradient-to-r from-cyan-500 via-fuchsia-500 to-violet-600 hover:opacity-90 transition-all shadow-lg shadow-cyan-500/20 flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {isGenerating ? (
@@ -266,7 +280,7 @@ export default function ThreeDStudio({ persona, personas, onSelectPersona, onClo
               </>
             ) : (
               <>
-                <Sparkles className="w-5 h-5" /> Generate 3D Asset
+                <Sparkles className="w-5 h-5" /> {pending ? 'Resume 3D job' : 'Generate 3D Asset'}
               </>
             )}
           </button>
@@ -277,6 +291,7 @@ export default function ThreeDStudio({ persona, personas, onSelectPersona, onClo
           {/* Subtle grid background pattern */}
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(6,182,212,0.05),transparent_70%)] pointer-events-none" />
 
+          {error && <p role="alert" className="relative z-10 mb-3 text-sm text-red-300">{error}</p>}
           {isGenerating ? (
             <div className="flex flex-col items-center justify-center gap-4 z-10 text-center">
               <div className="relative">

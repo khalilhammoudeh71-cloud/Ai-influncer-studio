@@ -240,17 +240,33 @@ export async function fetchAllModelTypes(): Promise<{ models: ModelInfo[]; editM
   };
 }
 
-export async function generate3DModel(prompt: string, modelId: string, sourceImage?: string): Promise<{ modelUrl: string; model: string }> {
+export async function generate3DModel(prompt: string, modelId: string, sourceImage?: string, onTicket?: (ticket:string)=>void): Promise<{ modelUrl: string; model: string }> {
   const response = await authFetch('/api/generate-3d', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ prompt, modelId, sourceImage }),
   });
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.error || '3D generation failed.');
+  const data = await response.json().catch(()=>null);
+  if (!response.ok || !data) throw new Error(data?.error || 'Could not confirm 3D submission. Check your history before retrying.');
+  if (data.modelUrl) return {modelUrl:data.modelUrl,model:modelId};
+  if (!data.ticket) throw new Error('Missing 3D job receipt.');
+  onTicket?.(data.ticket);
+  return pollMesh(data.ticket,modelId);
+}
+
+export class MeshStatusError extends Error {}
+export async function pollMesh(ticket:string,modelId:string){
+  for(let attempt=0;attempt<240;attempt++){
+    await new Promise(resolve=>setTimeout(resolve,5000));
+    const status=await authFetch('/api/generate-3d/status',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket})
+    }).catch(()=>null);
+    if(!status||status.status===202||status.status===429||status.status>=500)continue;
+    const result=await status.json().catch(()=>null);
+    if(!status.ok||!result?.modelUrl)throw new MeshStatusError(result?.error||'Unable to fetch your 3D model.');
+    return {modelUrl:result.modelUrl as string,model:modelId};
   }
-  return { modelUrl: data.modelUrl, model: data.model };
+  throw new Error('The 3D job is still pending. Check its status before starting another generation.');
 }
 
 export async function generateImage(params: GenerateImageParams): Promise<GenerateImageResult | GenerateImageResult[]> {
