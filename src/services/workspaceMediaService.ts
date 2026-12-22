@@ -123,6 +123,11 @@ async function resolveMediaString(value: string): Promise<string> {
   return data.signedUrl;
 }
 
+export async function resolvePortraitUrl(value: string) {
+  const path = storagePathFromSignedUrl(value);
+  return resolveMediaString(path ? storageReference(path) : value);
+}
+
 async function resolveMediaStringSafely(value: string): Promise<string> {
   try {
     return await resolveMediaString(value);

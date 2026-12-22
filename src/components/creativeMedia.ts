@@ -1,5 +1,5 @@
 export const directions = {
-  pose:'Use only the body pose, joint positions and weight distribution of image two. Preserve the person, face, clothing and setting from image one. Fit the full pose in frame.',
+  pose:'Use only the body pose, joint positions and weight distribution of image two. Preserve the person, face, clothing and setting from image one. Fit the full pose in frame. Leave hands empty unless image one already contains props. Do not copy objects held in image two. Relax the fingers naturally while preserving arm positions.',
   scene:'Place the person from image one in the exact environment of image two. Keep architecture, furniture, perspective, light and colors fixed. Match contact shadows. Ignore people in image two.',
   closet:'Dress the person from image one in the outfit from image two. Match fabric, fit, patterns and accessories. Preserve face, proportions and setting.',
   expression:'Change only facial expression in image one. Preserve identity, age, hairstyle, background and pose.',

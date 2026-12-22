@@ -62,7 +62,8 @@ Background: ${bgInfo?.desc || background}.
 Attire: ${attireInfo?.label || attire} — clean, well-fitted, professional.
 Framing: ${framingInfo?.desc || framing}.
 Lighting: Soft, flattering studio lighting with gentle fill. No harsh shadows.
-Expression: Confident, approachable, warm smile. Direct eye contact with camera.
+EXPRESSION REQUEST: A visible, warm smile with raised mouth corners and gently lifted cheeks.
+Gaze: Direct eye contact with camera.
 Quality: Ultra high resolution, sharp focus on eyes, shallow depth of field on background.
 Style: Clean, modern professional photography. Magazine-quality headshot.`,
       });

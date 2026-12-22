@@ -1,3 +1,5 @@
+import {portraitSource} from '../services/portraitSource';
+import {resolvePortraitUrl} from '../services/workspaceMediaService';
 import {automatic} from '../../shared/studioRouting';
 import {readMode} from './StudioRouting';
 import { authFetch } from '../services/imageService';
@@ -156,11 +158,17 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
     toast.loading(`Creating group photo with ${selectedParticipants.map(p => p?.name).join(' & ')}...`, { id: 'group-shoot' });
 
     try {
+      const participants = await Promise.all(selectedParticipants.map(async person => {
+        if (!person) throw new Error('Please reselect the missing participant.');
+        const saved = personas.find(p => p.id === person.id);
+        const image = await portraitSource([person.image, saved?.avatar], resolvePortraitUrl);
+        return {...person, image};
+      }));
       const res = await authFetch('/api/multi-persona-photoshoot', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          personas: selectedParticipants,
+          personas: participants,
           modelId:automatic('group-photoshoot',readMode()),
           concept,
           setting,
@@ -365,8 +373,8 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
             {isGenerating ? (
               <div className="aspect-square rounded-xl bg-black/40 border border-white/10 flex flex-col items-center justify-center p-6 text-center gap-3">
                 <Loader2 size={32} className="text-teal-400 animate-spin" />
-                <p className="text-xs font-bold text-zinc-300">Rendering multi-person diffusion with Seedream v5.0 Pro...</p>
-                <p className="text-[10px] text-zinc-500">Executing dual face-lock identity pass</p>
+                <p className="text-xs font-bold text-zinc-300">Creating your group photo…</p>
+                <p className="text-[10px] text-zinc-500">Using your selected portraits</p>
               </div>
             ) : resultImageUrl ? (
               <div className="space-y-3">
@@ -384,9 +392,8 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
                 </div>
                 <div className="flex items-center justify-between text-xs text-zinc-400 px-1">
                   <span className="flex items-center gap-1 text-emerald-400 font-bold">
-                    <CheckCircle2 size={12} /> Both Identities Locked
+                    <CheckCircle2 size={12} /> Group photo ready
                   </span>
-                  <span>Seedream v5.0 Pro</span>
                 </div>
               </div>
             ) : (

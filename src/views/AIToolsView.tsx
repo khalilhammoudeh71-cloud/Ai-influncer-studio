@@ -665,7 +665,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   useEffect(() => {
     fetchEditModels().then(models => {
       setEditModels(models);
-    });
+    }).catch(() => setEditModels([]));
     fetchUpscaleModels().then(models => {
       setUpscaleModels(models);
     });
@@ -955,11 +955,26 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     e.target.value = '';
   };
 
+  const pendingBatch = batchItems.filter(item => item.status === 'idle' || item.status === 'failed');
   const handleBatchExecute = async () => {
-    if (batchItems.length === 0 || isBatchProcessing) return;
+    if (pendingBatch.length === 0 || isBatchProcessing) return;
+    const itemsToProcess = pendingBatch;
+    if (!itemsToProcess.length) return;
     setIsBatchProcessing(true);
-    
-    const itemsToProcess = [...batchItems].filter(item => item.status === 'idle' || item.status === 'failed');
+    let completed = 0;
+    let batchModel = selectedModel;
+    if (activeTool === 'skin-enhancer' && selectedModel === 'auto') {
+      try {
+        const editors = editModels.length ? editModels : await fetchEditModels();
+        setEditModels(editors);
+        batchModel = automatic('skin-enhancer', mode, true, editors);
+        if (!batchModel) throw new Error('Unavailable');
+      } catch {
+        setIsBatchProcessing(false);
+        toast.error('Skin Enhancer could not load a compatible editor. Please retry.');
+        return;
+      }
+    }
     
     setBatchItems(prev => prev.map(item => {
       if (item.status === 'idle' || item.status === 'failed') {
@@ -988,12 +1003,12 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
           resultUrl = res.imageUrl;
         } else {
           const beautifyPrompt = skinPrompt(skinArea,batchEnhancementStrength);
-          const model = selectedModel === 'auto' ? automatic('skin-enhancer',mode,true,editModels) : selectedModel;
-          if(!model)throw Error('No compatible editor is available.');
-          const res = await editImage(base64Data, beautifyPrompt, model);
+          const res = await editImage(base64Data, beautifyPrompt, batchModel);
           resultUrl = res.imageUrl;
         }
 
+        if (!resultUrl) throw new Error('No image returned');
+        completed++;
         setBatchItems(prev => prev.map(x => x.id === item.id ? { ...x, status: 'done', resultUrl } : x));
       } catch (err: any) {
         console.error('Batch item execution error:', err);
@@ -1002,7 +1017,9 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     }
     
     setIsBatchProcessing(false);
-    toast.success('Batch processing completed!');
+    const summary = `${completed} of ${itemsToProcess.length} images processed.`;
+    if (completed === itemsToProcess.length) toast.success(summary);
+    else toast.error(summary + ' Retry failed images below.');
   };
 
   const saveBatchToLibrary = async () => {
@@ -1734,9 +1751,9 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                 {batchItems.length === 0 && <p className="text-xs text-[var(--text-muted)]">Add images to the queue before processing a batch.</p>}
                 <button
                   onClick={handleBatchExecute}
-                  disabled={batchItems.length === 0 || isBatchProcessing}
+                  disabled={pendingBatch.length === 0 || isBatchProcessing}
                   className={`w-full py-3 rounded-2xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${
-                    batchItems.length === 0 || isBatchProcessing
+                    pendingBatch.length === 0 || isBatchProcessing
                       ? 'bg-white/5 text-white/30 cursor-not-allowed border border-transparent'
                       : `bg-gradient-to-r ${currentToolDetails?.color} hover:brightness-110 text-white hover:scale-[1.01] shadow-lg shadow-black/20`
                   }`}
@@ -1746,7 +1763,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                   ) : (
                     <Sparkles size={16} />
                   )}
-                  {isBatchProcessing ? 'Batch Processing...' : `Process Batch (${batchItems.length})`}
+                  {isBatchProcessing ? 'Batch Processing...' : `Process Batch (${pendingBatch.length})`}
                 </button>
 
                 {batchItems.some(item => item.status === 'done') && (
