@@ -1818,7 +1818,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                             <img 
                               src={item.status === 'done' && item.resultUrl ? item.resultUrl : item.previewUrl} 
                               alt="Preview" 
-                              className="w-full h-full object-cover transition-transform group-hover:scale-105 duration-500" 
+                              className="w-full h-full object-contain" 
                             />
                             
                             {item.status === 'processing' && (

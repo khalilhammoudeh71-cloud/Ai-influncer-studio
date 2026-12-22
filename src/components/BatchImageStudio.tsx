@@ -258,7 +258,7 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
               <div className="grid grid-cols-4 gap-2 max-h-48 overflow-y-auto p-2 bg-white/[0.02] rounded-xl border border-white/5">
                 {items.map((item, idx) => (
                   <div key={item.id} className="relative aspect-square rounded-lg overflow-hidden border border-white/10 group">
-                    <img src={item.dataUrl} alt="" className="w-full h-full object-cover" />
+                    <img src={item.dataUrl} alt="" className="w-full h-full object-contain" />
                     <span className="absolute top-1 left-1 bg-black/70 text-[9px] font-bold px-1.5 rounded text-white">{idx + 1}</span>
                     <button
                       disabled={isProcessing} onClick={() => removeItem(item.id)}
@@ -406,14 +406,14 @@ export default function BatchImageStudio({ persona, onClose, onSaveImage }: Batc
 
                     <div className="grid grid-cols-2 gap-2 aspect-[16/10] rounded-xl overflow-hidden bg-black/40 border border-white/5">
                       <div className="relative group">
-                        <img src={res.originalUrl} alt="Original" className="w-full h-full object-cover" />
+                        <img src={res.originalUrl} alt="Original" className="w-full h-full object-contain" />
                         <span className="absolute bottom-1 left-1 bg-black/80 text-[8px] font-bold text-white/60 px-1.5 py-0.5 rounded">Original</span>
                       </div>
 
                       <div className="relative group bg-black/60 flex items-center justify-center">
                         {res.status === 'success' && res.resultUrl ? (
                           <>
-                            <img src={res.resultUrl} alt="Edited" className="w-full h-full object-cover" />
+                            <img src={res.resultUrl} alt="Edited" className="w-full h-full object-contain" />
                             <span className="absolute bottom-1 right-1 bg-pink-500 text-[8px] font-black text-black px-1.5 py-0.5 rounded">Edited</span>
                           </>
                         ) : (
