@@ -1,3 +1,4 @@
+import {portraitReference} from '../components/donorCrop';
 import type {FaceFocus} from '../../shared/photoFrame';
 import {faceEdit,focusedFaceEdit} from '../components/photoDirections';
 import {bodyDirection,fillId,upscaleId,type PhotoFrame} from '../../shared/photoFrame';
@@ -848,8 +849,14 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     if (!sourceImage || !faceSwapFaceImage || blockFaceEdit) return;
     setIsProcessing(true);
     try {
+      const donor = referenceSwap
+        ? await portraitReference(faceSwapFaceImage, async src => {
+            const {prepareDonor}=await import('../components/detectFaceFocus');
+            return prepareDonor(src);
+          })
+        : faceSwapFaceImage;
       const data = referenceSwap
-        ? await editImageJob(undefined,sourceImage,focus?focusedFaceEdit:faceEdit,faceEditor,faceSwapFaceImage,undefined,focus?'1:1':undefined,focus,'face-only')
+        ? await editImageJob(undefined,sourceImage,focus?focusedFaceEdit:faceEdit,faceEditor,donor,undefined,focus?'1:1':undefined,focus,'face-only')
         : await faceSwap(sourceImage, faceSwapFaceImage, true, swapMode);
       setResultImage(data.imageUrl);
       setResultHistory(prev => [...prev, { imageUrl: data.imageUrl, timestamp: Date.now(), tool: 'face-swap' }]);

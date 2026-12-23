@@ -1,3 +1,4 @@
+import {donorCrop} from './donorCrop';
 import {FaceDetector,FilesetResolver} from '@mediapipe/tasks-vision';
 import type {FaceFocus} from '../../shared/photoFrame';
 
@@ -47,4 +48,19 @@ export async function locateFaces(src:string){
   image.src=src;
   await image.decode();
   return findFaces(image);
+}
+
+export async function prepareDonor(src:string){
+  const image=new Image();
+  image.crossOrigin='anonymous';
+  image.src=src;
+  await image.decode();
+  const box=donorCrop(image.naturalWidth,image.naturalHeight,await findFaces(image));
+  if(!box)return src;
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=768;
+  const ctx=canvas.getContext('2d')!;
+  ctx.imageSmoothingQuality='high';
+  ctx.drawImage(image,box.left,box.top,box.size,box.size,0,0,768,768);
+  return canvas.toDataURL('image/png');
 }
