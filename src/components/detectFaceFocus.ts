@@ -129,10 +129,13 @@ export async function batchFace(src:string, softenFeatures=false){
     const shift=nose?Math.max(-.1*box.width,Math.min(.1*box.width,(nose.x*w-cx)*.55)):0;
     ctx.translate(cx+shift,cy);
     ctx.rotate(angle);
-    ctx.scale(box.width*.55,box.height*.65);
+    // Retain the reconstructed cheeks and chin on guided swaps.
+    // Feather the larger perimeter into the original hair and neck.
+    if(softenFeatures)ctx.scale(box.width*.65,box.height*.78);
+    else ctx.scale(box.width*.55,box.height*.65);
     const feather=ctx.createRadialGradient(0,0,0,0,0,1);
     feather.addColorStop(0,'black');
-    feather.addColorStop(.74,'black');
+    feather.addColorStop(softenFeatures ? .70 : .74,'black');
     feather.addColorStop(1,'transparent');
     ctx.fillStyle=feather;
     ctx.fillRect(-1,-1,2,2);
