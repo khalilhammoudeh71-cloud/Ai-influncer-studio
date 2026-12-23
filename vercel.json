@@ -7,7 +7,7 @@
     "api/index.mjs": {
       "maxDuration": 300,
       "includeFiles": "video-runtime.br",
-      "excludeFiles": "dist/**"
+      "excludeFiles": "{dist/**,public/likeness/**,node_modules/onnxruntime-web/**,node_modules/onnxruntime-common/**}"
     }
   },
   "crons": [
