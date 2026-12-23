@@ -19,7 +19,7 @@ export function profile(tool:string){
   return Object.entries(profiles).find(([,ids])=>ids.split(' ').includes(tool))?.[0];
 }
 export function candidates(tool:string,mode:Mode,edit=true,mask=false){
-  const kind=tool==='worn-garment'?'reference':profile(tool);
+  const kind=['worn-garment','product-only','face-reference'].includes(tool)?'reference':profile(tool);
   if(kind&&['specialist','analysis','planning','local'].includes(kind))return [];
   if(mask)return [detail,quality,flare,fast];
   if(mode.adult)return edit?[seedEdit]:[seed,seed+'/text-to-image'];

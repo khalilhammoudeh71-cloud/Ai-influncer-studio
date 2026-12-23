@@ -1,0 +1,26 @@
+export const faceEdit = 'Image one is the target photograph. Image two is the face donor. Edit only the facial region of the main person in image one, even if small. Replace the entire visible facial identity with the donor’s facial proportions, eyes, nose, lips, jaw and facial hair. Match the target pose, light and skin transitions. Preserve the original scalp hair, clothing, body, hands, framing and background exactly. No other changes. Return the complete original composition.';
+
+export const shotDirections = [
+  'Very wide establishing photograph. Show the surroundings prominently. The whole person takes up at most one quarter of the frame height, positioned on the left third.',
+  'Full-length walking photograph. Fill 85% of frame height from head to shoes. Freeze a clear mid-stride step, both feet visible.',
+  'Waist-up portrait. Crop at the belt, hands relaxed.',
+  'Tight portrait. Face fills most of the frame. Crop at shoulders.',
+  'Over the shoulder from behind the subject looking into the scene. Show the back of their shoulder in the foreground. No extra observer.',
+  'Candid side profile at ninety degrees to the camera, looking ahead.',
+  'Ground-level camera by the shoes pointing sharply upward. Show sky above the subject.',
+  'Overhead camera looking steeply down from directly above the person. Ground fills the background.',
+  'Extreme close-up of a specified accessory being worn, prioritizing a wristwatch if present. Otherwise focus on one visible garment detail. Fill the frame with that detail. Exclude the face and full body.',
+];
+
+export function shootPrompt(brief:string, index:number) {
+  return [brief, 'Change camera position and crop for this shot. Preserve wardrobe and location. Framing takes priority over the general action.', shotDirections[index]].join(' ');
+}
+
+export function productPhoto(name:string, detail:string, presenter:boolean) {
+  return [
+    presenter ? 'Show the presenter from image one holding the product from image two.' :
+      'The uploaded image is the product. Photograph the product alone, without people or hands. Place it directly on the requested surface with a realistic contact shadow.',
+    name, detail,
+    'Preserve the product shape, proportions, cap, materials, colors, logos and lettering exactly. Leave blank surfaces blank. No added text.',
+  ].filter(Boolean).join(' ');
+}

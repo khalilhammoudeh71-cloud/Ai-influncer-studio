@@ -1,3 +1,4 @@
+import {productPhoto} from './photoDirections';
 import {PhotoInput,RenderSet} from './CreativeLab';
 import {directions} from './creativeMedia';
 import type {Persona} from '../types';
@@ -18,15 +19,16 @@ export default function ProductStudio({ nav,persona }: { nav: NavActions,persona
   const [details, setDetails] = useState({ image: '', video: '', 'talking-avatar': '' });
   const [cta, setCta] = useState('');
   const [kind, title, description] = mode;
+  const [withPresenter,setWithPresenter] = useState(false);
+  const solo = kind === 'image' && !withPresenter;
   const ad = kind === 'talking-avatar';
   const product = name.trim();
   const detail = details[kind].trim();
   const prompt = ad
     ? [`Meet ${product}.`, detail, cta.trim()].filter(Boolean).join(' ')
+    : kind === 'image' ? productPhoto(product,detail,withPresenter)
     : [
-        kind === 'image'
-          ? `Create a natural lifestyle product photo featuring ${product}. If a presenter is selected, show them holding the product with the label facing the camera.`
-          : `Film a slow push toward ${product}, starting with the supplied product shot. Keep the label in focus as the light moves across the surface.`,
+        `Film a slow push toward ${product}, starting with the supplied product shot. Keep the label in focus as the light moves across the surface.`,
         'Match the reference packaging, proportions, colors and lettering. Do not add extra text.',
         detail,
       ].filter(Boolean).join(' ');
@@ -53,10 +55,14 @@ export default function ProductStudio({ nav,persona }: { nav: NavActions,persona
     {ad && <label className="grid gap-2">Call to action (optional)
       <input maxLength={160} className="rounded-xl bg-[var(--bg-input)] p-3" value={cta} onChange={e => setCta(e.target.value)} />
     </label>}
-    <PhotoInput label="Product photo" onPick={p=>pick(p[0])}/>
+    {kind==='image' && <label className="flex items-center gap-2">
+      <input type="checkbox" checked={withPresenter} onChange={e=>setWithPresenter(e.target.checked)} />
+      Show {persona.name} holding the product
+    </label>}
+    <PhotoInput label="Product photo"  onPick={p=>pick(p[0])}/>
     {ref&&<><img className="h-32 rounded-xl" src={ref} alt="Product"/>
       {ad&&<p>Keep the spoken line under 12 words for a five-second ad. For longer scripts use Talking Avatar below.</p>}
-      <RenderSet tool="product-studio" persona={persona} disabled={!product||(ad&&(!detail||prompt.split(/\s+/).length>12))} reference={ref} prompts={[directions.product+' '+product+'. Vertical lifestyle portrait. '+(ad?'Presenter looks at camera.':detail)]} clip={ad?'Creator speaks to camera with synchronized voice, saying exactly "'+prompt+'". Keep product visible.':kind==='video'?prompt:undefined} label={'Generate '+title}/>
+      <RenderSet tool="product-studio" persona={persona} disabled={!product||(ad&&(!detail||prompt.split(/\s+/).length>12))} source={solo?ref:undefined} reference={solo?undefined:ref} prompts={[kind==='image'?prompt:directions.product+' '+product+'. Vertical lifestyle portrait. '+(ad?'Presenter looks at camera.':detail)]} clip={ad?'Creator speaks to camera with synchronized voice, saying exactly "'+prompt+'". Keep product visible.':kind==='video'?prompt:undefined} label={'Generate '+title}/>
     </>}
     <p className="text-sm text-[var(--text-secondary)]">For manual control, open the full studio. {description}</p>
     <button disabled={!product || (ad && !detail)} className="btn-gold-primary px-5 py-3 disabled:opacity-50">Review {ad ? 'script' : 'prompt'} in {ad ? 'Talking Avatar' : kind === 'video' ? 'Video Studio' : 'Image Studio'}</button>

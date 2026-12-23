@@ -1,3 +1,4 @@
+import {faceEdit} from '../components/photoDirections';
 import {bodyDirection,fillId,upscaleId,type PhotoFrame} from '../../shared/photoFrame';
 import {editImageJob} from '../services/mediaJobService';
 import {Continuity} from '../components/Continuity';
@@ -377,6 +378,10 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     try { return accountLocalStorage.getItem('ai_toolbox_face_image'); } catch { return null; }
   });
   const [swapMode, setSwapMode] = useState<'face' | 'head' | 'body'>('face');
+  const [useSpecialist, setUseSpecialist] = useState(false);
+  const faceEditor = swapMode === 'face' && !mode.adult
+    ? automatic('face-reference',mode,true,editModels) : '';
+  const referenceSwap = !!faceEditor && !useSpecialist;
   const faceFileInputRef = useRef<HTMLInputElement>(null);
 
   // Camera Angles specific state
@@ -812,10 +817,12 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     if (!sourceImage || !faceSwapFaceImage) return;
     setIsProcessing(true);
     try {
-      const data = await faceSwap(sourceImage, faceSwapFaceImage, true, swapMode);
+      const data = referenceSwap
+        ? await editImage(sourceImage,faceEdit,faceEditor,faceSwapFaceImage)
+        : await faceSwap(sourceImage, faceSwapFaceImage, true, swapMode);
       setResultImage(data.imageUrl);
       setResultHistory(prev => [...prev, { imageUrl: data.imageUrl, timestamp: Date.now(), tool: 'face-swap' }]);
-      toast.success(`${swapMode === 'head' ? 'Head & Hair' : swapMode === 'body' ? 'Full Person' : 'Face'} Swap complete!`);
+      toast('Review the face against the reference before saving.');
     } catch (err: any) {
       toast.error(err.message || 'Swap failed');
     } finally {
@@ -1630,7 +1637,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
               </CompanyModelSelect>
             </div>
           )
-        ) : activeTool==='virtual-tryon' && wornGarment ? <span className="text-xs">Auto · {routeLabel(automatic('worn-garment',mode,true,editModels))||'Unavailable'}</span> : ['face-swap','bg-remover','virtual-tryon','upscaler','canvas'].includes(activeTool) ? <span className="text-xs">Specialized model</span> : editModels.length > 0 && (
+        ) : activeTool==='virtual-tryon' && wornGarment ? <span className="text-xs">Auto · {routeLabel(automatic('worn-garment',mode,true,editModels))||'Unavailable'}</span> : activeTool==='face-swap' && referenceSwap ? <span className="text-xs">{routeLabel(faceEditor)}</span> : ['face-swap','bg-remover','virtual-tryon','upscaler','canvas'].includes(activeTool) ? <span className="text-xs">Specialized model</span> : editModels.length > 0 && (
           <div className="flex items-center gap-2">
             <Settings2 size={14} className="text-[var(--text-tertiary)]" />
             <CompanyModelSelect
@@ -2327,6 +2334,12 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
               <div className="space-y-4">
                 <div className="space-y-1.5">
                   <label className="text-[10px] font-black uppercase tracking-widest text-[var(--text-tertiary)]">Swap Mode</label>
+                  {faceEditor && <label className="flex gap-2 items-center text-xs py-2">
+                    <input type="checkbox" checked={useSpecialist} disabled={isProcessing}
+                      onChange={event=>setUseSpecialist(event.target.checked)} />
+                    Use the original WaveSpeed face swap
+                  </label>}
+                  {referenceSwap && <p className="text-xs text-[var(--text-secondary)]">Reference editing can change nearby details. Compare the face and background before saving.</p>}
                   <div className="grid grid-cols-3 gap-1.5 p-1 bg-[var(--bg-elevated)] rounded-xl border border-[var(--border-default)]">
                     <button
                       type="button"

@@ -1,3 +1,4 @@
+import {shootPrompt} from './photoDirections';
 import {PhotoInput,RenderSet} from './CreativeLab';
 import {directions} from './creativeMedia';
 import PhotoWorkbench from './PhotoWorkbench';
@@ -110,7 +111,10 @@ export default function CreativeDesk({id, persona, nav, close}: Props) {
     nav.push({view:'create',subView:'image',params:Object.defineProperty({},'brief',{value:brief})});
   };
   const shots = id==='day' ? day : id==='shoot' ? angles : [settings.join(', ')];
-  const prompts = shots.map(shot=>[scene.trim(),shot,...Object.values(selected).filter(Boolean)].join('. '));
+  const prompts = shots.map((shot,i)=>{
+    const brief = [scene.trim(), ...Object.values(selected).filter(Boolean)].join('. ');
+    return id==='shoot' ? shootPrompt(brief,i) : [brief,shot].join('. ');
+  });
   const refs=notes.filter(n=>n.image&&selected[n.group]===collections[n.group]+' — '+n.name+' — '+n.text);
   return <div className="mx-auto max-w-2xl space-y-5 pb-16 text-sm">
     <button className={secondary} onClick={close}>← Back to tools</button>
@@ -148,7 +152,7 @@ export default function CreativeDesk({id, persona, nav, close}: Props) {
       {id!=='look'&&<>
         {refs.map(n=><img key={n.group} src={n.image} alt={n.name} className="inline h-24 rounded-lg mr-2"/>)}
         {refs.length>1&&<p>Choose one visual reference at a time. Both descriptions are included in individual prompts.</p>}
-        <RenderSet tool={id} disabled={refs.length>1} persona={persona} reference={refs[0]?.image} prompts={prompts.map((p,i)=>['Single photograph. Preserve the person from image one across this shoot.',refs.length?(refs[0].group==='closet'?directions.closet:directions.scene):i?'Match styling and continuity of image two.':'',p].join(' '))} label={'Generate all '+prompts.length+' photos'}/>
+        <RenderSet tool={id} disabled={refs.length>1} persona={persona} reference={refs[0]?.image} prompts={prompts.map((p,i)=>['Single photograph. Preserve the person from image one across this shoot.',refs.length?(refs[0].group==='closet'?directions.closet:directions.scene):i?id==='shoot'?'Use image two for clothing and location only. Reframe independently.':'Match styling and continuity of image two.':'',p].join(' '))} label={'Generate all '+prompts.length+' photos'}/>
       </>}
       <p>Or review a single text prompt in Image Studio.</p>
       {shots.map((shot,i)=><button key={shot} className="block w-full text-left p-4 rounded-xl border border-[var(--border-default)] hover:border-[var(--accent-primary)]" disabled={!scene.trim()} onClick={()=>review(prompts[i])}>{shot} →</button>)}

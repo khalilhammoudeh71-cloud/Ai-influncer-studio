@@ -35,7 +35,8 @@ export function PhotoInput({label,onPick,multiple=false,max=1280}:{label:string,
 
 type Task={tool:string,persona:Persona,source?:string,reference?:string,prompts:string[],label:string,clip?:string,disabled?:boolean};
 export function RenderSet({tool,persona,source=base(persona),reference,prompts,label,clip,disabled}:Task){
-  const {model,label:editor}=useAutoEditor(tool);
+  const soloProduct = tool === 'product-studio' && !reference;
+  const {model,label:editor}=useAutoEditor(soloProduct ? 'product-only' : tool);
   const [results,show]=useState<string[]>([]),[video,play]=useState('');
   const [status,set]=useState(''),[error,fail]=useState('');
   const stop=useRef(false),running=useRef(false);
@@ -51,7 +52,7 @@ export function RenderSet({tool,persona,source=base(persona),reference,prompts,l
     try{
       const done=await renderSequence(prompts,resume?results:[],()=>stop.current,async(i,anchor)=>{
         set('Creating photo '+(i+1)+' of '+prompts.length+'…');
-        const result=tool==='closet'&&reference?await virtualTryOn(source,reference):await editImageJob(persona.id,source,prompts[i],model,reference||anchor);
+        const result=tool==='closet'&&reference?await virtualTryOn(source,reference):await editImageJob(soloProduct ? undefined : persona.id,source,prompts[i],model,reference||anchor);
         return result.imageUrl;
       },show);
       if(clip&&!stop.current){
