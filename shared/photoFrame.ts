@@ -1,5 +1,5 @@
 export type FaceFocus = {kind:'face';x:number;y:number;width:number};
-export type PhotoFrame = {kind:'body'} | {kind:'extend'; directions:string[]; zoom:number};
+export type PhotoFrame = {kind:'repair';boxes:import('./repair').RepairBox[]} | {kind:'body'} | {kind:'extend'; directions:string[]; zoom:number};
 export const upscaleId = 'wavespeed-upscale:wavespeed-ai/image-upscaler';
 
 export function framePlan(width:number,height:number,frame:PhotoFrame) {

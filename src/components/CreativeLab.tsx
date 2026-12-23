@@ -1,3 +1,5 @@
+import RepairSelection from './RepairSelection';
+import {repairBoxes,type RepairBox} from '../../shared/repair';
 import {useAutoEditor} from './StudioRouting';
 
 import {useEffect,useRef,useState} from 'react';
@@ -33,8 +35,8 @@ export function PhotoInput({label,onPick,multiple=false,max=1280}:{label:string,
   </label>
 }
 
-type Task={tool:string,persona:Persona,source?:string,reference?:string,prompts:string[],label:string,clip?:string,disabled?:boolean};
-export function RenderSet({tool,persona,source=base(persona),reference,prompts,label,clip,disabled}:Task){
+type Task={boxes?:RepairBox[],tool:string,persona:Persona,source?:string,reference?:string,prompts:string[],label:string,clip?:string,disabled?:boolean};
+export function RenderSet({boxes,tool,persona,source=base(persona),reference,prompts,label,clip,disabled}:Task){
   const soloProduct = tool === 'product-studio' && !reference;
   const role = tool==='scene' ? 'scene' : soloProduct ? 'product-only' : tool==='product-studio' ? 'product-presenter' : tool==='shoot' ? 'shoot' : undefined;
   const {model,label:editor,retry:retryEditors}=useAutoEditor(soloProduct ? 'product-only' : tool);
@@ -43,12 +45,12 @@ export function RenderSet({tool,persona,source=base(persona),reference,prompts,l
   const stop=useRef(false),running=useRef(false);
   useEffect(()=>()=>{stop.current=true},[]);
   const signature=useRef('');
-  const config=JSON.stringify([model,source,reference,prompts,clip]);
+  const config=JSON.stringify([model,source,reference,prompts,clip,boxes]);
   const resume=signature.current===config&&results.length>0&&(results.length<prompts.length||!!clip&&!video);
   async function renderPhoto(i:number,anchor?:string){
     set('Creating photo '+(i+1)+' of '+prompts.length+'…');
     const result=tool==='closet'&&reference ? await virtualTryOn(source,reference)
-      : await editImageJob(soloProduct ? undefined : persona.id,source,prompts[i],model,reference||anchor,undefined,undefined,undefined,role);
+      : await editImageJob(soloProduct ? undefined : persona.id,source,prompts[i],model,reference||anchor,undefined,undefined,boxes?.length?{kind:"repair",boxes}:undefined,role);
     return result.imageUrl;
   }
   async function run(retry?:number){
@@ -92,14 +94,22 @@ export default function CreativeLab({id,persona,close}:{id:string,persona:Person
   const [text,write]=useState(''),[error,fail]=useState(''),[busy,set]=useState(false);
   const review=['identity','continuity','repair'].includes(id),series=id==='continuity',repair=id==='repair';
   const pair=['pose','scene','identity'].includes(id);
-  function reset(){fail('');write('')}
+  const [boxes,setBoxes]=useState<RepairBox[]>([]);
+  const [note,setNote]=useState('');
+  function reset(){fail('');write('');setBoxes([]);setNote('')}
   async function inspect(){
-    set(true);reset();
+    set(true);fail('');if(!repair)reset();
     try{
       const inputs=series?pics:[await photo(src),...pics];
-      const res=await authFetch('/api/creative-review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:id,images:inputs})});
+      const res=await authFetch('/api/creative-review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:id,images:inputs,note:repair?text:undefined})});
       const data=await res.json();
-      if(!res.ok||!data.report)throw Error(data.error||'Review failed.');
+      if(!res.ok||typeof data.report!=='string')throw Error(data.error||'Review failed.');
+      if(repair){
+        const areas=repairBoxes(data.boxes);
+        if(areas.length)setBoxes(areas);
+        if(!areas.length)setNote('No area found. Describe the problem and check again, or drag to mark it yourself.');
+        if(!areas.length||text.trim())return;
+      }
       write(data.report);
     }catch(err:any){fail(err.message)}finally{set(false)}
   }
@@ -109,7 +119,7 @@ export default function CreativeLab({id,persona,close}:{id:string,persona:Person
     <h1 className="text-2xl font-semibold">{card[1]}</h1><p>{card[2]}</p>
     <fieldset disabled={busy} className="space-y-4">
       {!series&&<><PhotoInput label={id==='identity'?'Persona reference':'Starting photo'} onPick={p=>{source(p[0]);reset()}}/>
-      {src&&<img className="rounded-xl h-36" src={src} alt="Starting photo"/>}</>}
+      {src&&repair?<RepairSelection src={src} boxes={boxes} change={setBoxes}/>:src&&<img className="rounded-xl h-36" src={src} alt="Starting photo"/>}</>}
       {(pair||series)&&<PhotoInput label={series?'Choose 2–6 photos or videos. Each video counts as three frames at 5%, 50% and 95%.':id==='pose'?'Pose reference':id==='scene'?'Scene reference':'Photo to check'} multiple={series} max={1024} onPick={p=>{images(p);reset()}}/>}
       <div className="flex flex-wrap gap-2">{pics.map((p,i)=><figure key={i}><img className="h-28 rounded-xl" src={p} alt={'Reference '+(i+1)}/><figcaption>{i+1}</figcaption></figure>)}</div>
       {id==='expression'&&<><label>Expression<select className={field} value={expression} onChange={e=>choose(e.target.value)}>{['Joy','Surprise','Curiosity','Confidence','Sadness','Anger','Fear','Calm'].map(x=><option key={x}>{x}</option>)}</select></label>
@@ -117,9 +127,10 @@ export default function CreativeLab({id,persona,close}:{id:string,persona:Person
       {review&&<><p>AI feedback can miss details. Uses analysis credits.</p>
       <button className={button} disabled={series?pics.length<2:!src||pair&&!pics.length} onClick={inspect}>{busy?'Checking…':'Check now'}</button>
       {error&&<p role="alert" className="text-red-400">{error}</p>}</>}
+      {repair&&note&&!boxes.length&&<p role="status">{note}</p>}
       {review&&!repair?<p className="whitespace-pre-wrap">{text}</p>:<>
-      <label className="block">{repair?'Review or write corrections':'Extra direction (optional)'}<textarea rows={repair?6:2} className={field} value={text} onChange={e=>write(e.target.value)}/></label>
-      <RenderSet tool={id} persona={persona} source={src} reference={pics[0]} disabled={pair&&!pics.length||repair&&!text.trim()} prompts={[prompt]} label={repair?'Apply corrections':'Generate photo'}/></>}
+      <label className="block">{repair?'Describe the fix, then check or mark the area':'Extra direction (optional)'}<textarea rows={repair?6:2} className={field} value={text} onChange={e=>write(e.target.value)}/></label>
+      <RenderSet boxes={repair?boxes:undefined} tool={id} persona={persona} source={src} reference={pics[0]} disabled={pair&&!pics.length||repair&&(!text.trim()||!boxes.length)} prompts={[prompt]} label={repair?'Apply corrections':'Generate photo'}/></>}
     </fieldset>
   </div>
 }

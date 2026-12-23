@@ -40,7 +40,9 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
   const [targetItems, setTargetItems] = useState<TargetItem[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [faceEnhance, setFaceEnhance] = useState(true);
+  const [faceEnhance, setFaceEnhance] = useState(false);
+  const [reading,setReading]=useState(false);
+  const locked=reading||isProcessing;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const faceInputRef = useRef<HTMLInputElement>(null);
@@ -48,41 +50,25 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
   const currentPersona = personas.find(p => p.id === selectedPersonaId) || activePersona;
   const faceSource = customFaceImage || currentPersona.avatar || currentPersona.referenceImage;
 
-  // Upload target photosets
-  const handleTargetUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    if (!files.length) return;
-
-    files.forEach(file => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        setTargetItems(prev => [
-          ...prev,
-          {
-            id: Math.random().toString(36).substring(2, 9),
-            originalDataUrl: reader.result as string,
-            status: 'pending'
-          }
-        ]);
-      };
-      reader.readAsDataURL(file);
-    });
-
-    if (fileInputRef.current) fileInputRef.current.value = '';
-  };
-
-  // Upload custom reference face
-  const handleCustomFaceUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      setCustomFaceImage(reader.result as string);
-    };
-    reader.readAsDataURL(file);
-    if (faceInputRef.current) faceInputRef.current.value = '';
-  };
+  async function loadFiles(e:React.ChangeEvent<HTMLInputElement>, donor=false) {
+    const files=Array.from(e.target.files||[]);
+    e.target.value='';
+    if(locked||!files.length)return;
+    if(!donor && targetItems.length+files.length>20)return toast.error('Choose up to 20 target photos.');
+    setReading(true);
+    try {
+      const urls=await Promise.all(files.map(file=>new Promise<string>((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(reader.result as string);
+        reader.onerror=reader.onabort=()=>reject(Error('Could not read '+file.name));
+        reader.readAsDataURL(file);
+      })));
+      if(donor)setCustomFaceImage(urls[0]);
+      else setTargetItems(prev=>prev.concat(urls.map(originalDataUrl=>({
+        id:crypto.randomUUID(),originalDataUrl,status:'pending' as const
+      }))));
+    }catch(err:any){toast.error(err.message)}finally{setReading(false)}
+  }
 
   const removeItem = (id: string) => {
     setTargetItems(prev => prev.filter(item => item.id !== id));
@@ -110,7 +96,10 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
       setTargetItems(prev => prev.map((item, idx) => idx === i ? { ...item, status: 'processing' } : item));
 
       try {
-        const result = await faceSwap(target.originalDataUrl, faceSource, faceEnhance);
+        const {batchFace}=await import('./detectFaceFocus');
+        const blend=await batchFace(target.originalDataUrl);
+        const swap=await faceSwap(target.originalDataUrl,faceSource,faceEnhance);
+        const result={imageUrl:await blend(swap.imageUrl)};
         
         // Update item with result
         setTargetItems(prev => prev.map((item, idx) => 
@@ -183,7 +172,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
             <div className="space-y-1.5">
               <label className="text-[9px] font-black uppercase text-zinc-400 tracking-wider">Persona Profile</label>
               <select
-                value={selectedPersonaId}
+                disabled={locked} value={selectedPersonaId}
                 onChange={(e) => {
                   setSelectedPersonaId(e.target.value);
                   setCustomFaceImage(null);
@@ -215,17 +204,17 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
                   type="file"
                   ref={faceInputRef}
                   accept="image/*"
-                  onChange={handleCustomFaceUpload}
+                  onChange={e=>void loadFiles(e,true)}
                   className="hidden"
                 />
                 <button
-                  onClick={() => faceInputRef.current?.click()}
+                  disabled={locked} onClick={() => faceInputRef.current?.click()}
                   className="w-full py-1.5 px-3 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[9px] font-black uppercase tracking-wider text-zinc-300 transition-all flex items-center justify-center gap-1"
                 >
                   <Upload className="w-3 h-3 text-pink-400" />
                   {customFaceImage ? 'Change Face' : 'Upload Custom Face'}
                 </button>
-                <span className="text-[8px] text-zinc-500 block font-bold">100% Facial Identity Lock applied</span>
+                <span className="text-[8px] text-zinc-500 block font-bold">Original hair, clothing and background preserved</span>
               </div>
             </div>
           </div>
@@ -240,13 +229,13 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
               <label className="flex items-center gap-2 cursor-pointer select-none">
                 <input
                   type="checkbox"
-                  checked={faceEnhance}
+                  disabled={locked} checked={faceEnhance}
                   onChange={(e) => setFaceEnhance(e.target.checked)}
                   className="w-4 h-4 rounded border-white/10 text-pink-500 focus:ring-0 bg-white/5 cursor-pointer"
                 />
                 <div>
                   <span className="text-xs font-bold text-white block">Face Detail Restoration & Enhancement</span>
-                  <span className="text-[9px] text-zinc-500 font-bold block">Sharpens face details & aligns skin tones natively.</span>
+                  <span className="text-[9px] text-zinc-500 font-bold block">Optional extra smoothing and sharpening. Leave off for natural texture.</span>
                 </div>
               </label>
 
@@ -273,7 +262,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
             <div className="space-y-2 pt-4">
               <button
                 onClick={processBatch}
-                disabled={isProcessing || !targetItems.length || !faceSource}
+                disabled={locked || !targetItems.length || !faceSource}
                 className="w-full py-3 rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 font-black text-xs uppercase tracking-wider text-white shadow-lg shadow-pink-500/20 flex items-center justify-center gap-2 transition-all disabled:opacity-40"
               >
                 {isProcessing ? (
@@ -299,7 +288,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
               <h3 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
                 <FolderPlus className="w-4 h-4 text-pink-400" /> Target Photosets & Adult Poses ({targetItems.length})
               </h3>
-              <p className="text-[10px] text-zinc-400 font-medium">Upload up to 20 target photos, lingerie sets, or poses to swap simultaneously.</p>
+              <p className="text-[10px] text-zinc-400 font-medium">Choose up to 20 adult portraits. Photos are processed in selection order.</p>
             </div>
 
             <input
@@ -307,13 +296,13 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
               ref={fileInputRef}
               multiple
               accept="image/*"
-              onChange={handleTargetUpload}
+              onChange={e=>void loadFiles(e)}
               className="hidden"
             />
 
             <button
               onClick={() => fileInputRef.current?.click()}
-              disabled={isProcessing}
+              disabled={locked}
               className="px-4 py-2 rounded-xl bg-pink-500/20 hover:bg-pink-500/30 border border-pink-500/30 text-pink-300 font-black text-xs uppercase tracking-wider flex items-center gap-1.5 transition-all disabled:opacity-40"
             >
               <Upload className="w-4 h-4" />
@@ -329,7 +318,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
             >
               <ImageIcon className="w-8 h-8 text-zinc-600 mb-2 animate-pulse" />
               <span className="text-xs font-black text-zinc-300 uppercase tracking-widest">No Target Photos Uploaded</span>
-              <p className="text-[10px] text-zinc-500 mt-1">Click or drag & drop target adult photosets / poses here to begin batch face-swapping.</p>
+              <p className="text-[10px] text-zinc-500 mt-1">Choose target photos to start.</p>
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
@@ -339,7 +328,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
                     <img 
                       src={item.swappedDataUrl || item.originalDataUrl} 
                       alt={`Target ${idx + 1}`} 
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain"
                     />
 
                     {/* Status Badge */}
@@ -369,7 +358,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
                     {/* Actions */}
                     <button
                       onClick={() => removeItem(item.id)}
-                      disabled={isProcessing}
+                      disabled={locked}
                       className="absolute top-2 right-2 z-10 w-6 h-6 rounded-full bg-black/60 hover:bg-rose-500 text-white flex items-center justify-center transition-all opacity-0 group-hover:opacity-100 disabled:opacity-0"
                     >
                       <X className="w-3.5 h-3.5" />

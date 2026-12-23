@@ -3,7 +3,7 @@ export const directions = {
   scene:'Keep the face, hair, proportions, outfit and jewelry from image 1. Reproduce image 2 edge to edge, with the exact camera position, field of view, architecture, furniture, decor and lighting. Remove existing people from the room. Follow the requested pose and placement even when they differ from image 1. Otherwise retain the original pose. Match the scale of a real adult to nearby furniture at the same depth. A seated person rests on the cushion with natural contact shadows and feet on the floor. A standing person belongs beside the specified object at its depth, never enlarged in the foreground. Keep the whole person visible where the room permits. Do not import props or clothing from the room.',
   closet:'Dress the person from image one in the outfit from image two. Match fabric, fit, patterns and accessories. Preserve face, proportions and setting.',
   expression:'Change only facial expression in image one. Preserve identity, age, hairstyle, background and pose.',
-  repair:'Correct only the specified visual defects. Preserve all other details, anatomy, identity, texture, composition and lighting.',
+  repair:'Edit this square detail crop in place. Keep the exact camera, scale, alignment, and any padding. Correct only the specified visual defects. Preserve all other details, anatomy, identity, texture, composition and lighting.',
   product:'Show the person from image one holding the exact product from image two naturally. Preserve identity, packaging, label, shape and color. Keep the label readable.'
 };
 export function frame(source:CanvasImageSource,w:number,h:number,max=1024){
