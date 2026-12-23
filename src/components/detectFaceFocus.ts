@@ -1,3 +1,4 @@
+import {matchesSwapRegion} from './swapFraming';
 import {donorCrop} from './donorCrop';
 import {FaceDetector,FilesetResolver} from '@mediapipe/tasks-vision';
 import type {FaceFocus} from '../../shared/photoFrame';
@@ -12,7 +13,9 @@ let detector:ReturnType<typeof createDetector>|undefined;
 
 // The short-range detector misses distant faces. Scan overlapping square tiles
 // in original image coordinates, then merge repeated views of the same face.
-export async function findFaces(image:HTMLImageElement){
+type Detection=ReturnType<FaceDetector['detect']>['detections'][number];
+
+export async function findFaces(image:HTMLImageElement,record?:(face:Detection)=>void){
   const model=await (detector??=createDetector().catch(error=>{detector=undefined;throw error}));
   const w=image.naturalWidth,h=image.naturalHeight;
   const canvas=document.createElement('canvas');
@@ -21,13 +24,19 @@ export async function findFaces(image:HTMLImageElement){
   const found:FaceFocus[]=[];
   function scan(x:number,y:number,size:number){
     ctx.drawImage(image,x,y,size,size,0,0,512,512);
-    for(const {boundingBox:b} of model.detect(canvas).detections){
+    for(const detection of model.detect(canvas).detections){
+      const b=detection.boundingBox;
       if(!b)continue;
       const cx=(x+(b.originX+b.width/2)*size/512)/w;
       const cy=(y+(b.originY+b.height/2)*size/512)/h;
       const width=b.width*size/512/w*1.52;
       if(cx<0||cy<0||cx>1||cy>1||width<0.04||width>0.6||width*w>h*0.75)continue;
       if(found.some(f=>Math.hypot(cx-f.x,(cy-f.y)*h/w)<Math.max(f.width,width)*0.35))continue;
+      // Restore tile coordinates before computing the original image mask.
+      const ratio=size/512;
+      record?.({...detection,boundingBox:{...b,originX:x+b.originX*ratio,originY:y+b.originY*ratio,
+        width:b.width*ratio,height:b.height*ratio},
+        keypoints:detection.keypoints.map(p=>({...p,x:(x+p.x*size)/w,y:(y+p.y*size)/h}))});
       found.push({kind:'face',x:cx,y:cy,width});
     }
   }
@@ -42,6 +51,12 @@ export async function findFaces(image:HTMLImageElement){
   return found.sort((a,b)=>a.x-b.x);
 }
 
+async function batchDetections(model:FaceDetector,image:HTMLImageElement){
+  const faces=model.detect(image).detections.filter(d=>d.boundingBox);
+  if(!faces.length)await findFaces(image,face=>faces.push(face));
+  return faces;
+}
+
 export async function locateFaces(src:string){
   const image=new Image();
   image.crossOrigin='anonymous';
@@ -50,12 +65,14 @@ export async function locateFaces(src:string){
   return findFaces(image);
 }
 
-export async function prepareDonor(src:string){
+export async function prepareDonor(src:string,distantOnly=false){
   const image=new Image();
   image.crossOrigin='anonymous';
   image.src=src;
   await image.decode();
-  const box=donorCrop(image.naturalWidth,image.naturalHeight,await findFaces(image));
+  const faces=await findFaces(image);
+  if(distantOnly && (faces.length!==1 || faces[0].width>=.26))return src;
+  const box=donorCrop(image.naturalWidth,image.naturalHeight,faces);
   if(!box)return src;
   const canvas=document.createElement('canvas');
   canvas.width=canvas.height=768;
@@ -72,7 +89,7 @@ export async function batchFace(src:string, softenFeatures=false){
   await image.decode();
   const model=await (detector??=createDetector().catch(error=>{detector=undefined;throw error}));
   const {naturalWidth:w,naturalHeight:h}=image;
-  const faces=model.detect(image).detections.filter(d=>d.boundingBox)
+  const faces=(await batchDetections(model,image))
     .sort((a,b)=>b.boundingBox!.width-a.boundingBox!.width);
   if(!faces.length)throw Error('No clear face found. Use a closer portrait.');
   const box=faces[0].boundingBox!;
@@ -123,12 +140,32 @@ export async function batchFace(src:string, softenFeatures=false){
     draw.restore();
   }
   const input=crop.toDataURL('image/jpeg',.97);
-  return {input,inpaint,smallFace:Math.max(box.width,box.height)<100,blend:async (url:string)=>{
+  // When the original face was only visible in a tile, score the same region
+  // in the finished photo instead of searching the entire scene again.
+  const scoringCrop=async (src:string)=>{
+    if(box.width/Math.max(w,h)>.15)return src;
+    const result=new Image();
+    result.src=src;
+    await result.decode();
+    const scale=result.naturalWidth/w;
+    draw.drawImage(result,ox*scale,oy*scale,side*scale,side*scale,0,0,crop.width,crop.height);
+    return crop.toDataURL('image/png');
+  };
+  return {input,inpaint,scoringCrop,smallFace:Math.max(box.width,box.height)<100,blend:async (url:string)=>{
     const edit=new Image();
     edit.crossOrigin='anonymous';
     edit.src=url;
     await edit.decode();
     if(Math.abs(edit.naturalWidth/edit.naturalHeight-1)>.04)throw Error('The swap changed framing. Original kept.');
+    const replacements=await batchDetections(model,edit);
+    const match=replacements.some(({boundingBox:b})=>{
+      if(!b)return false;
+      return matchesSwapRegion(
+        {x:(cx-ox)/side,y:(cy-oy)/side,width:box.width/side},
+        {x:(b.originX+b.width/2)/edit.naturalWidth,y:(b.originY+b.height/2)/edit.naturalHeight,width:b.width/edit.naturalWidth}
+      );
+    });
+    if(!match)throw Error('Replacement face missing or misaligned. Original kept.');
     const canvas=document.createElement('canvas');
     // Preserve the rendered facial detail on smaller targets. Limit canvas
     // growth on phones and retain the original aspect ratio.
@@ -177,7 +214,7 @@ export async function donorSheet(sources:string[]){
     image.crossOrigin='anonymous';
     image.src=url;
     await image.decode();
-    const faces=model.detect(image).detections;
+    const faces=await batchDetections(model,image);
     const box=faces[0]?.boundingBox;
     if(faces.length!==1||!box)throw Error('Use one clearly visible face in reference '+(i+1)+'.');
     const draw=(slot:number,padding:number)=>{
