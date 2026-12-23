@@ -2,6 +2,7 @@ import {PolicyLinks} from '../components/PolicyLinks';
 import {ProfileFields,TermsConsent} from '../components/SignupProfile';
 import {signupProfile} from '../utils/signupProfile';
 import { SocialAuth } from '../components/SocialAuth';
+import WelcomeGallery from "../components/WelcomeGallery";
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Pause, Play, ArrowRight, CheckCircle2, KeyRound, MailCheck } from 'lucide-react';
@@ -191,16 +192,7 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
             </div>
           </div>
         </section>
-        <section id="features-anchor" className="welcome-workflow" aria-labelledby="workflow-title">
-          <div className="welcome-section-heading"><h2 id="workflow-title">From first idea to finished content.</h2><p>Three places to start. Everything stays together in your studio.</p></div>
-          <ol className="welcome-steps">
-            {[
-              {title: 'Meet your influencer', description: 'Choose their appearance, give them a name, and shape their personality. We call this their persona.', image: '/examples/feature_identity.png'},
-              {title: 'Make something together', description: 'Describe a photo, write a video idea, or turn a script into a voiceover. Guided controls help you get started.', image: '/examples/feature_voice.png'},
-              {title: 'Build your next post', description: 'Find your creations in the Library and organize upcoming content in the Planner.', image: '/examples/feature_planner.png'},
-            ].map((step, i) => <li key={step.title}><img src={step.image} alt="" loading="lazy" /><div><span className="welcome-step-number">{i + 1}</span><h3>{step.title}</h3><p>{step.description}</p></div></li>)}
-          </ol>
-        </section>
+        <WelcomeGallery/>
         <section className="welcome-closing"><div><h2>Your first character starts here.</h2><p>Give your idea a name, a face, and a voice.</p></div><button onClick={() => openAuth('signup')} className="btn-gold-primary px-7 py-3.5">Create your account <ArrowRight size={17} /></button></section>
       </main>
       <footer className="welcome-footer"><PolicyLinks/><span>© {new Date().getFullYear()}</span></footer>

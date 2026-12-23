@@ -1,0 +1,24 @@
+.welcome-filters { display:flex; flex-wrap:wrap; gap:8px; margin:24px 0; }
+.welcome-filters button { padding:9px 15px; font-size:13px; font-weight:600; border-radius:999px; border:1px solid var(--border-default); }
+.welcome-filters button[aria-pressed=true] { background:#e7c477; color:#181411; border-color:transparent; }
+.welcome-gallery { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:20px; align-items:start; }
+.welcome-gallery details { background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:16px; overflow:hidden; }
+.welcome-gallery summary { list-style:none; cursor:pointer; }
+.welcome-gallery summary::-webkit-details-marker { display:none; }
+.welcome-gallery summary:focus-visible { outline:2px solid #e7c477; outline-offset:-3px; border-radius:16px; }
+.welcome-gallery img { display:block; width:100%; aspect-ratio: 1.6; object-fit:cover; object-position:50% 35%; }
+.welcome-gallery summary span { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:14px; font-weight:650; font-size:15px; line-height:1.35; }
+.welcome-gallery svg { color:var(--accent-primary); flex:none; }
+.welcome-gallery details[open] svg { transform:rotate(45deg); }
+.welcome-gallery details:is([open],:hover), .welcome-filters button:hover { border-color:var(--gold-border-active); }
+.welcome-gallery p { padding:0 14px 14px; font-size:14px; line-height:1.6; color:var(--text-secondary); }
+.welcome-gallery p+p { color:var(--accent-primary); }
+@media(max-width:1050px){.welcome-gallery {grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}}
+@media(max-width:700px){
+  .welcome-gallery {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .welcome-gallery summary span {font-size:13px; padding:10px; min-height:56px}
+  .welcome-filters button {font-size:12px;padding:9px 12px}
+  .welcome-gallery img {aspect-ratio:1.25}
+}
+.welcome-gallery :is([data-tool="camera-angles"],[data-tool="morph"],[data-tool="muscle"],[data-tool="ab-tester"]) img {object-position:50% 8%}
+.welcome-gallery :is([data-tool="virtual-tryon"],[data-tool="bg-remover"],[data-tool="carousel-creator"],[data-tool="viral-hooks"],[data-tool="group-photoshoot"],[data-tool="notes"]) img {object-position:50% 18%}

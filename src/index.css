@@ -1389,13 +1389,6 @@ body, input, textarea, select, button { font-family: var(--studio-font); }
 .welcome-workflow { border-top: 1px solid var(--border-subtle); padding-block: 64px; scroll-margin-top: 24px; }
 .welcome-section-heading h2, .welcome-closing h2 { font-size: clamp(24px, 3vw, 34px); letter-spacing: -1px; font-weight: 600; line-height: 1.25; }
 .welcome-section-heading p, .welcome-closing p { color: var(--text-tertiary); font-size: 15px; line-height: 1.7; margin-top: 12px; }
-.welcome-steps { display: grid; grid-template-columns: repeat(3,1fr); gap: 30px; margin-top: 36px; }
-.welcome-steps li { min-width: 0; }
-.welcome-steps img { width: 100%; aspect-ratio: 16/10; object-fit: cover; border-radius: 14px; border: 1px solid var(--border-subtle); }
-.welcome-steps li > div { padding: 22px 0 0 38px; position: relative; }
-.welcome-step-number { position: absolute; left: 0; top: 23px; width: 25px; height: 25px; display: grid; place-items: center; border: 1px solid var(--gold-border-active); border-radius: 50%; color: var(--accent-primary); font-size: 12px; }
-.welcome-steps h3 { font-size: 18px; font-weight: 650; margin-bottom: 10px; }
-.welcome-steps p { font-size: 14px; color: var(--text-secondary); line-height: 1.8; }
 .welcome-closing { display: flex; align-items: center; justify-content: space-between; gap: 28px; padding: 40px; margin: 8px 0 64px; background: var(--bg-elevated); border-radius: 18px; border: 1px solid var(--border-default); }
 .welcome-footer { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; border-top: 1px solid var(--border-subtle); padding: 26px 0; font-size: 12px; color: var(--text-tertiary); }
 .studio-public-theme :where(button, a, input):focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 4px; }
@@ -1403,7 +1396,6 @@ body, input, textarea, select, button { font-family: var(--studio-font); }
 @media (max-width: 900px) {
   .welcome-hero { gap: 32px; }
 
-  .welcome-steps { gap: 20px; }
 }
 @media (max-width: 640px) {
   .welcome-nav, .welcome-main, .welcome-footer { width: calc(100% - 36px); }
@@ -1419,8 +1411,6 @@ body, input, textarea, select, button { font-family: var(--studio-font); }
   .welcome-description { font-size: 16px; }
 
   .welcome-workflow { padding-block: 40px; }
-  .welcome-steps { grid-template-columns: 1fr; gap: 32px; }
-  .welcome-steps img { aspect-ratio: 16/8; }
   .welcome-closing { flex-direction: column; align-items: flex-start; padding: 25px; margin-bottom: 40px; }
 }
 
