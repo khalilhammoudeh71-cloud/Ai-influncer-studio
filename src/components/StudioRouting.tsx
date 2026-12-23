@@ -25,18 +25,21 @@ export default function StudioRouting({compact=false}:{compact?:boolean}){
   const mode=useMode();
   return <div className="flex flex-wrap items-center justify-end gap-2 py-1 px-3 text-xs" aria-label="Image routing">
     <span className={compact?'sr-only':'hidden sm:inline text-[var(--text-secondary)]'}>Auto images</span>
-    <div className="inline-flex rounded-xl border border-white/15 p-0.5">
-      {['SFW','NSFW'].map((label,i)=><button type="button" key={label} aria-pressed={mode.adult===!!i}
-        className={'px-3 py-2 rounded-lg font-semibold '+(mode.adult===!!i?'bg-[#e7c477] text-black':'')}
-        onClick={()=>updateMode({adult:!!i})}>{label}</button>)}
-    </div>
+    <button type="button" role="switch" aria-checked={mode.adult}
+      onClick={()=>updateMode({adult:!mode.adult})}
+      className="inline-flex min-h-11 items-center gap-2 rounded-full px-2 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#e7c477]">
+      NSFW
+      <span aria-hidden="true" className={'flex h-6 w-11 shrink-0 items-center rounded-full p-1 transition-colors '+(mode.adult?'bg-[#e7c477]':'bg-zinc-500')}>
+        <span className={'h-4 w-4 rounded-full shadow-sm motion-safe:transition-transform '+(mode.adult?'translate-x-5 bg-zinc-950':'bg-white')} />
+      </span>
+    </button>
     {!mode.adult?<select className="rounded-lg bg-[var(--bg-input)] px-2 py-2" aria-label="Automatic image quality" value={mode.quality}
       onChange={e=>updateMode({quality:e.target.value as Quality})}>
       <option value="economy">Economy</option><option value="balanced">Balanced</option><option value="premium">Premium</option>
     </select>:<span>{routeLabel(automatic('image',mode))}</span>}
     <details className="relative"><summary className="cursor-pointer p-2" aria-label="How routing works">ⓘ</summary>
       <div className="absolute right-0 z-50 w-60 p-4 rounded-xl bg-zinc-900 text-white shadow-xl leading-relaxed">
-        Automatic images use GPT Image or Nano Banana in SFW and Seedream 5.5 in NSFW. Manual models and specialized tools keep their own settings. Provider safety rules always apply.
+        Automatic images use GPT Image or Nano Banana when NSFW is off and Seedream 5.5 when it is on. Manual models and specialized tools keep their own settings. Provider safety rules always apply.
       </div>
     </details>
   </div>
