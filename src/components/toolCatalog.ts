@@ -26,7 +26,7 @@ export const shelves: Shelf[] = [
     ['3d-studio', 'Create a 3D model', 'Turn a photo or description into a textured 3D object.', 'Try a clear picture of a lamp to create a GLB asset.'],
   ]},
   { category: 'Photo editing', group: 'Faces & retouching', cards: [
-    ['beautify', 'Portrait retouch', 'Adjust facial details such as nose contours or under-eye shadows.', 'Start with a front-facing portrait and make a subtle adjustment.'],
+    ['beautify', 'Portrait retouch', 'Soften uneven facial texture and lift shadows while keeping facial features intact.', 'Start with a front-facing portrait and make a subtle adjustment.'],
     ['skin-enhancer', 'Skin Enhancer', 'Refine skin on the face, body or both. Choose how strong the effect should be.', 'Try a close-up with uneven lighting and check the texture before saving.'],
     ['time', 'Time machine', 'Restyle your persona for a different historical era.', 'Pick an era to change the styling of the portrait.', '/toolkit/time0.jpg'],
     ['face-swap', 'Face swap', 'Use an authorized face reference in another photo.', 'Add the target photo first, then the face you have permission to use.'],

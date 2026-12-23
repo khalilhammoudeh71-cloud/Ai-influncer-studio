@@ -18,3 +18,14 @@ test('smoothing and highlighting leave unselected pixels and alpha intact',()=>{
     assert.ok(highlight?data[0]<90:data[0]>90);
   }
 });
+
+test('portrait lifts midtones while protecting nearby edges and unselected skin',()=>{
+  const pixels=new Uint8ClampedArray(7*4).fill(115);
+  const blurred=pixels.slice();
+  blurred[1]=0;
+  soften(pixels,blurred,7,1,Float32Array.of(1,1,1,1,1,1,0),7,1,1,false,'portrait');
+  assert.equal(pixels[2*4],115);
+  assert.ok(pixels[4*4]>115);
+  assert.equal(pixels[6*4],115);
+  assert.equal(pixels[4*4+3],115);
+});

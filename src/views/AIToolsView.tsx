@@ -773,7 +773,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
 
   const getToolPrompt = () => {
     switch (activeTool) {
-      case 'beautify': return 'Natural beauty refinement. Subtly soften the skin texture to remove blemishes and soften under-eye areas. Gently refine the nose contour for a polished look. CRITICAL: Maintain 100% of the original facial structure, bone structure, and identity. Do NOT change the shape of the eyes, lips, or overall face. Keep the person EXACTLY the same, just with a clean skin polish.';
+      case 'beautify': return 'Natural beauty refinement. Subtly soften the skin texture to remove blemishes and soften under-eye areas. Keep the original framing, padding, eyelash detail, lip texture and nose contours. No crop or zoom. CRITICAL: Maintain 100% of the original facial structure, bone structure, and identity. Do NOT change the shape of the eyes, lips, or overall face. Keep the person EXACTLY the same, just with a clean skin polish.';
       case 'morph':
       case 'muscle':
         return bodyDirection(activeTool,morphValue,muscleLevel);
@@ -793,10 +793,12 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     return id;
   };
 
+  const localRetouch = activeTool === 'skin-enhancer' || (activeTool === 'beautify' && !paintMaskEnabled);
   const handleExecute = async () => {
     if (!sourceImage || !activeTool || (!selectedModel && selectedModel !== 'auto')) return;
     const prompt = getToolPrompt();
-    const modelToUse = activeTool==='canvas' ? fillId : selectedModel === 'auto' ? getAutoModel(prompt) : selectedModel;
+    const onDevice = localRetouch && selectedModel === 'auto';
+    const modelToUse = onDevice ? 'auto' : activeTool==='canvas' ? fillId : selectedModel === 'auto' ? getAutoModel(prompt) : selectedModel;
     if (!modelToUse) return;
 
     setIsProcessing(true);
@@ -807,8 +809,10 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
       if (activeTool==='canvas' && !outpaintDirections.length) return toast.error('Choose an edge or Zoom out.');
       const frame:PhotoFrame|undefined = activeTool==='canvas'
         ? {kind:'extend',directions:outpaintDirections,zoom:outpaintZoomScale}
-        : activeTool==='morph'||activeTool==='muscle' ? {kind:'body'} : undefined;
-      const data = await editImageJob(persona.id,sourceImage,prompt,modelToUse,undefined,maskImage,undefined,frame);
+        : activeTool==='beautify'||activeTool==='morph'||activeTool==='muscle' ? {kind:'body'} : undefined;
+      const data = onDevice
+        ? {imageUrl: await (await import('../components/skinFilter')).retouchPhoto(sourceImage,'Face',0.68,true)}
+        : await editImageJob(persona.id,sourceImage,prompt,modelToUse,undefined,maskImage,undefined,frame);
       setResultImage(data.imageUrl);
       setResultHistory(prev => [...prev, { imageUrl: data.imageUrl, timestamp: Date.now(), tool: activeTool || '' }]);
       // Generate auto-caption
@@ -980,20 +984,6 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     if (!itemsToProcess.length) return;
     setIsBatchProcessing(true);
     let completed = 0;
-    let batchModel = selectedModel;
-    if (activeTool === 'skin-enhancer' && selectedModel === 'auto') {
-      try {
-        const editors = editModels.length ? editModels : await fetchEditModels();
-        setEditModels(editors);
-        batchModel = automatic('skin-enhancer', mode, true, editors);
-        if (!batchModel) throw new Error('Unavailable');
-      } catch {
-        setIsBatchProcessing(false);
-        toast.error('Skin Enhancer could not load a compatible editor. Please retry.');
-        return;
-      }
-    }
-    
     setBatchItems(prev => prev.map(item => {
       if (item.status === 'idle' || item.status === 'failed') {
         return { ...item, status: 'processing', error: undefined };
@@ -1019,9 +1009,11 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
           const upscaleModel = upscaleId;
           const res = await upscaleImage(base64Data, upscaleModel, batchUpscaleResolution);
           resultUrl = res.imageUrl;
+        } else if (selectedModel === 'auto') {
+          resultUrl = await (await import('../components/skinFilter')).retouchPhoto(base64Data,skinArea,batchEnhancementStrength);
         } else {
           const beautifyPrompt = skinPrompt(skinArea,batchEnhancementStrength);
-          const res = await editImageJob(persona.id,base64Data,beautifyPrompt,batchModel,undefined,undefined,undefined,{kind:'body'});
+          const res = await editImageJob(persona.id,base64Data,beautifyPrompt,selectedModel,undefined,undefined,undefined,{kind:'body'});
           resultUrl = res.imageUrl;
         }
 
@@ -1675,7 +1667,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
               </CompanyModelSelect>
             </div>
           )
-        ) : activeTool==='virtual-tryon' && wornGarment ? <span className="text-xs">Auto · {routeLabel(automatic('worn-garment',mode,true,editModels))||'Unavailable'}</span> : faceEditorMissing ? <span>{loadingEditors?'Checking face editors…':'Reference editor unavailable'}</span> : activeTool==='face-swap' && referenceSwap ? <span className="text-xs">{routeLabel(faceEditor)}</span> : ['face-swap','bg-remover','virtual-tryon','upscaler','canvas'].includes(activeTool) ? <span className="text-xs">Specialized model</span> : editModels.length > 0 && (
+        ) : activeTool==='virtual-tryon' && wornGarment ? <span className="text-xs">Auto · {routeLabel(automatic('worn-garment',mode,true,editModels))||'Unavailable'}</span> : faceEditorMissing ? <span>{loadingEditors?'Checking face editors…':'Reference editor unavailable'}</span> : activeTool==='face-swap' && referenceSwap ? <span className="text-xs">{routeLabel(faceEditor)}</span> : ['face-swap','bg-remover','virtual-tryon','upscaler','canvas'].includes(activeTool) ? <span className="text-xs">Specialized model</span> : (localRetouch || editModels.length > 0) && (
           <div className="flex items-center gap-2">
             <Settings2 size={14} className="text-[var(--text-tertiary)]" />
             <CompanyModelSelect
@@ -1683,7 +1675,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
               onChange={(e) => setSelectedModel(e.target.value)}
               className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-lg px-2 py-1 text-xs text-[var(--text-secondary)] outline-none cursor-pointer"
             >
-              <option value="auto">Auto · {routeLabel(automatic(activeTool||'edit',mode,true,editModels,paintMaskEnabled))||'Unavailable'}</option>
+              <option value="auto">Auto · {localRetouch ? 'On-device retouch' : routeLabel(automatic(activeTool||'edit',mode,true,editModels,paintMaskEnabled))||'Unavailable'}</option>
               {editModels.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
             </CompanyModelSelect>
 
@@ -1952,7 +1944,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                   <div className="relative aspect-square rounded-2xl overflow-hidden border border-[var(--border-default)] group">
                     <img src={sourceImage} alt="Source" className="w-full h-full object-cover" />
                     <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center gap-2 transition-opacity">
-                      <button onClick={() => openAssetPicker((url) => setSourceImage(url), 'Select Target Image')} className="px-3 py-1.5 bg-pink-500 rounded-xl text-xs font-bold text-white shadow-lg hover:brightness-110 flex items-center gap-1.5">
+                      <button onClick={() => openAssetPicker((url) => { setSourceImage(url); setResultImage(null); }, 'Select Target Image')} className="px-3 py-1.5 bg-pink-500 rounded-xl text-xs font-bold text-white shadow-lg hover:brightness-110 flex items-center gap-1.5">
                         <FolderHeart size={14} /> Change from Library
                       </button>
                       <button onClick={() => { setSourceImage(null); setResultImage(null); }} className="p-2 bg-rose-500 rounded-full text-white hover:bg-rose-600"><X size={16}/></button>
@@ -1982,7 +1974,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={() => openAssetPicker((url) => setSourceImage(url), 'Select Target Image')}
+                        onClick={() => openAssetPicker((url) => { setSourceImage(url); setResultImage(null); }, 'Select Target Image')}
                         className="p-2.5 rounded-xl bg-white/5 hover:bg-[var(--accent-primary)]/10 border border-white/10 hover:border-[var(--accent-primary)]/40 text-left transition-all group flex flex-col gap-1"
                       >
                         <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--accent-primary)] group-hover:text-[var(--accent-primary)]">
