@@ -23,7 +23,7 @@ export function updateMode(change:Partial<Mode>){
 export function useMode(){return decode(useSyncExternalStore(subscribe,snapshot,()=>''))}
 export default function StudioRouting({compact=false}:{compact?:boolean}){
   const mode=useMode();
-  return <div className="flex flex-wrap items-center justify-end gap-2 py-1 px-3 text-xs" aria-label="Image routing">
+  return <div className="studio-routing flex flex-wrap items-center justify-end gap-2 py-1 px-3 text-xs" aria-label="Image routing">
     <span className={compact?'sr-only':'hidden sm:inline text-[var(--text-secondary)]'}>Auto images</span>
     <button type="button" role="switch" aria-checked={mode.adult}
       onClick={()=>updateMode({adult:!mode.adult})}

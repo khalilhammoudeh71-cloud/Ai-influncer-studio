@@ -16,6 +16,7 @@ export default function BackButton({ onClick, className, label = "Back" }: BackB
       exit={{ opacity: 0, x: -10 }}
       whileHover={{ scale: 1.02 }}
       whileTap={{ scale: 0.95 }}
+      aria-label={label}
       onClick={onClick}
       className={cn(
         "flex items-center gap-2 px-3 py-1.5 rounded-xl transition-all duration-300",

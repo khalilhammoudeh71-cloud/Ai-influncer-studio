@@ -148,6 +148,7 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
     setRecoverySent(false);
   };
 
+  const swipeStart = React.useRef<{ x: number; y: number } | null>(null);
   const [paused,setPaused]=useState(()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   useEffect(()=>{
     if(paused||showAuthModal)return;
@@ -178,7 +179,26 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
             </div>
           </div>
           <div className="welcome-showcase">
-            <figure className="welcome-portrait">
+            <figure className="welcome-portrait"
+              onTouchStart={event => {
+                const touch = event.touches[0];
+                swipeStart.current = event.touches.length === 1 && !(event.target as Element).closest('button')
+                  ? { x: touch.clientX, y: touch.clientY } : null;
+              }}
+              onTouchCancel={() => { swipeStart.current = null; }}
+              onTouchEnd={event => {
+                const start = swipeStart.current;
+                swipeStart.current = null;
+                if (!start || event.touches.length) return;
+                const touch = event.changedTouches[0];
+                const dx = touch.clientX - start.x;
+                const dy = touch.clientY - start.y;
+                if (Math.abs(dx) < 44 || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
+                const count = SHOWCASE_IMAGES.length;
+                setActiveShowcase(i => (i + (dx < 0 ? 1 : -1) + count) % count);
+                setPaused(true);
+              }}
+            >
               {SHOWCASE_IMAGES.map((src,i)=><img key={src} src={src} alt={SHOWCASE_CAPTIONS[i].name+', an example AI influencer'}
                 aria-hidden={i!==activeShowcase} fetchPriority={i===0?'high':'low'}/>)}
               <button type="button" className="welcome-play" aria-label={paused?'Play slideshow':'Pause slideshow'} onClick={()=>setPaused(v=>!v)}>
@@ -204,7 +224,7 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+            className="welcome-auth fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
             onClick={() => setShowAuthModal(false)}
           >
             <motion.div

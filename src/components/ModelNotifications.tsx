@@ -61,7 +61,7 @@ export default function ModelNotifications() {
   };
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="studio-notifications relative">
       <button
         type="button"
         onClick={toggle}

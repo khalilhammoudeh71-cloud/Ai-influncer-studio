@@ -1526,3 +1526,126 @@ dialog.app-sidebar::backdrop { background: rgb(0 0 0 / 70%); }
   .agent-composer-compact > :first-child { margin-bottom: 4px; }
   .agent-composer-compact textarea { height: 44px !important; }
 }
+
+/* Leave room for display cutouts and the home indicator in both orientations. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-side: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+}
+.studio-public-theme, .studio-workspace {
+  padding-inline: var(--safe-side);
+  padding-top: var(--safe-top);
+}
+.studio-public-theme { padding-bottom: var(--safe-bottom); }
+.welcome-auth { padding: max(16px,var(--safe-top)) max(16px,var(--safe-side)) max(16px,var(--safe-bottom)); }
+.welcome-auth [role="dialog"] { max-height: calc(100dvh - max(16px,var(--safe-top)) - max(16px,var(--safe-bottom))); overscroll-behavior: contain; }
+.welcome-play { width:44px; height:44px; }
+.welcome-actions button, .welcome-nav button { min-height:44px; }
+.welcome-closing .btn-gold-primary { flex-shrink:0; }
+.welcome-description { text-wrap:pretty; }
+@media (min-width:1024px) {
+  .studio-workspace { padding-bottom:var(--safe-bottom); }
+}
+@media (min-width:1024px) and (max-width:1199px) {
+  .studio-workspace .app-sidebar { width:232px; }
+  .studio-mode-toggle > span { display:none; }
+}
+@media (max-width:1023px) {
+  .app-mobile-nav {
+    padding-inline:max(8px,var(--safe-side));
+    min-height:calc(64px + var(--safe-bottom));
+    padding-bottom:var(--safe-bottom);
+  }
+  .studio-workspace #studio-content {
+    padding-bottom:calc(68px + var(--safe-bottom));
+    scroll-padding-bottom:calc(80px + var(--safe-bottom));
+  }
+  .studio-workspace .app-sidebar { padding: var(--safe-top) 0 var(--safe-bottom) env(safe-area-inset-left,0px); }
+  .app-topbar :is(button.h-9, .studio-back, [aria-expanded]), .studio-routing :is(select,summary) {
+    min-height:44px; min-width:44px;
+  }
+  .studio-routing summary { display:grid; place-items:center; list-style:none; font-size:16px; }
+  .studio-routing summary::-webkit-details-marker {display:none}
+  .app-topbar .studio-notifications {position:static}
+  .app-topbar .studio-notifications section[aria-label="New model notifications"] {
+    right:12px; max-width:calc(100% - 24px); max-height:calc(100dvh - var(--safe-top) - var(--safe-bottom) - 92px); overflow-y:auto;
+  }
+}
+@media (pointer:coarse), (max-width:640px) {
+  :is(.studio-public-theme,.studio-workspace) :is(input:not([type=checkbox],[type=range],[type=radio],[type=file]),textarea,select) { font-size:16px; }
+  .studio-workspace .directory-star {width:44px;height:44px}
+  .studio-workspace .directory-actions button {min-height:44px}
+}
+@media (min-width:641px) and (max-width:1000px) {
+  .welcome-nav {min-height:80px}
+  .welcome-hero {grid-template-columns:1fr 1fr; gap:clamp(20px,3vw,30px); padding-block:36px 48px}
+  .welcome-intro h1 {font-size:clamp(40px,5.7vw,56px)}
+  .welcome-description {font-size:16px;line-height:1.6;margin-top:18px}
+  .welcome-actions {margin-top:22px;gap:6px; flex-direction:column; align-items:flex-start}
+  .welcome-portrait {aspect-ratio:4/5}
+  .welcome-workflow {padding-block:44px}
+  .welcome-closing {padding:26px}
+}
+@media (max-width:640px) {
+  .welcome-nav {min-height:66px}
+  .welcome-brand {font-size:clamp(17px,5vw,23px);gap:8px}
+  .welcome-signup, .welcome-return {display:none}
+  .welcome-hero {text-align:center;gap:22px;padding:26px 0 32px}
+  .welcome-intro h1 {font-size:clamp(39px,11.6vw,54px);line-height:1.01}
+  .welcome-description {max-width:390px;margin:14px auto 0;font-size:15px;line-height:1.55}
+  .welcome-actions {margin-top:18px;justify-content:center}
+  .welcome-actions .btn-gold-primary,.welcome-closing .btn-gold-primary {width:min(100%,390px);min-height:50px;font-size:15px}
+  .welcome-showcase {width:min(100%,420px);margin-inline:auto}
+  .welcome-portrait {aspect-ratio:1; text-align:left;border-radius:20px}
+  .welcome-portrait > img {object-position:50% 32%}
+  .welcome-portrait figcaption {padding:48px 18px 16px;gap:2px}
+  .welcome-portrait figcaption strong {font-size:21px}
+  .welcome-photo-selector {gap:10px;margin-top:10px}
+  .welcome-workflow {padding-block:32px}
+  .welcome-closing {text-align:center;gap:18px;margin-bottom:32px}
+  .welcome-footer {justify-content:center;text-align:center}
+}
+@media (max-width:639px) {
+  .app-topbar > div {padding-inline:8px;gap:4px}
+  .studio-header-actions {gap:4px}
+  .studio-header-actions .studio-mode-toggle {display:none}
+  .studio-mode-toggle button {min-height:44px;padding:0 6px;gap:4px}
+  .studio-header-actions > .btn-gold-primary, .studio-header-actions button[aria-expanded] {width:44px;height:44px;padding:0;justify-content:center}
+  .app-topbar:has(.studio-back) button[aria-label="Open navigation menu"] {display:none}
+  .app-topbar .studio-back {margin:0;padding:0;justify-content:center}
+  .app-topbar .studio-back > span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .studio-routing {justify-content:space-between;gap:2px;padding:2px 8px}
+}
+@media (max-width:359px) {
+  .studio-header-actions {gap:1px}
+  .studio-mode-toggle button span {display:none}
+  .app-topbar > div {padding-inline:4px;gap:1px}
+}
+
+.studio-options > .studio-mode-toggle {display:none}
+@media(max-width:1199px) {
+  .studio-header-actions > .btn-gold-primary span {display:none}
+  .studio-header-actions > .btn-gold-primary {width:44px;height:44px;justify-content:center;padding:0}
+  .app-topbar .studio-back {flex-shrink:0}
+  .app-topbar > div > div:first-child > div:has(kbd) {min-width:0}
+  .app-topbar .studio-back > span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+}
+@media(max-width:759px) {
+  .studio-mode-toggle > span {display:none}
+  .studio-header-actions button[aria-expanded] > :is(div:nth-child(2),svg) {display:none}
+}
+@media(max-width:639px) {
+  .studio-options {display:flex;align-items:center;justify-content:space-between}
+  .studio-options > .studio-mode-toggle {display:flex;padding:0;border:0;margin-left:6px}
+  .studio-options .studio-routing {flex:1;min-width:0;padding-inline:4px}
+  .studio-header-actions {gap:clamp(4px,2vw,10px)}
+  .app-topbar > div {padding-inline:10px}
+  .studio-routing button[role=switch] {padding-inline:4px;gap:5px}
+  .studio-routing select {padding-inline:4px}
+}
+@media(max-width:359px) {
+  .studio-routing button[role=switch] > span {transform:scale(.82);margin-inline:-4px}
+  .studio-options .studio-routing {padding-inline:0}
+  .studio-routing select {max-width:94px}
+}

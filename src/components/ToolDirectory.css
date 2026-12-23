@@ -56,3 +56,18 @@
 .directory-open:is([data-tool=time],[data-tool=places],[data-tool=day],[data-tool=story]) .directory-photo {height:clamp(150px,18cqw,210px)}
 .directory-open[data-tool=frame] .frame-strip {grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:50% 50%}
 .directory-open[data-tool=frame] .frame-strip img {border:1px solid #191919}
+
+/* Keep the category strip within the tool pane on narrow screens. */
+@container (max-width:559px){
+  .directory-categories {display:flex;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:none}
+  .directory-tab {flex:none;flex-direction:row;scroll-snap-align:start;gap:6px;padding:10px;min-height:46px;font-size:13px}
+  .directory-tab svg {width:17px}
+  .directory-actions {gap:14px}
+  .directory-photo {height:clamp(165px,52cqw,260px)}
+  .directory-card .directory-title {margin-top:12px}
+  .studio-directory .directory-categories button:focus-visible {outline-offset:-3px}
+}
+@container (min-width:1200px){
+  .directory-grid {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .directory-photo {height:220px}
+}

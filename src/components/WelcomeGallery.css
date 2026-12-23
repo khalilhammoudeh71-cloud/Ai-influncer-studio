@@ -18,3 +18,7 @@
 @media(max-width:1050px){.welcome-gallery {grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 22px}.demo-images{aspect-ratio:1.75}}
 @media(max-width:580px){.welcome-gallery {grid-template-columns:1fr;gap:26px}.demo-strip button{width:30px;height:38px}}
 @media(prefers-reduced-motion:reduce){.demo-images img{transition:none}}
+@media (pointer:coarse), (max-width:1023px) {
+  .demo-images .demo-play {width:44px;height:44px}
+  .demo-strip button {width:38px;height:44px}
+}

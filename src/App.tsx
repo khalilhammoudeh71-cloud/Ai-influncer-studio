@@ -1044,7 +1044,7 @@ function App() {
                       replaceView({ view: prevTabRef.current || 'personas' });
                     }
                   }} 
-                  className="mr-1" 
+                  className="studio-back mr-1"
                 />
               )}
             </AnimatePresence>
@@ -1067,7 +1067,7 @@ function App() {
           </div>
 
           {/* Right Actions: Media Jobs, Create Persona Button, Persona Quick-Switcher */}
-          <div className="flex items-center gap-2 sm:gap-3.5 shrink-0">
+          <div className="studio-header-actions flex items-center gap-2 sm:gap-3.5 shrink-0">
 
             <button
               type="button"
@@ -1097,6 +1097,7 @@ function App() {
             {/* Persona creation appears when identity is relevant, not as the default kickoff. */}
             {(activeTab === 'assistant' || (activeTab === 'create' && currentNav.subView === 'talking-avatar')) && (
               <button
+                aria-label={hasPersonas ? 'Create Persona' : 'Add Persona'}
                 onClick={() => pushView({ view: 'create-persona' })}
                 className="btn-gold-primary flex cursor-pointer items-center gap-2 px-3 py-2 text-sm font-bold shadow-lg transition-all hover:shadow-xl active:scale-[0.98] sm:px-5"
               >
@@ -1109,6 +1110,8 @@ function App() {
               <div className="relative" ref={personaSwitcherRef}>
                 <button
                   type="button"
+                  aria-expanded={isPersonaSwitcherOpen}
+                  aria-label={`Switch persona, active: ${activePersona.id === 'empty' ? 'None' : activePersona.name}`}
                   className="flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] px-2.5 py-1 transition-all hover:border-[var(--border-strong)]"
                   onClick={(e) => {
                     e.stopPropagation();
@@ -1276,7 +1279,9 @@ function App() {
       })()}
 
       <ConnectionStatus />
-      {['ai-tools','intelligence','create','assistant','agent','persona-builder','create-persona','personas'].includes(currentNav.view)&&<div className="relative z-30 shrink-0 border-b border-white/10"><StudioRouting/></div>}
+      {['ai-tools','intelligence','create','assistant','agent','persona-builder','create-persona','personas'].includes(currentNav.view)&&<div className="studio-options relative z-30 shrink-0 border-b border-white/10">
+        {['create', 'intelligence', 'ai-tools'].includes(currentNav.view) && <ProModeToggle isPro={isProMode} onToggle={setIsProMode} />}
+        <StudioRouting/></div>}
       {/* ── Content ─────────────────────────────────────────────── */}
       <main id="studio-content" tabIndex={-1} className={cn('relative z-10 min-h-0 flex-1', activeTab === 'assistant' || activeTab === 'agent' ? 'overflow-hidden' : 'overflow-y-auto', 'pb-[calc(72px+env(safe-area-inset-bottom))] lg:pb-0')}>
         <div className={`studio-page w-full h-full ${tabDirectionRef.current === 'right' ? 'tab-enter-right' : 'tab-enter-left'}`} key={activeTab}>
