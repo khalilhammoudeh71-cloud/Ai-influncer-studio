@@ -51,3 +51,37 @@ test('only available GPT editors can receive a mask',()=>{
 test('reject degenerate landmark geometry',()=>{
   assert.throws(()=>faceTransform(Array(5).fill([0,0])));
 });
+
+test('a rejected crop can use the remaining attempts but never extends the limit',async()=>{
+  const {InvalidSwapFrame}=await import('./swapFraming');
+  const calls:string[]=[];
+  const generate=async(model:string)=>{
+    calls.push(model);
+    if(model===ids[0])throw new InvalidSwapFrame('wrong scale');
+    return {model,imageUrl:'aligned'};
+  };
+  const result=await bestSwap(ids,'balanced',generate,async()=>.25);
+  assert.equal(result.winner.imageUrl,'aligned');
+  assert.deepEqual(calls,ids.slice(0,2));
+  calls.length=0;
+  await assert.rejects(bestSwap(ids,'economy',generate,async()=>.1),InvalidSwapFrame);
+  await assert.rejects(bestSwap(ids,'balanced',generate),InvalidSwapFrame);
+  assert.deepEqual(calls,[ids[0],ids[0]]);
+});
+test('all candidates rejected leaves no invalid image to save',async()=>{
+  const {InvalidSwapFrame}=await import('./swapFraming');
+  let count=0;
+  await assert.rejects(bestSwap(ids,'premium',async()=>{
+    count++;
+    throw new InvalidSwapFrame('missing face');
+  },async()=>.25),InvalidSwapFrame);
+  assert.equal(count,3);
+});
+test('Balanced starts with Flare for one reference without adding a third edit',()=>{
+  assert.deepEqual(swapPlan(ids[0],ids,'balanced',false,1),[ids[1],ids[0]]);
+  for(const n of [2,3])assert.deepEqual(swapPlan(ids[0],ids,'balanced',false,n),ids.slice(0,2));
+  assert.deepEqual(swapPlan(ids[0],ids,'economy',false,1),[ids[0]]);
+  assert.deepEqual(swapPlan(ids[0],ids,'premium',false,1),ids.slice(0,3));
+  assert.deepEqual(swapPlan(ids[1],ids,'balanced',true,1),ids.slice(1,3));
+  assert.deepEqual(swapPlan(ids[0],[ids[2]],'balanced',false,1),[ids[0],ids[2]]);
+});

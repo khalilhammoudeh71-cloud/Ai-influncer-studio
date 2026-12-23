@@ -41,6 +41,7 @@ interface TargetItem {
   status: 'pending' | 'processing' | 'done' | 'error';
   error?: string;
   attempts?:number;
+  winner?:string;
 }
 
 export default function BatchFaceSwapStudio({ personas, activePersona, onClose, referenceEditor, loadingReference, availableEditors=[] }: BatchFaceSwapStudioProps) {
@@ -57,7 +58,6 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
   const maskEditor=maskEditors.find(id=>availableEditors.includes(id));
   const masked=inpaint && !!maskEditor && !specialist;
   const editor=specialist?'':masked?maskEditor!:referenceEditor;
-  const plan=swapPlan(editor,availableEditors,editor?quality:'economy',masked);
   const [checking,setChecking]=useState(false);
   const busy=useRef(false);
   const locked=reading||isProcessing;
@@ -68,6 +68,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
   const currentPersona = personas.find(p => p.id === selectedPersonaId) || activePersona;
   const references=batchReferences(currentPersona,customFaces);
   const faceSource=references[0];
+  const plan=swapPlan(editor,availableEditors,editor?quality:'economy',masked,references.length);
 
   async function loadFiles(e:React.ChangeEvent<HTMLInputElement>, donor=false) {
     const files=Array.from(e.target.files||[]);
@@ -161,7 +162,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
 
           // Update item with result
           setTargetItems(prev => prev.map((item, idx) =>
-            idx === i ? { ...item, swappedDataUrl: result.imageUrl, attempts, status: 'done' } : item
+            idx === i ? { ...item, swappedDataUrl: result.imageUrl, attempts, winner:result.model, status: 'done' } : item
           ));
 
           // Auto-save to visual library
@@ -291,7 +292,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
               {referenceEditor&&<label className="block text-xs text-white">Face editor
                 <select className="mt-2 block min-h-11 w-full rounded-xl bg-zinc-900 p-2" value={specialist?'specialist':masked?'inpaint':'reference'} disabled={locked}
                   onChange={e=>{setQuality('economy');setSpecialist(e.target.value==='specialist');setInpaint(e.target.value==='inpaint')}}>
-                  <option value="reference">Likeness · {routeLabel(referenceEditor)}</option>
+                  <option value="reference">Likeness · {routeLabel(masked||specialist?referenceEditor:plan[0])}</option>
                   {maskEditor&&<option value="inpaint">Auto inpaint · {routeLabel(maskEditor)}</option>}
                   <option value="specialist">Specialist swap</option>
                 </select>
@@ -308,7 +309,9 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
                     </select>
                   </label>
                   {plan.length>1&&<p>Compares faces on this device. First use downloads about 50 MB. If scoring fails, extra edits stop.</p>}
-                  <p>{plan.map(routeLabel).join(' → ')}</p>
+                  {quality==='balanced' && plan.length===2
+                    ? <p>{routeLabel(plan[0])} first. {routeLabel(plan[1])} only if the match is weak or the face is misplaced.</p>
+                    : <p>{plan.map(routeLabel).join(' → ')}</p>}
                   <p className="text-amber-200">Each edit uses credits, including discarded results. Model prices vary. Up to {plan.length} {plan.length===1?'edit':'edits'} per photo{targetItems.length>1?' · '+plan.length*targetItems.length+' edits total':''}.</p>
                 </div>:
                 (<label className="flex items-center gap-2 cursor-pointer select-none">
@@ -451,6 +454,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
                     </button>
                   </div>
 
+                  {item.status==='done' && item.winner && <p className="px-2 pt-2 text-[10px] text-zinc-300">{routeLabel(item.winner)}</p>}
                   {item.status==='error' && <p className="p-2 text-xs text-rose-200 break-words">{item.error}</p>}
                   {/* Item Footer */}
                   <div className="px-2 bg-black/40 flex flex-wrap items-center justify-between text-[10px] min-h-11">

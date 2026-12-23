@@ -1,4 +1,4 @@
-import {matchesSwapRegion} from './swapFraming';
+import {InvalidSwapFrame,matchesSwapRegion} from './swapFraming';
 import {donorCrop} from './donorCrop';
 import {FaceDetector,FilesetResolver} from '@mediapipe/tasks-vision';
 import type {FaceFocus} from '../../shared/photoFrame';
@@ -156,7 +156,7 @@ export async function batchFace(src:string, softenFeatures=false){
     edit.crossOrigin='anonymous';
     edit.src=url;
     await edit.decode();
-    if(Math.abs(edit.naturalWidth/edit.naturalHeight-1)>.04)throw Error('The swap changed framing. Original kept.');
+    if(Math.abs(edit.naturalWidth/edit.naturalHeight-1)>.04)throw new InvalidSwapFrame('The swap changed framing. Original kept.');
     const replacements=await batchDetections(model,edit);
     const match=replacements.some(({boundingBox:b})=>{
       if(!b)return false;
@@ -165,7 +165,7 @@ export async function batchFace(src:string, softenFeatures=false){
         {x:(b.originX+b.width/2)/edit.naturalWidth,y:(b.originY+b.height/2)/edit.naturalHeight,width:b.width/edit.naturalWidth}
       );
     });
-    if(!match)throw Error('Replacement face missing or misaligned. Original kept.');
+    if(!match)throw new InvalidSwapFrame('Replacement face missing or misaligned. Original kept.');
     const canvas=document.createElement('canvas');
     // Preserve the rendered facial detail on smaller targets. Limit canvas
     // growth on phones and retain the original aspect ratio.
