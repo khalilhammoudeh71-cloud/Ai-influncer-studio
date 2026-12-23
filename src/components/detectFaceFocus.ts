@@ -66,7 +66,7 @@ export async function prepareDonor(src:string){
 }
 
 // Use the original subject's eyes to orient the blend, even for tilted heads.
-export async function batchFace(src:string){
+export async function batchFace(src:string, softenFeatures=false){
   const image=new Image();
   image.src=src;
   await image.decode();
@@ -89,6 +89,22 @@ export async function batchFace(src:string){
   const draw=crop.getContext('2d')!;
   draw.imageSmoothingQuality='high';
   draw.drawImage(image,ox,oy,side,side,0,0,crop.width,crop.height);
+  if(softenFeatures){
+    // Reduce competing facial detail while preserving pose and expression.
+    const guide=document.createElement('canvas');
+    guide.width=guide.height=24;
+    guide.getContext('2d')!.drawImage(crop,0,0,24,24);
+    draw.save();
+    draw.translate((cx-ox)*crop.width/side,(cy-oy)*crop.width/side);
+    draw.rotate(angle);
+    draw.beginPath();
+    draw.ellipse(0,0,box.width*.43*crop.width/side,box.height*.51*crop.width/side,0,0,Math.PI*2);
+    draw.clip();
+    draw.resetTransform();
+    draw.imageSmoothingQuality='low';
+    draw.drawImage(guide,0,0,crop.width,crop.height);
+    draw.restore();
+  }
   const input=crop.toDataURL('image/jpeg',.97);
   return {input,smallFace:Math.max(box.width,box.height)<100,blend:async (url:string)=>{
     const edit=new Image();

@@ -19,7 +19,7 @@ import { Persona } from '../types';
 import {editImageJob} from '../services/mediaJobService';
 import {routeLabel} from '../../shared/studioRouting';
 import {batchReferences} from './batchReferences';
-import {batchFaceEdit,batchSheetEdit} from './photoDirections';
+import {batchFaceEdit,batchSheetEdit,guidedBatchEdit} from './photoDirections';
 import { faceSwap } from '../services/imageService';
 import { api } from '../services/apiService';
 import toast from 'react-hot-toast';
@@ -117,12 +117,14 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
 
       try {
         const {batchFace,donorSheet}=await import('./detectFaceFocus');
-        const {input,smallFace,blend}=await batchFace(target.originalDataUrl);
+        const guided=editor==='google:nano-banana-3' && references.length>1;
+        const {input,smallFace,blend}=await batchFace(target.originalDataUrl,guided);
         // Add a close-up for low-resolution faces. Keep full portraits on the original reference.
         if(editor && smallFace && sheet===undefined)sheet=await donorSheet(references).catch(()=>null);
         const detail=(smallFace || references.length>1) ? sheet : null;
+        const direction=guided ? guidedBatchEdit : detail ? batchSheetEdit : batchFaceEdit;
         const swap=editor
-          ? await editImageJob(undefined,input,detail?batchSheetEdit:batchFaceEdit,editor,detail||faceSource,undefined,'1:1',undefined,'face-only')
+          ? await editImageJob(undefined,input,direction,editor,detail||faceSource,undefined,'1:1',undefined,'face-only')
           : await faceSwap(input,faceSource,faceEnhance);
         const result={imageUrl:await blend(swap.imageUrl)};
         

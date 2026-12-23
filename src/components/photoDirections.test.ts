@@ -48,3 +48,10 @@ test('batch gives the donor exclusive identity and retains the target expression
   assert.match(batchFaceEdit,/expression, head angle and lighting/);
   assert.match(batchFaceEdit,/earrings and background/);
 });
+
+test('guided batch edits restore sharp features from the donor sheet',async()=>{
+  const {guidedBatchEdit,batchSheetEdit}=await import('./photoDirections');
+  assert.ok(guidedBatchEdit.startsWith(batchSheetEdit));
+  assert.match(guidedBatchEdit,/soft area in image 1.*sharp, detailed face from image 2/);
+  assert.doesNotMatch(batchSheetEdit,/soft area/);
+});
