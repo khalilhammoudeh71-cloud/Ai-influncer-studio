@@ -23,14 +23,14 @@ function getErrorMessage(error: unknown, fallback: string) {
 }
 
 const SHOWCASE_IMAGES = [
-  '/examples/influencer1.png',
+  '/examples/sophia-laurent.jpg',
   '/examples/influencer2.png',
   '/examples/influencer3.png',
   '/examples/influencer4.png',
 ];
 
 const SHOWCASE_CAPTIONS = [
-  { name: 'Sophia Laurent', niche: 'Fashion & Luxury', desc: 'Rooftop editorial, golden hour' },
+  { name: 'Sophia Laurent', niche: 'Fashion & Luxury', desc: 'Golden-hour beauty portrait' },
   { name: 'Marcus Vega', niche: 'Lifestyle & Culture', desc: 'Candid café moment, London' },
   { name: 'Elena Moreau', niche: 'Travel & Elegance', desc: 'Parisian suite, Eiffel Tower view' },
   { name: 'Jake Carter', niche: 'Fitness & Wellness', desc: 'Training session, neon gym' },
@@ -169,8 +169,8 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
       <main className="welcome-main">
         <section className="welcome-hero" aria-labelledby="welcome-title">
           <div className="welcome-intro">
-            <h1 id="welcome-title">An influencer.<br />A world of possibilities.</h1>
-            <p className="welcome-description">Create a digital character with a look and personality of their own. Then bring them to life in photos, videos, and voice.</p>
+            <h1 id="welcome-title">An AI influencer<br />worth following.</h1>
+            <p className="welcome-description">Choose their look, shape their personality, and give them a voice. Then create photos and videos for their next post.</p>
             <div className="welcome-actions">
               <button onClick={() => openAuth('signup')} className="btn-gold-primary px-7 py-3.5">Create your account <ArrowRight size={17} /></button>
               <span className="welcome-return">Have an account? <button onClick={() => openAuth('signin')}>Sign in</button></span>
