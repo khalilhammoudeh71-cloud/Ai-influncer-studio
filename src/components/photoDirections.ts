@@ -24,3 +24,5 @@ export function productPhoto(name:string, detail:string, presenter:boolean) {
     'Preserve the product shape, proportions, cap, materials, colors, logos and lettering exactly. Leave blank surfaces blank. No added text.',
   ].filter(Boolean).join(' ');
 }
+
+export const focusedFaceEdit = faceEdit + ' Keep the exact position and scale of the head in this close crop. Reproduce the donor’s actual jaw width, cheekbones, chin shape, brow spacing, skin texture and any beard coverage. Do not slim, beautify or reshape the donor to fit the original face.';

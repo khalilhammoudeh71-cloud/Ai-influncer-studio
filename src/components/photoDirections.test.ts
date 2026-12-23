@@ -34,3 +34,10 @@ test('reference routing respects catalog, mode and quality',()=>{
   assert.equal(automatic('product-only',{...defaults,adult:true}),seedEdit);
   assert.equal(automatic('face-swap',defaults),'');
 });
+
+test('focused edits keep donor proportions and the original crop alignment',async()=>{
+  const {focusedFaceEdit}=await import('./photoDirections');
+  assert.ok(focusedFaceEdit.startsWith(faceEdit));
+  assert.match(focusedFaceEdit,/exact position and scale/);
+  assert.match(focusedFaceEdit,/jaw width.*beard coverage/);
+});

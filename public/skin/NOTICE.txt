@@ -4,3 +4,6 @@ Apache License 2.0 included in APACHE-2.0.txt
 
 Selfie multiclass segmentation model from Google MediaPipe
 https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite
+
+BlazeFace short-range face detector from Google MediaPipe
+https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite

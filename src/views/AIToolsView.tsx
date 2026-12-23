@@ -1,4 +1,5 @@
-import {faceEdit} from '../components/photoDirections';
+import type {FaceFocus} from '../../shared/photoFrame';
+import {faceEdit,focusedFaceEdit} from '../components/photoDirections';
 import {bodyDirection,fillId,upscaleId,type PhotoFrame} from '../../shared/photoFrame';
 import {editImageJob} from '../services/mediaJobService';
 import {Continuity} from '../components/Continuity';
@@ -385,8 +386,27 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   const wantsFaceEditor = activeTool==='face-swap' && swapMode==='face' && !mode.adult;
   const faceEditorMissing = wantsFaceEditor && !useSpecialist && !faceEditor;
   const referenceSwap = !!faceEditor && !useSpecialist;
-  const [focus,setFocus]=useState<import('../../shared/photoFrame').FaceFocus>();
-  useEffect(()=>setFocus(undefined),[sourceImage]);
+  const [focus,setFocus]=useState<FaceFocus>();
+  const [faces,setFaces]=useState<FaceFocus[]>([]);
+  const [scanning,setScanning]=useState(false);
+  const detectTarget=wantsFaceEditor && !useSpecialist ? sourceImage : null;
+  useEffect(()=>{
+    setFocus(undefined);
+    setFaces([]);
+    setScanning(!!detectTarget);
+    if(!detectTarget)return;
+    let live=true;
+    const timer=setTimeout(()=>{live=false;setScanning(false)},8000);
+    import('../components/detectFaceFocus').then(m=>m.locateFaces(detectTarget)).then(found=>{
+      if(!live)return;
+      setFaces(found);
+      if(found.length===1)setFocus(found[0]);
+    }).catch(()=>{/* Manual focus remains available offline or without CORS. */})
+      .finally(()=>{clearTimeout(timer);if(live)setScanning(false)});
+    return ()=>{live=false;clearTimeout(timer)};
+  },[detectTarget]);
+  const needsFaceChoice=!!detectTarget && faces.length>1 && !focus;
+  const blockFaceEdit=faceEditorMissing || (!!detectTarget && scanning) || needsFaceChoice;
   const faceFileInputRef = useRef<HTMLInputElement>(null);
 
   // Camera Angles specific state
@@ -825,11 +845,11 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   };
 
   const handleFaceSwapExecute = async () => {
-    if (!sourceImage || !faceSwapFaceImage) return;
+    if (!sourceImage || !faceSwapFaceImage || blockFaceEdit) return;
     setIsProcessing(true);
     try {
       const data = referenceSwap
-        ? await editImageJob(undefined,sourceImage,focus?faceEdit+' Keep the exact position and scale of the head in this close crop.':faceEdit,faceEditor,faceSwapFaceImage,undefined,focus?'1:1':undefined,focus,'face-only')
+        ? await editImageJob(undefined,sourceImage,focus?focusedFaceEdit:faceEdit,faceEditor,faceSwapFaceImage,undefined,focus?'1:1':undefined,focus,'face-only')
         : await faceSwap(sourceImage, faceSwapFaceImage, true, swapMode);
       setResultImage(data.imageUrl);
       setResultHistory(prev => [...prev, { imageUrl: data.imageUrl, timestamp: Date.now(), tool: 'face-swap' }]);
@@ -2352,12 +2372,20 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                     Use the original WaveSpeed face swap
                   </label>}
                   {referenceSwap && sourceImage && <div className="space-y-2 py-2 text-xs">
-                    <label className="flex gap-2 items-center">
+                    {scanning && <p role="status">Locating faces on this device…</p>}
+                    {faces.length>1 && <>
+                      <p>Choose one face, numbered from left to right.</p>
+                      <div className="flex flex-wrap gap-2">{faces.map((box,i)=>
+                        <button key={i} type="button" disabled={isProcessing} className="rounded border px-3 py-2"
+                          aria-pressed={focus===box} onClick={()=>setFocus(box)}>Face {i+1}</button>)}</div>
+                    </>}
+                    {!scanning && !faces.length && <p>For a small face, position the oval manually.</p>}
+                    {!scanning && <label className="flex gap-2 items-center">
                       <input type="checkbox" checked={!!focus} disabled={isProcessing}
-                        onChange={e=>setFocus(e.target.checked?{kind:'face',x:0.5,y:0.3,width:0.12}:undefined)} />
-                      Focus on a small face
-                    </label>
-                    {focus && <>
+                        onChange={e=>setFocus(e.target.checked?(faces.length===1?faces[0]:{kind:'face',x:0.5,y:0.3,width:0.12}):undefined)} />
+                      Limit changes to the face
+                    </label>}
+                    {!scanning && focus && <>
                       <p>Tap the center of the face. Fit the oval around the forehead, cheeks and chin. Only the oval will change.</p>
                       <div className="relative cursor-crosshair" onClick={e=>{
                         if(isProcessing)return;
@@ -2375,7 +2403,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                       </label>)}
                     </>}
                   </div>}
-                  {referenceSwap && <p className="text-xs text-[var(--text-secondary)]">Reference editing can change nearby details. Compare the face and background before saving.</p>}
+                  {referenceSwap && !focus && !scanning && <p className="text-xs text-[var(--text-secondary)]">Reference editing can change nearby details. Compare the face and background before saving.</p>}
                   <div className="grid grid-cols-3 gap-1.5 p-1 bg-[var(--bg-elevated)] rounded-xl border border-[var(--border-default)]">
                     <button
                       type="button"
@@ -2719,13 +2747,13 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                 handleExecute
               }
               disabled={
-                isProcessing || faceEditorMissing ||
+                isProcessing || blockFaceEdit ||
                 (activeTool === 'video-edit' ? !sourceVideo : !sourceImage) ||
                 (activeTool === 'face-swap' && !faceSwapFaceImage) ||
                 (activeTool === 'virtual-tryon' && (tryOnMode === 'multiple' ? garmentImages.length === 0 : !garmentImage))
               }
               className={`w-full py-3.5 rounded-xl font-bold flex flex-col items-center justify-center transition-all shadow-lg ${
-                isProcessing || faceEditorMissing ||
+                isProcessing || blockFaceEdit ||
                 (activeTool === 'video-edit' ? !sourceVideo : !sourceImage) ||
                 (activeTool === 'face-swap' && !faceSwapFaceImage) ||
                 (activeTool === 'virtual-tryon' && (tryOnMode === 'multiple' ? garmentImages.length === 0 : !garmentImage))
