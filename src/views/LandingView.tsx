@@ -4,7 +4,7 @@ import {signupProfile} from '../utils/signupProfile';
 import { SocialAuth } from '../components/SocialAuth';
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Pause, Play, Image as ImageIcon, Target, Mic, ArrowRight, CheckCircle2, KeyRound, MailCheck } from 'lucide-react';
+import { Pause, Play, ArrowRight, CheckCircle2, KeyRound, MailCheck } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import toast from 'react-hot-toast';
 
@@ -174,10 +174,6 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
             <div className="welcome-actions">
               <button onClick={() => openAuth('signup')} className="btn-gold-primary px-7 py-3.5">Create your account <ArrowRight size={17} /></button>
               <span className="welcome-return">Have an account? <button onClick={() => openAuth('signin')}>Sign in</button></span>
-            </div>
-            <p className="welcome-note">Start with one character. Build at your own pace.</p>
-            <div className="welcome-formats" aria-label="What you can create">
-              <span><ImageIcon size={17} /> Photos</span><span><Target size={17} /> Content plans</span><span><Mic size={17} /> Voiceovers</span>
             </div>
           </div>
           <div className="welcome-showcase">
