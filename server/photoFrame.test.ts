@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Jimp} from 'jimp';
-import {preparePhotoFrame} from './photoFrame';
+import {preparePhotoFrame,referenceFrame} from './photoFrame';
 import {framePlan,bodyDirection} from '../shared/photoFrame';
 const read=(s:string)=>Jimp.read(Buffer.from(s.split(',')[1],'base64'));
 const sample=async(w:number,h:number,color:number)=>'data:image/png;base64,'+(await new Jimp({width:w,height:h,color}).getBuffer('image/png')).toString('base64');
@@ -43,4 +43,15 @@ test('brightness correction stays outside the source and fades out',async()=>{
   matchBorder(image.bitmap,40,40,240,240);
   for(const x of [39,40,279,280]) assert.equal(image.getPixelColor(x,150),0x808080ff);
   assert.equal(image.getPixelColor(10,150),0x707070ff);
+});
+
+test('location and room frames keep native portrait and landscape proportions',async()=>{
+  for(const [w,h,ratio] of [[80,120,'2:3'],[120,90,'4:3']] as const){
+    const original=await sample(w,h,0xff0000ff);
+    const frame=await referenceFrame(original);
+    assert.equal(frame.ratio,ratio);
+    assert.equal(await frame.finish(original),original);
+    const corrected=await read(await frame.finish(await sample(120,120,0xff0000ff)));
+    assert.deepEqual([corrected.width,corrected.height],[w,h]);
+  }
 });

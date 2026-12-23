@@ -15,3 +15,7 @@ test('shoot uses the second image for styling instead of composition',()=>{
 test('other workflows keep their normal identity instructions',()=>{
   for (const role of [undefined,null,{},'toString','other']) assert.equal(rolePrompt(role,'test'),undefined);
 });
+test('room controls camera and location edits preserve foreground',()=>{
+  assert.match(rolePrompt('scene','Stand beside the chair')!,/Image 2 is the fixed camera view.*Stand beside the chair/);
+  assert.match(rolePrompt('location','Paris')!,/foreground.*aspect ratio.*Paris/);
+});

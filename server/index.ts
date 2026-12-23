@@ -60,7 +60,7 @@ import {requestQuote} from './toolPricing';
 import {reservationFailure} from './reservationFailure';
 import {requestMesh,meshResult,meshTicket,readMeshTicket} from './mesh';
 import {focusFace} from './faceFocus';
-import {preparePhotoFrame} from './photoFrame';
+import {preparePhotoFrame,referenceFrame} from './photoFrame';
 import {fillId,upscaleId} from '../shared/photoFrame';
 import { Jimp } from 'jimp';
 import { createFalClient } from '@fal-ai/client';
@@ -5868,6 +5868,11 @@ const editImageHandler = async (req: any, res: any) => {
     let modelName = modelId;
     const resolvedAdditional = additionalImage ? await resolveImageToDataUrl(additionalImage) : null;
 
+    const role=req.body.referenceRole;
+    const lockedFrame=role==='scene' && resolvedAdditional
+      ? await referenceFrame(resolvedAdditional)
+      : role==='location' ? await referenceFrame(await resolveImageToDataUrl(sourceImage)) : undefined;
+
     let targetModelId = modelId;
     if (targetModelId === seed || targetModelId === seed+'/text-to-image') {
       targetModelId=seedEdit;
@@ -5954,7 +5959,7 @@ const editImageHandler = async (req: any, res: any) => {
     } else if (modelId.startsWith('google:')) {
       const resolvedSource = await resolveImageToDataUrl(sourceImage);
       try {
-        imageUrl = await generateWithGoogleImagen(modelId, prompt, resolvedSource,req.body.aspectRatio,resolvedAdditional?[resolvedAdditional]:undefined,undefined,undefined,req.body.referenceRole) as string;
+        imageUrl = await generateWithGoogleImagen(modelId, prompt, resolvedSource,lockedFrame?.ratio ?? req.body.aspectRatio,resolvedAdditional?[resolvedAdditional]:undefined,undefined,undefined,req.body.referenceRole) as string;
         const GOOGLE_NAMES: Record<string, string> = {
           'google:nano-banana-2': 'Nano Banana 2',
           'google:nano-banana-pro': 'Nano Banana Pro',
@@ -6054,7 +6059,8 @@ const editImageHandler = async (req: any, res: any) => {
       imageUrl = await extractWavespeedOutput(json);
     }
 
-    if(prepared) imageUrl=await prepared.finish(await resolveImageToDataUrl(imageUrl));
+    if(lockedFrame) imageUrl=await lockedFrame.finish(await resolveImageToDataUrl(imageUrl));
+    else if(prepared) imageUrl=await prepared.finish(await resolveImageToDataUrl(imageUrl));
     await finalizeGenerationCredits(reservation,{ok:true});
     return res.json({ imageUrl, model: modelName });
   } catch (err) {

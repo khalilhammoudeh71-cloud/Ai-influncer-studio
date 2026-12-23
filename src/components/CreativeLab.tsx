@@ -36,7 +36,7 @@ export function PhotoInput({label,onPick,multiple=false,max=1280}:{label:string,
 type Task={tool:string,persona:Persona,source?:string,reference?:string,prompts:string[],label:string,clip?:string,disabled?:boolean};
 export function RenderSet({tool,persona,source=base(persona),reference,prompts,label,clip,disabled}:Task){
   const soloProduct = tool === 'product-studio' && !reference;
-  const role = soloProduct ? 'product-only' : tool==='product-studio' ? 'product-presenter' : tool==='shoot' ? 'shoot' : undefined;
+  const role = tool==='scene' ? 'scene' : soloProduct ? 'product-only' : tool==='product-studio' ? 'product-presenter' : tool==='shoot' ? 'shoot' : undefined;
   const {model,label:editor,retry:retryEditors}=useAutoEditor(soloProduct ? 'product-only' : tool);
   const [results,show]=useState<string[]>([]),[video,play]=useState('');
   const [status,set]=useState(''),[error,fail]=useState('');

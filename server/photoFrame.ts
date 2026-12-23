@@ -82,3 +82,22 @@ export function matchBorder({data,width,height}:{data:Uint8Array,width:number,he
   edge(y*row,4,-row,width,y);
   edge((y+h-1)*row,4,row,width,height-y-h);
 }
+
+// Request the closest native canvas, then trim any excess without stretching
+// the subject. Keep provider resolution when its proportions already match.
+export async function referenceFrame(url:string){
+  const {width,height}=await decode(url);
+  const ratios=['1:1','2:3','3:2','3:4','4:3','4:5','5:4','9:16','16:9'];
+  const distance=(value:string)=>{
+    const [w,h]=value.split(':').map(Number);
+    return Math.abs(Math.log((w/h)/(width/height)));
+  };
+  const ratio=ratios.sort((a,b)=>distance(a)-distance(b))[0];
+  return {ratio,finish:async(output:string)=>{
+    const image=await decode(output);
+    const scale=Math.min(image.width/width,image.height/height);
+    const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
+    if(w===image.width && h===image.height)return output;
+    return png(image.crop({x:Math.floor((image.width-w)/2),y:Math.floor((image.height-h)/2),w,h}));
+  }};
+}
