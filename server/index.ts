@@ -59,6 +59,7 @@ import convert from 'heic-convert';
 import {requestQuote} from './toolPricing';
 import {reservationFailure} from './reservationFailure';
 import {requestMesh,meshResult,meshTicket,readMeshTicket} from './mesh';
+import {focusFace} from './faceFocus';
 import {preparePhotoFrame} from './photoFrame';
 import {fillId,upscaleId} from '../shared/photoFrame';
 import { Jimp } from 'jimp';
@@ -5854,7 +5855,9 @@ const editImageHandler = async (req: any, res: any) => {
   try {
     reservation=await reserveGenerationCredits({userId:req.user.id,email:req.user.email,quote:await calculateGenerationQuote(modelId,'image',1,{edit:true})});
     const frame=req.body.photoFrame;
-    const prepared=frame?.kind==='body'||frame?.kind==='extend'
+    const prepared=frame?.kind==='face' && req.body.referenceRole==='face-only' && additionalImage
+      ? await focusFace(await resolveImageToDataUrl(sourceImage),frame)
+      : frame?.kind==='body'||frame?.kind==='extend'
       ? await preparePhotoFrame(await resolveImageToDataUrl(sourceImage),frame,maskImage)
       : undefined;
     if(prepared){

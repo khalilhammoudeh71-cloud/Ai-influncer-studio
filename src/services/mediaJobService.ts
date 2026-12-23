@@ -291,7 +291,7 @@ export async function editImageJob(
   additionalImage?: string,
   maskImage?: string,
   aspectRatio?: string,
-  photoFrame?: import("../../shared/photoFrame").PhotoFrame,
+  photoFrame?: import("../../shared/photoFrame").PhotoFrame | import("../../shared/photoFrame").FaceFocus,
   referenceRole?: import("../../shared/referenceRoles").ReferenceRole,
 ) {
   const compressedSource = await compressForUpload(sourceImage);

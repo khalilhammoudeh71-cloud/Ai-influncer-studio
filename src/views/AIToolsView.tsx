@@ -385,6 +385,8 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   const wantsFaceEditor = activeTool==='face-swap' && swapMode==='face' && !mode.adult;
   const faceEditorMissing = wantsFaceEditor && !useSpecialist && !faceEditor;
   const referenceSwap = !!faceEditor && !useSpecialist;
+  const [focus,setFocus]=useState<import('../../shared/photoFrame').FaceFocus>();
+  useEffect(()=>setFocus(undefined),[sourceImage]);
   const faceFileInputRef = useRef<HTMLInputElement>(null);
 
   // Camera Angles specific state
@@ -827,7 +829,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     setIsProcessing(true);
     try {
       const data = referenceSwap
-        ? await editImageJob(undefined,sourceImage,faceEdit,faceEditor,faceSwapFaceImage,undefined,undefined,undefined,'face-only')
+        ? await editImageJob(undefined,sourceImage,focus?faceEdit+' Keep the exact position and scale of the head in this close crop.':faceEdit,faceEditor,faceSwapFaceImage,undefined,focus?'1:1':undefined,focus,'face-only')
         : await faceSwap(sourceImage, faceSwapFaceImage, true, swapMode);
       setResultImage(data.imageUrl);
       setResultHistory(prev => [...prev, { imageUrl: data.imageUrl, timestamp: Date.now(), tool: 'face-swap' }]);
@@ -2349,6 +2351,30 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                       onChange={event=>setUseSpecialist(event.target.checked)} />
                     Use the original WaveSpeed face swap
                   </label>}
+                  {referenceSwap && sourceImage && <div className="space-y-2 py-2 text-xs">
+                    <label className="flex gap-2 items-center">
+                      <input type="checkbox" checked={!!focus} disabled={isProcessing}
+                        onChange={e=>setFocus(e.target.checked?{kind:'face',x:0.5,y:0.3,width:0.12}:undefined)} />
+                      Focus on a small face
+                    </label>
+                    {focus && <>
+                      <p>Tap the center of the face. Fit the oval around the forehead, cheeks and chin. Only the oval will change.</p>
+                      <div className="relative cursor-crosshair" onClick={e=>{
+                        if(isProcessing)return;
+                        const r=e.currentTarget.getBoundingClientRect();
+                        setFocus({...focus,x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height});
+                      }}>
+                        <img src={sourceImage} alt="Face placement" className="block w-full" draggable={false}/>
+                        <span className="absolute rounded-full border-2 border-teal-300 pointer-events-none"
+                          style={{left:focus.x*100+'%',top:focus.y*100+'%',width:focus.width*100+'%',aspectRatio:'1 / 1.32',transform:'translate(-50%,-50%)'}}/>
+                      </div>
+                      {(['width','x','y'] as const).map(axis=><label key={axis} className="flex justify-between">
+                        {{width:'Face width',x:'Horizontal',y:'Vertical'}[axis]}
+                        <input type="range" disabled={isProcessing} min={axis==='width'?4:0} max={axis==='width'?60:100}
+                          step={0.1} value={focus[axis]*100} onChange={e=>setFocus({...focus,[axis]:Number(e.target.value)/100})}/>
+                      </label>)}
+                    </>}
+                  </div>}
                   {referenceSwap && <p className="text-xs text-[var(--text-secondary)]">Reference editing can change nearby details. Compare the face and background before saving.</p>}
                   <div className="grid grid-cols-3 gap-1.5 p-1 bg-[var(--bg-elevated)] rounded-xl border border-[var(--border-default)]">
                     <button
