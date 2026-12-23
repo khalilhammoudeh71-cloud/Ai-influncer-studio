@@ -1,9 +1,7 @@
 .welcome-gallery {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;margin-top:28px}
 .demo-images {position:relative;aspect-ratio:1.42;border-radius:16px;overflow:hidden;background:var(--bg-elevated)}
-.demo-images img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 35%;transition:opacity .55s ease}
+.demo-images img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 35%;transition:opacity .35s ease}
 .demo-images img[aria-hidden=true] {opacity:0}
-.demo-images img[data-image="camera-angles"] {object-position:50% 8%}
-.demo-images img:is([data-image="virtual-tryon"],[data-image="bg-remover"],[data-image="carousel-creator"],[data-image="group-photoshoot"]) {object-position:50% 17%}
 .demo-images .demo-play {position:absolute;right:10px;top:10px;width:34px;height:34px;display:grid;place-items:center;background:#090909ad;color:white;border-radius:50%;border:1px solid #ffffff40}
 .demo-strip,.demo-strip>div {display:flex;align-items:center}
 .demo-strip {justify-content:space-between;margin:10px 0 4px;gap:4px}

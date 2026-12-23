@@ -61,7 +61,7 @@ function Demo({showcase,delay}:{showcase:Showcase;delay:number}){
   return <article ref={root} aria-label={category} aria-roledescription="carousel"
     onPointerEnter={e=>{if(e.pointerType==='mouse')hover(true)}} onPointerLeave={()=>hover(false)}>
     <div className="demo-images">
-      {slides.map(([image],i)=><img key={image} src={'/gallery/'+image+'.jpg'} data-image={image}
+      {slides.map(([image],i)=><img key={image} src={'/gallery/'+image+'.jpg'}
         alt="" aria-hidden={index!==i} loading="lazy" decoding="async"/>)}
       <button type="button" className="demo-play" aria-label={(paused?'Play ':'Pause ')+category+' slideshow'}
         onClick={()=>pause(!paused)}>{paused?<Play size={14}/>:<Pause size={14}/>}</button>
@@ -83,7 +83,7 @@ export default function WelcomeGallery(){
   return <section id="features-anchor" className="welcome-workflow" aria-labelledby="workflow-title">
     <div className="welcome-section-heading"><h2 id="workflow-title">What you can create</h2></div>
     <div className="welcome-gallery">
-      {showcases.map((showcase,i)=><Demo key={showcase.category} showcase={showcase} delay={6500+i*1250}/>)}
+      {showcases.map((showcase,i)=><Demo key={showcase.category} showcase={showcase} delay={3000+i*300}/>)}
     </div>
   </section>;
 }
