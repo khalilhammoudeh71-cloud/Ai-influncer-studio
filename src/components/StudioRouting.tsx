@@ -47,16 +47,21 @@ export function useAutoEditor(tool:string){
   const mode=useMode();
   const [available,show]=useState<{id:string}[]>();
   const [problem,fail]=useState(false);
+  const [attempt,setAttempt]=useState(0);
   useEffect(()=>{
     if(tool==='closet')return;
+    fail(false);
     let live=true;
     if(!cached){
       cached=import('../services/imageService').then(m=>m.fetchEditModels());
-      setTimeout(()=>{cached=undefined},60000);
+      const pending=cached;
+      setTimeout(()=>{if(cached===pending)cached=undefined},60000);
     }
-    cached.then(models=>{if(live)show(models)}).catch(()=>{cached=undefined;if(live)fail(true)});
+    const request=cached;
+    request.then(models=>{if(live)show(models)}).catch(()=>{if(request===cached)cached=undefined;if(live)fail(true)});
     return ()=>{live=false};
-  },[tool]);
+  },[tool,attempt]);
   const model=available?automatic(tool,mode,true,available):'';
-  return {model,label:tool==='closet'?'Virtual Try-On':model?routeLabel(model):problem||available?'No compatible editor available':'Checking available editors…'};
+  const retry=problem?()=>setAttempt(n=>n+1):undefined;
+  return {model,retry,label:tool==='closet'?'Virtual Try-On':model?routeLabel(model):problem?'Could not load photo editors':available?'No compatible editor available':'Checking available editors…'};
 }

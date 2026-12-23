@@ -1,3 +1,4 @@
+import {readEditorCatalog} from './editorCatalog';
 import {checkCreditShortage} from './creditShortage';
 import { withDeadline } from '../utils/requestDeadline';
 import { Persona } from '../types';
@@ -144,7 +145,7 @@ export async function fetchAvailableModels(): Promise<ModelInfo[]> {
 }
 
 export async function fetchEditModels(): Promise<ModelInfo[]> {
-  const response = await authFetch('/api/models');
+  const response = await readEditorCatalog(()=>authFetch('/api/models'));
   if (!response.ok) {
     throw new Error('Failed to fetch edit models');
   }

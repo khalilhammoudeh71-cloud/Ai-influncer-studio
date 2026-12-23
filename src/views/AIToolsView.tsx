@@ -382,7 +382,8 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   const [useSpecialist, setUseSpecialist] = useState(false);
   const faceEditor = swapMode === 'face' && !mode.adult
     ? automatic('face-reference',mode,true,editModels) : '';
-  const checkingFaceEditor = activeTool==='face-swap' && swapMode==='face' && !mode.adult && loadingEditors;
+  const wantsFaceEditor = activeTool==='face-swap' && swapMode==='face' && !mode.adult;
+  const faceEditorMissing = wantsFaceEditor && !useSpecialist && !faceEditor;
   const referenceSwap = !!faceEditor && !useSpecialist;
   const faceFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -673,10 +674,15 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     return offscreen.toDataURL('image/png');
   };
 
+  async function loadEditors(){
+    setLoadingEditors(true);
+    try{setEditModels(await fetchEditModels())}
+    catch{setEditModels([])}
+    finally{setLoadingEditors(false)}
+  }
+
   useEffect(() => {
-    fetchEditModels().then(models => {
-      setEditModels(models);
-    }).catch(() => setEditModels([])).finally(()=>setLoadingEditors(false));
+    loadEditors();
     fetchUpscaleModels().then(models => {
       setUpscaleModels(models);
     });
@@ -1640,7 +1646,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
               </CompanyModelSelect>
             </div>
           )
-        ) : activeTool==='virtual-tryon' && wornGarment ? <span className="text-xs">Auto · {routeLabel(automatic('worn-garment',mode,true,editModels))||'Unavailable'}</span> : checkingFaceEditor ? <span>Checking face editors…</span> : activeTool==='face-swap' && referenceSwap ? <span className="text-xs">{routeLabel(faceEditor)}</span> : ['face-swap','bg-remover','virtual-tryon','upscaler','canvas'].includes(activeTool) ? <span className="text-xs">Specialized model</span> : editModels.length > 0 && (
+        ) : activeTool==='virtual-tryon' && wornGarment ? <span className="text-xs">Auto · {routeLabel(automatic('worn-garment',mode,true,editModels))||'Unavailable'}</span> : faceEditorMissing ? <span>{loadingEditors?'Checking face editors…':'Reference editor unavailable'}</span> : activeTool==='face-swap' && referenceSwap ? <span className="text-xs">{routeLabel(faceEditor)}</span> : ['face-swap','bg-remover','virtual-tryon','upscaler','canvas'].includes(activeTool) ? <span className="text-xs">Specialized model</span> : editModels.length > 0 && (
           <div className="flex items-center gap-2">
             <Settings2 size={14} className="text-[var(--text-tertiary)]" />
             <CompanyModelSelect
@@ -2337,7 +2343,8 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
               <div className="space-y-4">
                 <div className="space-y-1.5">
                   <label className="text-[10px] font-black uppercase tracking-widest text-[var(--text-tertiary)]">Swap Mode</label>
-                  {faceEditor && <label className="flex gap-2 items-center text-xs py-2">
+                  {faceEditorMissing && !loadingEditors && <button type="button" onClick={loadEditors} className="text-xs underline">Retry loading editors</button>}
+                  {wantsFaceEditor && <label className="flex gap-2 items-center text-xs py-2">
                     <input type="checkbox" checked={useSpecialist} disabled={isProcessing}
                       onChange={event=>setUseSpecialist(event.target.checked)} />
                     Use the original WaveSpeed face swap
@@ -2686,13 +2693,13 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                 handleExecute
               }
               disabled={
-                isProcessing || checkingFaceEditor ||
+                isProcessing || faceEditorMissing ||
                 (activeTool === 'video-edit' ? !sourceVideo : !sourceImage) ||
                 (activeTool === 'face-swap' && !faceSwapFaceImage) ||
                 (activeTool === 'virtual-tryon' && (tryOnMode === 'multiple' ? garmentImages.length === 0 : !garmentImage))
               }
               className={`w-full py-3.5 rounded-xl font-bold flex flex-col items-center justify-center transition-all shadow-lg ${
-                isProcessing || checkingFaceEditor ||
+                isProcessing || faceEditorMissing ||
                 (activeTool === 'video-edit' ? !sourceVideo : !sourceImage) ||
                 (activeTool === 'face-swap' && !faceSwapFaceImage) ||
                 (activeTool === 'virtual-tryon' && (tryOnMode === 'multiple' ? garmentImages.length === 0 : !garmentImage))

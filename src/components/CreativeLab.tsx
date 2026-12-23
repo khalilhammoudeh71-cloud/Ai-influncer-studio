@@ -37,7 +37,7 @@ type Task={tool:string,persona:Persona,source?:string,reference?:string,prompts:
 export function RenderSet({tool,persona,source=base(persona),reference,prompts,label,clip,disabled}:Task){
   const soloProduct = tool === 'product-studio' && !reference;
   const role = soloProduct ? 'product-only' : tool==='product-studio' ? 'product-presenter' : tool==='shoot' ? 'shoot' : undefined;
-  const {model,label:editor}=useAutoEditor(soloProduct ? 'product-only' : tool);
+  const {model,label:editor,retry:retryEditors}=useAutoEditor(soloProduct ? 'product-only' : tool);
   const [results,show]=useState<string[]>([]),[video,play]=useState('');
   const [status,set]=useState(''),[error,fail]=useState('');
   const stop=useRef(false),running=useRef(false);
@@ -73,6 +73,7 @@ export function RenderSet({tool,persona,source=base(persona),reference,prompts,l
   return <div className="space-y-3">
     {!source&&<p>Select a persona with a photo or supply a source image.</p>}
     <p className="text-xs opacity-80">{editor} · Uses credits for each photo{clip?' and a 5-second video':''}. Keep this tool open until finished.</p>
+    {retryEditors && <button type="button" className="underline" onClick={retryEditors}>Retry loading editors</button>}
     <button type="button" className={button} disabled={disabled||!source||!!status||(!model&&tool!=='closet')} onClick={()=>run()}>{status||(resume?'Resume remaining work':label)}</button>
     {status&&(prompts.length>1||clip)&&<button type="button" className="ml-3 underline" onClick={()=>{stop.current=true;set('Stopping after this step…')}}>Stop after this step</button>}
     {error&&<p className="text-red-400" role="alert">{error}</p>}
