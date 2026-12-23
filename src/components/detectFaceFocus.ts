@@ -90,7 +90,7 @@ export async function batchFace(src:string){
   draw.imageSmoothingQuality='high';
   draw.drawImage(image,ox,oy,side,side,0,0,crop.width,crop.height);
   const input=crop.toDataURL('image/jpeg',.97);
-  return {input,blend:async (url:string)=>{
+  return {input,smallFace:Math.max(box.width,box.height)<100,blend:async (url:string)=>{
     const edit=new Image();
     edit.crossOrigin='anonymous';
     edit.src=url;
@@ -125,4 +125,36 @@ export async function batchFace(src:string){
     ctx.drawImage(image,0,0);
     return canvas.toDataURL('image/png');
   }};
+}
+
+// Put the donor's overall proportions and fine facial detail in one reference
+// slot so supported editors still receive exactly one target and one donor.
+export async function donorSheet(sources:string[]){
+  const panel=640;
+  const urls=[...new Set(sources)].slice(0,3);
+  if(!urls.length)throw Error('Choose a donor portrait.');
+  const canvas=document.createElement('canvas');
+  canvas.width=panel*Math.max(2,urls.length);
+  canvas.height=panel;
+  const ctx=canvas.getContext('2d')!;
+  ctx.imageSmoothingQuality='high';
+  const model=await (detector??=createDetector().catch(error=>{detector=undefined;throw error}));
+  for(const [i,url] of urls.entries()){
+    const image=new Image();
+    image.crossOrigin='anonymous';
+    image.src=url;
+    await image.decode();
+    const faces=model.detect(image).detections;
+    const box=faces[0]?.boundingBox;
+    if(faces.length!==1||!box)throw Error('Use one clearly visible face in reference '+(i+1)+'.');
+    const draw=(slot:number,padding:number)=>{
+      const side=Math.min(image.naturalWidth,image.naturalHeight,Math.max(box.width,box.height)*padding);
+      const x=Math.max(0,Math.min(image.naturalWidth-side,box.originX+(box.width-side)/2));
+      const y=Math.max(0,Math.min(image.naturalHeight-side,box.originY+(box.height-side)/2));
+      ctx.drawImage(image,x,y,side,side,slot*panel,0,panel,panel);
+    };
+    draw(i,i===0?1.82:1.38);
+    if(urls.length===1)draw(1,1.18);
+  }
+  return canvas.toDataURL('image/jpeg',.96);
 }

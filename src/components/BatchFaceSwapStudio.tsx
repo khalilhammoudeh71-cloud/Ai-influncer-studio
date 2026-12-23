@@ -18,7 +18,8 @@ import {
 import { Persona } from '../types';
 import {editImageJob} from '../services/mediaJobService';
 import {routeLabel} from '../../shared/studioRouting';
-import {batchFaceEdit} from './photoDirections';
+import {batchReferences} from './batchReferences';
+import {batchFaceEdit,batchSheetEdit} from './photoDirections';
 import { faceSwap } from '../services/imageService';
 import { api } from '../services/apiService';
 import toast from 'react-hot-toast';
@@ -41,7 +42,7 @@ interface TargetItem {
 
 export default function BatchFaceSwapStudio({ personas, activePersona, onClose, referenceEditor, loadingReference }: BatchFaceSwapStudioProps) {
   const [selectedPersonaId, setSelectedPersonaId] = useState<string>(activePersona.id || personas[0]?.id || 'empty');
-  const [customFaceImage, setCustomFaceImage] = useState<string | null>(null);
+  const [customFaces, setCustomFaces] = useState<string[]>([]);
   const [targetItems, setTargetItems] = useState<TargetItem[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -55,12 +56,14 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
   const faceInputRef = useRef<HTMLInputElement>(null);
 
   const currentPersona = personas.find(p => p.id === selectedPersonaId) || activePersona;
-  const faceSource = customFaceImage || currentPersona.avatar || currentPersona.referenceImage;
+  const references=batchReferences(currentPersona,customFaces);
+  const faceSource=references[0];
 
   async function loadFiles(e:React.ChangeEvent<HTMLInputElement>, donor=false) {
     const files=Array.from(e.target.files||[]);
     e.target.value='';
     if(locked||!files.length)return;
+    if(donor && files.length>3)return toast.error('Choose up to three photos of the same person.');
     if(!donor && targetItems.length+files.length>20)return toast.error('Choose up to 20 target photos.');
     setReading(true);
     try {
@@ -70,7 +73,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
         reader.onerror=reader.onabort=()=>reject(Error('Could not read '+file.name));
         reader.readAsDataURL(file);
       })));
-      if(donor)setCustomFaceImage(urls[0]);
+      if(donor)setCustomFaces(urls);
       else setTargetItems(prev=>prev.concat(urls.map(originalDataUrl=>({
         id:crypto.randomUUID(),originalDataUrl,status:'pending' as const
       }))));
@@ -93,6 +96,16 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
     }
 
     setIsProcessing(true);
+    let sheet:string|null|undefined;
+    if(editor && references.length>1){
+      try {
+        sheet=await (await import('./detectFaceFocus')).donorSheet(references);
+      } catch(error){
+        toast.error(error instanceof Error?error.message:'Check your reference photos.');
+        setIsProcessing(false);
+        return;
+      }
+    }
     let successCount = 0;
 
     for (let i = 0; i < targetItems.length; i++) {
@@ -103,10 +116,13 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
       setTargetItems(prev => prev.map((item, idx) => idx === i ? { ...item, status: 'processing' } : item));
 
       try {
-        const {batchFace}=await import('./detectFaceFocus');
-        const {input,blend}=await batchFace(target.originalDataUrl);
+        const {batchFace,donorSheet}=await import('./detectFaceFocus');
+        const {input,smallFace,blend}=await batchFace(target.originalDataUrl);
+        // Add a close-up for low-resolution faces. Keep full portraits on the original reference.
+        if(editor && smallFace && sheet===undefined)sheet=await donorSheet(references).catch(()=>null);
+        const detail=(smallFace || references.length>1) ? sheet : null;
         const swap=editor
-          ? await editImageJob(undefined,input,batchFaceEdit,editor,faceSource,undefined,'1:1',undefined,'face-only')
+          ? await editImageJob(undefined,input,detail?batchSheetEdit:batchFaceEdit,editor,detail||faceSource,undefined,'1:1',undefined,'face-only')
           : await faceSwap(input,faceSource,faceEnhance);
         const result={imageUrl:await blend(swap.imageUrl)};
         
@@ -184,7 +200,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
                 disabled={locked} value={selectedPersonaId}
                 onChange={(e) => {
                   setSelectedPersonaId(e.target.value);
-                  setCustomFaceImage(null);
+                  setCustomFaces([]);
                 }}
                 className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-pink-500/30 font-bold cursor-pointer"
               >
@@ -211,7 +227,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
               <div className="space-y-1 min-w-0 flex-1">
                 <input
                   type="file"
-                  ref={faceInputRef}
+                  ref={faceInputRef} multiple={!!editor}
                   accept="image/*"
                   onChange={e=>void loadFiles(e,true)}
                   className="hidden"
@@ -221,9 +237,11 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
                   className="w-full py-1.5 px-3 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[9px] font-black uppercase tracking-wider text-zinc-300 transition-all flex items-center justify-center gap-1"
                 >
                   <Upload className="w-3 h-3 text-pink-400" />
-                  {customFaceImage ? 'Change Face' : 'Upload Custom Face'}
+                  {customFaces.length ? 'Change Face' : 'Upload Custom Face'}
                 </button>
-                <span className="text-[8px] text-zinc-500 block font-bold">Original hair, clothing and background preserved</span>
+                <p className="text-xs text-zinc-400">{editor?'Choose 1–3 photos of the same adult. Start with a clear portrait, then add a smile or side angle.':'Uses the first reference only.'}</p>
+                {editor && references.length>1 && <div className="flex gap-2">{references.slice(1).map((src,i)=><img key={i} src={src} alt={'Additional reference '+(i+1)} className="size-10 rounded object-cover"/>)}</div>}
+                {!!customFaces.length && <button disabled={locked} className="text-xs underline" onClick={()=>setCustomFaces([])}>Use persona photos</button>}
               </div>
             </div>
           </div>
