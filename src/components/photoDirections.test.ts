@@ -41,3 +41,10 @@ test('focused edits keep donor proportions and the original crop alignment',asyn
   assert.match(focusedFaceEdit,/exact position and scale/);
   assert.match(focusedFaceEdit,/jaw width.*beard coverage/);
 });
+
+test('batch gives the donor exclusive identity and retains the target expression',async()=>{
+  const {batchFaceEdit}=await import('./photoDirections');
+  assert.match(batchFaceEdit,/image 2 as the ONLY source of facial identity/);
+  assert.match(batchFaceEdit,/expression, head angle and lighting/);
+  assert.match(batchFaceEdit,/earrings and background/);
+});

@@ -80,40 +80,43 @@ export async function batchFace(src:string){
   const [a,b]=faces[0].keypoints;
   const angle=a&&b?Math.atan2((b.y-a.y)*h,(b.x-a.x)*w):0;
   const cx=box.originX+box.width/2,cy=box.originY+box.height/2;
-  return async (url:string)=>{
+  // Use a consistent head size for both close portraits and wide photos.
+  const side=Math.min(w,h,Math.ceil(Math.max(box.width,box.height)*2.15));
+  const ox=Math.max(0,Math.min(w-side,Math.round(cx-side/2)));
+  const oy=Math.max(0,Math.min(h-side,Math.round(cy-side/2)));
+  const crop=document.createElement('canvas');
+  crop.width=crop.height=Math.min(1024,Math.max(640,side));
+  const draw=crop.getContext('2d')!;
+  draw.imageSmoothingQuality='high';
+  draw.drawImage(image,ox,oy,side,side,0,0,crop.width,crop.height);
+  const input=crop.toDataURL('image/jpeg',.97);
+  return {input,blend:async (url:string)=>{
     const edit=new Image();
     edit.crossOrigin='anonymous';
     edit.src=url;
     await edit.decode();
-    if(Math.abs(edit.naturalWidth*h/(edit.naturalHeight*w)-1)>.04)throw Error('The swap changed framing. Original kept.');
+    if(Math.abs(edit.naturalWidth/edit.naturalHeight-1)>.04)throw Error('The swap changed framing. Original kept.');
     const canvas=document.createElement('canvas');
-    canvas.width=w;canvas.height=h;
+    // Preserve the rendered facial detail on smaller targets. Limit canvas
+    // growth on phones and retain the original aspect ratio.
+    const scale=Math.max(1,Math.min(3,edit.naturalWidth/side,1536/Math.max(w,h)));
+    canvas.width=Math.round(w*scale);
+    canvas.height=Math.round(h*scale);
     const ctx=canvas.getContext('2d')!;
-    // Reuse fine texture from the same exposure, excluding strong feature edges.
-    const left=Math.max(0,Math.floor(cx-box.width)),top=Math.max(0,Math.floor(cy-box.height));
-    const width=Math.min(w-left,Math.ceil(box.width*2)),height=Math.min(h-top,Math.ceil(box.height*2));
-    ctx.drawImage(image,0,0);
-    const source=ctx.getImageData(left,top,width,height).data;
-    ctx.clearRect(0,0,w,h);
-    ctx.drawImage(edit,0,0,w,h);
-    const patch=ctx.getImageData(left,top,width,height);
-    const stride=width*4;
-    for(let y=1;y<height-1;y++)for(let x=1;x<width-1;x++){
-      const k=y*stride+x*4;
-      const difference=source[k+1]-patch.data[k+1];
-      const detail=source[k+1]-(source[k-3]+source[k+5]+source[k-stride+1]+source[k+stride+1])/4;
-      const texture=detail*.85/(1+(detail/12)**4)/(1+(difference/42)**4);
-      for(let i=k;i<k+3;i++)patch.data[i]+=texture+(source[i]-patch.data[i])*.12;
-    }
-    ctx.putImageData(patch,left,top);
+    ctx.scale(canvas.width/w,canvas.height/h);
+    ctx.imageSmoothingQuality='high';
+    ctx.drawImage(edit,ox,oy,side,side);
     ctx.globalCompositeOperation='destination-in';
     ctx.save();
-    ctx.translate(cx,cy);
+    // Follow the centre of the visible features on three-quarter faces.
+    const nose=faces[0].keypoints[2];
+    const shift=nose?Math.max(-.1*box.width,Math.min(.1*box.width,(nose.x*w-cx)*.55)):0;
+    ctx.translate(cx+shift,cy);
     ctx.rotate(angle);
-    ctx.scale(box.width*.51,box.height*.62);
+    ctx.scale(box.width*.55,box.height*.65);
     const feather=ctx.createRadialGradient(0,0,0,0,0,1);
     feather.addColorStop(0,'black');
-    feather.addColorStop(.70,'black');
+    feather.addColorStop(.74,'black');
     feather.addColorStop(1,'transparent');
     ctx.fillStyle=feather;
     ctx.fillRect(-1,-1,2,2);
@@ -121,5 +124,5 @@ export async function batchFace(src:string){
     ctx.globalCompositeOperation='destination-over';
     ctx.drawImage(image,0,0);
     return canvas.toDataURL('image/png');
-  };
+  }};
 }

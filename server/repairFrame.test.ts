@@ -21,3 +21,14 @@ test('repair restores the original frame and protects pixels between regions',as
   await assert.rejects(frame.finish(input),/framing/);
   await assert.rejects(prepareRepair(input,[]),/Select/);
 });
+
+test('uncertain features stay separate from confirmed repairs and within frame',async()=>{
+  const {reviewAreas}=await import('../shared/repair');
+  const {repairParts}=await import('./repairReview');
+  const input=await encode(new Jimp({width:240,height:360,color:0xff0000ff}));
+  const parts=await repairParts(input.split(',')[1],'Check the fingers');
+  assert.equal(parts.length,6);
+  assert.match(JSON.stringify(parts[0]),/Check the fingers/);
+  assert.deepEqual(reviewAreas([{label:'hand',box:[0,900,100,1000]},{label:'eye',box:[0,0,0,0]},null]),
+    [{label:'hand',box:[0,880,120,1000]}]);
+});

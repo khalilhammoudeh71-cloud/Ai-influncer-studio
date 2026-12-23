@@ -16,11 +16,16 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { Persona } from '../types';
+import {editImageJob} from '../services/mediaJobService';
+import {routeLabel} from '../../shared/studioRouting';
+import {batchFaceEdit} from './photoDirections';
 import { faceSwap } from '../services/imageService';
 import { api } from '../services/apiService';
 import toast from 'react-hot-toast';
 
 interface BatchFaceSwapStudioProps {
+  referenceEditor: string;
+  loadingReference: boolean;
   personas: Persona[];
   activePersona: Persona;
   onClose: () => void;
@@ -34,7 +39,7 @@ interface TargetItem {
   error?: string;
 }
 
-export default function BatchFaceSwapStudio({ personas, activePersona, onClose }: BatchFaceSwapStudioProps) {
+export default function BatchFaceSwapStudio({ personas, activePersona, onClose, referenceEditor, loadingReference }: BatchFaceSwapStudioProps) {
   const [selectedPersonaId, setSelectedPersonaId] = useState<string>(activePersona.id || personas[0]?.id || 'empty');
   const [customFaceImage, setCustomFaceImage] = useState<string | null>(null);
   const [targetItems, setTargetItems] = useState<TargetItem[]>([]);
@@ -42,6 +47,8 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
   const [currentIndex, setCurrentIndex] = useState(0);
   const [faceEnhance, setFaceEnhance] = useState(false);
   const [reading,setReading]=useState(false);
+  const [specialist,setSpecialist]=useState(false);
+  const editor=specialist?'':referenceEditor;
   const locked=reading||isProcessing;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -97,8 +104,10 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
 
       try {
         const {batchFace}=await import('./detectFaceFocus');
-        const blend=await batchFace(target.originalDataUrl);
-        const swap=await faceSwap(target.originalDataUrl,faceSource,faceEnhance);
+        const {input,blend}=await batchFace(target.originalDataUrl);
+        const swap=editor
+          ? await editImageJob(undefined,input,batchFaceEdit,editor,faceSource,undefined,'1:1',undefined,'face-only')
+          : await faceSwap(input,faceSource,faceEnhance);
         const result={imageUrl:await blend(swap.imageUrl)};
         
         // Update item with result
@@ -113,7 +122,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
             url: result.imageUrl,
             prompt: `Batch Face Swap (${currentPersona.name})`,
             timestamp: Date.now(),
-            model: 'Batch Adult Face Swap',
+            model: editor ? routeLabel(editor) : 'Batch Adult Face Swap',
             mediaType: 'image'
           });
         }
@@ -226,7 +235,16 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
             </span>
 
             <div className="space-y-3 pt-1">
-              <label className="flex items-center gap-2 cursor-pointer select-none">
+              {referenceEditor&&<label className="block text-xs text-white">Face editor
+                <select className="mt-2 block min-h-11 w-full rounded-xl bg-zinc-900 p-2" value={specialist?'specialist':'reference'} disabled={locked}
+                  onChange={e=>setSpecialist(e.target.value==='specialist')}>
+                  <option value="reference">Likeness · {routeLabel(referenceEditor)}</option>
+                  <option value="specialist">Specialist swap</option>
+                </select>
+              </label>}
+              {loadingReference?<p>Checking editors…</p>:editor?
+                <p className="text-xs text-zinc-300">Uses the reference for facial details and the target for expression and lighting. Each photo uses editing credits.</p>:
+                (<label className="flex items-center gap-2 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   disabled={locked} checked={faceEnhance}
@@ -237,7 +255,8 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
                   <span className="text-xs font-bold text-white block">Face Detail Restoration & Enhancement</span>
                   <span className="text-[9px] text-zinc-500 font-bold block">Optional extra smoothing and sharpening. Leave off for natural texture.</span>
                 </div>
-              </label>
+              </label>)}
+
 
               <div className="bg-white/5 p-3 rounded-xl border border-white/5 space-y-1">
                 <span className="text-[9px] font-black text-emerald-400 uppercase tracking-wider block">Auto-Save Vault</span>
@@ -262,7 +281,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose }
             <div className="space-y-2 pt-4">
               <button
                 onClick={processBatch}
-                disabled={locked || !targetItems.length || !faceSource}
+                disabled={locked || loadingReference || !targetItems.length || !faceSource}
                 className="w-full py-3 rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 font-black text-xs uppercase tracking-wider text-white shadow-lg shadow-pink-500/20 flex items-center justify-center gap-2 transition-all disabled:opacity-40"
               >
                 {isProcessing ? (

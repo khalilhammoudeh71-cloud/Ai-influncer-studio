@@ -1527,6 +1527,8 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   if (activeTool === 'batch-face-swap') {
     return (
       <BatchFaceSwapStudio
+        referenceEditor={mode.adult?'':automatic('face-reference',mode,true,editModels)}
+        loadingReference={!mode.adult && loadingEditors}
         personas={personas}
         activePersona={persona}
         onClose={() => setActiveTool(null)}

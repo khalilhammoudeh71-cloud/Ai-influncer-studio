@@ -26,3 +26,5 @@ export function productPhoto(name:string, detail:string, presenter:boolean) {
 }
 
 export const focusedFaceEdit = faceEdit + ' Keep the exact position and scale of the head in this close crop. Reproduce the donor’s actual jaw width, cheekbones, chin shape, brow spacing, skin texture and any beard coverage. Do not slim, beautify or reshape the donor to fit the original face.';
+
+export const batchFaceEdit = 'Use image 2 as the ONLY source of facial identity. Rephotograph this exact person in image 1. First match the donor’s facial geometry, brow shape and spacing, eyelids, iris color, nose bridge and tip, lip outline, and chin. Preserve distinctive skin detail, freckles and moles. Do not retain the original subject’s facial features. Adapt only the expression, head angle and lighting to the scene. Keep the donor recognizable when smiling or looking away. No beautification or retouching. Replace only the face, keeping image 1’s hairstyle, ears, earrings and background. Preserve exact placement, scale, crop and alignment of the head in image 1.';

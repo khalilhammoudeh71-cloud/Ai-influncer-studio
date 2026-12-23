@@ -1,5 +1,5 @@
 import RepairSelection from './RepairSelection';
-import {repairBoxes,type RepairBox} from '../../shared/repair';
+import {repairBoxes,type RepairBox,type RepairSuggestion} from '../../shared/repair';
 import {useAutoEditor} from './StudioRouting';
 
 import {useEffect,useRef,useState} from 'react';
@@ -96,7 +96,8 @@ export default function CreativeLab({id,persona,close}:{id:string,persona:Person
   const pair=['pose','scene','identity'].includes(id);
   const [boxes,setBoxes]=useState<RepairBox[]>([]);
   const [note,setNote]=useState('');
-  function reset(){fail('');write('');setBoxes([]);setNote('')}
+  const [suggestions,suggest]=useState<RepairSuggestion[]>([]);
+  function reset(){suggest([]);fail('');write('');setBoxes([]);setNote('')}
   async function inspect(){
     set(true);fail('');if(!repair)reset();
     try{
@@ -106,8 +107,10 @@ export default function CreativeLab({id,persona,close}:{id:string,persona:Person
       if(!res.ok||typeof data.report!=='string')throw Error(data.error||'Review failed.');
       if(repair){
         const areas=repairBoxes(data.boxes);
+        suggest(data.suggestions||[]);
+        setNote('');
         if(areas.length)setBoxes(areas);
-        if(!areas.length)setNote('No area found. Describe the problem and check again, or drag to mark it yourself.');
+        if(!areas.length&&!data.suggestions?.length)setNote('No area found. Describe the problem and check again, or drag to mark it yourself.');
         if(!areas.length||text.trim())return;
       }
       write(data.report);
@@ -127,6 +130,15 @@ export default function CreativeLab({id,persona,close}:{id:string,persona:Person
       {review&&<><p>AI feedback can miss details. Uses analysis credits.</p>
       <button className={button} disabled={series?pics.length<2:!src||pair&&!pics.length} onClick={inspect}>{busy?'Checking…':'Check now'}</button>
       {error&&<p role="alert" className="text-red-400">{error}</p>}</>}
+      {repair&&suggestions.length>0&&<div className="space-y-2">
+        <p>Check these areas. They may be natural. Select one to include it in your repair.</p>
+        {suggestions.map(({label,box},i)=><button key={i} type="button" className="block min-h-11 rounded-xl border px-3" disabled={boxes.length>=8}
+          onClick={()=>{
+            setBoxes([...boxes,box]);
+            suggest(suggestions.filter((_,index)=>index!==i));
+            if(!text.trim())write('Correct only visible anatomical or rendering errors in the selected area ('+label+'). Preserve the original identity, expression and natural texture.');
+          }}>+ {label}</button>)}
+      </div>}
       {repair&&note&&!boxes.length&&<p role="status">{note}</p>}
       {review&&!repair?<p className="whitespace-pre-wrap">{text}</p>:<>
       <label className="block">{repair?'Describe the fix, then check or mark the area':'Extra direction (optional)'}<textarea rows={repair?6:2} className={field} value={text} onChange={e=>write(e.target.value)}/></label>
