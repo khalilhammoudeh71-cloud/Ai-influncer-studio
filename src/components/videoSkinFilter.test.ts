@@ -29,3 +29,17 @@ test('portrait lifts midtones while protecting nearby edges and unselected skin'
   assert.equal(pixels[6*4],115);
   assert.equal(pixels[4*4+3],115);
 });
+
+test('stills retain fine contrast and spare highlights at maximum strength',()=>{
+  const data=new Uint8ClampedArray(3*3*4).fill(120);
+  const blur=data.slice();
+  data.fill(130,16,19);
+  data.fill(255,32,35);
+  const mask=new Float32Array(9).fill(1);
+  const original=data.slice();
+  soften(data,blur,3,3,mask,3,3,0,false,'skin');
+  assert.deepEqual(data,original);
+  soften(data,blur,3,3,mask,3,3,1,false,'skin');
+  assert.ok(data[16]>=127 && data[16]<130);
+  assert.equal(data[32],255);
+});

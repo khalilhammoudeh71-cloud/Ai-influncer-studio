@@ -1,4 +1,4 @@
-import React, { useRef, useState, useCallback, useEffect } from 'react';
+import React, { useState } from 'react';
 
 interface BeforeAfterSliderProps {
   beforeImage: string;
@@ -6,56 +6,15 @@ interface BeforeAfterSliderProps {
 }
 
 export default function BeforeAfterSlider({ beforeImage, afterImage }: BeforeAfterSliderProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [sliderPos, setSliderPos] = useState(50); // percentage
-  const [isDragging, setIsDragging] = useState(false);
-
-  const updatePosition = useCallback((clientX: number) => {
-    if (!containerRef.current) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    const x = clientX - rect.left;
-    const pct = Math.max(2, Math.min(98, (x / rect.width) * 100));
-    setSliderPos(pct);
-  }, []);
-
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    setIsDragging(true);
-    updatePosition(e.clientX);
-  }, [updatePosition]);
-
-  const handleTouchStart = useCallback((e: React.TouchEvent) => {
-    setIsDragging(true);
-    updatePosition(e.touches[0].clientX);
-  }, [updatePosition]);
-
-  useEffect(() => {
-    if (!isDragging) return;
-
-    const handleMouseMove = (e: MouseEvent) => updatePosition(e.clientX);
-    const handleTouchMove = (e: TouchEvent) => updatePosition(e.touches[0].clientX);
-    const handleEnd = () => setIsDragging(false);
-
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleEnd);
-    window.addEventListener('touchmove', handleTouchMove, { passive: true });
-    window.addEventListener('touchend', handleEnd);
-
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleEnd);
-      window.removeEventListener('touchmove', handleTouchMove);
-      window.removeEventListener('touchend', handleEnd);
-    };
-  }, [isDragging, updatePosition]);
-
+  const [sliderPos, setSliderPos] = useState(50);
   return (
-    <div
-      ref={containerRef}
-      className="relative w-full h-full select-none overflow-hidden rounded-2xl border border-white/20 shadow-2xl bg-black cursor-col-resize"
-      onMouseDown={handleMouseDown}
-      onTouchStart={handleTouchStart}
-    >
+    <div className="relative isolate w-full h-full select-none overflow-hidden rounded-2xl border border-white/20 shadow-2xl bg-black focus-within:ring-2 focus-within:ring-amber-300">
+      <input type="range" min={0} max={100} value={sliderPos}
+        aria-label="Compare before and after"
+        aria-valuetext={`${sliderPos}% before, ${100-sliderPos}% after`}
+        onChange={event => setSliderPos(event.currentTarget.valueAsNumber)}
+        className="absolute inset-0 z-40 m-0 h-full w-full cursor-col-resize opacity-0 touch-pan-y"
+      />
       {/* After (full background) */}
       <img
         src={afterImage}
@@ -90,7 +49,7 @@ export default function BeforeAfterSlider({ beforeImage, afterImage }: BeforeAft
         className="absolute top-1/2 z-30 pointer-events-none"
         style={{ left: `${sliderPos}%`, transform: 'translate(-50%, -50%)' }}
       >
-        <div className={`w-10 h-10 rounded-full bg-white/15 backdrop-blur-xl border-2 border-white/60 flex items-center justify-center shadow-[0_0_20px_rgba(0,212,255,0.4)] transition-transform duration-150 ${isDragging ? 'scale-110' : ''}`}>
+        <div className="w-10 h-10 rounded-full bg-white/15 backdrop-blur-xl border-2 border-white/60 flex items-center justify-center shadow-[0_0_20px_rgba(0,212,255,0.4)]">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="M18 8l4 4-4 4" />
             <path d="M6 8l-4 4 4 4" />

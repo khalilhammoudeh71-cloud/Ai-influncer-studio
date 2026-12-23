@@ -325,6 +325,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   }
   const [batchItems, setBatchItems] = useState<BatchItem[]>([]);
   const [skinArea,setSkinArea]=useState<SkinArea>('Face & body');
+  const [portraitStrength, setPortraitStrength] = useState(0.68);
   const [batchEnhancementStrength, setBatchEnhancementStrength] = useState<number>(0.75); // 0 to 1
   const [batchUpscaleResolution, setBatchUpscaleResolution] = useState<string>('4k'); // '2k' | '4k'
   const batchFileInputRef = useRef<HTMLInputElement>(null);
@@ -811,7 +812,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
         ? {kind:'extend',directions:outpaintDirections,zoom:outpaintZoomScale}
         : activeTool==='beautify'||activeTool==='morph'||activeTool==='muscle' ? {kind:'body'} : undefined;
       const data = onDevice
-        ? {imageUrl: await (await import('../components/skinFilter')).retouchPhoto(sourceImage,'Face',0.68,true)}
+        ? {imageUrl: await (await import('../components/skinFilter')).retouchPhoto(sourceImage,'Face',portraitStrength,true)}
         : await editImageJob(persona.id,sourceImage,prompt,modelToUse,undefined,maskImage,undefined,frame);
       setResultImage(data.imageUrl);
       setResultHistory(prev => [...prev, { imageUrl: data.imageUrl, timestamp: Date.now(), tool: activeTool || '' }]);
@@ -1708,9 +1709,9 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                         min="0.1" 
                         max="1.0" 
                         step="0.05" 
-                        value={batchEnhancementStrength} 
+                        aria-label="Enhancement strength" disabled={isBatchProcessing} value={batchEnhancementStrength}
                         onChange={(e) => setBatchEnhancementStrength(parseFloat(e.target.value))}
-                        className="w-full h-1.5 bg-white/5 rounded-lg appearance-none cursor-pointer accent-[var(--accent-primary)]"
+                        className="w-full h-11 cursor-pointer accent-[var(--accent-primary)]"
                       />
                       <p className="text-[9px] text-[var(--text-muted)] leading-relaxed">Adjusts how strongly blemishes are softened and texture is smoothed.</p>
                     </div>
@@ -1841,7 +1842,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                       <span className="text-xs text-[var(--text-muted)]">Completed images can be saved directly to vault</span>
                     </div>
                     
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                    <div className={activeTool === 'skin-enhancer' ? 'grid grid-cols-1 xl:grid-cols-2 gap-4' : 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4'}>
                       {batchItems.map((item) => (
                         <div 
                           key={item.id} 
@@ -1852,11 +1853,13 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                           }`}
                         >
                           <div className="relative aspect-square w-full bg-black/45 overflow-hidden">
-                            <img 
+                            {activeTool === 'skin-enhancer' && item.status === 'done' && item.resultUrl
+                              ? <BeforeAfterSlider beforeImage={item.previewUrl} afterImage={item.resultUrl} />
+                              : <img
                               src={item.status === 'done' && item.resultUrl ? item.resultUrl : item.previewUrl} 
                               alt="Preview" 
                               className="w-full h-full object-contain" 
-                            />
+                            />}
                             
                             {item.status === 'processing' && (
                               <div className="absolute inset-0 bg-black/75 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2">
@@ -1865,7 +1868,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                               </div>
                             )}
                             
-                            {item.status === 'done' && (
+                            {item.status === 'done' && activeTool !== 'skin-enhancer' && (
                               <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-emerald-500/90 flex items-center justify-center text-white shadow border border-emerald-400/20">
                                 <CheckCircle2 size={14} />
                               </div>
@@ -1888,6 +1891,13 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                                 {item.file ? `${(item.file.size / (1024 * 1024)).toFixed(2)} MB` : 'Asset Library'}
                               </p>
                             </div>
+                            {activeTool === 'skin-enhancer' && item.status === 'done' && !isBatchProcessing && (
+                              <button type="button" className="min-h-11 px-3 text-sm text-[var(--accent-primary)]"
+                                onClick={() => setBatchItems(items=>items.map(entry=>entry.id===item.id
+                                  ? {...entry,status:'idle',resultUrl:undefined} : entry))}>
+                                Requeue original
+                              </button>
+                            )}
                             {item.status === 'idle' && !isBatchProcessing && (
                               <button 
                                 onClick={() => {
@@ -1998,6 +2008,16 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                 )}
                 <input type="file" ref={fileInputRef} hidden accept="image/*" onChange={handleFileUpload} />
               </div>
+            )}
+
+            {activeTool === 'beautify' && selectedModel === 'auto' && !paintMaskEnabled && (
+              <label className="block rounded-xl bg-[var(--bg-elevated)] p-4 text-sm">
+                Retouch strength <span className="float-right text-[var(--accent-primary)]">{Math.round(portraitStrength*100)}%</span>
+                <input type="range" min="0" max="100" value={Math.round(portraitStrength*100)}
+                  disabled={isProcessing} onChange={event=>setPortraitStrength(event.currentTarget.valueAsNumber/100)}
+                  className="block w-full h-11 accent-[var(--accent-primary)]" />
+                <span className="text-xs text-[var(--text-secondary)]">Apply Effect to update the portrait from the original.</span>
+              </label>
             )}
 
             {/* Masking Canvas Toggle */}
