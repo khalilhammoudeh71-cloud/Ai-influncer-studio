@@ -378,9 +378,11 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     try { return accountLocalStorage.getItem('ai_toolbox_face_image'); } catch { return null; }
   });
   const [swapMode, setSwapMode] = useState<'face' | 'head' | 'body'>('face');
+  const [loadingEditors,setLoadingEditors]=useState(true);
   const [useSpecialist, setUseSpecialist] = useState(false);
   const faceEditor = swapMode === 'face' && !mode.adult
     ? automatic('face-reference',mode,true,editModels) : '';
+  const checkingFaceEditor = activeTool==='face-swap' && swapMode==='face' && !mode.adult && loadingEditors;
   const referenceSwap = !!faceEditor && !useSpecialist;
   const faceFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -674,7 +676,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   useEffect(() => {
     fetchEditModels().then(models => {
       setEditModels(models);
-    }).catch(() => setEditModels([]));
+    }).catch(() => setEditModels([])).finally(()=>setLoadingEditors(false));
     fetchUpscaleModels().then(models => {
       setUpscaleModels(models);
     });
@@ -691,6 +693,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     });
   }, []);
 
+  const applyButton = useRef<HTMLButtonElement>(null);
   // Keyboard shortcuts: ⌘Enter to execute, Esc to close
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -705,7 +708,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
       }
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && activeTool && sourceImage && !isProcessing) {
         e.preventDefault();
-        handleExecute();
+        applyButton.current?.click();
       }
     };
     window.addEventListener('keydown', handler);
@@ -818,7 +821,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     setIsProcessing(true);
     try {
       const data = referenceSwap
-        ? await editImage(sourceImage,faceEdit,faceEditor,faceSwapFaceImage)
+        ? await editImageJob(undefined,sourceImage,faceEdit,faceEditor,faceSwapFaceImage,undefined,undefined,undefined,'face-only')
         : await faceSwap(sourceImage, faceSwapFaceImage, true, swapMode);
       setResultImage(data.imageUrl);
       setResultHistory(prev => [...prev, { imageUrl: data.imageUrl, timestamp: Date.now(), tool: 'face-swap' }]);
@@ -1637,7 +1640,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
               </CompanyModelSelect>
             </div>
           )
-        ) : activeTool==='virtual-tryon' && wornGarment ? <span className="text-xs">Auto · {routeLabel(automatic('worn-garment',mode,true,editModels))||'Unavailable'}</span> : activeTool==='face-swap' && referenceSwap ? <span className="text-xs">{routeLabel(faceEditor)}</span> : ['face-swap','bg-remover','virtual-tryon','upscaler','canvas'].includes(activeTool) ? <span className="text-xs">Specialized model</span> : editModels.length > 0 && (
+        ) : activeTool==='virtual-tryon' && wornGarment ? <span className="text-xs">Auto · {routeLabel(automatic('worn-garment',mode,true,editModels))||'Unavailable'}</span> : checkingFaceEditor ? <span>Checking face editors…</span> : activeTool==='face-swap' && referenceSwap ? <span className="text-xs">{routeLabel(faceEditor)}</span> : ['face-swap','bg-remover','virtual-tryon','upscaler','canvas'].includes(activeTool) ? <span className="text-xs">Specialized model</span> : editModels.length > 0 && (
           <div className="flex items-center gap-2">
             <Settings2 size={14} className="text-[var(--text-tertiary)]" />
             <CompanyModelSelect
@@ -2674,6 +2677,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
           <div className="p-4 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
             {!isProcessing && <p className="mb-2 text-xs text-[var(--text-muted)]">{(activeTool === 'video-edit' ? !sourceVideo : !sourceImage) ? (activeTool === 'video-edit' ? 'Upload a video to get started.' : 'Add a source image to get started.') : activeTool === 'face-swap' && !faceSwapFaceImage ? 'Add the replacement face image.' : activeTool === 'virtual-tryon' && (tryOnMode === 'multiple' ? garmentImages.length === 0 : !garmentImage) ? 'Add a garment image to try on.' : 'Ready to process your media.'}</p>}
             <button 
+              ref={applyButton}
               onClick={
                 activeTool === 'face-swap' ? handleFaceSwapExecute :
                 activeTool === 'bg-remover' ? handleBgRemoveExecute :
@@ -2682,13 +2686,13 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                 handleExecute
               }
               disabled={
-                isProcessing ||
+                isProcessing || checkingFaceEditor ||
                 (activeTool === 'video-edit' ? !sourceVideo : !sourceImage) ||
                 (activeTool === 'face-swap' && !faceSwapFaceImage) ||
                 (activeTool === 'virtual-tryon' && (tryOnMode === 'multiple' ? garmentImages.length === 0 : !garmentImage))
               }
               className={`w-full py-3.5 rounded-xl font-bold flex flex-col items-center justify-center transition-all shadow-lg ${
-                isProcessing ||
+                isProcessing || checkingFaceEditor ||
                 (activeTool === 'video-edit' ? !sourceVideo : !sourceImage) ||
                 (activeTool === 'face-swap' && !faceSwapFaceImage) ||
                 (activeTool === 'virtual-tryon' && (tryOnMode === 'multiple' ? garmentImages.length === 0 : !garmentImage))

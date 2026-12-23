@@ -132,6 +132,10 @@ export async function createAndRunMediaJob(kind: MediaJobKind, personaClientId: 
   try {
     return await runMediaJob(job.id);
   } catch (error: any) {
+    // Recover a slow edit by checking its existing job. Never resubmit the edit.
+    if (kind==='edit' && !error?.job && (error?.name==='TimeoutError' || /timed? ?out/i.test(error?.message || ''))) {
+      return waitForMediaJob(job.id);
+    }
     if (!error?.job && /failed \(5\d\d\)|network|fetch/i.test(error?.message || '')) {
       const savedError = new Error('The provider connection was interrupted, but your job is saved. Open Jobs to check it or retry.') as Error & { job?: MediaJob };
       savedError.job = job;
@@ -288,6 +292,7 @@ export async function editImageJob(
   maskImage?: string,
   aspectRatio?: string,
   photoFrame?: import("../../shared/photoFrame").PhotoFrame,
+  referenceRole?: import("../../shared/referenceRoles").ReferenceRole,
 ) {
   const compressedSource = await compressForUpload(sourceImage);
   const compressedAdditional = additionalImage ? await compressForUpload(additionalImage) : undefined;
@@ -299,6 +304,7 @@ export async function editImageJob(
     additionalImage: compressedAdditional,
     maskImage: compressedMask,
     photoFrame,
+    referenceRole,
     aspectRatio,
   });
   if (!job.result?.url) throw new Error(job.error || 'Image editing failed');

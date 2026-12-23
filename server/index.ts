@@ -30,6 +30,7 @@ import { resolveVideoAspectRatio } from './videoAspectRatio';
 import { frontierModel } from './frontierModels';
 import { mediaJobAttemptWhere } from './mediaJobLease';
 import { runProviderCandidates, RouteUnavailable, checkSubmission } from './providerFailover';
+import { rolePrompt } from '../shared/referenceRoles';
 import { bananaImage, bananaPrice } from './nanoBanana3';
 import { generationRoutes, menuModels } from '../shared/modelRouting';
 import { directImageEstimate, directImageModels, getDirectImageModel, directImageOptions, isTokenBilledDirectImageModel, shouldUseAdultImageFallback } from './openai-image-models';
@@ -4950,6 +4951,7 @@ async function generateWithGoogleImagen(
   additionalImages?: string[],
   count?: number,
   resolution?: string,
+  referenceRole?: unknown,
 ): Promise<string | string[]> {
   // Use the API key directly as a query param — the correct auth method for generativelanguage.googleapis.com
   const apiKey = getGeminiDirectKey();
@@ -4980,7 +4982,10 @@ async function generateWithGoogleImagen(
     }
   }
 
-  if (hasImages) {
+  const specificPrompt = rolePrompt(referenceRole, prompt);
+  if (hasImages && specificPrompt) {
+    contentParts.push({ text: specificPrompt });
+  } else if (hasImages) {
     contentParts.push({ text: `Generate a photorealistic image in ${ratio} aspect ratio using the supplied identity references. Multiple reference photos can be different views of the SAME person; never infer a separate person from each photo. Include only the people requested in the scene. Preserve each person's facial structure, skin tone and distinctive features. Wardrobe, pose and background follow the requested scene, rather than being copied automatically from the references. Natural skin texture, no plastic or waxy retouching. REQUESTED SCENE: ${prompt}` });
   } else {
     contentParts.push({ text: `Generate an image in ${ratio} aspect ratio: ${prompt}` });
@@ -5946,7 +5951,7 @@ const editImageHandler = async (req: any, res: any) => {
     } else if (modelId.startsWith('google:')) {
       const resolvedSource = await resolveImageToDataUrl(sourceImage);
       try {
-        imageUrl = await generateWithGoogleImagen(modelId, prompt, resolvedSource,req.body.aspectRatio,resolvedAdditional?[resolvedAdditional]:undefined) as string;
+        imageUrl = await generateWithGoogleImagen(modelId, prompt, resolvedSource,req.body.aspectRatio,resolvedAdditional?[resolvedAdditional]:undefined,undefined,undefined,req.body.referenceRole) as string;
         const GOOGLE_NAMES: Record<string, string> = {
           'google:nano-banana-2': 'Nano Banana 2',
           'google:nano-banana-pro': 'Nano Banana Pro',

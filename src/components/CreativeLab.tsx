@@ -36,6 +36,7 @@ export function PhotoInput({label,onPick,multiple=false,max=1280}:{label:string,
 type Task={tool:string,persona:Persona,source?:string,reference?:string,prompts:string[],label:string,clip?:string,disabled?:boolean};
 export function RenderSet({tool,persona,source=base(persona),reference,prompts,label,clip,disabled}:Task){
   const soloProduct = tool === 'product-studio' && !reference;
+  const role = soloProduct ? 'product-only' : tool==='product-studio' ? 'product-presenter' : tool==='shoot' ? 'shoot' : undefined;
   const {model,label:editor}=useAutoEditor(soloProduct ? 'product-only' : tool);
   const [results,show]=useState<string[]>([]),[video,play]=useState('');
   const [status,set]=useState(''),[error,fail]=useState('');
@@ -44,17 +45,24 @@ export function RenderSet({tool,persona,source=base(persona),reference,prompts,l
   const signature=useRef('');
   const config=JSON.stringify([model,source,reference,prompts,clip]);
   const resume=signature.current===config&&results.length>0&&(results.length<prompts.length||!!clip&&!video);
-  async function run(){
+  async function renderPhoto(i:number,anchor?:string){
+    set('Creating photo '+(i+1)+' of '+prompts.length+'…');
+    const result=tool==='closet'&&reference ? await virtualTryOn(source,reference)
+      : await editImageJob(soloProduct ? undefined : persona.id,source,prompts[i],model,reference||anchor,undefined,undefined,undefined,role);
+    return result.imageUrl;
+  }
+  async function run(retry?:number){
     if(running.current)return;
     running.current=true;stop.current=false;fail('');
     signature.current=config;
-    if(!resume){show([]);play('')}
+    if(!resume && retry===undefined){show([]);play('')}
     try{
-      const done=await renderSequence(prompts,resume?results:[],()=>stop.current,async(i,anchor)=>{
-        set('Creating photo '+(i+1)+' of '+prompts.length+'…');
-        const result=tool==='closet'&&reference?await virtualTryOn(source,reference):await editImageJob(soloProduct ? undefined : persona.id,source,prompts[i],model,reference||anchor);
-        return result.imageUrl;
-      },show);
+      if(retry!==undefined){
+        const replacement=await renderPhoto(retry,retry===0?undefined:results[0]);
+        show(results.map((url,i)=>i===retry?replacement:url));
+        return;
+      }
+      const done=await renderSequence(prompts,resume?results:[],()=>stop.current,renderPhoto,show);
       if(clip&&!stop.current){
         set('Creating video…');
         const result=await studioVideoJob(persona.id,{modelId:DEFAULT_VIDEO_MODEL_ID,sourceImage:done[0],prompt:clip,duration:5,resolution:'720p',aspectRatio:'9:16',generateAudio:true});
@@ -65,10 +73,13 @@ export function RenderSet({tool,persona,source=base(persona),reference,prompts,l
   return <div className="space-y-3">
     {!source&&<p>Select a persona with a photo or supply a source image.</p>}
     <p className="text-xs opacity-80">{editor} · Uses credits for each photo{clip?' and a 5-second video':''}. Keep this tool open until finished.</p>
-    <button type="button" className={button} disabled={disabled||!source||!!status||(!model&&tool!=='closet')} onClick={run}>{status||(resume?'Resume remaining work':label)}</button>
+    <button type="button" className={button} disabled={disabled||!source||!!status||(!model&&tool!=='closet')} onClick={()=>run()}>{status||(resume?'Resume remaining work':label)}</button>
     {status&&(prompts.length>1||clip)&&<button type="button" className="ml-3 underline" onClick={()=>{stop.current=true;set('Stopping after this step…')}}>Stop after this step</button>}
     {error&&<p className="text-red-400" role="alert">{error}</p>}
-    <div className={results.length>1?'grid grid-cols-2 gap-2':''}>{results.map((url,i)=><a key={i} href={url} target="_blank" rel="noopener noreferrer"><img className="rounded-xl max-h-96" alt={'Open result '+(i+1)} src={url}/></a>)}</div>
+    <div className={results.length>1?'grid grid-cols-2 gap-2':''}>{results.map((url,i)=><div key={i}><a href={url} target="_blank" rel="noopener noreferrer"><img className="rounded-xl max-h-96" alt={'Open result '+(i+1)} src={url}/></a>
+      {tool==='shoot' && signature.current===config && <button type="button" className="mt-2 underline"
+        disabled={!!status||disabled} onClick={()=>run(i)}>Retake photo {i+1}</button>}
+    </div>)}</div>
     {video&&<video className="max-h-96" controls src={video}/>}
   </div>
 }
