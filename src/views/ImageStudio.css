@@ -178,3 +178,41 @@
 .image-studio-composition .image-studio-model-select > .company-model-trigger {
   min-height: 36px;
 }
+
+/* Keep prices in flow, including long estimates and larger text sizes. */
+.image-studio-submit > div {
+  position: static;
+  max-width: 100%;
+  font-size: 12px;
+  justify-content: flex-end;
+}
+@media (max-width: 1024px), (pointer: coarse) {
+  .image-studio-fields { gap: 10px; padding-right: 0; scrollbar-gutter: auto; }
+  .image-studio-composition { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .image-studio-composition .image-studio-model-select { grid-column: 1 / -1; }
+  .image-studio-brief :is(select, textarea) { font-size: 16px; }
+  .image-studio-brief :is(select, .image-studio-upload),
+  .image-studio-composition .image-studio-model-select > .company-model-trigger,
+  .image-studio-actions > button { min-height: 44px; }
+  .image-studio-options summary { line-height: 44px; font-size: 14px; }
+  .image-studio-enlarge { width: 44px; height: 44px; }
+  .image-studio-submit > button { min-height: 50px; font-size: 16px; }
+  .image-studio-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px), (max-height: 540px) {
+  /* One scroll surface lets users reach the prompt even with settings open. */
+  .image-studio-footer { display: contents; }
+  .image-studio-page { scroll-padding-bottom: 120px; }
+  .image-studio-page { overflow-y: auto !important; padding-inline: 10px !important; }
+  .image-studio-page > #advanced-creation-controls { flex: none; }
+  .image-studio-workspace { display: flex; flex-direction: column; align-items: stretch; height: auto; }
+  .image-studio-brief { height: auto; overflow: visible; padding: 12px; }
+  .image-studio-fields { flex: none; overflow: visible; }
+  .image-studio-prompt textarea { min-height: 112px; height: clamp(112px, 16dvh, 160px); }
+  .image-studio-option-content { max-height: none; overflow: visible; padding-right: 0; scrollbar-gutter: auto; }
+  .image-studio-submit { position: sticky; bottom: 0; z-index: 2; padding-block: 8px; border-top: 1px solid var(--border-subtle); }
+  .image-studio-results { height: auto; overflow: visible; }
+  .image-studio-actions { flex-wrap: wrap; }
+  .image-studio-actions > button { flex: 1 1 45%; font-size: 12px; }
+  .image-studio-canvas[data-empty=true] { height: auto; min-height: 200px; }
+}

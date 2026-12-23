@@ -11,3 +11,41 @@
 @media(max-width:600px){.video-latest-models{min-height:130px;padding:16px}.video-latest-models h2{font-size:18px}.video-latest-models>svg{width:40px}.video-mode-tabs button{font-size:11px;padding:6px 3px}.video-prompt-composer{padding:9px}.video-prompt-body textarea{min-height:240px;font-size:14px}.video-prompt-icons{gap:5px}.video-icon-control,.video-prompt-icons .company-model-icon-only,.video-upload-control>button{width:40px;min-width:40px;height:40px}.video-generate-icon{height:44px}.video-prompt-toolbar{align-items:flex-end}}
 
 .video-reference-chip video{width:40px;height:36px;object-fit:cover;border-radius:5px}.video-mode-tabs button:disabled{opacity:.5;cursor:wait}
+
+.video-settings-summary {
+  font-size: 13px;
+  color: var(--text-secondary);
+  padding: 0 4px 10px;
+  overflow-wrap: anywhere;
+}
+.video-prompt-toolbar .video-generate-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: auto;
+  min-height: 46px;
+  padding-inline: 18px;
+  white-space: nowrap;
+}
+@media (max-width: 1024px), (pointer: coarse) {
+  .video-mode-tabs button { min-height: 44px; font-size: 13px; }
+  .video-prompt-body textarea { font-size: 16px; min-height: 128px; height: clamp(128px, 21dvh, 240px); }
+  .video-prompt-icons :is(.video-icon-control, .company-model-icon-only, .video-upload-control > button) {
+    min-width: 44px;
+    width: 44px;
+    height: 44px;
+  }
+  .video-reference-chip span { min-width: 0; }
+  .video-reference-chip button { min-width: 44px; min-height: 44px; }
+  .video-latest-dots button { width: 32px; min-height: 32px; }
+  .video-latest-dots button::after { left: 7px; top: 14px; }
+}
+@media (max-width: 760px) {
+  .video-prompt-toolbar { flex-direction: column; align-items: stretch; }
+  .video-prompt-icons { flex: none; }
+  .video-prompt-toolbar .video-generate-icon { min-height: 50px; font-size: 16px; }
+  .video-studio-workspace { gap: 10px; }
+  .video-latest-models { padding: 12px 16px 4px; min-height: 0; gap: 8px; }
+  .video-latest-dots { flex-wrap: wrap; gap: 2px; }
+}

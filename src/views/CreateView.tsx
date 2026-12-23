@@ -2250,6 +2250,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     const selectedVideoType = getVideoModelType(selectedVideoInfo || { id: selectedVideoModel });
     const isI2V = selectedVideoType === 'image-to-video';
     const isV2V = selectedVideoType === 'video-to-video';
+    const videoAction = videoSubMode === 'extend' ? 'Extend Video' : videoSubMode === 'edit' ? 'Edit Video' : 'Generate Video';
     const videoCostHint=videoSubMode==='edit'?' · Credits per part':selectedVideoInfo?.price ? (billingInfo?.isCreator ? ` · Estimated $${selectedVideoInfo.price.toFixed(3)}` : ` · Estimated ${selectedVideoInfo.price} credits`) : '';
 
     const videoAspectRatioOptions = [
@@ -2370,6 +2371,9 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
             <input ref={videoImageFilesInputRef} type="file" accept={videoSubMode==='generate'?'image/*,video/*':VIDEO_UPLOAD_ACCEPT} hidden onChange={uploadVideoReference}/>
             <input ref={videoVideoLibraryInputRef} type="file" accept={VIDEO_UPLOAD_ACCEPT} hidden onChange={uploadVideoReference}/>
             <input ref={videoVideoFilesInputRef} type="file" accept={VIDEO_UPLOAD_ACCEPT} hidden onChange={uploadVideoReference}/>
+          <p className="video-settings-summary">
+            {selectedVideoInfo?.name || 'Choose a model'}{videoCostHint}
+          </p>
           <div className="video-prompt-toolbar"><div className="video-prompt-icons">
             <div className="video-upload-control relative shrink-0">
               <button
@@ -2534,9 +2538,12 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
                 (videoSubMode === 'edit' && !videoSourceVideo)
               }
               className="video-generate-icon btn-gold-primary"
-              aria-label={videoSubMode==='extend'?'Extend Video':videoSubMode==='edit'?'Edit Video':'Generate Video'}
+              aria-label={videoAction}
               title={`${videoSubMode==='extend'?'Extend video':videoSubMode==='edit'?'Edit video':'Generate video'}${videoCostHint}`}
-            >{isGenerating||isExtending?<Loader2 size={19} className="animate-spin"/>:<Video size={19}/>}</button>
+            >
+              {isGenerating || isExtending ? <Loader2 size={19} className="animate-spin"/> : <Video size={19}/>}
+              <span>{isGenerating || isExtending ? 'Processing…' : videoAction}</span>
+            </button>
           </div>
         </div>
         {videoSubMode==='edit'&&<p role="status" className="text-xs">{isGenerating?videoEditProgress:<Continuity model={selectedVideoModel} seconds={videoSourceVideo?editSeconds:0} enabled={enhanced} change={setEnhanced}/>}</p>}
