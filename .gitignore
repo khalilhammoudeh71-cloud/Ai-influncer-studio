@@ -24,3 +24,6 @@ __pycache__/
 # MediaPipe runtime copied from the locked dependency by Vite
 /public/skin/runtime/
 /video-runtime.br
+
+# Local browser runtime copied by Vite
+/public/likeness/ort*

@@ -18,6 +18,7 @@ import {
 import { Persona } from '../types';
 import {editImageJob} from '../services/mediaJobService';
 import {routeLabel} from '../../shared/studioRouting';
+import {bestSwap,swapPlan,maskEditors,type SwapQuality} from './swapQuality';
 import {batchReferences} from './batchReferences';
 import {batchFaceEdit,batchSheetEdit,guidedBatchEdit} from './photoDirections';
 import { faceSwap } from '../services/imageService';
@@ -25,6 +26,7 @@ import { api } from '../services/apiService';
 import toast from 'react-hot-toast';
 
 interface BatchFaceSwapStudioProps {
+  availableEditors?:string[];
   referenceEditor: string;
   loadingReference: boolean;
   personas: Persona[];
@@ -38,9 +40,10 @@ interface TargetItem {
   swappedDataUrl?: string;
   status: 'pending' | 'processing' | 'done' | 'error';
   error?: string;
+  attempts?:number;
 }
 
-export default function BatchFaceSwapStudio({ personas, activePersona, onClose, referenceEditor, loadingReference }: BatchFaceSwapStudioProps) {
+export default function BatchFaceSwapStudio({ personas, activePersona, onClose, referenceEditor, loadingReference, availableEditors=[] }: BatchFaceSwapStudioProps) {
   const [selectedPersonaId, setSelectedPersonaId] = useState<string>(activePersona.id || personas[0]?.id || 'empty');
   const [customFaces, setCustomFaces] = useState<string[]>([]);
   const [targetItems, setTargetItems] = useState<TargetItem[]>([]);
@@ -49,7 +52,14 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
   const [faceEnhance, setFaceEnhance] = useState(false);
   const [reading,setReading]=useState(false);
   const [specialist,setSpecialist]=useState(false);
-  const editor=specialist?'':referenceEditor;
+  const [quality,setQuality]=useState<SwapQuality>('economy');
+  const [inpaint,setInpaint]=useState(false);
+  const maskEditor=maskEditors.find(id=>availableEditors.includes(id));
+  const masked=inpaint && !!maskEditor && !specialist;
+  const editor=specialist?'':masked?maskEditor!:referenceEditor;
+  const plan=swapPlan(editor,availableEditors,editor?quality:'economy',masked);
+  const [checking,setChecking]=useState(false);
+  const busy=useRef(false);
   const locked=reading||isProcessing;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -95,67 +105,81 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
       return;
     }
 
+    if(busy.current)return;
+    busy.current=true;
     setIsProcessing(true);
-    let sheet:string|null|undefined;
-    if(editor && references.length>1){
-      try {
-        sheet=await (await import('./detectFaceFocus')).donorSheet(references);
-      } catch(error){
-        toast.error(error instanceof Error?error.message:'Check your reference photos.');
-        setIsProcessing(false);
-        return;
-      }
-    }
-    let successCount = 0;
-
-    for (let i = 0; i < targetItems.length; i++) {
-      setCurrentIndex(i);
-      const target = targetItems[i];
-
-      // Mark status as processing
-      setTargetItems(prev => prev.map((item, idx) => idx === i ? { ...item, status: 'processing' } : item));
-
-      try {
-        const {batchFace,donorSheet}=await import('./detectFaceFocus');
-        const guided=editor==='google:nano-banana-3' && references.length>1;
-        const {input,smallFace,blend}=await batchFace(target.originalDataUrl,guided);
-        // Add a close-up for low-resolution faces. Keep full portraits on the original reference.
-        if(editor && smallFace && sheet===undefined)sheet=await donorSheet(references).catch(()=>null);
-        const detail=(smallFace || references.length>1) ? sheet : null;
-        const direction=guided ? guidedBatchEdit : detail ? batchSheetEdit : batchFaceEdit;
-        const swap=editor
-          ? await editImageJob(undefined,input,direction,editor,detail||faceSource,undefined,'1:1',undefined,'face-only')
-          : await faceSwap(input,faceSource,faceEnhance);
-        const result={imageUrl:await blend(swap.imageUrl)};
-        
-        // Update item with result
-        setTargetItems(prev => prev.map((item, idx) => 
-          idx === i ? { ...item, swappedDataUrl: result.imageUrl, status: 'done' } : item
-        ));
-
-        // Auto-save to visual library
-        if (currentPersona && currentPersona.id !== 'empty') {
-          await api.images.create(currentPersona.id, {
-            id: 'batch-swap-' + Math.random().toString(36).substring(2, 9),
-            url: result.imageUrl,
-            prompt: `Batch Face Swap (${currentPersona.name})`,
-            timestamp: Date.now(),
-            model: editor ? routeLabel(editor) : 'Batch Adult Face Swap',
-            mediaType: 'image'
-          });
+    try{
+      let sheet:string|null|undefined;
+      if(editor && references.length>1){
+        try {
+          sheet=await (await import('./detectFaceFocus')).donorSheet(references);
+        } catch(error){
+          toast.error(error instanceof Error?error.message:'Check your reference photos.');
+          return;
         }
-
-        successCount++;
-      } catch (err: any) {
-        console.error(`[Batch Face Swap] Error processing item ${i + 1}:`, err);
-        setTargetItems(prev => prev.map((item, idx) => 
-          idx === i ? { ...item, status: 'error', error: err.message || 'Face swap failed' } : item
-        ));
       }
-    }
+      let score:((image:string)=>Promise<number>)|undefined;
+      if(plan.length>1){
+        setChecking(true);
+        try{
+          score=await (await import('./localLikeness')).localLikeness(references);
+        }catch{
+          toast.error('Local likeness check unavailable. Using one edit per photo.');
+        }finally{setChecking(false)}
+      }
+      let successCount = 0;
 
-    setIsProcessing(false);
-    toast.success(`Batch Face Swap finished! (${successCount}/${targetItems.length} photos completed)`);
+      for (let i = 0; i < targetItems.length; i++) {
+        setCurrentIndex(i);
+        const target = targetItems[i];
+
+        // Mark status as processing
+        setTargetItems(prev => prev.map((item, idx) => idx === i ? { ...item, status: 'processing' } : item));
+
+        try {
+          const {batchFace,donorSheet}=await import('./detectFaceFocus');
+          const {winner:result,attempts,warning}=await bestSwap(plan,quality,async id=>{
+            const guided=id==='google:nano-banana-3' && references.length>1;
+            const {input,smallFace,blend,inpaint:makeMask}=await batchFace(target.originalDataUrl,guided);
+            if(id && smallFace && sheet===undefined)sheet=await donorSheet(references).catch(()=>null);
+            const detail=(smallFace || references.length>1) ? sheet : null;
+            const direction=guided ? guidedBatchEdit : detail ? batchSheetEdit : batchFaceEdit;
+            const prompt=masked ? direction+' Inpaint only the transparent face region of image 1. Keep the target mouth opening, expression and gaze.' : direction;
+            const swap=id
+              ? await editImageJob(undefined,input,prompt,id,detail||faceSource,masked?makeMask():undefined,'1:1',undefined,'face-only')
+              : await faceSwap(input,faceSource,faceEnhance);
+            return {imageUrl:await blend(swap.imageUrl),model:id};
+          },score);
+          if(warning)toast.error(warning);
+
+          // Update item with result
+          setTargetItems(prev => prev.map((item, idx) =>
+            idx === i ? { ...item, swappedDataUrl: result.imageUrl, attempts, status: 'done' } : item
+          ));
+
+          // Auto-save to visual library
+          if (currentPersona && currentPersona.id !== 'empty') {
+            await api.images.create(currentPersona.id, {
+              id: 'batch-swap-' + Math.random().toString(36).substring(2, 9),
+              url: result.imageUrl,
+              prompt: `Batch Face Swap (${currentPersona.name})`,
+              timestamp: Date.now(),
+              model: result.model ? routeLabel(result.model) : 'Batch Adult Face Swap',
+              mediaType: 'image'
+            });
+          }
+
+          successCount++;
+        } catch (err: any) {
+          console.error(`[Batch Face Swap] Error processing item ${i + 1}:`, err);
+          setTargetItems(prev => prev.map((item, idx) =>
+            idx === i ? { ...item, status: 'error', error: err.message || 'Face swap failed' } : item
+          ));
+        }
+      }
+
+      toast.success(`Batch Face Swap finished! (${successCount}/${targetItems.length} photos completed)`);
+    }finally{busy.current=false;setIsProcessing(false)}
   };
 
   return (
@@ -176,7 +200,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
         </div>
 
         <button
-          onClick={onClose}
+          disabled={locked} onClick={onClose}
           className="w-9 h-9 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition-all"
         >
           <X className="w-5 h-5" />
@@ -256,14 +280,28 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
 
             <div className="space-y-3 pt-1">
               {referenceEditor&&<label className="block text-xs text-white">Face editor
-                <select className="mt-2 block min-h-11 w-full rounded-xl bg-zinc-900 p-2" value={specialist?'specialist':'reference'} disabled={locked}
-                  onChange={e=>setSpecialist(e.target.value==='specialist')}>
+                <select className="mt-2 block min-h-11 w-full rounded-xl bg-zinc-900 p-2" value={specialist?'specialist':masked?'inpaint':'reference'} disabled={locked}
+                  onChange={e=>{setQuality('economy');setSpecialist(e.target.value==='specialist');setInpaint(e.target.value==='inpaint')}}>
                   <option value="reference">Likeness · {routeLabel(referenceEditor)}</option>
+                  {maskEditor&&<option value="inpaint">Auto inpaint · {routeLabel(maskEditor)}</option>}
                   <option value="specialist">Specialist swap</option>
                 </select>
               </label>}
               {loadingReference?<p>Checking editors…</p>:editor?
-                <p className="text-xs text-zinc-300">Uses the reference for facial details and the target for expression and lighting. Each photo uses editing credits.</p>:
+                <div className="space-y-2 text-xs text-zinc-300">
+                  {masked&&<p>Automatically selects the face and fills it using your reference. No brushing needed.</p>}
+                  <label className="block">Swap quality
+                    <select value={quality} disabled={locked} onChange={e=>setQuality(e.target.value as SwapQuality)}
+                      className="mt-2 block min-h-11 w-full rounded-xl bg-zinc-900 p-2">
+                      <option value="economy">Economy · one edit</option>
+                      <option value="balanced" disabled={swapPlan(editor,availableEditors,'balanced',masked).length<2}>Balanced · retry weak matches once</option>
+                      <option value="premium">Premium · best of three</option>
+                    </select>
+                  </label>
+                  {plan.length>1&&<p>Compares faces on this device. First use downloads about 50 MB. If scoring fails, extra edits stop.</p>}
+                  <p>{plan.map(routeLabel).join(' → ')}</p>
+                  <p className="text-amber-200">Each edit uses credits, including discarded results. Model prices vary. Up to {plan.length} {plan.length===1?'edit':'edits'} per photo{targetItems.length>1?' · '+plan.length*targetItems.length+' edits total':''}.</p>
+                </div>:
                 (<label className="flex items-center gap-2 cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -307,12 +345,12 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
                 {isProcessing ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin text-white" />
-                    <span>Swapping {currentIndex + 1} / {targetItems.length}...</span>
+                    <span>{checking?'Preparing local check…':'Swapping '+(currentIndex+1)+' / '+targetItems.length+'…'}</span>
                   </>
                 ) : (
                   <>
                     <Sparkles className="w-4 h-4 text-white" />
-                    <span>Run Batch Face-Swap ({targetItems.length} Photos)</span>
+                    <span>Run Batch Face-Swap ({targetItems.length} {targetItems.length===1?'Photo':'Photos'})</span>
                   </>
                 )}
               </button>
@@ -384,7 +422,7 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
                       )}
                       {item.status === 'done' && (
                         <span className="text-[8px] font-black uppercase tracking-wider text-emerald-400 bg-emerald-500/20 backdrop-blur-md border border-emerald-500/30 px-2 py-0.5 rounded-md flex items-center gap-1">
-                          <CheckCircle2 className="w-2.5 h-2.5" /> Swapped
+                          <CheckCircle2 className="w-2.5 h-2.5" /> Swapped{item.attempts && item.attempts>1 ? ` · ${item.attempts} edits` : null}
                         </span>
                       )}
                       {item.status === 'error' && (

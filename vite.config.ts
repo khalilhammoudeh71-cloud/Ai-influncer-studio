@@ -113,3 +113,12 @@ export default defineConfig(({ command }) => ({
     },
   },
 }));
+
+// Serve the scoring runtime from this origin, including on offline-capable builds.
+const ortDir = ['node_modules', 'src/node_modules']
+  .map(dir => path.join(__dirname, dir, 'onnxruntime-web/dist'))
+  .find(dir => fs.existsSync(dir));
+if (!ortDir) throw Error('Install onnxruntime-web before building.');
+for (const file of ['ort.wasm.min.mjs','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm']) {
+  fs.copyFileSync(path.join(ortDir,file), path.join(__dirname,'public/likeness',file));
+}

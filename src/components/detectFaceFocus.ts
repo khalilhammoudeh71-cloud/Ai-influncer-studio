@@ -89,6 +89,23 @@ export async function batchFace(src:string, softenFeatures=false){
   const draw=crop.getContext('2d')!;
   draw.imageSmoothingQuality='high';
   draw.drawImage(image,ox,oy,side,side,0,0,crop.width,crop.height);
+  // Follow the centre of the visible features on three-quarter faces.
+  const nose=faces[0].keypoints[2];
+  const shift=nose?Math.max(-.1*box.width,Math.min(.1*box.width,(nose.x*w-cx)*.55)):0;
+  const inpaint=()=>{
+    const mask=document.createElement('canvas');
+    mask.width=mask.height=crop.width;
+    const ctx=mask.getContext('2d')!;
+    ctx.fillRect(0,0,mask.width,mask.height);
+    ctx.globalCompositeOperation='destination-out';
+    const scale=mask.width/side;
+    ctx.translate((cx+shift-ox)*scale,(cy-oy)*scale);
+    ctx.rotate(angle);
+    ctx.beginPath();
+    ctx.ellipse(0,0,box.width*.55*scale,box.height*.65*scale,0,0,Math.PI*2);
+    ctx.fill();
+    return mask.toDataURL('image/png');
+  };
   if(softenFeatures){
     // Reduce competing facial detail while preserving pose and expression.
     const guide=document.createElement('canvas');
@@ -106,7 +123,7 @@ export async function batchFace(src:string, softenFeatures=false){
     draw.restore();
   }
   const input=crop.toDataURL('image/jpeg',.97);
-  return {input,smallFace:Math.max(box.width,box.height)<100,blend:async (url:string)=>{
+  return {input,inpaint,smallFace:Math.max(box.width,box.height)<100,blend:async (url:string)=>{
     const edit=new Image();
     edit.crossOrigin='anonymous';
     edit.src=url;
@@ -124,9 +141,6 @@ export async function batchFace(src:string, softenFeatures=false){
     ctx.drawImage(edit,ox,oy,side,side);
     ctx.globalCompositeOperation='destination-in';
     ctx.save();
-    // Follow the centre of the visible features on three-quarter faces.
-    const nose=faces[0].keypoints[2];
-    const shift=nose?Math.max(-.1*box.width,Math.min(.1*box.width,(nose.x*w-cx)*.55)):0;
     ctx.translate(cx+shift,cy);
     ctx.rotate(angle);
     // Retain the reconstructed cheeks and chin on guided swaps.
