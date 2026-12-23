@@ -170,7 +170,7 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
       <main className="welcome-main">
         <section className="welcome-hero" aria-labelledby="welcome-title">
           <div className="welcome-intro">
-            <h1 id="welcome-title">An AI influencer<br />worth following.</h1>
+            <h1 id="welcome-title">Who will you<br />bring to life?</h1>
             <p className="welcome-description">Choose their look, shape their personality, and give them a voice. Then create photos and videos for their next post.</p>
             <div className="welcome-actions">
               <button onClick={() => openAuth('signup')} className="btn-gold-primary px-7 py-3.5">Create your account <ArrowRight size={17} /></button>
