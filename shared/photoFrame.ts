@@ -15,8 +15,17 @@ export function framePlan(width:number,height:number,frame:PhotoFrame) {
 export function bodyDirection(kind:'morph'|'muscle',value:number,level:string){
   const change=kind==='morph'
     ? 'Make the silhouette '+(Math.abs(value)<=25?'subtly':Math.abs(value)<=60?'moderately':'noticeably')+' '+(value<0?'slimmer':'fuller')+' with proportional contours and realistic fabric drape.'
-    : (level==='lean'?'Subtly clarify the existing muscle contours.':level==='athletic'?'Give the subject natural athletic tone. Keep muscle size nearly unchanged and softly define existing shoulders and arms.':'Build a stronger muscular silhouette within realistic anatomy.');
+    : (level==='lean'?'Subtly clarify the existing muscle contours.':level==='athletic'?'Make the existing musculature visibly more defined than the input, even on an already athletic subject. Preserve existing definition and size. Strengthen the natural transitions between deltoids, biceps and triceps and gently clarify visible torso contours under the existing light. Do not smooth away definition or redraw skin.':'Build a stronger muscular silhouette within realistic anatomy.');
   return change+' Preserve natural resting posture, soft skin texture and the original veins. Avoid prominent veins, striations, exaggerated bulk and harsh shadows. Keep face, hands, clothing, pose, lighting, perspective and background identical. Preserve the exact framing and any solid padding. No zoom or reframing.';
 }
 
 export const fillId='wavespeed-edit:wavespeed-ai/flux-fill-dev';
+
+export function tattooDirection(description:string, placement:string){
+  const side = placement === 'Left Arm' || placement === 'Right Arm'
+    ? " Use the subject's own anatomical side. On a front-facing subject their " +
+      (placement === 'Left Arm' ? 'left arm is on viewer right.' : 'right arm is on viewer left.')
+    : '';
+  return 'Add one realistic tattoo on exposed skin at the subject’s '+placement+'.'+side+
+    ' Design: '+description.trim()+'. Follow the local skin curvature, light and texture. Keep the entire design inside the skin boundary. Preserve every other detail including face, expression, pose, skin texture, clothes, background, exact crop and any solid padding.';
+}

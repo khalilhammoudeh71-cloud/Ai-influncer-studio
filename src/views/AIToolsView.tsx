@@ -2,7 +2,7 @@ import {portraitReference} from '../components/donorCrop';
 import type {FaceFocus} from '../../shared/photoFrame';
 import {faceEdit,focusedFaceEdit} from '../components/photoDirections';
 import {locationPrompt} from '../../shared/referenceRoles';
-import {bodyDirection,fillId,upscaleId,type PhotoFrame} from '../../shared/photoFrame';
+import {bodyDirection,tattooDirection,fillId,upscaleId,type PhotoFrame} from '../../shared/photoFrame';
 import {editImageJob} from '../services/mediaJobService';
 import {Continuity} from '../components/Continuity';
 import {useMode} from '../components/StudioRouting';
@@ -780,7 +780,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
       case 'morph':
       case 'muscle':
         return bodyDirection(activeTool,morphValue,muscleLevel);
-      case 'ink': return `Photorealistic edit, identical subject face. Apply a highly detailed tattoo matching description: "${inkDesc}" to the subject's ${inkPlacement}. The tattoo should wrap naturally with the skin topology and lighting.`;
+      case 'ink': return tattooDirection(inkDesc,inkPlacement);
       case 'teleport': return locationPrompt(teleportLoc);
       case 'canvas':
         return 'Complete all empty space around the photograph to the edges of the square. Continue the original scene, perspective, lighting, hair and anatomy seamlessly beyond its boundaries. Keep the existing photograph in exactly its current position and scale. No borders, repeated subjects or text.';
@@ -812,7 +812,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
       if (activeTool==='canvas' && !outpaintDirections.length) return toast.error('Choose an edge or Zoom out.');
       const frame:PhotoFrame|undefined = activeTool==='canvas'
         ? {kind:'extend',directions:outpaintDirections,zoom:outpaintZoomScale}
-        : activeTool==='beautify'||activeTool==='morph'||activeTool==='muscle' ? {kind:'body'} : undefined;
+        : activeTool==='beautify'||activeTool==='morph'||activeTool==='muscle'||activeTool==='ink' ? {kind:'body'} : undefined;
       const data = onDevice
         ? {imageUrl: await (await import('../components/skinFilter')).retouchPhoto(sourceImage,'Face',portraitStrength,true)}
         : await editImageJob(persona.id,sourceImage,prompt,modelToUse,undefined,maskImage,undefined,frame,activeTool==='teleport'?'location':undefined);

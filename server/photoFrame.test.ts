@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Jimp} from 'jimp';
 import {preparePhotoFrame,referenceFrame} from './photoFrame';
-import {framePlan,bodyDirection} from '../shared/photoFrame';
+import {framePlan,bodyDirection,tattooDirection} from '../shared/photoFrame';
 const read=(s:string)=>Jimp.read(Buffer.from(s.split(',')[1],'base64'));
 const sample=async(w:number,h:number,color:number)=>'data:image/png;base64,'+(await new Jimp({width:w,height:h,color}).getBuffer('image/png')).toString('base64');
 test('body preserves tall framing and transparency inside a brush mask',async()=>{
@@ -32,7 +32,7 @@ test('left and bottom keep the right and top anchored',()=>{
   assert.deepEqual([p.w,p.h,p.left,p.top],[450,150,150,0]);
 });
 test('athletic preset preserves build and shape slider is relative',()=>{
-  assert.match(bodyDirection('muscle',0,'athletic'),/nearly unchanged/);
+  assert.match(bodyDirection('muscle',0,'athletic'),/Preserve existing definition and size/);
   assert.match(bodyDirection('morph',20,'lean'),/subtly fuller/);
   assert.match(bodyDirection('morph',-70,'lean'),/noticeably slimmer/);
 });
@@ -54,4 +54,13 @@ test('location and room frames keep native portrait and landscape proportions',a
     const corrected=await read(await frame.finish(await sample(120,120,0xff0000ff)));
     assert.deepEqual([corrected.width,corrected.height],[w,h]);
   }
+});
+
+test('tattoos follow anatomical sides and preserve framing',()=>{
+  assert.match(tattooDirection('compass','Left Arm'), /left arm is on viewer right/);
+  assert.match(tattooDirection('compass','Right Arm'), /right arm is on viewer left/);
+  const chest=tattooDirection('  compass  ','Chest');
+  assert.match(chest,/Chest\. Design: compass\./);
+  assert.doesNotMatch(chest,/viewer/);
+  assert.match(chest,/exact crop and any solid padding/);
 });
