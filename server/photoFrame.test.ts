@@ -64,3 +64,15 @@ test('tattoos follow anatomical sides and preserve framing',()=>{
   assert.doesNotMatch(chest,/viewer/);
   assert.match(chest,/exact crop and any solid padding/);
 });
+
+test('downward extension discards model borders and preserves the source area',async()=>{
+  const frame=await preparePhotoFrame(await sample(256,256,0x345678ff),{kind:'extend',directions:['down'],zoom:50});
+  const input=await read(frame.input);
+  assert.equal(input.getPixelColor(1023,1023),0x345678ff);
+  const output=new Jimp({width:1024,height:1024,color:0x773322ff});
+  output.composite(new Jimp({width:896,height:896,color:0xeeeeeeff}),64,64);
+  const result=await read(await frame.finish('data:image/png;base64,'+(await output.getBuffer('image/png')).toString('base64')));
+  assert.deepEqual([result.width,result.height],[256,384]);
+  assert.equal(result.getPixelColor(128,255),0x345678ff);
+  for(const x of [0,128,255])assert.equal(result.getPixelColor(x,383),0xeeeeeeff);
+});

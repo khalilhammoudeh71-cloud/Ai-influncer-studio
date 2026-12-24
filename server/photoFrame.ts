@@ -10,12 +10,15 @@ export async function preparePhotoFrame(url:string,frame:PhotoFrame,mask?:string
   // Keep the working canvas bounded even at maximum zoom.
   source.scaleToFit({w:Math.min(source.width,1536),h:Math.min(source.height,1536)});
   const p=framePlan(source.width,source.height,frame);
-  const scale=1024/p.size;
+  // Leave room to discard any outer frame painted by the fill model.
+  const extending=frame.kind==='extend';
+  const guard=extending?48:0;
+  const span=1024-2*guard;
+  const scale=span/p.size;
   const px=(n:number)=>Math.round(n*scale);
-  const x=px(p.x+p.left),y=px(p.y+p.top);
+  const x=guard+px(p.x+p.left),y=guard+px(p.y+p.top);
   const dims={w:Math.max(1,px(source.width)),h:Math.max(1,px(source.height))};
   const square=(color:number)=>new Jimp({width:1024,height:1024,color});
-  const extending=frame.kind==='extend';
   const input=square(extending?0x000000ff:0x808080ff).composite(source.clone().resize(dims),x,y);
   let stencil:string|undefined;
   if(extending){
@@ -25,8 +28,8 @@ export async function preparePhotoFrame(url:string,frame:PhotoFrame,mask?:string
     const keep=new Jimp({width:dims.w-2*insetX,height:dims.h-2*insetY,color:0x000000ff});
     stencil=await png(square(0xffffffff).composite(keep,x+insetX,y+insetY));
     // Replicate edge colors so latent downsampling cannot sample a black frame.
-    for(let j=Math.max(0,y-24);j<Math.min(1024,y+dims.h+24);j++){
-      for(let i=Math.max(0,x-24);i<Math.min(1024,x+dims.w+24);i++){
+    for(let j=0;j<1024;j++){
+      for(let i=0;i<1024;i++){
         const u=Math.max(x,Math.min(i,x+dims.w-1)),v=Math.max(y,Math.min(j,y+dims.h-1));
         if(i!==u||j!==v)input.setPixelColor(input.getPixelColor(u,v),i,j);
       }
@@ -41,11 +44,30 @@ export async function preparePhotoFrame(url:string,frame:PhotoFrame,mask?:string
   }
   return {input:await png(input),mask:stencil,finish:async(result:string)=>{
     const image=await decode(result);
-    const sx=image.width/p.size, sy=image.height/p.size;
+    const sx=image.width/1024, sy=image.height/1024;
     const maxSide=Math.min(p.size,3072);
     const ratio=maxSide/p.size;
-    image.crop({x:Math.round(p.x*sx),y:Math.round(p.y*sy),w:Math.max(1,Math.round(p.w*sx)),h:Math.max(1,Math.round(p.h*sy))})
+    image.crop({x:Math.round((guard+p.x*scale)*sx),y:Math.round((guard+p.y*scale)*sy),w:Math.max(1,Math.round(p.w*scale*sx)),h:Math.max(1,Math.round(p.h*scale*sy))})
       .resize({w:Math.max(1,Math.round(p.w*ratio)),h:Math.max(1,Math.round(p.h*ratio))});
+    if(extending){
+      // Discard a small outer strip on generated sides only. Anchor each strip
+      // at the source boundary so the original subject never shifts.
+      const left=Math.round(p.left*ratio),top=Math.round(p.top*ratio);
+      const right=image.width-left-Math.round(source.width*ratio);
+      const bottom=image.height-top-Math.round(source.height*ratio);
+      const trim=(margin:number)=>Math.floor(Math.min(margin*.1, maxSide*.028));
+      function stretch(x:number,y:number,w:number,h:number,dx:number,dy:number){
+        const tx=trim(dx?w:0),ty=trim(dy?h:0);
+        if(!tx&&!ty)return;
+        const patch=new Jimp({width:w-tx,height:h-ty});
+        patch.blit({src:image,x:0,y:0,srcX:x+(dx<0?tx:0),srcY:y+(dy<0?ty:0),srcW:w-tx,srcH:h-ty}).resize({w,h});
+        image.blit({src:patch,x,y});
+      }
+      stretch(0,0,left,image.height,-1,0);
+      stretch(image.width-right,0,right,image.height,1,0);
+      stretch(0,0,image.width,top,0,-1);
+      stretch(0,image.height-bottom,image.width,bottom,0,1);
+    }
     if(extending)image.composite(source.resize({w:Math.round(source.width*ratio),h:Math.round(source.height*ratio)}),Math.round(p.left*ratio),Math.round(p.top*ratio));
     if(extending) matchBorder(image.bitmap,Math.round(p.left*ratio),Math.round(p.top*ratio),source.width,source.height);
     return png(image);
@@ -61,16 +83,23 @@ export function matchBorder({data,width,height}:{data:Uint8Array,width:number,he
     for(let c=0;c<3;c++){
       const delta=Array.from({length},(_,i)=>{
         const k=start+i*step+c;
-        return Math.max(-36,Math.min(36,data[k]-data[k+out]));
+        // Estimate the local color shift over a strip so a single bright
+        // thread or shadow cannot set the tone for the entire transition.
+        const count=Math.min(10,space);
+        let sum=0;
+        for(let n=0;n<count;n++)sum+=data[k-n*out]-data[k+(n+1)*out];
+        return Math.max(-36,Math.min(36,sum/count));
       });
       const sums=[0];
       for(const d of delta)sums.push(sums[sums.length-1]+d);
       for(let j=1;j<=Math.min(space,band);j++){
-        const radius=2+Math.floor(j/2), weight=(1-(j-1)/band)**2;
+        const radius=Math.floor(j/3), weight=(1-(j-1)/band)**2;
         for(let i=0;i<length;i++){
           const a=Math.max(0,i-radius),b=Math.min(length,i+radius+1);
           const k=start+i*step+c+j*out;
-          const change=(sums[b]-sums[a])/(b-a)*weight;
+          const local=(sums[b]-sums[a])/(b-a);
+          const exact=Math.max(-36,Math.min(36,data[start+i*step+c]-data[k]));
+          const change=(local+(exact-local)*Math.max(0,1-(j-1)/8))*weight;
           data[k]=Math.max(0,Math.min(255,Math.round(data[k]+change)));
         }
       }
