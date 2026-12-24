@@ -74,6 +74,7 @@ import VoiceStudio from '../components/VoiceStudio';
 import TalkingHeadStudio from '../components/TalkingHeadStudio';
 import StoryChainStudio from '../components/StoryChainStudio';
 import HeadshotStudio from '../components/HeadshotStudio';
+import {outfitDirection} from '../components/styleDirections';
 import TimeMachine from '../components/TimeMachine';
 import HairstyleTryOn from '../components/HairstyleTryOn';
 import MotionControlStudio from '../components/MotionControlStudio';
@@ -889,24 +890,22 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     }
   };
 
+  const outfitEditor = wornGarment || (!mode.adult && mode.quality === 'balanced')
+    ? automatic('worn-garment', mode, true, editModels) : '';
+
   const handleVirtualTryOnExecute = async () => {
     if (!sourceImage) return;
     const outfits = tryOnMode === 'multiple' ? garmentImages : garmentImage ? [garmentImage] : [];
     if (!outfits.length || isProcessing) return;
-    const model = wornGarment ? automatic('worn-garment', mode, true, editModels) : '';
-    if (wornGarment && !model) return toast.error('No compatible reference editor available.');
-    const prompt = [
-      'Edit only the clothing in image 1. Keep the original camera framing, subject scale, head position, face, expression, hair, hands, pose, background and any gray padding exactly unchanged.',
-      'Use image 2 only for garment design, color, materials and fit. Ignore its person, pose, camera and background. Fit the clothes to the visible body in image 1 without zooming out or adding body parts.',
-      garmentDescription.trim()
-    ].join(' ');
+    if (wornGarment && !outfitEditor) return toast.error('No compatible reference editor available.');
+    const prompt = outfitDirection(wornGarment,garmentDescription);
     setIsProcessing(true);
     let completed = 0;
     try {
       for (const outfit of outfits) {
         if (outfits.length > 1) toast.loading(`Processing outfit ${completed+1} of ${outfits.length}…`, {id:'tryon-batch'});
-        const data = wornGarment
-          ? await editImageJob(persona.id,sourceImage,prompt,model,outfit,undefined,undefined,{kind:'body'})
+        const data = outfitEditor
+          ? await editImageJob(persona.id,sourceImage,prompt,outfitEditor,outfit,undefined,undefined,{kind:'body'})
           : await virtualTryOn(sourceImage,outfit,garmentDescription || undefined);
         setResultImage(data.imageUrl);
         setResultHistory(prev => [...prev, { imageUrl:data.imageUrl, timestamp:Date.now(), tool:'virtual-tryon' }]);
@@ -1672,7 +1671,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
               </CompanyModelSelect>
             </div>
           )
-        ) : activeTool==='virtual-tryon' && wornGarment ? <span className="text-xs">Auto · {routeLabel(automatic('worn-garment',mode,true,editModels))||'Unavailable'}</span> : faceEditorMissing ? <span>{loadingEditors?'Checking face editors…':'Reference editor unavailable'}</span> : activeTool==='face-swap' && referenceSwap ? <span className="text-xs">{routeLabel(faceEditor)}</span> : ['face-swap','bg-remover','virtual-tryon','upscaler','canvas'].includes(activeTool) ? <span className="text-xs">Specialized model</span> : (localRetouch || editModels.length > 0) && (
+        ) : activeTool==='virtual-tryon' && (wornGarment || outfitEditor) ? <span className="text-xs">Auto · {routeLabel(outfitEditor)||'Unavailable'}</span> : faceEditorMissing ? <span>{loadingEditors?'Checking face editors…':'Reference editor unavailable'}</span> : activeTool==='face-swap' && referenceSwap ? <span className="text-xs">{routeLabel(faceEditor)}</span> : ['face-swap','bg-remover','virtual-tryon','upscaler','canvas'].includes(activeTool) ? <span className="text-xs">Specialized model</span> : (localRetouch || editModels.length > 0) && (
           <div className="flex items-center gap-2">
             <Settings2 size={14} className="text-[var(--text-tertiary)]" />
             <CompanyModelSelect

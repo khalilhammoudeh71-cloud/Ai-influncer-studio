@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { X, Sparkles, Loader2, Download, Clock } from 'lucide-react';
 import { Persona } from '../types';
+import {eraDirection} from './styleDirections';
+import {editImageJob} from '../services/mediaJobService';
 import { generateImage } from '../services/imageService';
 import { cn } from '../utils/cn';
 import toast from 'react-hot-toast';
@@ -39,9 +41,13 @@ export default function TimeMachine({ persona, onClose }: Props) {
     const era = ERAS.find(e => e.id === selectedEra)!;
 
     try {
-      const res = await generateImage({
+      const source = persona.referenceImage || persona.avatar || persona.alternateReferenceImage;
+      const mode = readMode();
+      const res = source && !mode.adult && mode.quality === 'balanced'
+        ? await editImageJob(persona.id, source, eraDirection(era), automatic('time',mode), undefined, undefined, undefined, {kind:'body'})
+        : await generateImage({
         persona,
-        modelId: automatic('time',readMode(),false),
+        modelId: automatic('time',mode,false),
         environment: 'None',
         outfitStyle: 'None',
         framing: 'None',

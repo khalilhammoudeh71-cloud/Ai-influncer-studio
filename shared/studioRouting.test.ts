@@ -29,8 +29,11 @@ test('rank general video editors ahead of incompatible effects',()=>{
  assert.equal(videoEditor(models,adult),models[1]);
  assert.equal(videoEditor(models,{...defaults,quality:'economy'}),models[1]);
 });
-test('worn garments use two-image reference editing while standalone clothing keeps its specialist',()=>{
- assert.equal(automatic('worn-garment',defaults),banana);
+test('garment editing favors Flare in Balanced and respects other modes',()=>{
+ assert.equal(automatic('worn-garment',defaults),'openai:gpt-image-2.6-flare');
+ assert.equal(automatic('worn-garment',{...defaults,quality:'economy'}),banana);
+ assert.equal(automatic('time',defaults),'openai:gpt-image-2.6-flare');
+ assert.equal(automatic('worn-garment',defaults,true,[{id:banana}]),banana);
  assert.equal(automatic('worn-garment',adult),seedEdit);
  assert.equal(automatic('virtual-tryon',defaults),'');
 });
