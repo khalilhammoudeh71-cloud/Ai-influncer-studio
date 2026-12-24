@@ -18,7 +18,7 @@ import {
 import { Persona } from '../types';
 import {editImageJob} from '../services/mediaJobService';
 import {routeLabel} from '../../shared/studioRouting';
-import {bestSwap,swapPlan,maskEditors,type SwapQuality} from './swapQuality';
+import {bestSwap,swapPlan,useGuidedRetry,maskEditors,type SwapQuality} from './swapQuality';
 import {batchReferences} from './batchReferences';
 import {batchFaceEdit,batchSheetEdit,guidedBatchEdit} from './photoDirections';
 import { faceSwap } from '../services/imageService';
@@ -144,13 +144,16 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
         try {
           const {batchFace,donorSheet}=await import('./detectFaceFocus');
           let scoringCrop:(src:string)=>Promise<string>;
-          const {winner:result,attempts,warning}=await bestSwap(plan,quality,async id=>{
-            const guided=id==='google:nano-banana-3' && references.length>1;
+          const {winner:result,attempts,warning}=await bestSwap(plan,quality,async (id,attempt)=>{
+            const retry=useGuidedRetry(id,quality,attempt,references.length);
+            // Only soften the target when the corresponding donor sheet is ready.
+            if(retry && sheet===undefined)sheet=await donorSheet(references).catch(()=>null);
+            const guided=id==='google:nano-banana-3' && !!sheet && (references.length>1 || retry);
             const frame=await batchFace(target.originalDataUrl,guided);
             const {input,smallFace,blend,inpaint:makeMask}=frame;
             scoringCrop=frame.scoringCrop;
             if(id && smallFace && sheet===undefined)sheet=await donorSheet(references).catch(()=>null);
-            const detail=(smallFace || distant || references.length>1) ? sheet : null;
+            const detail=(smallFace || distant || references.length>1 || guided) ? sheet : null;
             const direction=guided ? guidedBatchEdit : detail ? batchSheetEdit : batchFaceEdit;
             const prompt=masked ? direction+' Inpaint only the transparent face region of image 1. Keep the target mouth opening, expression and gaze.' : direction;
             const swap=id

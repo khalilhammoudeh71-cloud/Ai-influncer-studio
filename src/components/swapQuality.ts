@@ -20,16 +20,20 @@ export function swapPlan(primary:string,available:string[],quality:SwapQuality,m
   return Array.from({length:limits[quality]},(_,i)=>models[i%models.length]);
 }
 
+export function useGuidedRetry(id:string,quality:SwapQuality,attempt:number,referenceCount:number){
+  return quality==='balanced' && attempt===2 && referenceCount===1 && id==='google:nano-banana-3';
+}
+
 type Candidate={imageUrl:string;model:string};
 export async function bestSwap(plan:string[],quality:SwapQuality,
-    generate:(id:string)=>Promise<Candidate>,score?: (src:string)=>Promise<number>){
+    generate:(id:string,attempt:number)=>Promise<Candidate>,score?: (src:string)=>Promise<number>){
   if(!plan.length)throw Error('No compatible editor available.');
   let winner:Candidate|undefined,highest=-Infinity,attempts=0;
   const candidates=plan.slice(0,limits[quality]);
   for(const id of candidates){
     attempts++;
     let candidate:Candidate;
-    try{candidate=await generate(id)}
+    try{candidate=await generate(id,attempts)}
     catch(error){
       if(error instanceof InvalidSwapFrame && score && attempts<candidates.length)continue;
       if(!winner)throw error;

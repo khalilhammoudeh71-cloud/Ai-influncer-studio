@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {bestSwap,maskEditors,retryBelow,swapPlan} from './swapQuality';
+import {bestSwap,maskEditors,retryBelow,swapPlan,useGuidedRetry} from './swapQuality';
 import {faceTransform} from './alignFace';
 const ids=['google:nano-banana-3',...maskEditors];
 function trial(values:number[]){
@@ -84,4 +84,21 @@ test('Balanced starts with Flare for one reference without adding a third edit',
   assert.deepEqual(swapPlan(ids[0],ids,'premium',false,1),ids.slice(0,3));
   assert.deepEqual(swapPlan(ids[1],ids,'balanced',true,1),ids.slice(1,3));
   assert.deepEqual(swapPlan(ids[0],[ids[2]],'balanced',false,1),[ids[0],ids[2]]);
+});
+
+test('only a weak single-photo Balanced result triggers the guided Nano retry',async()=>{
+  const plan=swapPlan(ids[0],ids,'balanced',false,1);
+  for(const first of [.36,.68]){
+    const calls:boolean[]=[];
+    const result=await bestSwap(plan,'balanced',async (id,attempt)=>{
+      calls.push(useGuidedRetry(id,'balanced',attempt,1));
+      return {model:id,imageUrl:String(attempt)};
+    },async url=>url==='1'?first:.5);
+    assert.deepEqual(calls,first<retryBelow?[false,true]:[false]);
+    assert.equal(result.winner.model,first<retryBelow?ids[0]:ids[1]);
+  }
+  assert.equal(useGuidedRetry(ids[0],'premium',2,1),false);
+  assert.equal(useGuidedRetry(ids[1],'balanced',2,1),false);
+  assert.equal(useGuidedRetry(ids[0],'balanced',1,1),false);
+  assert.equal(useGuidedRetry(ids[0],'balanced',2,3),false);
 });
