@@ -19,3 +19,7 @@ test('room controls camera and location edits preserve foreground',()=>{
   assert.match(rolePrompt('scene','Stand beside the chair')!,/Image 2 is the fixed camera view.*Stand beside the chair/);
   assert.match(rolePrompt('location','Paris')!,/foreground.*aspect ratio.*Paris/);
 });
+test('group references describe distinct people instead of alternate views',()=>{
+  const prompt=rolePrompt('group','Reference 1 on the left: A. Reference 2 on the right: B.')!;
+  assert.match(prompt,/DIFFERENT person.*Never merge.*Reference 1 on the left: A.*right: B/);
+});

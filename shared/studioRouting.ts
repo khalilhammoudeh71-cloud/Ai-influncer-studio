@@ -50,3 +50,10 @@ export function videoEditor<T extends {id:string;price?:number}>(models:T[],mode
   return compatible.sort((a,b)=>(mode.quality==='economy'?0:rank(a.id)-rank(b.id))||
     ((a.price||Infinity)-(b.price||Infinity))||a.id.localeCompare(b.id))[0];
 }
+
+// Direct GPT edits have fixed output sizes. Preserve the native aspect-ratio
+// route for wide and tall Balanced group photos.
+export function groupPhotoModel(mode:Mode,aspectRatio:string){
+  if(!mode.adult && mode.quality==='balanced' && aspectRatio==='1:1')return flare;
+  return automatic('group-photoshoot',mode);
+}

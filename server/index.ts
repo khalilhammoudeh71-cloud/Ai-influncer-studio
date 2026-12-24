@@ -8483,7 +8483,7 @@ app.post('/api/multi-persona-photoshoot', meteredJson('multi-persona-photoshoot'
     const route=req.body.modelId||banana;
     if(route===banana||getDirectImageModel(route)){
       const images=await Promise.all(group.images.map(img=>resolveImageToDataUrl(img)));
-      const imageUrl=route===banana?await generateWithGoogleImagen(route,jointPrompt,images[0],aspectRatio,images.slice(1)):
+      const imageUrl=route===banana?await generateWithGoogleImagen(route,jointPrompt,images[0],aspectRatio,images.slice(1),1,undefined,'group'):
         await generateWithDirectOpenAI(jointPrompt,images,aspectRatio,undefined,route);
       return res.json({imageUrl,model:route,jointPrompt});
     }

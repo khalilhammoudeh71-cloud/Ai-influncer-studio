@@ -1,6 +1,6 @@
 import {portraitSource} from '../services/portraitSource';
 import {resolvePortraitUrl} from '../services/workspaceMediaService';
-import {automatic} from '../../shared/studioRouting';
+import {groupPhotoModel} from '../../shared/studioRouting';
 import {readMode} from './StudioRouting';
 import { authFetch } from '../services/imageService';
 import React, { useState } from 'react';
@@ -169,7 +169,7 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           personas: participants,
-          modelId:automatic('group-photoshoot',readMode()),
+          modelId:groupPhotoModel(readMode(),aspectRatio),
           concept,
           setting,
           aspectRatio

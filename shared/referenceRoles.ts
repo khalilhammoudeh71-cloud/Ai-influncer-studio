@@ -2,6 +2,7 @@ export const locationPrompt = (destination:string) =>
   'Place this person in '+destination+'. Replace the setting only. Preserve facial geometry, hair, pose, hand position and clothing exactly. Match light direction, edge light, perspective, shadows and color temperature to the destination. Preserve the original crop and subject size.';
 
 const directions = {
+  'group': 'Each reference is a DIFFERENT person. Follow the assigned positions from the viewer’s perspective. Never merge identities or reuse a face.',
   'scene': 'Image 1 supplies identity and clothing only. Image 2 is the fixed camera view and set. Produce one photograph in that set.',
   'location': 'Use image 1 as the foreground and framing reference. Keep the same aspect ratio, viewpoint and subject position.',
   'face-only': 'Image 1 is the scene to keep. Image 2 is a DIFFERENT person and supplies only the replacement face. Never average the two identities. Preserve facial proportions and beard density from image 2.',

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {shelves} from '../src/components/toolCatalog';
-import {defaults,automatic,profiles,profile,banana,seed,seedEdit,videoEditor} from './studioRouting';
+import {defaults,automatic,groupPhotoModel,profiles,profile,banana,seed,seedEdit,videoEditor} from './studioRouting';
 const adult={...defaults,adult:true};
 test('one audited workflow for every directory card',()=>{
  const ids=shelves.flatMap(s=>s.cards.map(c=>c[0]));
@@ -36,4 +36,11 @@ test('garment editing favors Flare in Balanced and respects other modes',()=>{
  assert.equal(automatic('worn-garment',defaults,true,[{id:banana}]),banana);
  assert.equal(automatic('worn-garment',adult),seedEdit);
  assert.equal(automatic('virtual-tryon',defaults),'');
+});
+test('square Balanced group portraits use Flare without changing other modes',()=>{
+  assert.equal(groupPhotoModel(defaults,'1:1'),'openai:gpt-image-2.6-flare');
+  for(const ratio of ['4:5','16:9','9:16'])assert.equal(groupPhotoModel(defaults,ratio),banana);
+  assert.equal(groupPhotoModel(adult,'1:1'),seedEdit);
+  assert.equal(groupPhotoModel({...defaults,quality:'economy'},'1:1'),banana);
+  assert.equal(groupPhotoModel({...defaults,quality:'premium'},'1:1'),'openai:gpt-image-2.6-sunburst');
 });

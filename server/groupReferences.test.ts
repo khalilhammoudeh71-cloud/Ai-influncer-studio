@@ -14,3 +14,9 @@ test('rejects missing photos and invalid counts',()=>{
   for(const people of [[saved],[saved,upload,third,saved],[saved,{name:'Missing'}],[saved,{name:'File',image:'data:text/plain;base64,YWJj'}]])
     assert.equal(groupReferences(people),null);
 });
+test('pair positions match the input order and explicit poses take precedence',()=>{
+  const prompt=groupReferences([upload,saved])!.prompt;
+  assert.match(prompt,/Reference 1 on the left: Guest\. Reference 2 on the right: Persona\./);
+  assert.match(prompt,/Unless the concept requires a different pose/);
+  assert.match(prompt,/Keep faces large, unobstructed and equally sharp/);
+});
