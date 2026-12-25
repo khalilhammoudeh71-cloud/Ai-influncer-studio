@@ -70,6 +70,12 @@ async function decoder(part:Replacement,width:number,height:number){
   }catch(e){other.dispose();throw e}
 }
 
+// A short dissolve inside the replacement keeps untouched frames intact.
+export function cutWeight(t:number,start:number,end:number,duration:number){
+  const fade=Math.min(.11,(end-start)/4);
+  return Math.max(0,Math.min(1,start>0?(t-start)/fade:1,end<duration-.016?(end-t)/fade:1));
+}
+
 // Keep the original frame clock and audio. Decode only one generated part at a time.
 export async function spliceRanges(source:Blob,parts:Replacement[],progress:(n:number)=>void){
   const input=read(source);
@@ -83,6 +89,9 @@ export async function spliceRanges(source:Blob,parts:Replacement[],progress:(n:n
       if(i&&p.start<parts[i-1].end-.00001)throw Error('Overlapping edits.');
     });
     const width=await original.getDisplayWidth(),height=await original.getDisplayHeight();
+    const canvas=document.createElement('canvas');
+    canvas.width=width;canvas.height=height;
+    const ctx=canvas.getContext('2d')!;
     let index=-1;
     const used=new Set<number>();
     const result=await convert(input,progress,async sample=>{
@@ -97,7 +106,14 @@ export async function spliceRanges(source:Blob,parts:Replacement[],progress:(n:n
         index=i;
       }
       used.add(i);
-      return active!.at((t-part.start)/(part.end-part.start));
+      const replacement=await active!.at((t-part.start)/(part.end-part.start));
+      const opacity=cutWeight(t,part.start,part.end,duration);
+      if(opacity>=1)return replacement;
+      sample.draw(ctx,0,0);
+      ctx.globalAlpha=opacity;
+      ctx.drawImage(replacement,0,0);
+      ctx.globalAlpha=1;
+      return canvas;
     });
     if(used.size!==parts.length)throw Error('A selection contains no video frames.');
     return result;

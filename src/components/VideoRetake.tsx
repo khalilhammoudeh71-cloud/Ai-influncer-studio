@@ -104,7 +104,7 @@ export default function VideoRetake({models,personaId,close}:{models:ModelInfo[]
           {selected?<select aria-label="Video editing model" className={field} value={selected.id} onChange={e=>{reset();setModel(e.target.value);}}>{models.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select>:<p>No video editing model available. You can replace the section with a clip.</p>}
           <p>Studio stores the original privately. Only the selected section goes to the editor, without audio. <Continuity model={selected?.id||''} seconds={duration} sections={[{start,end}]} enabled={enhanced} change={v=>{reset();setEnhanced(v)}}/></p>
         </>}
-        <p className="text-xs text-[var(--text-secondary)]">The replacement is cropped and retimed to fit. Local replacements require this tab to stay open.</p>
+        <p className="text-xs text-[var(--text-secondary)]">The replacement is cropped and retimed to fit, with a short blend at each cut. Local replacements require this tab to stay open.</p>
         {!generated&&<button className={button} disabled={local?!replacement:!selected||!prompt.trim()} onClick={()=>void run()}>{local?'Export MP4 · free':'Generate retake · uses credits'}</button>}
       </>}
     </fieldset>

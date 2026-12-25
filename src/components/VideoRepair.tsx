@@ -63,6 +63,10 @@ export default function VideoRepair({models,personas,personaId,close}:Props){
     fail('');status(label);
     try{await action()}catch(e:any){fail(e.message)}finally{status('')}
   }
+  async function clearBlur(){
+    const {clearObstruction}=await import('./obstructionRepair');
+    save(await clearObstruction(source!,n=>status('Checking and repairing frames… '+Math.round(n*100)+'%')));
+  }
   async function scan(){
     const copy=await scanCopy(source!);
     status('Checking for glitches…');
@@ -100,6 +104,10 @@ export default function VideoRepair({models,personas,personaId,close}:Props){
       </div>}
       {result&&<div className="flex gap-4"><button onClick={()=>preview(0,duration)}>Play together</button><a className="underline" href={result} download="repaired.mp4">Download repaired MP4</a></div>}
       {!!duration&&!valid&&<p role="alert">Choose a clip between 0.5 and 30 seconds.</p>}
+      {valid&&duration>=1.1&&<div className="rounded-xl border border-white/15 p-3 space-y-2">
+        <button type="button" className={gold} onClick={()=>perform('Checking for obstructions…',clearBlur)}>Clear brief obstructions · Free</button>
+        <p className="text-xs">Checks the whole clip on this device. Uses nearby clear frames to repair passing blur in steady shots. Review moving hands before saving.</p>
+      </div>}
       {valid&&!modelId&&<p>No video editing model available.</p>}
       {valid&&modelId&&!issues&&<>
         <p>The scan sends a compressed copy with audio when available. Sampling at six frames per second can miss brief glitches.</p>

@@ -59,20 +59,27 @@ export function match(a:Buffer,b:Buffer){
   return {jump:error>38,offset:diff.map(n=>Math.max(-.045,Math.min(.045,n/255)))};
 }
 
-export async function assemble(source:string,parts:(Piece&{file:string})[],length:number,output:string){
+// Seedance pads short inputs to four seconds. Do not speed up the
+// gesture and then hold a frozen frame for the rest of the edit.
+export function editSpeed(model:string,duration:number,actual:number){
+  if(/seedance/i.test(model)&&duration<4&&actual>=3.5&&actual>duration)return 1;
+  return duration/actual;
+}
+
+export async function assemble(source:string,parts:(Piece&{file:string})[],length:number,output:string,model=''){
   const args=input(source),filters:string[]=[],warnings:number[]=[];
   const raw=await ff([...input(source),'-frames:v','1','-vf','scale=iw:ih','-c:v','bmp','-f','image2pipe','pipe:1']);
   const w=raw.readInt32LE(18)&~1,h=Math.abs(raw.readInt32LE(22))&~1;
   if(!w||!h||w*h>9000000)throw Error('Choose a video up to 4K.');
   let timeline='',end=0,previous:Buffer|undefined,scene=false,index=0;
-  const normalize='fps=30,setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS';
+  const normalize='setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS';
   function add(chain:string,duration:number,overlap=0){
     const tag='p'+index++;
-    filters.push(chain+',trim=duration='+duration+',setpts=PTS-STARTPTS['+tag+']');
+    filters.push(chain+',trim=duration='+duration+',setpts=PTS-STARTPTS,fps=30,settb=AVTB['+tag+']');
     if(timeline){
       filters.push(timeline+'['+tag+']'+(overlap?
         'xfade=transition=fade:duration='+overlap+':offset='+(end-overlap):
-        'concat=n=2:v=1:a=0')+',settb=AVTB[m'+index+']');
+        'concat=n=2:v=1:a=0')+',fps=30,settb=AVTB[m'+index+']');
       timeline='[m'+index+']';
     }else timeline='['+tag+']';
     end+=duration-overlap;
@@ -96,8 +103,19 @@ export async function assemble(source:string,parts:(Piece&{file:string})[],lengt
       else color=',colorbalance=rm='+offset[0]+':gm='+offset[1]+':bm='+offset[2];
     }
     previous=data.subarray(-192);scene=p.scene;
-    add('['+(i+1)+':v]scale='+w+':'+h+':force_original_aspect_ratio=increase,crop='+w+':'+h+
-      ',setpts=(PTS-STARTPTS)*'+duration/actual+','+normalize+color+',tpad=stop_mode=clone:stop_duration=1',duration,p.overlap);
+    let chain='['+(i+1)+':v]scale='+w+':'+h+':force_original_aspect_ratio=increase,crop='+w+':'+h+
+      ',setpts=(PTS-STARTPTS)*'+editSpeed(model,duration,actual)+','+normalize+color+',tpad=stop_mode=clone:stop_duration=1';
+    const fadeIn=p.start-(parts[i-1]?.end??0)>.016;
+    const fadeOut=(parts[i+1]?.start??length)-p.end>.016;
+    if(fadeIn||fadeOut){
+      // Blend only the edges facing untouched footage, within the user's selection.
+      const fade=Math.min(.11,duration/4);
+      const weight='min(1,min('+(fadeIn?'T/'+fade:'1')+','+(fadeOut?'('+duration+'-T)/'+fade:'1')+'))';
+      filters.push(chain+',trim=duration='+duration+',fps=30,settb=AVTB[edit'+i+']');
+      filters.push('[0:v]trim=start='+p.start+':end='+p.end+','+normalize+',fps=30,settb=AVTB[base'+i+']');
+      chain="[base"+i+"][edit"+i+"]blend=all_expr='A+(B-A)*"+weight+"':shortest=1,tpad=stop_mode=clone:stop_duration=1";
+    }
+    add(chain,duration,p.overlap);
   }
   gap(length);
   await ff([...args,'-filter_complex',filters.join(';'),'-map',timeline,'-map','0:a:0?','-t',String(length),...encode,'-c:a','aac','-b:a','192k',output]);

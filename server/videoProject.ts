@@ -112,7 +112,7 @@ export async function videoProject(request:any,id:string,user:string,state:State
       await download(base+name,name);
       files.push({...part,file:file(name)});
     }
-    const warnings=await assemble(file('source'),files,project.length,file('final.mp4'));
+    const warnings=await assemble(file('source'),files,project.length,file('final.mp4'),request.modelId);
     await upload('final.mp4');
     return {status:200,payload:{videoUrl:await sign('final.mp4'),model:request.modelId,warnings}};
   }finally{await rm(folder,{recursive:true,force:true})}

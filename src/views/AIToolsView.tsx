@@ -939,6 +939,26 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
     e.target.value = '';
   };
 
+  const clearVideoObstruction = async () => {
+    if(!sourceVideo||isProcessing)return;
+    setIsProcessing(true);
+    setEditProgress('Checking for obstructions…');
+    try {
+      const {clearObstruction}=await import('../components/obstructionRepair');
+      const {loadClip,encodeVideo}=await import('../services/segmentEdits');
+      const result=await clearObstruction(await loadClip(sourceVideo),n=>setEditProgress('Repairing frames… '+Math.round(n*100)+'%'));
+      const imageUrl=await encodeVideo(result);
+      setResultImage(imageUrl);
+      setResultHistory(prev=>[...prev,{imageUrl,timestamp:Date.now(),tool:'video-edit'}]);
+      toast.success('Review the repaired clip before saving.');
+    } catch(error) {
+      toast.error(error instanceof Error?error.message:'Could not repair this video.');
+    } finally {
+      setIsProcessing(false);
+      setEditProgress('');
+    }
+  };
+
   const handleVideoEditExecute = async () => {
     if (!sourceVideo || !selectedVideoModel) return;
     setIsProcessing(true);
@@ -2160,6 +2180,10 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
             {activeTool === 'video-edit' && (
               <div className="space-y-4">
                 <div className="space-y-1.5">
+                  {sourceVideo&&<div className="rounded-xl border border-white/15 p-3 mb-4 space-y-1">
+                    <button type="button" disabled={isProcessing} onClick={clearVideoObstruction} className="font-semibold text-sm text-amber-300 disabled:opacity-50">Clear brief obstructions · Free</button>
+                    <p className="text-xs text-[var(--text-secondary)]">Remove passing blur in steady shots using nearby frames on this device. Runs separately from the styling prompt.</p>
+                  </div>}
                   <p className="text-xs">{<Continuity model={selectedVideoModel} seconds={sourceVideo?editSeconds:0} enabled={enhanced} change={setEnhanced}/>}</p>
                   <label className="text-[10px] font-black uppercase tracking-widest text-[var(--text-tertiary)]">Styling Prompt</label>
                   <textarea

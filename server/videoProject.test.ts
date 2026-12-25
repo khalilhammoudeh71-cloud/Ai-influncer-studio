@@ -61,3 +61,10 @@ test('fresh workers resume pending and saved parts after interruption',{skip:!pr
   assert.equal(submissions,3);assert.equal(anchors,2);
   assert.ok(data.get(out.payload.videoUrl)!.length>1000);
 });
+
+import {editSpeed} from './videoAssembly';
+test('ignore Seedance padding without changing other retimed edits',()=>{
+  assert.equal(editSpeed('seedance-2.5-flash',1,3.7),1);
+  assert.equal(editSpeed('wan-3',1,4),.25);
+  assert.equal(editSpeed('seedance-2.5-flash',6,5),1.2);
+});
