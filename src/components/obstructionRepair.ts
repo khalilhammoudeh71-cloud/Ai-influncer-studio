@@ -1,4 +1,5 @@
 import {ALL_FORMATS,BlobSource,CanvasSink,Input} from 'mediabunny';
+import type {FaceFocus} from '../../shared/photoFrame';
 import {convert} from './retakeVideo';
 
 // Compare low-resolution texture and brightness in small regions before
@@ -28,6 +29,38 @@ export function detailLoss(before:Stats,now:Stats,after:Stats){
   }
   return stable>count*.65 && lost>count*.07;
 }
+function neighborhood(values:Float32Array,i:number,radius:number){
+  const x=i%grid,y=Math.floor(i/grid);
+  let sum=0,n=0;
+  for(let row=Math.max(0,y-radius);row<=Math.min(grid-1,y+radius);row++)
+    for(let col=Math.max(0,x-radius);col<=Math.min(grid-1,x+radius);col++){
+      sum+=values[row*grid+col];n++;
+    }
+  return sum/n;
+}
+
+// Reject broad loss of contrast. Local changes alone can be a finger
+// crossing the background, so assess a neighborhood, not one pixel.
+export function clearTiles(left:Stats,candidate:Stats,right:Stats){
+  const lost=new Float32Array(count);
+  for(let i=0;i<count;i++){
+    const base=Math.max(2,(left.detail[i]+right.detail[i])/2);
+    const delta=Math.min(Math.abs(candidate.mean[i]-left.mean[i]),Math.abs(candidate.mean[i]-right.mean[i]));
+    lost[i]=delta>18&&candidate.detail[i]<base*.65?1:0;
+  }
+  return lost.map((_,i)=>Math.min(1,Math.max(0,(.22-neighborhood(lost,i,2))*12)));
+}
+
+// Do not borrow eyes or mouth positions from a different expression.
+export function faceAllowance(x:number,y:number,aspect:number,faces:FaceFocus[]){
+  let amount=1;
+  for(const face of faces){
+    const radius=Math.hypot(x-face.x,(y-face.y)/aspect*.84)/face.width;
+    amount=Math.min(amount,Math.max(0,(radius-.43)/.2));
+  }
+  return amount;
+}
+
 function surface(width:number,height:number,read=false){
   const canvas=document.createElement('canvas');
   canvas.width=width;canvas.height=height;
@@ -62,9 +95,19 @@ export async function clearObstruction(source:Blob,progress:(n:number)=>void,reg
     const width=await track.getDisplayWidth(),height=await track.getDisplayHeight();
     const output=surface(width,height),patch=surface(width,height);
     const mask=surface(grid,grid),alpha=mask.createImageData(grid,grid);
-    const full=new CanvasSink(track);
+    const full=new CanvasSink(track,{poolSize:1});
+    function overlay(target:CanvasRenderingContext2D,frame:CanvasImageSource){
+      mask.putImageData(alpha,0,0);
+      patch.globalCompositeOperation='copy';
+      patch.drawImage(frame,0,0);
+      patch.globalCompositeOperation='destination-in';
+      patch.drawImage(mask.canvas,0,0,width,height);
+      target.drawImage(patch.canvas,0,0);
+    }
     let active:typeof brief[number]|undefined;
-    let context:Awaited<ReturnType<typeof full.getCanvas>>=null;
+    const reference=surface(width,height);
+    const {findFaces}=await import('./detectFaceFocus');
+    let faces:FaceFocus[]=[];
     let left:Stats,right:Stats;
     return await convert(input,n=>progress(.35+n*.65),async sample=>{
       const t=sample.timestamp,event=brief.find(e=>t>=e.start&&t<=e.end);
@@ -72,10 +115,28 @@ export async function clearObstruction(source:Blob,progress:(n:number)=>void,reg
       const range=regions?.find(r=>t>=r.start&&t<r.end);
       if(regions&&!range)return sample;
       if(event!==active){
-        context=await full.getCanvas(event.start);
+        const context=await full.getCanvas(event.start);
+        if(!context)throw Error('Missing clear reference frames.');
+        left=describe(small,context.canvas);
+        reference.drawImage(context.canvas,0,0);
         const end=await full.getCanvas(event.end);
-        if(!context||!end)throw Error('Missing clear reference frames.');
-        left=describe(small,context.canvas);right=describe(small,end.canvas);
+        if(!end)throw Error('Missing clear reference frames.');
+        right=describe(small,end.canvas);
+        const center=(event.start+event.end)/2;
+
+        // Prefer clear details from the gesture itself. Only fall back to
+        // the pre-event frame where both closer views are obstructed.
+        const span=event.end-event.start;
+        for(const offset of [-.14,.20]){
+          const near=await full.getCanvas(center+span*offset);
+          if(!near)continue;
+          const visibility=clearTiles(left,describe(small,near.canvas),right);
+          for(let i=0;i<count;i++)alpha.data[i*4+3]=255*visibility[i];
+          overlay(reference,near.canvas);
+        }
+        const middle=await full.getCanvas(center);
+        const image=middle?.canvas;
+        faces=await findFaces(image instanceof HTMLCanvasElement?image:reference.canvas);
         active=event;
       }
       sample.draw(output,0,0);
@@ -90,22 +151,12 @@ export async function clearObstruction(source:Blob,progress:(n:number)=>void,reg
       }
       // Fill holes inside broad obstructions, but keep isolated movement.
       for(let i=0;i<count;i++){
-        const x=i%grid,y=Math.floor(i/grid);
-        let sum=0,n=0;
-        for(let row=Math.max(0,y-1);row<=Math.min(grid-1,y+1);row++)
-          for(let col=Math.max(0,x-1);col<=Math.min(grid-1,x+1);col++){
-            sum+=weights[row*grid+col];n++;
-          }
-        const coverage=sum/n;
-        const weight=Math.min(1,Math.max(weights[i]*Math.min(1,coverage*2), (coverage-.18)*3.3));
-        alpha.data[i*4+3]=255*fade*Math.max(0,weight);
+        const coverage=neighborhood(weights,i,1);
+        const weight=Math.min(1,Math.max(0,(coverage-.19)*4));
+        const allow=faceAllowance((i%grid+.5)/grid,(Math.floor(i/grid)+.5)/grid,width/height,faces);
+        alpha.data[i*4+3]=255*fade*weight*allow;
       }
-      mask.putImageData(alpha,0,0);
-      patch.globalCompositeOperation='copy';
-      patch.drawImage(context!.canvas,0,0);
-      patch.globalCompositeOperation='destination-in';
-      patch.drawImage(mask.canvas,0,0,width,height);
-      output.drawImage(patch.canvas,0,0);
+      overlay(output,reference.canvas);
       return output.canvas;
     });
   }finally{input.dispose()}

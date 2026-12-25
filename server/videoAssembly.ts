@@ -124,7 +124,10 @@ export async function assemble(source:string,parts:(Piece&{file:string})[],lengt
       const weight=mix+'*min(1,min('+from+','+to+'))';
       filters.push(chain+',trim=duration='+duration+',fps=30,settb=AVTB[edit'+i+']');
       filters.push('[0:v]trim=start='+p.start+':end='+p.end+','+normalize+',fps=30,settb=AVTB[base'+i+']');
-      chain="[base"+i+"][edit"+i+"]blend=all_expr='A+(B-A)*"+weight+"':shortest=1,tpad=stop_mode=clone:stop_duration=1";
+      // Restore a little luma detail lost during compositing and re-encoding.
+      // Avoid sharpening chroma or unrelated styling and retake jobs.
+      const sharpen=prepared?',unsharp=5:5:0.45:5:5:0':'';
+      chain="[base"+i+"][edit"+i+"]blend=all_expr='A+(B-A)*"+weight+"':shortest=1"+sharpen+",tpad=stop_mode=clone:stop_duration=1";
     }
     add(chain,duration,p.overlap);
   }

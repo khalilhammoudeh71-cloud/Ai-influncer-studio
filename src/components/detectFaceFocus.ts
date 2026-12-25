@@ -15,9 +15,10 @@ let detector:ReturnType<typeof createDetector>|undefined;
 // in original image coordinates, then merge repeated views of the same face.
 type Detection=ReturnType<FaceDetector['detect']>['detections'][number];
 
-export async function findFaces(image:HTMLImageElement,record?:(face:Detection)=>void){
+export async function findFaces(image:HTMLImageElement|HTMLCanvasElement,record?:(face:Detection)=>void){
   const model=await (detector??=createDetector().catch(error=>{detector=undefined;throw error}));
-  const w=image.naturalWidth,h=image.naturalHeight;
+  const w='naturalWidth' in image?image.naturalWidth:image.width;
+  const h='naturalHeight' in image?image.naturalHeight:image.height;
   const canvas=document.createElement('canvas');
   canvas.width=canvas.height=512;
   const ctx=canvas.getContext('2d')!;
