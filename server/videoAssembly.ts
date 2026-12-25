@@ -6,6 +6,7 @@ import {createBrotliDecompress} from 'node:zlib';
 import {randomUUID} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {requestsCleanup} from '../shared/videoCleanup';
 import type {Piece} from '../shared/continuity';
 
 let executable:Promise<string>|undefined;
@@ -66,7 +67,7 @@ export function editSpeed(model:string,duration:number,actual:number){
   return duration/actual;
 }
 
-export async function assemble(source:string,parts:(Piece&{file:string})[],length:number,output:string,model=''){
+export async function assemble(source:string,parts:(Piece&{file:string})[],length:number,output:string,model='',preparedStrength?:number){
   const args=input(source),filters:string[]=[],warnings:number[]=[];
   const raw=await ff([...input(source),'-frames:v','1','-vf','scale=iw:ih','-c:v','bmp','-f','image2pipe','pipe:1']);
   const w=raw.readInt32LE(18)&~1,h=Math.abs(raw.readInt32LE(22))&~1;
@@ -107,10 +108,20 @@ export async function assemble(source:string,parts:(Piece&{file:string})[],lengt
       ',setpts=(PTS-STARTPTS)*'+editSpeed(model,duration,actual)+','+normalize+color+',tpad=stop_mode=clone:stop_duration=1';
     const fadeIn=p.start-(parts[i-1]?.end??0)>.016;
     const fadeOut=(parts[i+1]?.start??length)-p.end>.016;
-    if(fadeIn||fadeOut){
+    // A prepared source is already clear. Anchor the opening and closing
+    // frames to it so the generator cannot introduce a new edge flash.
+    const prepared=Number.isFinite(preparedStrength)&&(!p.fix||requestsCleanup(p.fix));
+    const anchorStart=prepared&&i===0,anchorEnd=prepared&&i===parts.length-1;
+    if(fadeIn||fadeOut||prepared){
       // Blend only the edges facing untouched footage, within the user's selection.
       const fade=Math.min(.11,duration/4);
-      const weight='min(1,min('+(fadeIn?'T/'+fade:'1')+','+(fadeOut?'('+duration+'-T)/'+fade:'1')+'))';
+      // Limit large pixel changes in prepared repairs so small movements
+      // don't leave two overlapping sets of facial features or fingers.
+      const strength=Math.min(1,Math.max(0,preparedStrength??1));
+      const mix=prepared?'min('+strength+',16/max(1,abs(B-A)))':'1';
+      const from=fadeIn?'T/'+fade:anchorStart?'max(0,T-0.12)/'+fade:'1';
+      const to=fadeOut||anchorEnd?'('+duration+'-T)/'+fade:'1';
+      const weight=mix+'*min(1,min('+from+','+to+'))';
       filters.push(chain+',trim=duration='+duration+',fps=30,settb=AVTB[edit'+i+']');
       filters.push('[0:v]trim=start='+p.start+':end='+p.end+','+normalize+',fps=30,settb=AVTB[base'+i+']');
       chain="[base"+i+"][edit"+i+"]blend=all_expr='A+(B-A)*"+weight+"':shortest=1,tpad=stop_mode=clone:stop_duration=1";

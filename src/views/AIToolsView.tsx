@@ -2182,7 +2182,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
                 <div className="space-y-1.5">
                   {sourceVideo&&<div className="rounded-xl border border-white/15 p-3 mb-4 space-y-1">
                     <button type="button" disabled={isProcessing} onClick={clearVideoObstruction} className="font-semibold text-sm text-amber-300 disabled:opacity-50">Clear brief obstructions · Free</button>
-                    <p className="text-xs text-[var(--text-secondary)]">Remove passing blur in steady shots using nearby frames on this device. Runs separately from the styling prompt.</p>
+                    <p className="text-xs text-[var(--text-secondary)]">Try this first for steady shots. Asking the AI editor to remove an obstruction also runs this check before the paid edit.</p>
                   </div>}
                   <p className="text-xs">{<Continuity model={selectedVideoModel} seconds={sourceVideo?editSeconds:0} enabled={enhanced} change={setEnhanced}/>}</p>
                   <label className="text-[10px] font-black uppercase tracking-widest text-[var(--text-tertiary)]">Styling Prompt</label>

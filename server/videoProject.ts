@@ -9,7 +9,7 @@ import type {GenerationReservation} from './creditBilling';
 export const FILM=Symbol('trusted video job');
 export class ContinueVideo extends Error {}
 export type State={pieces?:Piece[],done:number,pending?:{submission:any,reservation:GenerationReservation|null},rendered?:string};
-type Project={length:number;sections:Section[];source:string;enhanced:boolean};
+type Project={length:number;sections:Section[];source:string;enhanced:boolean;obstructionPrepared?:boolean};
 export function validateProject(request:any,user:string):Project{
   const {length,sections,source,enhanced}=request.project||{};
   if(request.requestMode!=='studio'||typeof request.modelId!=='string'||!/^wavespeed-v2v:[\w./:-]{1,180}$/.test(request.modelId)||
@@ -23,7 +23,7 @@ export function validateProject(request:any,user:string):Project{
       (s.fix!=null&&typeof s.fix!=='string'))throw Error('Invalid edit range.');
     end=s.end;
   }
-  return {length,sections,source,enhanced:enhanced===true};
+  return {length,sections,source,enhanced:enhanced===true,...(request.project.obstructionPrepared===true?{obstructionPrepared:true}:{})};
 }
 
 function bucket(){
@@ -112,7 +112,8 @@ export async function videoProject(request:any,id:string,user:string,state:State
       await download(base+name,name);
       files.push({...part,file:file(name)});
     }
-    const warnings=await assemble(file('source'),files,project.length,file('final.mp4'),request.modelId);
+    const warnings=await assemble(file('source'),files,project.length,file('final.mp4'),request.modelId,
+      project.obstructionPrepared ? request.strength : undefined);
     await upload('final.mp4');
     return {status:200,payload:{videoUrl:await sign('final.mp4'),model:request.modelId,warnings}};
   }finally{await rm(folder,{recursive:true,force:true})}

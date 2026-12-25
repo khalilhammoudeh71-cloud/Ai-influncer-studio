@@ -33,7 +33,7 @@ function surface(width:number,height:number,read=false){
   canvas.width=width;canvas.height=height;
   return canvas.getContext('2d',{willReadFrequently:read})!;
 }
-export async function clearObstruction(source:Blob,progress:(n:number)=>void){
+export async function clearObstruction(source:Blob,progress:(n:number)=>void,regions?:{start:number;end:number}[]){
   const input=new Input({source:new BlobSource(source),formats:ALL_FORMATS});
   try{
     const track=await input.getPrimaryVideoTrack();
@@ -56,7 +56,8 @@ export async function clearObstruction(source:Blob,progress:(n:number)=>void){
       if(last&&times[i]-.38<=last.end)last.end=times[i]+.38;
       else events.push({start:times[i]-.38,end:times[i]+.38});
     }
-    const brief=events.filter(e=>e.end-e.start<=1.35);
+    const brief=events.filter(e=>e.end-e.start<=1.35&&
+      (!regions||regions.some(r=>r.start<e.end&&r.end>e.start)));
     if(!brief.length)throw Error('No brief obstruction with clear frames on both sides was found. Try a manual retake.');
     const width=await track.getDisplayWidth(),height=await track.getDisplayHeight();
     const output=surface(width,height),patch=surface(width,height);
@@ -68,6 +69,8 @@ export async function clearObstruction(source:Blob,progress:(n:number)=>void){
     return await convert(input,n=>progress(.35+n*.65),async sample=>{
       const t=sample.timestamp,event=brief.find(e=>t>=e.start&&t<=e.end);
       if(!event)return sample;
+      const range=regions?.find(r=>t>=r.start&&t<r.end);
+      if(regions&&!range)return sample;
       if(event!==active){
         context=await full.getCanvas(event.start);
         const end=await full.getCanvas(event.end);
@@ -77,7 +80,8 @@ export async function clearObstruction(source:Blob,progress:(n:number)=>void){
       }
       sample.draw(output,0,0);
       const now=describe(small,output.canvas);
-      const fade=Math.min(1,(t-event.start)/.12,(event.end-t)/.12);
+      const fade=Math.min(1,(t-event.start)/.12,(event.end-t)/.12,
+        range?(t-range.start)/.06:1,range?(range.end-t)/.06:1);
       const weights=new Float32Array(count);
       for(let i=0;i<count;i++){
         const delta=Math.min(Math.abs(now.mean[i]-left.mean[i]),Math.abs(now.mean[i]-right.mean[i]));

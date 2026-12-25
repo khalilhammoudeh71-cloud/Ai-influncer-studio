@@ -258,11 +258,13 @@ export async function queueEdit(persona:string|undefined,source:Blob,settings:Re
   const measured=await videoLength(source);
   if(!Number.isFinite(measured)||measured<.5||measured>30.05)throw Error('Choose a clip between 0.5 and 30 seconds.');
   const length=Math.min(measured,30);
+  const {prepareEditSource}=await import('./videoCleanup');
+  const prepared=await prepareEditSource(source,String(settings.prompt||''),sections,length,progress);
   progress('Uploading privately… Keep this tab open.');
-  const ref=await prepareWorkspaceValueForStorage(await encodeVideo(new Blob([source],{type:source.type.split(';')[0]||'video/mp4'})));
+  const ref=await prepareWorkspaceValueForStorage(await encodeVideo(new Blob([prepared],{type:prepared.type.split(';')[0]||'video/mp4'})));
   if(!ref.startsWith('supabase-media://'))throw Error('Private upload failed.');
   const {sourceVideo,enhanced,...request}=settings;
-  const project={source:ref.slice('supabase-media://'.length),length,enhanced:enhanced===true,
+  const project={obstructionPrepared:prepared!==source,source:ref.slice('supabase-media://'.length),length,enhanced:enhanced===true,
     sections:sections?.map(s=>({...s,end:Math.min(s.end,length)}))??[{start:0,end:length}]};
   const queued=await createMediaJob('video',persona,{...request,requestMode:'studio',project});
   const update=(job:MediaJob)=>progress((job.stage||'Queued')+' · Safe to leave. Find it in Jobs.');

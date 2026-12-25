@@ -68,3 +68,10 @@ test('ignore Seedance padding without changing other retimed edits',()=>{
   assert.equal(editSpeed('wan-3',1,4),.25);
   assert.equal(editSpeed('seedance-2.5-flash',6,5),1.2);
 });
+
+test('only an explicit preparation flag activates corrected-source blending',()=>{
+  const project=(value:unknown)=>validateProject({...request,project:{...request.project,obstructionPrepared:value}},owner);
+  assert.equal(project(true).obstructionPrepared,true);
+  assert.equal(project(false).obstructionPrepared,undefined);
+  assert.equal(project('false').obstructionPrepared,undefined);
+});
