@@ -34,14 +34,14 @@ function canvas(w:number,h:number){
 
 // Align into the target pose, then feather only the inner face. Estimate
 // lighting differences over a broad area to keep local skin detail.
-function patch(ctx:CanvasRenderingContext2D,faces:Face[],index:number,image:HTMLImageElement|HTMLCanvasElement,ref:Face,offset:number){
+function patch(ctx:CanvasRenderingContext2D,faces:Face[],index:number,image:HTMLImageElement|HTMLCanvasElement,ref:Face,[dx,dy,scale]:readonly [number,number,number]){
   const target=faces[index], t=matrix(target), inv=t.inverse();
   const center=inv.transformPoint({x:56,y:68});
   const radius=66*Math.hypot(inv.a,inv.b);
   const x=Math.floor(center.x-radius),y=Math.floor(center.y-radius),side=Math.ceil(radius*2)+2;
   if(side>Math.min(ctx.canvas.width,ctx.canvas.height)||!aligned(ref,target))return false;
   const donor=canvas(side,side);
-  donor.setTransform(new DOMMatrix().translate(-x,-y).multiply(inv).translate(offset,0).multiply(matrix(ref)));
+  donor.setTransform(new DOMMatrix().translate(-x,-y).multiply(inv).translate(56+dx,68+dy).scale(scale).translate(-56,-68).multiply(matrix(ref)));
   donor.drawImage(image,0,0);
   const pixels=ctx.getImageData(x,y,side,side),from=donor.getImageData(0,0,side,side).data;
   const blur=canvas(side,side);
@@ -56,7 +56,8 @@ function patch(ctx:CanvasRenderingContext2D,faces:Face[],index:number,image:HTML
     const u=x+i,v=y+j,k=4*(j*side+i);
     const r=Math.hypot((t.a*u+t.c*v+t.e-56)/49,(t.b*u+t.d*v+t.f-68)/64);
     if(r>=1)continue;
-    if(others.some(m=>Math.hypot(m.a*u+m.c*v+m.e-56,m.b*u+m.d*v+m.f-68)<52))return false;
+    // Exclude neighboring faces even if only the feathered margins overlap.
+    if(others.some(m=>Math.hypot(m.a*u+m.c*v+m.e-56,m.b*u+m.d*v+m.f-68)<52))continue;
     const fade=Math.min(1,(1-r)/.34);
     const weight=fade*fade*(3-2*fade)*from[k+3]/255;
     for(let c=k;c<k+3;c++){
@@ -66,6 +67,10 @@ function patch(ctx:CanvasRenderingContext2D,faces:Face[],index:number,image:HTML
   }
   ctx.putImageData(pixels,x,y);
   return true;
+}
+
+export function acceptCorrection(initial:number,next:number,unchanged:number[]){
+  return next>=.90 && next>=initial+.015 && unchanged.every(score=>score>.995);
 }
 
 export async function correctGroup(original:string,photos:string[]){
@@ -85,17 +90,17 @@ export async function correctGroup(original:string,photos:string[]){
     if(j<0)continue;
     const ref=donors[j].faces[0];
     const before=ctx.getImageData(0,0,source.width,source.height);
-    // Test small horizontal offsets in the 112px aligned portrait to
-    // accommodate landmark jitter. Stop at the first verified improvement.
-    for(const offset of [0,-2,2]){
-      if(!patch(ctx,faces,i,donors[j].source,ref,offset))break;
+
+    // Allow small position and scale adjustments in 112px aligned space.
+    for(const variant of [[0,0,1],[-2,0,1],[2,0,1],[-2,0,1.06],[2,0,1.06],[-1,-1,.95]] as const){
+      if(!patch(ctx,faces,i,donors[j].source,ref,variant))break;
       try{
         const result=await analyze(ctx.canvas,photos.length);
         const next=similarity(result.faces[i],ref);
-        if(next>=scores[i][j]+.015 && result.faces.every((face,k)=>k===i||similarity(face,verified[k])>.995)){
+        if(acceptCorrection(scores[i][j],next,result.faces.map((face,k)=>k===i?1:similarity(face,verified[k])))){
+          verified=result.faces;
           accepted.push(i);
           after[i]=next;
-          verified=result.faces;
           break;
         }
       }catch{ /* Keep the last verified image. */ }

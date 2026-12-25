@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {matchGroup} from './groupCorrection';
+import {acceptCorrection,matchGroup} from './groupCorrection';
 import {groupLandmarks,landmarks} from './alignFace';
 
 test('reordered participants are matched by face, strong matches stay put',()=>{
@@ -26,4 +26,11 @@ test('group detection merges duplicate landmarks and rejects count mismatches',(
   assert.deepEqual(groupLandmarks(outputs,640,2).map(f=>f[2][0]),[24,168]);
   assert.throws(()=>groupLandmarks(outputs,640,3),/count/);
   assert.throws(()=>landmarks(outputs,640),/multiple/);
+});
+
+test('a correction must clear the target without affecting other participants',()=>{
+  assert.equal(acceptCorrection(.65,.89,[1,1]),false);
+  assert.equal(acceptCorrection(.89,.901,[1,1]),false);
+  assert.equal(acceptCorrection(.85,.93,[.97,1]),false);
+  assert.equal(acceptCorrection(.85,.92,[1,.999]),true);
 });
