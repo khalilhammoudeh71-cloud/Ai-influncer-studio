@@ -80,6 +80,7 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
   const [customSetting, setCustomSetting] = useState('');
   const [aspectRatio, setAspectRatio] = useState<'1:1' | '9:16' | '16:9' | '4:5'>('1:1');
   const [isGenerating, setIsGenerating] = useState(false);
+  const [versions,setVersions]=useState<{original:string;corrected:string}|null>(null);
   const [resultImageUrl, setResultImageUrl] = useState<string | null>(null);
 
   const [guests,setGuests] = useState<{id:string;name:string;image:string}[]>([]);
@@ -155,6 +156,7 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
 
     setIsGenerating(true);
     setResultImageUrl(null);
+    setVersions(null);
     toast.loading(`Creating group photo with ${selectedParticipants.map(p => p?.name).join(' & ')}...`, { id: 'group-shoot' });
 
     try {
@@ -178,8 +180,21 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed multi-persona photoshoot');
 
-      setResultImageUrl(data.imageUrl);
-      toast.success('Crossover photoshoot generated with identity lock!', { id: 'group-shoot' });
+      toast.loading('Checking each face on this device…', {id:'group-shoot'});
+      let result=data.imageUrl;
+      try {
+        const {correctGroup}=await import('./groupCorrection');
+        const correction=await correctGroup(result,participants.map(p=>p.image));
+        if(correction.accepted.length){
+          setVersions({original:result,corrected:correction.url});
+          result=correction.url;
+        }
+      } catch {
+        // A blocked remote image, uncertain detection or unavailable WASM
+        // runtime must never discard a successful generation.
+      }
+      setResultImageUrl(result);
+      toast.success(result===data.imageUrl?'Group photo ready':'Face correction applied', {id:'group-shoot'});
     } catch (err: any) {
       console.error(err);
       toast.error(err.message || 'Photoshoot generation failed', { id: 'group-shoot' });
@@ -379,8 +394,9 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
             ) : resultImageUrl ? (
               <div className="space-y-3">
                 <div className="relative aspect-square rounded-xl overflow-hidden border border-teal-500/30 group">
-                  <img src={resultImageUrl} alt="Group photoshoot result" className="w-full h-full object-cover" />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-4 flex items-end justify-between">
+                  <img src={resultImageUrl} alt="Group photoshoot result" className="w-full h-full object-contain" />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400 px-1">
                     <a
                       href={resultImageUrl}
                       download="crossover-photoshoot.png"
@@ -388,12 +404,13 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
                     >
                       <Download size={14} /> Download
                     </a>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between text-xs text-zinc-400 px-1">
                   <span className="flex items-center gap-1 text-emerald-400 font-bold">
-                    <CheckCircle2 size={12} /> Group photo ready
+                    <CheckCircle2 size={12} /> {versions ? resultImageUrl===versions.original?'Original':'Face correction applied' : 'Group photo ready'}
                   </span>
+                  {versions && <button type="button" className="rounded-lg border border-teal-500/40 px-3 py-2 text-teal-200"
+                    onClick={()=>setResultImageUrl(resultImageUrl===versions.original?versions.corrected:versions.original)}>
+                    {resultImageUrl===versions.original?'Show corrected':'Show original'}
+                  </button>}
                 </div>
               </div>
             ) : (

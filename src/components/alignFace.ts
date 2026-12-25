@@ -1,6 +1,6 @@
 // YuNet's five landmarks, decoded at the three feature-map scales.
 type Output=Record<string,{data:Float32Array}>;
-export function landmarks(out:Output,size:number){
+function detections(out:Output,size:number){
   const candidates:{score:number;points:number[][]}[]=[];
   for(const stride of [8,16,32]){
     const cls=out['cls_'+stride].data,obj=out['obj_'+stride].data,kps=out['kps_'+stride].data;
@@ -15,6 +15,24 @@ export function landmarks(out:Output,size:number){
   }
   candidates.sort((a,b)=>b.score-a.score);
   if(!candidates.length)throw Error('Face not detected.');
+  return candidates;
+}
+
+export function groupLandmarks(out:Output,size:number,count:number){
+  const faces:number[][][]=[];
+  for(const {points} of detections(out,size)){
+    const [x,y]=points[2];
+    const eyes=Math.hypot(points[0][0]-points[1][0],points[0][1]-points[1][1]);
+    if(faces.some(f=>Math.hypot(f[2][0]-x,f[2][1]-y)<eyes*.65))continue;
+    if(eyes<22)throw Error('Group face too small.');
+    faces.push(points);
+  }
+  if(faces.length!==count)throw Error('Unexpected face count.');
+  return faces.sort((a,b)=>a[2][0]-b[2][0]);
+}
+
+export function landmarks(out:Output,size:number){
+  const candidates=detections(out,size);
   const points=candidates[0].points;
   const distance=(a:number[],b:number[])=>Math.hypot(a[0]-b[0],a[1]-b[1]);
   const eyes=distance(points[0],points[1]);
