@@ -1,3 +1,4 @@
+import {checkedImage} from '../services/portraitCheck';
 import StudioRouting,{useMode} from '../components/StudioRouting';
 import {automatic,routeLabel,candidates} from '../../shared/studioRouting';
 import SubjectBrush from "./SubjectBrush";
@@ -217,8 +218,8 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
         model:selectedInpaintModel,reference:undefined,
         prompt:`Retake only the detail near the center. ${prompt} Keep the identical framing, identity, position, scale, colors and lighting. Do not move the camera or zoom.`
       } : inpaintRequest(action,insert?direction:prompt,insert && reference ? selection.current!() : reference,selectedInpaintModel,automatic('inpaint',routing));
-      const res=await editImage(patch.input,request.prompt,request.model,request.reference);
-      setResultImage(await patch.apply(res.imageUrl));
+      const res=await editImage(patch.input,request.prompt,request.model,request.reference,undefined,'defer');
+      setResultImage(await checkedImage(await patch.apply(res.imageUrl),{reference:sourceImage,mode:'review'}));
       setIsSaved(false);
       toast.success(retake?'Retake ready':'Edit ready', { id: toastId });
     } catch (err: any) {

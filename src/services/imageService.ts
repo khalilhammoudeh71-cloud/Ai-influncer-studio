@@ -1,3 +1,4 @@
+import {checkedImage,personaPlan,type CheckMode} from './portraitCheck';
 import {readEditorCatalog} from './editorCatalog';
 import {checkCreditShortage} from './creditShortage';
 import { withDeadline } from '../utils/requestDeadline';
@@ -352,9 +353,9 @@ async function padImageForExtend(sourceBase64: string, prompt: string): Promise<
   });
 }
 
-export async function editImage(sourceImage: string, prompt: string, modelId: string, additionalImage?: string, maskImage?: string): Promise<{ imageUrl: string; model: string }> {
+export async function editImage(sourceImage: string, prompt: string, modelId: string, additionalImage?: string, maskImage?: string, checkMode?: CheckMode): Promise<{ imageUrl: string; model: string }> {
   const { editImageJob } = await import('./mediaJobService');
-  return editImageJob(undefined, sourceImage, prompt, modelId, additionalImage, maskImage);
+  return editImageJob(undefined, sourceImage, prompt, modelId, additionalImage, maskImage,undefined,undefined,undefined,checkMode);
 }
 
 export async function upscaleImage(sourceImage: string, modelId: string, targetResolution?: string): Promise<{ imageUrl: string; model: string }> {
@@ -463,6 +464,7 @@ export async function requestPersonaMedia(params: PersonaMediaRequest): Promise<
   if (!response.ok || !data.success || !data.url) {
     throw new Error(data.message || data.error || `${params.type === 'image' ? 'Image' : 'Video'} generation failed.`);
   }
+  if(params.type==='image')data.url=await checkedImage(data.url,personaPlan(params,data));
   return data;
 }
 
@@ -557,7 +559,7 @@ export async function generateAngleImage(params: {
   if (!response.ok) {
     throw new Error(data.error || 'Angle generation failed.');
   }
-  return { imageUrl: data.imageUrl, model: data.model };
+  return { imageUrl: await checkedImage(data.imageUrl,{reference:params.imageBase64,mode:'review'}), model: data.model };
 }
 
 export async function generateReferenceImage(prompt: string, modelId: string): Promise<GenerateImageResult> {
@@ -589,7 +591,8 @@ export async function faceSwap(
   targetImage: string, 
   swapImage: string, 
   faceEnhance = true,
-  swapMode: 'face' | 'head' | 'body' = 'face'
+  swapMode: 'face' | 'head' | 'body' = 'face',
+  checkMode?:CheckMode
 ): Promise<{ imageUrl: string; model: string }> {
   const compressedTarget = await compressForUpload(targetImage);
   const compressedSwap = await compressForUpload(swapImage);
@@ -606,7 +609,7 @@ export async function faceSwap(
   }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Swap failed.');
-  return { imageUrl: data.imageUrl, model: data.model };
+  return { imageUrl: await checkedImage(data.imageUrl,{reference:swapImage,mode:checkMode}), model: data.model };
 }
 
 export async function lookSwap(params: {
@@ -633,7 +636,7 @@ export async function lookSwap(params: {
   }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Look swap failed.');
-  return { imageUrl: data.imageUrl, model: data.model, promptUsed: data.promptUsed || '' };
+  return { imageUrl: await checkedImage(data.imageUrl,{reference:params.faceReferenceImage||params.sourceImage,prompt:params.prompt}), model: data.model, promptUsed: data.promptUsed || '' };
 }
 
 export async function removeBackground(image: string): Promise<{ imageUrl: string; model: string }> {
@@ -651,7 +654,7 @@ export async function removeBackground(image: string): Promise<{ imageUrl: strin
   }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Background removal failed.');
-  return { imageUrl: data.imageUrl, model: data.model };
+  return { imageUrl: await checkedImage(data.imageUrl,{reference:image,mode:'review'}), model: data.model };
 }
 
 export interface TTSVoice {
@@ -756,7 +759,7 @@ export async function virtualTryOn(
   }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Virtual try-on failed.');
-  return { imageUrl: data.imageUrl, model: data.model };
+  return { imageUrl: await checkedImage(data.imageUrl,{reference:personImage}), model: data.model };
 }
 
 export async function generateMotionControl(params: {
@@ -825,7 +828,10 @@ export async function processBatchEdit(
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Failed to process batch image edit');
-  return data.results;
+  const results:BatchEditResult[]=data.results;
+  return Promise.all(results.map(async item=>item.status==='success'
+    ? {...item,resultUrl:await checkedImage(item.resultUrl,{reference:images[item.index]||item.originalUrl,prompt})}
+    : item));
 }
 
 export async function extendVideo(params: {

@@ -40,6 +40,7 @@ function patch(ctx:CanvasRenderingContext2D,faces:Face[],index:number,image:HTML
   const radius=66*Math.hypot(inv.a,inv.b);
   const x=Math.floor(center.x-radius),y=Math.floor(center.y-radius),side=Math.ceil(radius*2)+2;
   if(side>Math.min(ctx.canvas.width,ctx.canvas.height)||!aligned(ref,target))return false;
+  if(faces.length===1 && (x<0 || y<0 || x+side>ctx.canvas.width || y+side>ctx.canvas.height))return false;
   const donor=canvas(side,side);
   donor.setTransform(new DOMMatrix().translate(-x,-y).multiply(inv).translate(56+dx,68+dy).scale(scale).translate(-56,-68).multiply(matrix(ref)));
   donor.drawImage(image,0,0);
@@ -75,16 +76,29 @@ export function acceptCorrection(initial:number,next:number,unchanged:number[]){
 
 export async function correctGroup(original:string,photos:string[]){
   if(photos.length<2||photos.length>3)throw Error('Expected two or three portraits.');
+  return correctFaces(original,photos,true);
+}
+
+export async function checkPortrait(original:string,reference:string,allowCorrection:boolean){
+  const result=await correctFaces(original,[reference],allowCorrection);
+  return {url:result.url,score:result.after[0],corrected:result.accepted.length>0};
+}
+
+async function correctFaces(original:string,photos:string[],allowCorrection:boolean){
   const analyze=await faceAnalyzer();
   const {source,faces}=await analyze(original,photos.length);
   const donors:Awaited<ReturnType<typeof analyze>>[]=[];
   for(const photo of photos)donors.push(await analyze(photo));
   const scores=faces.map(face=>donors.map(d=>similarity(face,d.faces[0])));
   const matches=matchGroup(scores);
-  const ctx=canvas(source.width,source.height);
-  ctx.drawImage(source,0,0);
   const accepted:number[]=[];
   const after=scores.map(row=>Math.max(...row));
+  // Preserve the original bytes for strong matches and protected edits.
+  // Avoid allocating multiple full-resolution buffers for very large photos.
+  if(!allowCorrection || matches.every(j=>j<0) || source.width*source.height>6_000_000)
+    return {url:original,accepted,scores,after};
+  const ctx=canvas(source.width,source.height);
+  ctx.drawImage(source,0,0);
   let verified=faces;
   for(const [i,j] of matches.entries()){
     if(j<0)continue;
@@ -92,7 +106,11 @@ export async function correctGroup(original:string,photos:string[]){
     const before=ctx.getImageData(0,0,source.width,source.height);
 
     // Allow small position and scale adjustments in 112px aligned space.
-    for(const variant of [[0,0,1],[-2,0,1],[2,0,1],[-2,0,1.06],[2,0,1.06],[-1,-1,.95]] as const){
+    const variants:readonly [number,number,number][] = [
+      [0,0,1],[-2,0,1],[2,0,1],[-2,0,1.06],[2,0,1.06],[-1,-1,.95],
+      [0,2,.96],[0,-2,.96]
+    ];
+    for(const variant of variants){
       if(!patch(ctx,faces,i,donors[j].source,ref,variant))break;
       try{
         const result=await analyze(ctx.canvas,photos.length);

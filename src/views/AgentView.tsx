@@ -1,3 +1,4 @@
+import {checkedImage,personaPlan} from '../services/portraitCheck';
 import {useMode,readMode,updateMode} from '../components/StudioRouting';
 import {automatic} from '../../shared/studioRouting';
 import {WalletCalls,CallPrice} from '../components/WalletCallContext';
@@ -91,7 +92,7 @@ import { Persona, Tab } from '../types';
 import VoiceCloneStudioModal from '../components/VoiceCloneStudioModal';
 import { api } from '../services/apiService';
 import { generatePersonaPlan } from '../utils/personaEngine';
-import { generateImage, upscaleImage, authFetch } from '../services/imageService';
+import { generateImage, upscaleImage, authFetch, faceSwap, virtualTryOn, removeBackground } from '../services/imageService';
 import { editImageJob, talkingAvatarJob, requestPersonaMediaJob, startSpokenPersonaImage, waitForMediaJob } from '../services/mediaJobService';
 import { cn } from '../utils/cn';
 import { trimAudioBase64To10Sec } from '../utils/audioUtils';
@@ -1380,7 +1381,9 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
       });
       if (!done.result?.url) throw new Error('The image job did not return a result.');
       const actual = done.result.model || modelName;
-      status(spokenImageFinished(done, actual), false, actual, done.result.url);
+      const subject=personas.find(p=>p.id===effectiveSelectedPersonaId&&p.id!=='empty');
+      const photo=subject?await checkedImage(done.result.url,personaPlan({persona:subject,prompt:command.prompt},done.result)):done.result.url;
+      status(spokenImageFinished(done, actual), false, actual, photo);
     } catch (error) {
       notice(error instanceof Error && error.name === 'AbortError'
         ? 'Image verification stopped. Check Jobs if the request had already been accepted.'
@@ -2450,21 +2453,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
         const targetMsg = messages.find(m => m.id === msgId);
         const originalImageUrl = targetMsg?.execSteps?.[stepIdx].resultUrl || '';
 
-        const res = await authFetch('/api/face-swap', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            targetImage: originalImageUrl,
-            swapImage: swapImageBase64
-          })
-        });
-
-        if (!res.ok) {
-          const d = await res.json();
-          throw new Error(d.error || 'Face swap failed');
-        }
-
-        const data = await res.json();
+        const data = await faceSwap(originalImageUrl,swapImageBase64);
         toast.success('Face swap executed successfully!');
 
         setMessages(prev => prev.map(m => {
@@ -3328,32 +3317,11 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
 
           let editedUrl = '';
           if (editType === 'bg-remover') {
-            const res = await authFetch('/api/remove-bg', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ image: srcImg })
-            });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error || 'BG removal failed');
-            editedUrl = data.imageUrl;
+            editedUrl=(await removeBackground(srcImg)).imageUrl;
           } else if (editType === 'face-swap') {
-            const res = await authFetch('/api/face-swap', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ targetImage: srcImg, swapImage: step.params.secondImage || srcImg })
-            });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error || 'Face swap failed');
-            editedUrl = data.imageUrl;
+            editedUrl=(await faceSwap(srcImg,step.params.secondImage||srcImg)).imageUrl;
           } else if (editType === 'virtual-tryon') {
-            const res = await authFetch('/api/virtual-tryon', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ personImage: srcImg, garmentImage: step.params.secondImage || srcImg })
-            });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error || 'Virtual try-on failed');
-            editedUrl = data.imageUrl;
+            editedUrl=(await virtualTryOn(srcImg,step.params.secondImage||srcImg)).imageUrl;
           } else {
             const chosenEditModel = step.params.modelId || automatic('edit',readMode());
             const data = await editImageJob(

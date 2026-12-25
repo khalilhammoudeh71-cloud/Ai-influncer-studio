@@ -1,3 +1,4 @@
+import {checkedImage} from '../services/portraitCheck';
 import { storySubject, storyReference, continuationPrompt } from './storySubject';
 import {readMode} from '../components/StudioRouting';
 import {automatic} from '../../shared/studioRouting';
@@ -166,7 +167,11 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
           let singleResult: GenerateImageResult;
           if (source) {
             const prompt = continuationPrompt(description, !subject.identityLock);
-            const edited = await editImage(source, prompt, automatic('story', mode, true));
+            const edited = await editImage(source, prompt, automatic('story', mode, true),undefined,undefined,'defer');
+            if(subject.identityLock){
+              const reference=persona.referenceImage||persona.avatar||persona.alternateReferenceImage||source;
+              edited.imageUrl=await checkedImage(edited.imageUrl,{reference,prompt:description});
+            }
             singleResult = { ...edited, promptUsed: prompt };
           } else {
             const result = await generateImage({

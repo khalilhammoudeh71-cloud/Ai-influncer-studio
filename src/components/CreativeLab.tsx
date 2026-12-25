@@ -50,7 +50,7 @@ export function RenderSet({boxes,tool,persona,source=base(persona),reference,pro
   async function renderPhoto(i:number,anchor?:string){
     set('Creating photo '+(i+1)+' of '+prompts.length+'…');
     const result=tool==='closet'&&reference ? await virtualTryOn(source,reference)
-      : await editImageJob(soloProduct ? undefined : persona.id,source,prompts[i],model,reference||anchor,undefined,undefined,boxes?.length?{kind:"repair",boxes}:undefined,role);
+      : await editImageJob(soloProduct ? undefined : persona.id,source,prompts[i],model,reference||anchor,undefined,undefined,boxes?.length?{kind:"repair",boxes}:undefined,role,tool==='expression'||tool==='repair'?'review':undefined);
     return result.imageUrl;
   }
   async function run(retry?:number){

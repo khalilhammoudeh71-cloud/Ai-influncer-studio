@@ -1,3 +1,4 @@
+import {checkedImage,portraitPlan,personaPlan,type CheckMode} from './portraitCheck';
 import { authFetch, type PersonaMediaQualityReport, type PersonaMediaRequest, type PersonaMediaResult } from './imageService';
 import { compressForUpload } from '../utils/imageProcessing';
 import { persistMediaStringsForPlayback } from './workspaceMediaService';
@@ -188,7 +189,7 @@ export async function requestPersonaMediaJob(params: PersonaMediaRequest): Promi
   return {
     success: true,
     type: params.type,
-    url: result.url,
+    url: params.type==='image' ? await checkedImage(result.url,personaPlan(params,result)) : result.url,
     model: result.model,
     promptUsed: result.promptUsed,
     message: result.message || `Done — your ${params.type} is ready.`,
@@ -220,14 +221,14 @@ export async function studioImageJob(personaClientId: string | undefined, reques
   const job = await createAndRunMediaJob('image', personaClientId, compactRequest);
   if (!job.result?.url) throw new Error(job.error || 'Image generation failed');
   if (job.result.images?.length) {
-    return job.result.images.map(image => ({
-      imageUrl: image.imageUrl,
+    return Promise.all(job.result.images.map(async image => ({
+      imageUrl: await checkedImage(image.imageUrl,portraitPlan(request)),
       model: image.model || job.result?.model || String(request.modelId || ''),
       promptUsed: image.promptUsed || job.result?.promptUsed || '',
-    }));
+    })));
   }
   return {
-    imageUrl: job.result.url,
+    imageUrl: await checkedImage(job.result.url,portraitPlan(request)),
     model: job.result.model || String(request.modelId || ''),
     promptUsed: job.result.promptUsed || '',
   };
@@ -293,6 +294,7 @@ export async function editImageJob(
   aspectRatio?: string,
   photoFrame?: import("../../shared/photoFrame").PhotoFrame | import("../../shared/photoFrame").FaceFocus,
   referenceRole?: import("../../shared/referenceRoles").ReferenceRole,
+  checkMode?:CheckMode,
 ) {
   const compressedSource = await compressForUpload(sourceImage);
   const compressedAdditional = additionalImage ? await compressForUpload(additionalImage) : undefined;
@@ -308,14 +310,16 @@ export async function editImageJob(
     aspectRatio,
   });
   if (!job.result?.url) throw new Error(job.error || 'Image editing failed');
-  return { imageUrl: job.result.url, model: job.result.model || modelId };
+  const plan=portraitPlan({sourceImage,additionalImage,maskImage,photoFrame,referenceRole,prompt});
+  if(checkMode)plan.mode=checkMode;
+  return { imageUrl: await checkedImage(job.result.url,plan), model: job.result.model || modelId };
 }
 
 export async function upscaleImageJob(personaClientId: string | undefined, sourceImage: string, modelId: string, targetResolution?: string) {
   const compressedSource = await compressForUpload(sourceImage);
   const job = await createAndRunMediaJob('upscale', personaClientId, { sourceImage: compressedSource, modelId, targetResolution });
   if (!job.result?.url) throw new Error(job.error || 'Image upscaling failed');
-  return { imageUrl: job.result.url, model: job.result.model || modelId };
+  return { imageUrl: await checkedImage(job.result.url,{reference:sourceImage,mode:'review'}), model: job.result.model || modelId };
 }
 
 export async function talkingAvatarJob(personaClientId: string | undefined, request: Record<string, unknown>) {

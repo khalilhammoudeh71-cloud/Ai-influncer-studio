@@ -19,7 +19,7 @@ import { voiceCloningModel } from '../../shared/voiceCloningModels';
 import { LatestVoicePreview, VoiceDraftGuard, type CloneResult } from '../../shared/personaVoiceLifecycle';
 import { restoreSavedVoice, type SavedPersonaVoice } from '../../shared/personaVoiceLibrary';
 import SavedPersonaVoices from '../components/SavedPersonaVoices';
-import { authFetch } from '../services/imageService';
+import { generateAngleImage } from '../services/imageService';
 import PersonalityControls from '../components/PersonalityControls';
 import { normalizePersonality, type PersonalitySettings } from '../../shared/personality';
 import React, { useState, useRef, useEffect, ChangeEvent } from 'react';
@@ -1522,10 +1522,7 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
         onApprove={addRenderedReference}
         render={async request=>{
           const [source]=await persistPersonaReferenceImages([request.imageBase64],editingPersona?.id || 'identity-draft');
-          const response=await authFetch('/api/angle-image',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...request,imageBase64:source})});
-          const result=await response.json();
-          if(!response.ok)throw new Error(result.error || 'Could not render this angle. Try again.');
-          return result;
+          return generateAngleImage({...request,imageBase64:source});
         }}/>}
       <div className="relative z-10 max-w-[1300px] mx-auto space-y-8">
 

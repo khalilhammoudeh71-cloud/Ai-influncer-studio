@@ -1,3 +1,4 @@
+import {checkedImage} from '../services/portraitCheck';
 import {portraitReference} from '../components/donorCrop';
 import type {FaceFocus} from '../../shared/photoFrame';
 import {faceEdit,focusedFaceEdit} from '../components/photoDirections';
@@ -816,6 +817,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
       const data = onDevice
         ? {imageUrl: await (await import('../components/skinFilter')).retouchPhoto(sourceImage,'Face',portraitStrength,true)}
         : await editImageJob(persona.id,sourceImage,prompt,modelToUse,undefined,maskImage,undefined,frame,activeTool==='teleport'?'location':undefined);
+      if(onDevice)data.imageUrl=await checkedImage(data.imageUrl,{reference:sourceImage,mode:'review'});
       setResultImage(data.imageUrl);
       setResultHistory(prev => [...prev, { imageUrl: data.imageUrl, timestamp: Date.now(), tool: activeTool || '' }]);
       // Generate auto-caption
@@ -1012,6 +1014,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
           resultUrl = res.imageUrl;
         } else if (selectedModel === 'auto') {
           resultUrl = await (await import('../components/skinFilter')).retouchPhoto(base64Data,skinArea,batchEnhancementStrength);
+          resultUrl=await checkedImage(resultUrl,{reference:base64Data,mode:'review'});
         } else {
           const beautifyPrompt = skinPrompt(skinArea,batchEnhancementStrength);
           const res = await editImageJob(persona.id,base64Data,beautifyPrompt,selectedModel,undefined,undefined,undefined,{kind:'body'});

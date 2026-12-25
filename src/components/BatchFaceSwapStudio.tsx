@@ -1,3 +1,4 @@
+import {checkedImage} from '../services/portraitCheck';
 import React, { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -157,22 +158,23 @@ export default function BatchFaceSwapStudio({ personas, activePersona, onClose, 
             const direction=guided ? guidedBatchEdit : detail ? batchSheetEdit : batchFaceEdit;
             const prompt=masked ? direction+' Inpaint only the transparent face region of image 1. Keep the target mouth opening, expression and gaze.' : direction;
             const swap=id
-              ? await editImageJob(undefined,input,prompt,id,detail||faceSource,masked?makeMask():undefined,'1:1',undefined,'face-only')
-              : await faceSwap(input,faceSource,faceEnhance);
+              ? await editImageJob(undefined,input,prompt,id,detail||faceSource,masked?makeMask():undefined,'1:1',undefined,'face-only','defer')
+              : await faceSwap(input,faceSource,faceEnhance,'face','defer');
             return {imageUrl:await blend(swap.imageUrl),model:id};
           },score?async image=>score!(await scoringCrop(image)):undefined);
           if(warning)toast.error(warning);
 
+          const finalPhoto=await checkedImage(result.imageUrl,{reference:references[0]});
           // Update item with result
           setTargetItems(prev => prev.map((item, idx) =>
-            idx === i ? { ...item, swappedDataUrl: result.imageUrl, attempts, winner:result.model, status: 'done' } : item
+            idx === i ? { ...item, swappedDataUrl: finalPhoto, attempts, winner:result.model, status: 'done' } : item
           ));
 
           // Auto-save to visual library
           if (currentPersona && currentPersona.id !== 'empty') {
             await api.images.create(currentPersona.id, {
               id: 'batch-swap-' + Math.random().toString(36).substring(2, 9),
-              url: result.imageUrl,
+              url: finalPhoto,
               prompt: `Batch Face Swap (${currentPersona.name})`,
               timestamp: Date.now(),
               model: result.model ? routeLabel(result.model) : 'Batch Adult Face Swap',

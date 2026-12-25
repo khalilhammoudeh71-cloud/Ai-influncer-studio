@@ -1,3 +1,4 @@
+import {checkedImage,personaPlan} from '../services/portraitCheck';
 import {useMode,readMode} from '../components/StudioRouting';
 import {automatic} from '../../shared/studioRouting';
 import {WalletCalls,CallPrice} from '../components/WalletCallContext';
@@ -2438,11 +2439,12 @@ export default function AssistantView({ personas, persona: propActivePersona, on
             });
             if (!done.result?.url) throw new Error('The image job did not return a result.');
             const actual = done.result.model || modelName;
+            const photo=await checkedImage(done.result.url,personaPlan({persona:activePersona,prompt:command.prompt},done.result));
             announce(statusId, spokenImageFinished(done, actual), false);
             const imageId = `${job.id}:image`;
-            publish({ id: imageId, role: 'persona', type: 'image', content: done.result.url,
+            publish({ id: imageId, role: 'persona', type: 'image', content: photo,
               prompt: command.prompt, modelId: done.modelId || undefined, modelName: actual, participants: done.result.participants });
-            if (sameCall()) setActiveCallMedia({ type: 'image', url: done.result.url, prompt: command.prompt, messageId: imageId });
+            if (sameCall()) setActiveCallMedia({ type: 'image', url: photo, prompt: command.prompt, messageId: imageId });
           } catch (error) {
             announce(statusId, error instanceof Error ? error.message : 'Could not finish that image. Check Jobs.', false);
           }
