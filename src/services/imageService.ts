@@ -763,6 +763,7 @@ export async function virtualTryOn(
 }
 
 export async function generateMotionControl(params: {
+  motionVersion: '3.0' | '2.6';
   refImage: string;
   motionVideoUrl?: string;
   motionVideoBase64?: string;

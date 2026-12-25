@@ -25,7 +25,8 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
   const [customVideoBase64, setCustomVideoBase64] = useState<string | null>(null);
   const [customVideoName, setCustomVideoName] = useState<string | null>(null);
 
-  const [selectedModel,setSelectedModel]=useState('Kling 2.6 Motion Control');
+  const [motionVersion,setMotionVersion]=useState<'3.0'|'2.6'>('3.0');
+  const [selectedModel,setSelectedModel]=useState('');
 
   // Advanced options
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -75,6 +76,7 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
     setVideoUrl(null);
     try {
       const result = await generateMotionControl({
+        motionVersion,
         refImage,
         ...(sourceTab === 'url' && customVideoUrl ? { motionVideoUrl: customVideoUrl } : {}),
         ...(sourceTab === 'upload' && customVideoBase64 ? { motionVideoBase64: customVideoBase64 } : {}),
@@ -150,7 +152,7 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
             </div>
             <div>
               <h3 className="font-black text-white text-sm tracking-tight">Motion Control Studio</h3>
-              <p className="text-[10px] text-violet-300/70 font-medium">AI Motion Transfer • Kling 2.6</p>
+              <p className="text-[10px] text-violet-300/70 font-medium">AI Motion Transfer • Kling {motionVersion}</p>
             </div>
             <span className="ml-1 text-[8px] font-black px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/30 uppercase tracking-widest">
               New
@@ -329,7 +331,16 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
                 </AnimatePresence>
               </div>
 
-              <p className="text-xs text-violet-300">Kling 2.6 · Use a 3–30 second clip with one clearly visible person. Match the framing of the portrait.</p>
+              <label className="block space-y-2 text-xs font-bold text-violet-300">
+                Motion model
+                <select className="block w-full rounded-xl border border-white/15 bg-[var(--bg-elevated)] p-3 text-sm text-white"
+                  value={motionVersion} disabled={isGenerating}
+                  onChange={event=>setMotionVersion(event.target.value==='3.0'?'3.0':'2.6')}>
+                  <option value="3.0">Kling 3.0 · Best for hand gestures</option>
+                  <option value="2.6">Kling 2.6 · Lower cost</option>
+                </select>
+              </label>
+              <p className="text-xs text-violet-300">Use a 3–30 second clip with one clearly visible person. Match the framing of the portrait.</p>
               {/* 4. Advanced Options */}
               <div className="space-y-2">
                 <button

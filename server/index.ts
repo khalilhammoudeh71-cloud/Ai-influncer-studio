@@ -9574,7 +9574,7 @@ app.post('/api/motion-control',requireAuth,async (req:any,res)=>{
   }
   try{
     const image=await resolveImageToDataUrl(refImage);
-    const id=await motionControl(image,video,motionKeys());
+    const id=await motionControl(image,video,motionKeys(),req.body.motionVersion==='3.0'?'3.0':'2.6');
     return res.status(202).json({ticket:meshTicket({id,user:req.user.id,reservation},motionTicketKey())});
   }catch(error){
     await finalizeGenerationCredits(reservation,{ok:false});
