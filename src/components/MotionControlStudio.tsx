@@ -1,9 +1,8 @@
-import CompanyModelSelect from './CompanyModelSelect';
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  X, Play, Pause, Download, Loader2, Upload, Camera, Video, AlertTriangle,
-  Sparkles, Link, Check, ChevronRight, Zap, Settings, RotateCcw, Music2
+  X, Download, Loader2, Upload, Camera, Video, AlertTriangle,
+  Link, Check, ChevronRight, Zap, Settings, RotateCcw
 } from 'lucide-react';
 import { Persona } from '../types';
 import { generateMotionControl } from '../services/imageService';
@@ -17,336 +16,23 @@ interface MotionControlStudioProps {
   persona?: Persona;
 }
 
-interface DanceEntry {
-  id: string;
-  name: string;
-  emoji: string;
-  description: string;
-  thumbnail: string;
-  // Optional local video for hover-preview (kept short for perf)
-  previewVideo?: string;
-  duration: string;
-  category: 'trending' | 'classic' | 'street' | 'fitness' | 'party';
-}
-
-const CATEGORIES = [
-  { id: 'all', label: 'All', emoji: '🎬' },
-  { id: 'trending', label: 'Trending', emoji: '🔥' },
-  { id: 'classic', label: 'Classic', emoji: '✨' },
-  { id: 'street', label: 'Street', emoji: '🛹' },
-  { id: 'fitness', label: 'Fitness', emoji: '💪' },
-  { id: 'party', label: 'Party', emoji: '🎉' },
-] as const;
-
-interface MotionModel {
-  id: string;
-  name: string;
-  desc: string;
-  badge?: 'new' | 'hot';
-}
-
-const MOTION_MODELS: MotionModel[] = [
-  { id: 'wavespeed-ai/wan-3.0-animate', name: 'WAN 3.0 Animate', desc: 'Flagship motion flow & pose transfer', badge: 'new' },
-  { id: 'wavespeed-ai/scail-2', name: 'SCAIL-2', desc: 'Zero-shot high-quality motion mapping', badge: 'new' },
-  { id: 'wavespeed-ai/wan-2.2-animate', name: 'WAN 2.2 Animate', desc: 'Next-gen motion flow' },
-  { id: 'wavespeed-ai/kling-3.0-motion-control', name: 'Kling 3.0 Motion Control', desc: 'Premium cinematic movement' },
-  { id: 'wavespeed-ai/kling-2.6-motion-control', name: 'Kling 2.6 Motion Control', desc: 'Balanced realism & speed' },
-  { id: 'wavespeed-ai/pixverse-motion-mimic', name: 'PixVerse Motion Mimic', desc: 'Dynamic dance imitation', badge: 'new' },
-  { id: 'wavespeed-ai/steadydancer', name: 'SteadyDancer', desc: 'Smooth, continuous walk cycle' },
-  { id: 'wavespeed-ai/face-swapper', name: 'Face Swapper', desc: 'Face animation & reference match' },
-];
-
-const VIRAL_DANCES: DanceEntry[] = [
-  {
-    id: 'slickback',
-    name: 'Slickback',
-    emoji: '🕺',
-    description: 'The viral floating walk — smooth and effortless.',
-    thumbnail: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?auto=format&fit=crop&w=400&q=80',
-    duration: '10s',
-    category: 'trending',
-  },
-  {
-    id: 'renegade',
-    name: 'Renegade',
-    emoji: '💃',
-    description: 'Classic fast-paced TikTok arm choreo.',
-    thumbnail: 'https://images.unsplash.com/photo-1535525137418-725830a1d468?auto=format&fit=crop&w=400&q=80',
-    duration: '15s',
-    category: 'trending',
-  },
-  {
-    id: 'griddy',
-    name: 'Griddy',
-    emoji: '🏈',
-    description: 'The NFL end-zone viral celebration dance.',
-    thumbnail: 'https://images.unsplash.com/photo-1546519638-68e109498ffc?auto=format&fit=crop&w=400&q=80',
-    duration: '8s',
-    category: 'trending',
-  },
-  {
-    id: 'savage-love',
-    name: 'Savage Love',
-    emoji: '❤️‍🔥',
-    description: 'Smooth hip-hop choreo with dramatic poses.',
-    thumbnail: 'https://images.unsplash.com/photo-1547153760-18fc86324498?auto=format&fit=crop&w=400&q=80',
-    duration: '12s',
-    category: 'trending',
-  },
-  {
-    id: 'macarena',
-    name: 'Macarena',
-    emoji: '🎶',
-    description: 'Retuned classic party line dance.',
-    thumbnail: 'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=400&q=80',
-    duration: '12s',
-    category: 'classic',
-  },
-  {
-    id: 'ymca',
-    name: 'YMCA',
-    emoji: '🙌',
-    description: 'Iconic arm-spelling group dance.',
-    thumbnail: 'https://images.unsplash.com/photo-1508244751656-786c8f8b2d1c?auto=format&fit=crop&w=400&q=80',
-    duration: '14s',
-    category: 'classic',
-  },
-  {
-    id: 'thriller',
-    name: 'Thriller Shuffle',
-    emoji: '🧟',
-    description: 'MJ-inspired zombie walk choreography.',
-    thumbnail: 'https://images.unsplash.com/photo-1578946956088-940c3b502864?auto=format&fit=crop&w=400&q=80',
-    duration: '18s',
-    category: 'classic',
-  },
-  {
-    id: 'running-man',
-    name: 'Running Man',
-    emoji: '🏃',
-    description: '90s hip-hop stepping illusion move.',
-    thumbnail: 'https://images.unsplash.com/photo-1574680096145-d05b474e2155?auto=format&fit=crop&w=400&q=80',
-    duration: '10s',
-    category: 'classic',
-  },
-  {
-    id: 'electro-shuffle',
-    name: 'Electro Shuffle',
-    emoji: '⚡',
-    description: 'High-energy shuffle with street style.',
-    thumbnail: 'https://images.unsplash.com/photo-1518611012118-696072aa579a?auto=format&fit=crop&w=400&q=80',
-    duration: '14s',
-    category: 'street',
-  },
-  {
-    id: 'bboy-windmill',
-    name: 'Bboy Windmill',
-    emoji: '🌀',
-    description: 'Impressive floor breakdance routine.',
-    thumbnail: 'https://images.unsplash.com/photo-1587491439149-bd2ff295d450?auto=format&fit=crop&w=400&q=80',
-    duration: '8s',
-    category: 'street',
-  },
-  {
-    id: 'robot-pop',
-    name: 'Robot & Pop',
-    emoji: '🤖',
-    description: 'Mechanical popping and locking sequence.',
-    thumbnail: 'https://images.unsplash.com/photo-1572636583534-b7f38ea5ca8d?auto=format&fit=crop&w=400&q=80',
-    duration: '11s',
-    category: 'street',
-  },
-  {
-    id: 'krump',
-    name: 'Krump Battle',
-    emoji: '👊',
-    description: 'Raw power moves with high energy.',
-    thumbnail: 'https://images.unsplash.com/photo-1536895058696-a69b1c7ba34f?auto=format&fit=crop&w=400&q=80',
-    duration: '9s',
-    category: 'street',
-  },
-  {
-    id: 'jump-rope',
-    name: 'Jump Rope Drill',
-    emoji: '🪢',
-    description: 'High-cadence cardio footwork sequence.',
-    thumbnail: 'https://images.unsplash.com/photo-1517836357463-d25dfeac3438?auto=format&fit=crop&w=400&q=80',
-    duration: '10s',
-    category: 'fitness',
-  },
-  {
-    id: 'burpee-flow',
-    name: 'Burpee Flow',
-    emoji: '🏋️',
-    description: 'Athletic full-body exercise sequence.',
-    thumbnail: 'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=400&q=80',
-    duration: '12s',
-    category: 'fitness',
-  },
-  {
-    id: 'zumba-salsa',
-    name: 'Zumba Salsa',
-    emoji: '🌶️',
-    description: 'Hot Latin zumba cardio routine.',
-    thumbnail: 'https://images.unsplash.com/photo-1518611012118-696072aa579a?auto=format&fit=crop&w=400&q=80',
-    duration: '16s',
-    category: 'fitness',
-  },
-  {
-    id: 'disco-fever',
-    name: 'Disco Fever',
-    emoji: '🪩',
-    description: 'Groovy 70s Saturday Night Fever vibe.',
-    thumbnail: 'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=400&q=80',
-    duration: '13s',
-    category: 'party',
-  },
-  {
-    id: 'cha-cha-slide',
-    name: 'Cha Cha Slide',
-    emoji: '🎊',
-    description: 'Everyone knows the steps — line dance.',
-    thumbnail: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?auto=format&fit=crop&w=400&q=80',
-    duration: '14s',
-    category: 'party',
-  },
-  {
-    id: 'cupid-shuffle',
-    name: 'Cupid Shuffle',
-    emoji: '💘',
-    description: 'Classic club line dance everyone loves.',
-    thumbnail: 'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=400&q=80',
-    duration: '12s',
-    category: 'party',
-  },
-];
-
-// Animated thumbnail card for dance library
-function DanceCard({
-  dance,
-  isSelected,
-  onClick,
-}: {
-  dance: DanceEntry;
-  isSelected: boolean;
-  onClick: () => void;
-}) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [isHovered, setIsHovered] = useState(false);
-
-  const handleMouseEnter = () => {
-    setIsHovered(true);
-    // If there's a previewVideo, start playing; otherwise just set hover state
-    if (videoRef.current) {
-      videoRef.current.play().catch(() => {});
-    }
-  };
-
-  const handleMouseLeave = () => {
-    setIsHovered(false);
-    if (videoRef.current) {
-      videoRef.current.pause();
-      videoRef.current.currentTime = 0;
-    }
-  };
-
-  return (
-    <button
-      key={dance.id}
-      onClick={onClick}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-      className={`relative flex flex-col text-left rounded-2xl overflow-hidden border transition-all duration-300 group ${
-        isSelected
-          ? 'border-violet-500 ring-2 ring-violet-500/40 shadow-lg shadow-violet-500/20'
-          : 'border-white/8 bg-[var(--bg-elevated)] hover:border-white/25 hover:shadow-md'
-      }`}
-      style={{ minHeight: 130 }}
-    >
-      {/* Thumbnail / Video area */}
-      <div className="relative w-full overflow-hidden" style={{ height: 80 }}>
-        <img
-          src={dance.thumbnail}
-          alt={dance.name}
-          className={`w-full h-full object-cover transition-all duration-500 ${
-            isHovered ? 'opacity-60 scale-110' : 'opacity-80 scale-100'
-          }`}
-        />
-        {/* Overlay gradient */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
-
-        {/* Animated "motion" lines on hover */}
-        {isHovered && (
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <div className="flex items-center gap-0.5">
-              {[...Array(5)].map((_, i) => (
-                <motion.div
-                  key={i}
-                  className="w-0.5 bg-violet-400 rounded-full"
-                  animate={{ height: [6, 18, 6] }}
-                  transition={{
-                    duration: 0.6,
-                    repeat: Infinity,
-                    delay: i * 0.1,
-                    ease: 'easeInOut',
-                  }}
-                />
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Duration badge */}
-        <div className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/70 text-[8px] font-bold text-white">
-          {dance.duration}
-        </div>
-
-        {/* Selected check */}
-        {isSelected && (
-          <div className="absolute top-1.5 right-1.5 w-5 h-5 bg-violet-600 rounded-full flex items-center justify-center border border-white/30 shadow">
-            <Check size={9} strokeWidth={3} />
-          </div>
-        )}
-      </div>
-
-      {/* Info */}
-      <div className="p-2.5 flex-1">
-        <div className="flex items-center gap-1 mb-0.5">
-          <span className="text-[11px]">{dance.emoji}</span>
-          <p className={`text-[10px] font-bold truncate leading-tight ${isSelected ? 'text-violet-300' : 'text-white'}`}>
-            {dance.name}
-          </p>
-        </div>
-        <p className="text-[8px] text-[var(--text-muted)] leading-tight line-clamp-2">{dance.description}</p>
-      </div>
-    </button>
-  );
-}
-
 export default function MotionControlStudio({ isOpen, onClose, persona }: MotionControlStudioProps) {
   const [refImage, setRefImage] = useState<string | null>(persona?.referenceImage || null);
-  const [sourceTab, setSourceTab] = useState<'library' | 'url' | 'upload'>('library');
-  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [sourceTab, setSourceTab] = useState<'url' | 'upload'>('upload');
 
   // Custom video states
   const [customVideoUrl, setCustomVideoUrl] = useState('');
   const [customVideoBase64, setCustomVideoBase64] = useState<string | null>(null);
   const [customVideoName, setCustomVideoName] = useState<string | null>(null);
 
-  // Library state
-  const [selectedDanceId, setSelectedDanceId] = useState<string>(VIRAL_DANCES[0].id);
-  const [selectedModel, setSelectedModel] = useState<string>(MOTION_MODELS[0].id);
+  const [selectedModel,setSelectedModel]=useState('Kling 2.6 Motion Control');
 
   // Advanced options
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [outputDuration, setOutputDuration] = useState<5 | 10 | 15>(10);
-  const [quality, setQuality] = useState<'standard' | 'high'>('high');
   const [loopVideo, setLoopVideo] = useState(true);
 
   // Generation states
   const [isGenerating, setIsGenerating] = useState(false);
-  const [progressStep, setProgressStep] = useState('');
-  const [progressPct, setProgressPct] = useState(0);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -362,7 +48,8 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
   const handleCustomVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('video/')) {
+    if(file.size>2500000)return toast.error('For clips over 2.5 MB, use a direct HTTPS video URL.');
+    if (!['video/mp4','video/quicktime'].includes(file.type)) {
       return toast.error('Please upload a valid video file');
     }
     setCustomVideoName(file.name);
@@ -386,44 +73,17 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
     setIsGenerating(true);
     setError(null);
     setVideoUrl(null);
-    setProgressPct(0);
-
-    const steps = [
-      { label: 'Extracting motion skeleton...', pct: 20 },
-      { label: 'Aligning body pose to reference...', pct: 45 },
-      { label: `Synthesizing motion frames with ${MOTION_MODELS.find(m => m.id === selectedModel)?.name || 'Wavespeed'}...`, pct: 70 },
-      { label: 'Perfecting face resolution & blending...', pct: 90 },
-    ];
-
-    let si = 0;
-    setProgressStep(steps[0].label);
-    setProgressPct(steps[0].pct);
-
-    const interval = setInterval(() => {
-      if (si < steps.length - 1) {
-        si++;
-        setProgressStep(steps[si].label);
-        setProgressPct(steps[si].pct);
-      }
-    }, 2800);
-
     try {
       const result = await generateMotionControl({
         refImage,
-        model: selectedModel,
-        ...(sourceTab === 'library' ? { danceId: selectedDanceId } : {}),
         ...(sourceTab === 'url' && customVideoUrl ? { motionVideoUrl: customVideoUrl } : {}),
         ...(sourceTab === 'upload' && customVideoBase64 ? { motionVideoBase64: customVideoBase64 } : {}),
       });
-      clearInterval(interval);
+      setSelectedModel(result.model);
       setVideoUrl(result.videoUrl);
-      setProgressPct(100);
-      setProgressStep('');
       toast.success('Motion control video generated!');
     } catch (err: any) {
-      clearInterval(interval);
       setError(err.message || 'Generation failed');
-      setProgressStep('');
     } finally {
       setIsGenerating(false);
     }
@@ -432,12 +92,11 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
   const handleSaveToVault = async () => {
     if (!videoUrl || !persona) return;
     try {
-      const selectedDance = VIRAL_DANCES.find(d => d.id === selectedDanceId);
       const media = {
         id: `vid-${Date.now()}`,
         url: videoUrl,
         prompt: `Motion Control: ${
-          sourceTab === 'library' ? selectedDance?.name || selectedDanceId : customVideoName || customVideoUrl || 'Custom motion'
+          (sourceTab === 'upload' ? customVideoName : customVideoUrl) || 'Custom motion'
         }`,
         timestamp: Date.now(),
         model: selectedModel,
@@ -461,12 +120,8 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
     a.click();
   };
 
-  const filteredDances = categoryFilter === 'all'
-    ? VIRAL_DANCES
-    : VIRAL_DANCES.filter(d => d.category === categoryFilter);
 
   const canGenerate = !!refImage && (
-    sourceTab === 'library' ||
     (sourceTab === 'url' && customVideoUrl.trim()) ||
     (sourceTab === 'upload' && !!customVideoBase64)
   );
@@ -475,7 +130,7 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
 
   return (
     <div className="fixed inset-0 lg:left-16 z-[70] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/85 backdrop-blur-md" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/85 backdrop-blur-md" onClick={() => { if (!isGenerating || window.confirm('Your video is still rendering. Closing this window will lose the result. Close anyway?')) onClose(); }} />
 
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 8 }}
@@ -495,13 +150,13 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
             </div>
             <div>
               <h3 className="font-black text-white text-sm tracking-tight">Motion Control Studio</h3>
-              <p className="text-[10px] text-violet-300/70 font-medium">AI Motion Transfer • Wavespeed V2</p>
+              <p className="text-[10px] text-violet-300/70 font-medium">AI Motion Transfer • Kling 2.6</p>
             </div>
             <span className="ml-1 text-[8px] font-black px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/30 uppercase tracking-widest">
               New
             </span>
           </div>
-          <button onClick={onClose} className="p-2 hover:bg-white/10 rounded-full transition-colors">
+          <button onClick={() => { if (!isGenerating || window.confirm('Your video is still rendering. Closing this window will lose the result. Close anyway?')) onClose(); }} className="p-2 hover:bg-white/10 rounded-full transition-colors">
             <X size={18} className="text-white/60" />
           </button>
         </div>
@@ -570,7 +225,6 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
                 {/* Source tabs */}
                 <div className="flex bg-white/5 rounded-xl p-1 gap-1">
                   {[
-                    { id: 'library', label: '💃 Dance Library', icon: Sparkles },
                     { id: 'url', label: '🔗 Video URL', icon: Link },
                     { id: 'upload', label: '📂 Upload', icon: Upload },
                   ].map(tab => (
@@ -588,52 +242,7 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
                   ))}
                 </div>
 
-                {/* Library content */}
                 <AnimatePresence mode="wait">
-                  {sourceTab === 'library' && (
-                    <motion.div
-                      key="library"
-                      initial={{ opacity: 0, y: 4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                      className="space-y-3"
-                    >
-                      {/* Category pills */}
-                      <div className="flex gap-1.5 flex-wrap">
-                        {CATEGORIES.map(cat => (
-                          <button
-                            key={cat.id}
-                            onClick={() => setCategoryFilter(cat.id)}
-                            className={`px-2.5 py-1 rounded-full text-[9px] font-bold transition-all border ${
-                              categoryFilter === cat.id
-                                ? 'bg-violet-600 border-violet-500 text-white'
-                                : 'bg-white/5 border-white/10 text-[var(--text-muted)] hover:text-white hover:border-white/30'
-                            }`}
-                          >
-                            {cat.emoji} {cat.label}
-                          </button>
-                        ))}
-                      </div>
-
-                      {/* Dance grid — horizontal scroll */}
-                      <div
-                        className="grid gap-2 overflow-y-auto pr-0.5 custom-scrollbar"
-                        style={{
-                          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-                          maxHeight: 280,
-                        }}
-                      >
-                        {filteredDances.map(dance => (
-                          <DanceCard
-                            key={dance.id}
-                            dance={dance}
-                            isSelected={selectedDanceId === dance.id}
-                            onClick={() => setSelectedDanceId(dance.id)}
-                          />
-                        ))}
-                      </div>
-                    </motion.div>
-                  )}
 
                   {sourceTab === 'url' && (
                     <motion.div
@@ -652,7 +261,7 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
                             type="text"
                             value={customVideoUrl}
                             onChange={e => setCustomVideoUrl(e.target.value)}
-                            placeholder="https://... (YouTube, TikTok, Instagram, direct MP4)"
+                            placeholder="https://example.com/movement.mp4"
                             className="w-full bg-[var(--bg-elevated)] border border-[var(--border-default)] focus:border-violet-500/60 rounded-xl px-3 py-3 text-xs text-white outline-none focus:ring-2 focus:ring-violet-500/30 pr-10 placeholder:text-white/20 transition-all"
                           />
                           {customVideoUrl && (
@@ -665,7 +274,7 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
                           )}
                         </div>
                         <p className="text-[9px] text-[var(--text-muted)] leading-relaxed">
-                          Supports YouTube shorts, TikTok, Instagram reels, and direct .mp4 links. The video should show a clear human movement.
+                          Paste a direct HTTPS video link. Social media pages are unsupported.
                         </p>
                       </div>
                       {customVideoUrl && (
@@ -710,43 +319,17 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
                           <Upload size={24} />
                           <div className="text-center">
                             <p className="text-xs font-bold">Select Motion Video</p>
-                            <p className="text-[9px] text-[var(--text-muted)] mt-0.5">MP4, MOV, AVI, WebM</p>
+                            <p className="text-[9px] text-[var(--text-muted)] mt-0.5">MP4 or MOV · up to 2.5 MB</p>
                           </div>
                         </button>
                       )}
-                      <input type="file" ref={videoInputRef} hidden accept="video/*" onChange={handleCustomVideoUpload} />
+                      <input type="file" ref={videoInputRef} hidden accept="video/mp4,video/quicktime" onChange={handleCustomVideoUpload} />
                     </motion.div>
                   )}
                 </AnimatePresence>
               </div>
 
-              {/* 3. Motion Model */}
-              <div className="space-y-3">
-                <label className="text-[10px] font-black uppercase tracking-widest text-violet-400/80 flex items-center gap-1.5">
-                  <span className="w-4 h-4 rounded-full bg-violet-500/20 flex items-center justify-center text-violet-400 text-[8px] font-black border border-violet-500/30">3</span>
-                  Motion Model
-                </label>
-                <div className="relative">
-                  <CompanyModelSelect
-                    value={selectedModel}
-                    onChange={(e) => setSelectedModel(e.target.value)}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs font-bold text-[var(--text-primary)] hover:border-violet-500/30 focus:border-violet-500/50 outline-none transition-all cursor-pointer appearance-none"
-                  >
-                    {MOTION_MODELS.map(model => (
-                      <option key={model.id} value={model.id} className="bg-[#0f0f12] text-white py-2">
-                        {model.name} {model.badge ? ` (${model.badge.toUpperCase()})` : ''}
-                      </option>
-                    ))}
-                  </CompanyModelSelect>
-                  <div className="absolute inset-y-0 right-4 flex items-center pointer-events-none text-[var(--text-muted)]">
-                    <ChevronRight size={14} className="rotate-90" />
-                  </div>
-                </div>
-                <p className="text-[10px] text-[var(--text-muted)] font-medium leading-relaxed italic pl-1">
-                  {MOTION_MODELS.find(m => m.id === selectedModel)?.desc}
-                </p>
-              </div>
-
+              <p className="text-xs text-violet-300">Kling 2.6 · Use a 3–30 second clip with one clearly visible person. Match the framing of the portrait.</p>
               {/* 4. Advanced Options */}
               <div className="space-y-2">
                 <button
@@ -766,53 +349,11 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
                       exit={{ height: 0, opacity: 0 }}
                       className="overflow-hidden"
                     >
-                      <div className="space-y-3 pt-1 p-3 rounded-xl bg-white/3 border border-white/8">
-                        {/* Duration */}
-                        <div className="space-y-1.5">
-                          <label className="text-[9px] font-black uppercase tracking-widest text-[var(--text-muted)]">Output Duration</label>
-                          <div className="flex gap-1.5">
-                            {([5, 10, 15] as const).map(d => (
-                              <button
-                                key={d}
-                                onClick={() => setOutputDuration(d)}
-                                className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold transition-all border ${
-                                  outputDuration === d
-                                    ? 'bg-violet-600 border-violet-500 text-white'
-                                    : 'bg-white/5 border-white/8 text-[var(--text-muted)] hover:text-white'
-                                }`}
-                              >
-                                {d}s
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Quality */}
-                        <div className="space-y-1.5">
-                          <label className="text-[9px] font-black uppercase tracking-widest text-[var(--text-muted)]">Output Quality</label>
-                          <div className="flex gap-1.5">
-                            {(['standard', 'high'] as const).map(q => (
-                              <button
-                                key={q}
-                                onClick={() => setQuality(q)}
-                                className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold transition-all border capitalize flex items-center justify-center gap-1.5 ${
-                                  quality === q
-                                    ? 'bg-violet-600 border-violet-500 text-white'
-                                    : 'bg-white/5 border-white/8 text-[var(--text-muted)] hover:text-white'
-                                }`}
-                              >
-                                {q === 'high' && <Sparkles size={9} />}
-                                {q === 'standard' ? 'Standard' : 'HD Quality'}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
                         {/* Loop toggle */}
                         <div className="flex items-center justify-between">
                           <div>
                             <p className="text-[10px] font-bold text-white">Loop Output</p>
-                            <p className="text-[8px] text-[var(--text-muted)]">Seamlessly loop for social posting</p>
+                            <p className="text-[8px] text-[var(--text-muted)]">Repeat the preview during playback</p>
                           </div>
                           <button
                             onClick={() => setLoopVideo(v => !v)}
@@ -823,7 +364,6 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
                             <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${loopVideo ? 'left-4' : 'left-0.5'}`} />
                           </button>
                         </div>
-                      </div>
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -891,22 +431,9 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
                     </div>
                   </div>
                 )}
-                {/* Progress bar */}
-                <div className="w-full space-y-2">
-                  <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
-                    <motion.div
-                      className="h-full rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500"
-                      animate={{ width: `${progressPct}%` }}
-                      transition={{ duration: 0.8, ease: 'easeOut' }}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <p className="text-[10px] font-bold text-violet-300 animate-pulse">{progressStep || 'Processing...'}</p>
-                    <span className="text-[10px] font-bold text-violet-300/60">{progressPct}%</span>
-                  </div>
-                </div>
+                <p role="status" className="text-sm text-violet-300">Generating your motion clip…</p>
                 <p className="text-[9px] text-[var(--text-muted)] uppercase tracking-wider">
-                  Typically takes 20–40 seconds
+                  Keep this window open. Rendering can take several minutes.
                 </p>
               </div>
             )}
@@ -961,14 +488,14 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
                 <div>
                   <p className="text-sm font-black text-white/60">Motion Video Output</p>
                   <p className="text-xs text-[var(--text-muted)] mt-1.5 leading-relaxed">
-                    Upload a reference photo, pick a viral dance or paste a video URL, then hit Generate
+                    Upload a reference photo, add a motion clip, then hit Generate
                   </p>
                 </div>
                 {/* Quick start hints */}
                 <div className="flex flex-col gap-1.5 w-full">
                   {[
                     '1. Upload persona photo',
-                    '2. Choose a dance or video',
+                    '2. Choose a motion clip',
                     '3. Click Generate',
                   ].map((hint, i) => (
                     <div key={i} className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white/3 border border-white/6 text-left">

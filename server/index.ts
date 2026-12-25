@@ -1,3 +1,4 @@
+import {motionControl,motionResult} from './motionControl';
 import {videoProject,validateProject,FILM,ContinueVideo,type State as FilmState} from './videoProject';
 import {seed,seedEdit,banana} from '../shared/studioRouting';
 import {unitQuote} from './toolPricing';
@@ -9553,48 +9554,44 @@ app.delete('/api/media-jobs/:jobId', async (req: AuthenticatedRequest, res) => {
 });
 
 // ─── Motion Control ─────────────────────────────────────────────────────────────
-app.post('/api/motion-control', meteredJson('motion-control','video',async (req, res) => {
-  const { refImage, motionVideoUrl, motionVideoBase64, danceId, model = 'wavespeed-ai/motion-control' } = req.body as {
-    refImage: string; motionVideoUrl?: string; motionVideoBase64?: string; danceId?: string; model?: string;
-  };
-  if (!refImage) return res.status(400).json({ error: 'refImage is required' });
-
-  if (!WAVESPEED_API_KEY) {
-    return res.status(503).json({ error: 'Wavespeed motion control is not configured' });
+const motionKeys=()=>({fal:process.env.FAL_KEY || process.env.FAL_API_KEY,wave:WAVESPEED_API_KEY});
+function motionTicketKey(){
+  const keys=motionKeys();
+  if(!keys.fal&&!keys.wave)throw Error('Motion generation is unavailable.');
+  return 'motion-v1:'+(keys.fal||keys.wave);
+}
+app.post('/api/motion-control',requireAuth,async (req:any,res)=>{
+  const {refImage,motionVideoBase64,motionVideoUrl}=req.body;
+  const video=motionVideoBase64 || motionVideoUrl?.trim?.();
+  if(typeof refImage!=='string'||!refImage||typeof video!=='string'||!video)
+    return res.status(400).json({error:'Choose a portrait and a motion clip.'});
+  let reservation:GenerationReservation|undefined;
+  if(creditsEnabled()&&!bypassesInternalCredits(req.user.email)){
+    const quote=requestQuote('motion-control','video',req.body);
+    if(!quote)return res.status(503).json({error:'Motion control is unavailable on this credit plan.'});
+    try{reservation=await reserveGenerationCredits({userId:req.user.id,email:req.user.email,quote});}
+    catch(error){const failure=reservationFailure(error);return res.status(failure.status).json({error:failure.error});}
   }
-
-  try {
-    const resolvedRefImage = await resolveImageToDataUrl(refImage);
-    const payload: Record<string, unknown> = {
-      ref_image_url: resolvedRefImage,
-    };
-    if (danceId) {
-      payload.dance_id = danceId;
-    } else if (motionVideoUrl) {
-      payload.motion_video_url = motionVideoUrl;
-    } else if (motionVideoBase64) {
-      payload.motion_video_base64 = motionVideoBase64;
-    }
-
-    const modelPath = model.includes('/') ? model : `wavespeed-ai/${model}`;
-    console.log('[Wavespeed Motion Control] Dispatching job for model:', modelPath);
-    const r = await fetch(`${WAVESPEED_BASE}/${modelPath}`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${WAVESPEED_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const json = await r.json().catch(() => ({})) as Record<string, unknown>;
-    if (!r.ok) {
-      const message = typeof json.error === 'string' ? json.error : `Wavespeed motion control failed (${r.status})`;
-      return res.status(r.status).json({ error: message });
-    }
-    const videoUrl = await extractWavespeedVideoOutput(json);
-    return res.json({ videoUrl, model: modelPath });
-  } catch (err) {
-    console.error('[MotionControl] Wavespeed API failed:', err);
-    return res.status(502).json({ error: err instanceof Error ? err.message : 'Motion control generation failed' });
+  try{
+    const image=await resolveImageToDataUrl(refImage);
+    const id=await motionControl(image,video,motionKeys());
+    return res.status(202).json({ticket:meshTicket({id,user:req.user.id,reservation},motionTicketKey())});
+  }catch(error){
+    await finalizeGenerationCredits(reservation,{ok:false});
+    return res.status(502).json({error:error instanceof Error?error.message:'Motion generation failed.'});
   }
-}));
+});
+app.post('/api/motion-control/status',requireAuth,async(req:any,res)=>{
+  let job;
+  try{job=readMeshTicket(req.body.ticket,req.user.id,motionTicketKey());}
+  catch{return res.status(403).json({error:'Invalid or expired motion job.'});}
+  try{
+    const result=await motionResult(job.id,motionKeys());
+    if(!result)return res.status(202).json({pending:true});
+    await finalizeGenerationCredits(job.reservation,{ok:!('error' in result)});
+    return res.status('error' in result?422:200).json(result);
+  }catch{return res.status(503).json({error:'Unable to check motion progress.'});}
+});
 
 // ═══════════════════════════════════════════════════════════════════
 //  CREATOR INTELLIGENCE SUITE — 10 Gemini-powered features

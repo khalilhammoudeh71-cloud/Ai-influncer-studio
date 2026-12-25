@@ -766,8 +766,6 @@ export async function generateMotionControl(params: {
   refImage: string;
   motionVideoUrl?: string;
   motionVideoBase64?: string;
-  danceId?: string;
-  model?: string;
 }): Promise<{ videoUrl: string; model: string; sceneImageUrl?: string; sceneVerified?: boolean }> {
   const compressedRef = await compressForUpload(params.refImage);
   const response = await authFetch('/api/motion-control', {
@@ -783,7 +781,18 @@ export async function generateMotionControl(params: {
   }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Motion control generation failed.');
-  return { videoUrl: data.videoUrl, model: data.model };
+  if(!data.ticket)throw Error('Missing motion job ticket.');
+  for(let attempt=0;attempt<360;attempt++){
+    await new Promise(resolve=>setTimeout(resolve,5000));
+    const status=await authFetch('/api/motion-control/status',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket:data.ticket}),
+    }).catch(()=>null);
+    if(!status||status.status===202||status.status===429||status.status>=500)continue;
+    const result=await status.json();
+    if(!status.ok||!result.videoUrl)throw Error(result.error||'Unable to retrieve the motion clip.');
+    return result;
+  }
+  throw Error('The motion job is taking longer than 30 minutes. Check provider history before retrying.');
 }
 
 export async function extractLastFrame(videoUrl: string): Promise<string> {
