@@ -8,14 +8,18 @@ test('legacy photo-avatar callers retain their supplied voice through audio-driv
   assert.equal(audioAvatarModel('wavespeed-ai/multitalk'),'wavespeed-ai/multitalk');
 });
 test('the InfiniteTalk contract sends the verified image and exact audio using provider field names',()=>{
-  assert.deepEqual(buildAudioAvatarRequest('data:image/jpeg;base64,verified','data:audio/wav;base64,voice'),{
+  const {prompt, seed, ...request}=buildAudioAvatarRequest('data:image/jpeg;base64,verified','data:audio/wav;base64,voice');
+  assert.match(prompt || '',/original head angle and gaze/);
+  assert.match(prompt || '',/natural lip and jaw movement/);
+  assert.equal(seed,27);
+  assert.deepEqual(request,{
     image:'data:image/jpeg;base64,verified',audio:'data:audio/wav;base64,voice',resolution:'720p'
   });
   assert.throws(()=>buildAudioAvatarRequest('', 'audio'),/image/);
   assert.throws(()=>buildAudioAvatarRequest('image', ''),/audio/);
 });
 test('preserves standard resolution when requested and maps legacy selectors',()=>{
-  assert.equal(buildAudioAvatarRequest('image','audio','wavespeed-ai/infinitetalk-480p').resolution,'480p');
+  assert.deepEqual(buildAudioAvatarRequest('image','audio','wavespeed-ai/infinitetalk-480p'),{image:'image',audio:'audio',resolution:'480p'});
   assert.equal(audioAvatarModel('wavespeed'),audioAvatarModel());
 });
 test('Sync preserves the clip and uploads the exact voice',async()=>{

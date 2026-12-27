@@ -7,7 +7,12 @@ export function audioAvatarModel(model?:string):string {
 export function buildAudioAvatarRequest(image:string,audio:string,model?:string) {
   if(!image)throw new Error('A verified image is required');
   if(!audio)throw new Error('Speech audio is required');
-  return {image,audio,resolution:model===INFINITE_SD?'480p':'720p'};
+  if (model === INFINITE_SD) return {image, audio, resolution:'480p'};
+  return {
+    image, audio, resolution:'720p',
+    prompt:'Locked camera, same framing and lighting as the portrait. The speaker maintains the original head angle and gaze throughout, speaking calmly with subtle natural lip and jaw movement, gentle breathing and occasional soft blinks. Preserve the exact facial proportions, eye shape, eyebrows, skin texture and hair. Keep shoulders relaxed and head steady.',
+    seed:27,
+  };
 }
 
 export async function buildSyncRequest(video:string,audio:string,upload:(blob:Blob)=>Promise<string>) {
