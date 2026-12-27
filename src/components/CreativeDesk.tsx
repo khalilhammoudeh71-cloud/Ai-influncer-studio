@@ -29,18 +29,45 @@ function Frame() {
   const [ready, setReady] = useState(false);
   const [error, fail] = useState('');
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  useEffect(()=>{
+    const video=player.current;
+    if(video)awaitFrame(video);
+  },[url]);
+  function awaitFrame(video:HTMLVideoElement){
+    const presented=()=>{
+      if(player.current===video&&!video.seeking&&video.readyState>=2)setReady(true);
+    };
+    if(typeof video.requestVideoFrameCallback==='function'){
+      video.requestVideoFrameCallback(presented);
+    }else{
+      requestAnimationFrame(()=>requestAnimationFrame(presented));
+    }
+  }
   return <>
     <label>Choose a video from this device<input className={field} type="file" accept="video/*" onChange={e => {
       const file = e.target.files?.[0];
       if (file) { fail(''); setReady(false); setUrl(URL.createObjectURL(file)); }
     }}/></label>
-    {url && <video controls playsInline className="max-h-[45vh] w-full" ref={player} src={url}
+    {url && <video key={url} controls playsInline preload="auto" className="max-h-[45vh] w-full" ref={player} src={url}
       onError={() => {setReady(false); fail('This browser could not play that file. Try an MP4 video.');}}
-      onLoadedData={() => setReady(true)} onSeeking={() => setReady(false)} onSeeked={() => setReady(true)}/>}
+      onLoadedData={e=>{
+        const video=e.currentTarget;
+        // A cached first frame can arrive before a frame callback is attached.
+        if(video.paused&&video.currentTime===0)video.currentTime=0;
+        else awaitFrame(video);
+      }}
+      onSeeking={e=>{setReady(false);awaitFrame(e.currentTarget)}}
+      onSeeked={e=>{
+        const video=e.currentTarget;
+        // Seeking to the same frame may not submit another frame to the compositor.
+        requestAnimationFrame(()=>requestAnimationFrame(()=>{
+          if(player.current===video&&!video.seeking&&video.readyState>=2)setReady(true);
+        }));
+      }}/>}
     {error && <p role="alert">{error}</p>}
     <button className={primary} disabled={!ready} onClick={() => {
       const video = player.current;
-      if (!video) return;
+      if (!video || video.seeking || video.readyState<2) return;
       video.pause();
       const canvas = document.createElement('canvas');
       canvas.width = video.videoWidth;

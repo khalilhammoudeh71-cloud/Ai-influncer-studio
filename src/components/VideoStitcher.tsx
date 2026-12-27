@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Film, Music, Type, Plus, Trash2, Play, Pause, Save,
@@ -21,7 +21,8 @@ interface StitchScene {
   id: string;
   mediaUrl: string;
   mediaType: 'image' | 'video';
-  duration: number; // in seconds
+  duration: number;
+  originalDuration?: number;
   caption: string;
   prompt: string;
 }
@@ -36,21 +37,15 @@ const CAPTION_STYLES = [
 export default function VideoStitcher({ persona: activePersona, personas, onSelectPersona, onUpdatePersonas }: VideoStitcherProps) {
   const [scenes, setScenes] = useState<StitchScene[]>([]);
   const [activeSceneIdx, setActiveSceneIdx] = useState<number>(0);
-  const [selectedAudioUrl, setSelectedAudioUrl] = useState<string>('');
+  const [exportUrl,setExportUrl]=useState('');
+  const uploads=useRef(new Set<string>());
+  useEffect(()=>()=>{for(const url of uploads.current)URL.revokeObjectURL(url)},[]);
   const [selectedCaptionStyle, setSelectedCaptionStyle] = useState<string>('tiktok');
   const [isStitching, setIsStitching] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [timelineDuration, setTimelineDuration] = useState(0);
 
-  // Audio elements representation
-  const [mockAudios] = useState([
-    { name: 'Wavespeed AI Voice 1 (Luna Cloned)', url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3' },
-    { name: 'Elevated Chill Beats (Lofi Background)', url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3' },
-    { name: 'Corporate Narration Tech Tone', url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3' }
-  ]);
-
-  // Load active persona's visual library
-  const availableMedia = activePersona?.visualLibrary || [];
+  const availableMedia = (activePersona?.visualLibrary || []).filter(item=>item.mediaType==='video');
 
   // Recalculate total duration
   useEffect(() => {
@@ -58,29 +53,40 @@ export default function VideoStitcher({ persona: activePersona, personas, onSele
     setTimelineDuration(total);
   }, [scenes]);
 
-  const handleAddScene = (item: GeneratedImage) => {
+  const handleAddScene = (item: Pick<GeneratedImage,'url'|'prompt'|'mediaType'>) => {
     const newScene: StitchScene = {
       id: `scene-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
       mediaUrl: item.url,
       mediaType: item.mediaType === 'video' ? 'video' : 'image',
-      duration: item.mediaType === 'video' ? 5 : 4,
-      caption: item.prompt.substring(0, 40) + '...',
+      duration: 0,
+      caption: (item.prompt||'Clip').slice(0,40),
       prompt: item.prompt
     };
-    setScenes([...scenes, newScene]);
+    setScenes(prev=>[...prev,newScene]);
     toast.success('Scene added to timeline!');
   };
 
   const handleRemoveScene = (id: string) => {
+    const url=scenes.find(s=>s.id===id)?.mediaUrl;
+    if(url&&uploads.current.delete(url))URL.revokeObjectURL(url);
     setScenes(scenes.filter(s => s.id !== id));
     if (activeSceneIdx >= scenes.length - 1 && activeSceneIdx > 0) {
       setActiveSceneIdx(scenes.length - 2);
     }
   };
 
+  const moveScene=(idx:number,offset:number)=>{
+    const next=idx+offset;
+    if(next<0||next>=scenes.length||isStitching)return;
+    const updated=[...scenes];
+    [updated[idx],updated[next]]=[updated[next],updated[idx]];
+    setScenes(updated);
+    setActiveSceneIdx(next);
+  };
+
   const handleUpdateSceneDuration = (idx: number, dur: number) => {
     const updated = [...scenes];
-    updated[idx].duration = Math.max(1, Math.min(30, dur));
+    updated[idx].duration = Math.max(.01,Math.min(updated[idx].originalDuration||dur,dur));
     setScenes(updated);
   };
 
@@ -103,7 +109,9 @@ export default function VideoStitcher({ persona: activePersona, personas, onSele
 
     setIsStitching(true);
     try {
-      const videoUrl = await stitchVideos(videoScenes.map(scene => scene.mediaUrl));
+      const videoUrl = await stitchVideos(videoScenes.map(scene => scene.mediaUrl),
+        videoScenes.map(s=>s.duration&&s.duration!==s.originalDuration?s.duration:null));
+      setExportUrl(videoUrl);
 
       // If successful, create a new GeneratedImage item and add it to the active persona's visual library
       if (activePersona && onUpdatePersonas) {
@@ -124,7 +132,10 @@ export default function VideoStitcher({ persona: activePersona, personas, onSele
         onSelectPersona(activePersona.id); // Refresh active state
       }
 
-      toast.success('Video successfully stitched and saved to Gallery Vault!');
+      toast.success('Joined video saved to your workspace.');
+      for(const url of uploads.current)URL.revokeObjectURL(url);
+      uploads.current.clear();
+      setActiveSceneIdx(0);
       setScenes([]);
       setIsPlaying(false);
     } catch (err: any) {
@@ -145,7 +156,7 @@ export default function VideoStitcher({ persona: activePersona, personas, onSele
           Video Timeline Stitcher
         </h1>
         <p className="text-xs text-[var(--text-tertiary)] font-bold mt-1 uppercase tracking-wider">
-          Compile generated pictures, loops, cloned voice scripts, and custom subtitle fonts into professional posts.
+          Join clips in timeline order. Each clip keeps its audio and fits the first clip’s frame.
         </p>
       </div>
 
@@ -159,12 +170,27 @@ export default function VideoStitcher({ persona: activePersona, personas, onSele
           <div className="premium-card p-5 space-y-4">
             <h2 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-cyan-400" />
-              Creator Asset Bank (Visuals)
+              Video clips
             </h2>
             
+            <label className="block text-sm">Add clips from device
+              <input type="file" accept="video/mp4,video/quicktime,video/webm" multiple disabled={isStitching}
+                className="block mt-2 max-w-full" onChange={event=>{
+                  for(const file of Array.from(event.currentTarget.files||[])){
+                    const url=URL.createObjectURL(file);
+                    uploads.current.add(url);
+                    handleAddScene({mediaType:'video',url,prompt:file.name});
+                  }
+                  event.currentTarget.value='';
+                }}/>
+            </label>
+            {exportUrl&&<div className="space-y-2">
+              <video src={exportUrl} controls playsInline className="max-h-80 w-full"/>
+              <a href={exportUrl} target="_blank" rel="noopener" className="underline">Open joined video</a>
+            </div>}
             {availableMedia.length === 0 ? (
               <div className="py-8 text-center border border-dashed border-white/5 rounded-2xl">
-                <p className="text-xs text-zinc-400">No generated media available. Generate images or videos first!</p>
+                <p className="text-xs text-zinc-400">Add a video from this device or create one in Video Studio.</p>
               </div>
             ) : (
               <div className="flex gap-4 overflow-x-auto pb-2 scrollbar-thin scrollbar-thumb-white/5 scrollbar-track-transparent">
@@ -182,7 +208,7 @@ export default function VideoStitcher({ persona: activePersona, personas, onSele
                     {/* Hover add overlay */}
                     <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-all flex flex-col justify-center items-center gap-2">
                       <button
-                        onClick={() => handleAddScene(item)}
+                        onClick={() => !isStitching && handleAddScene(item)}
                         className="p-2 rounded-full bg-cyan-400 text-black hover:scale-115 transition-all shadow-[0_0_10px_rgba(34,211,238,0.4)]"
                       >
                         <Plus size={16} />
@@ -204,11 +230,11 @@ export default function VideoStitcher({ persona: activePersona, personas, onSele
           <div className="premium-card p-5 space-y-6">
             <div className="flex justify-between items-center border-b border-white/5 pb-4">
               <div>
-                <h2 className="text-sm font-black text-white uppercase tracking-wider">Multi-Track Timeline</h2>
+                <h2 className="text-sm font-black text-white uppercase tracking-wider">Timeline</h2>
                 <p className="text-[11px] text-[var(--text-muted)] mt-0.5">Arrange your video blocks and adjust timing.</p>
               </div>
               <div className="text-xs font-black text-[#00F5C2]">
-                Total Duration: {timelineDuration}s
+                {scenes.some(s=>!s.originalDuration)?'Reading clips…':timelineDuration.toFixed(2)+' s'}
               </div>
             </div>
 
@@ -237,7 +263,11 @@ export default function VideoStitcher({ persona: activePersona, personas, onSele
                     {/* Mini Thumb */}
                     <div className="w-12 h-20 rounded-lg overflow-hidden border border-white/10 shrink-0 relative bg-black">
                       {scene.mediaType === 'video' ? (
-                        <video src={scene.mediaUrl} className="w-full h-full object-cover" muted />
+                        <video src={scene.mediaUrl} preload="metadata" playsInline
+                          onLoadedMetadata={e=>{
+                            const duration=e.currentTarget.duration;
+                            if(Number.isFinite(duration)&&duration>0)setScenes(prev=>prev.map(s=>s.id===scene.id&&!s.originalDuration?{...s,originalDuration:duration,duration}:s));
+                          }} className="w-full h-full object-cover" muted />
                       ) : (
                         <img src={scene.mediaUrl} alt="" className="w-full h-full object-cover" />
                       )}
@@ -259,20 +289,25 @@ export default function VideoStitcher({ persona: activePersona, personas, onSele
                           <label className="text-[9px] font-black text-[var(--text-muted)] uppercase tracking-wider block mb-1">Duration (s)</label>
                           <input 
                             type="number" 
-                            min="1"
-                            max="30"
-                            value={scene.duration}
-                            onChange={(e) => handleUpdateSceneDuration(idx, parseInt(e.target.value) || 1)}
+                            min="0.01" step="any" disabled={!scene.originalDuration}
+                            max={scene.originalDuration}
+                            value={scene.duration?Number(scene.duration.toFixed(3)):''}
+                            onChange={(e) => handleUpdateSceneDuration(idx, parseFloat(e.target.value) || scene.originalDuration || 0)}
                             className="w-full bg-[var(--bg-input)] border border-white/5 rounded-xl py-2 px-3 outline-none text-center text-white text-xs font-bold"
                           />
                         </div>
                       </div>
                     </div>
 
+                    <div className="flex gap-1" onClick={e=>e.stopPropagation()}>
+                      <button type="button" className="p-2 disabled:opacity-30" disabled={isStitching||idx===0} aria-label={`Move clip ${idx+1} earlier`} onClick={()=>moveScene(idx,-1)}><ChevronLeft size={18}/></button>
+                      <button type="button" className="p-2 disabled:opacity-30" disabled={isStitching||idx===scenes.length-1} aria-label={`Move clip ${idx+1} later`} onClick={()=>moveScene(idx,1)}><ChevronRight size={18}/></button>
+                    </div>
                     {/* Delete button */}
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
+                        if(isStitching)return;
                         handleRemoveScene(scene.id);
                       }}
                       className="p-2 rounded-xl text-zinc-500 hover:text-rose-400 hover:bg-rose-500/5 transition-all"
@@ -285,29 +320,11 @@ export default function VideoStitcher({ persona: activePersona, personas, onSele
             )}
           </div>
 
-          {/* Audio & Settings Config */}
-          <div className="premium-card p-5 grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="space-y-3">
-              <h3 className="text-xs font-black text-white uppercase tracking-wider flex items-center gap-2">
-                <Music className="w-4 h-4 text-amber-400" />
-                Select Voiceover / Audio Track
-              </h3>
-              <select
-                value={selectedAudioUrl}
-                onChange={(e) => setSelectedAudioUrl(e.target.value)}
-                className="w-full bg-[var(--bg-input)] border border-white/5 rounded-xl py-2.5 px-3 outline-none text-white text-xs font-bold"
-              >
-                <option value="">None / Silent Video</option>
-                {mockAudios.map(aud => (
-                  <option key={aud.url} value={aud.url}>{aud.name}</option>
-                ))}
-              </select>
-            </div>
-
+          <div className="premium-card p-5">
             <div className="space-y-3">
               <h3 className="text-xs font-black text-white uppercase tracking-wider flex items-center gap-2">
                 <Type className="w-4 h-4 text-[#00F5C2]" />
-                Caption Subtitle Style
+                Caption style · preview only
               </h3>
               <div className="grid grid-cols-2 gap-2">
                 {CAPTION_STYLES.map(style => (

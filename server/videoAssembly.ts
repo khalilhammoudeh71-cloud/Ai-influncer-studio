@@ -16,11 +16,13 @@ async function unpack(){
   await pipeline(createReadStream(join(process.cwd(),'video-runtime.br')),createBrotliDecompress(),createWriteStream(path,{mode:0o700,flags:'wx'}));
   return path;
 }
-async function ff(args:string[]){
+async function ff(args:string[],inspect?:(info:string)=>void){
   const bin=await (executable??=unpack());
   try{
-    return (await promisify(execFile)(bin,['-nostdin','-nostats','-v','error','-y','-filter_threads','2','-filter_complex_threads','2',...args],
-      {encoding:'buffer',maxBuffer:32*1024**2,timeout:130000})).stdout;
+    const result=await promisify(execFile)(bin,['-nostdin','-nostats','-v','error','-y','-filter_threads','2','-filter_complex_threads','2',...args],
+      {encoding:'buffer',maxBuffer:32*1024**2,timeout:130000});
+    inspect?.(result.stderr.toString());
+    return result.stdout;
   }catch(e:any){
     console.error('Video processing failed',String(e.stderr||e.code).slice(-320));
     throw Error('Could not process this video. Use a readable MP4 or MOV clip.');
@@ -134,4 +136,38 @@ export async function assemble(source:string,parts:(Piece&{file:string})[],lengt
   gap(length);
   await ff([...args,'-filter_complex',filters.join(';'),'-map',timeline,'-map','0:a:0?','-t',String(length),...encode,'-c:a','aac','-b:a','192k',output]);
   return warnings;
+}
+
+// Use decoded frame counts rather than container duration (which may include
+// audio padding). Give every part the same clocks before concatenating.
+export async function joinClips(parts:{file:string;duration?:number}[],out:string){
+  if(!parts.length)throw Error('Choose a video first.');
+  const args:string[]=[],filters:string[]=[];
+  let width=0,height=0,streams='';
+  for(const [i,{file,duration}] of parts.entries()){
+    if(duration!=null&&(!Number.isFinite(duration)||duration<=0))throw Error('Invalid clip duration.');
+    const trim=duration==null?[]:['-t',String(duration)];
+    let audio=false;
+    const frames=await ff(['-v','info',...input(file),...trim,'-map','0:v:0','-an','-vf',
+      'fps=30,scale=2:2,format=gray','-f','rawvideo','pipe:1'],info=>{
+      audio=/Stream #0:\d+[^\n]*Audio:/.test(info.split('Stream mapping:')[0]);
+    });
+    const count=frames.length/4;
+    if(!count||!Number.isInteger(count))throw Error('A clip has no readable video frames.');
+    if(!i){
+      const bmp=await ff([...input(file),'-frames:v','1','-c:v','bmp','-f','image2pipe','pipe:1']);
+      width=bmp.readInt32LE(18)&~1;height=Math.abs(bmp.readInt32LE(22))&~1;
+      if(width<2||height<2||width*height>9000000)throw Error('Choose a video up to 4K.');
+    }
+    args.push(...trim,...input(file));
+    filters.push('['+i+':v:0]setpts=PTS-STARTPTS,fps=30,scale='+width+':'+height+
+      ':force_original_aspect_ratio=decrease:force_divisible_by=2,pad='+width+':'+height+
+      ':(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop=1,trim=end_frame='+count+'[v'+i+']');
+    const sound=audio?'['+i+':a:0]aresample=48000,aformat=channel_layouts=stereo,apad':'anullsrc=r=48000:cl=stereo';
+    filters.push(sound+',atrim=end_sample='+count*1600+',asetpts=N/SR/TB[a'+i+']');
+    streams+='[v'+i+'][a'+i+']';
+  }
+  filters.push(streams+'concat=n='+parts.length+':v=1:a=1[video][audio]');
+  await ff([...args,'-filter_complex',filters.join(';'),'-map','[video]','-map','[audio]',
+    ...encode,'-r','30','-c:a','aac','-b:a','192k',out]);
 }

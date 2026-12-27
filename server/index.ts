@@ -1,3 +1,4 @@
+import {joinVideos} from './joinVideos';
 import {motionControl,motionResult} from './motionControl';
 import {videoProject,validateProject,FILM,ContinueVideo,type State as FilmState} from './videoProject';
 import {seed,seedEdit,banana} from '../shared/studioRouting';
@@ -7182,63 +7183,12 @@ app.post('/api/extract-last-frame', async (req, res) => {
   }
 });
 
-app.post('/api/stitch-videos', async (req, res) => {
-  const { videoUrls } = req.body;
-  if (!Array.isArray(videoUrls) || videoUrls.length === 0) {
-    return res.status(400).json({ error: 'videoUrls array is required and must not be empty' });
-  }
-
-  try {
-    const { execFile } = await import('child_process');
-    const { promisify } = await import('util');
-    const execFileAsync = promisify(execFile);
-    const fs = await import('fs');
-    const path = await import('path');
-    const os = await import('os');
-
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stitch-'));
-    const downloadedFiles: string[] = [];
-
-    for (let i = 0; i < videoUrls.length; i++) {
-      const vUrl = videoUrls[i];
-      let buffer: Buffer;
-      if (vUrl.startsWith('data:')) {
-        const base64Data = vUrl.split(',')[1];
-        buffer = Buffer.from(base64Data, 'base64');
-      } else {
-        const fetchRes = await fetch(vUrl);
-        if (!fetchRes.ok) throw new Error(`Failed to download segment video ${i + 1}`);
-        buffer = Buffer.from(await fetchRes.arrayBuffer());
-      }
-      const filePath = path.join(tmpDir, `seg_${i}.mp4`);
-      fs.writeFileSync(filePath, buffer);
-      downloadedFiles.push(filePath);
-    }
-
-    const listPath = path.join(tmpDir, 'concat_list.txt');
-    const fileListContent = downloadedFiles.map(f => `file '${f}'`).join('\n');
-    fs.writeFileSync(listPath, fileListContent);
-
-    const outputPath = path.join(tmpDir, 'stitched_output.mp4');
-    await execFileAsync('ffmpeg', [
-      '-f', 'concat',
-      '-safe', '0',
-      '-i', listPath,
-      '-c', 'copy',
-      '-y',
-      outputPath
-    ]);
-
-    const outputBuffer = fs.readFileSync(outputPath);
-    const base64 = outputBuffer.toString('base64');
-    const dataUrl = `data:video/mp4;base64,${base64}`;
-
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
-
-    return res.json({ videoUrl: dataUrl });
-  } catch (err: any) {
-    console.error('[stitch-videos] Error:', err);
-    return res.status(500).json({ error: err.message || 'Video stitching failed' });
+app.post('/api/stitch-videos',requireAuth,async(req:any,res)=>{
+  try{
+    const videoUrl=await joinVideos(req.user.id,req.body.videoUrls,req.body.durations);
+    return res.json({videoUrl});
+  }catch(error){
+    return res.status(422).json({error:error instanceof Error?error.message:'Video stitching failed.'});
   }
 });
 

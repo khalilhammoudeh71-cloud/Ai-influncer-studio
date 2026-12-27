@@ -26,7 +26,7 @@ export function validateProject(request:any,user:string):Project{
   return {length,sections,source,enhanced:enhanced===true,...(request.project.obstructionPrepared===true?{obstructionPrepared:true}:{})};
 }
 
-function bucket(){
+export function bucket(){
   const url=process.env.SUPABASE_URL||process.env.VITE_SUPABASE_URL;
   const key=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY;
   if(!url||!key)throw Error('Private video storage is unavailable.');

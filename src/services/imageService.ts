@@ -807,11 +807,21 @@ export async function extractLastFrame(videoUrl: string): Promise<string> {
   return data.frameDataUrl;
 }
 
-export async function stitchVideos(videoUrls: string[]): Promise<string> {
+export async function stitchVideos(urls:string[],durations?:(number|null)[]): Promise<string> {
+  const {prepareWorkspaceValueForStorage,isWorkspaceMediaReference,uploadWorkspaceVideo}=await import('./workspaceMediaService');
+  const {loadClip}=await import('./segmentEdits');
+  const videoUrls:string[]=[];
+  for(const url of urls){
+    let ref=await prepareWorkspaceValueForStorage(url);
+    if(!isWorkspaceMediaReference(ref)){
+      ref=await uploadWorkspaceVideo(await loadClip(url));
+    }
+    videoUrls.push(ref);
+  }
   const response = await authFetch('/api/stitch-videos', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ videoUrls }),
+    body: JSON.stringify({ videoUrls,durations }),
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Failed to stitch video clips');

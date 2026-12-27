@@ -88,6 +88,15 @@ async function requireCurrentUserId(): Promise<string> {
 
 async function uploadDataMedia(value: string): Promise<string> {
   const { blob, contentType, mediaType } = dataUrlToBlob(value);
+  return uploadWorkspaceBlob(blob,contentType,mediaType);
+}
+
+export function uploadWorkspaceVideo(blob:Blob){
+  const type=blob.type.split(';')[0];
+  return uploadWorkspaceBlob(blob,type.startsWith('video/')?type:'video/mp4','video');
+}
+
+async function uploadWorkspaceBlob(blob:Blob,contentType:string,mediaType:string){
   const userId = await requireCurrentUserId();
   const extension = MIME_EXTENSIONS[contentType] || contentType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'bin';
   const digest = await sha256(blob);
