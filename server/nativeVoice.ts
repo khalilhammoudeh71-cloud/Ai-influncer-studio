@@ -51,8 +51,11 @@ export function openaiNativeSession(persona: any, voice: unknown, memories: unkn
     throw new Error('Choose a supported OpenAI Realtime model.');
   }
   const model = typeof requestedModel === 'string' ? requestedModel : process.env.OPENAI_REALTIME_MODEL || 'gpt-realtime-2.1';
+  const turnDetection=normalizeCallPreferences(preferences).quickOpenAI
+    ? {type:'server_vad' as const,silence_duration_ms:480,prefix_padding_ms:300,create_response:true,interrupt_response:true}
+    : {type:'semantic_vad' as const,eagerness:'low' as const,create_response:true,interrupt_response:true};
   return { type: 'realtime' as const, model, instructions: nativeInstructions(persona, memories, preferences), output_modalities: ['audio' as const], max_output_tokens: 700,
-    audio: { input: { noise_reduction: { type: 'near_field' as const }, transcription: { model: 'gpt-4o-mini-transcribe' }, turn_detection: { type: 'semantic_vad' as const, eagerness: 'low' as const, create_response: true, interrupt_response: true } }, output: { voice: nativeVoiceChoice(voice) as 'marin', speed: normalizeCallPreferences(preferences).callSpeed ?? buildVoiceDelivery('openai', 'realtime', '', persona, undefined, 'neutral').settings.speed } }, tools: [STUDIO_VOICE_TOOL], tool_choice: 'auto' as const };
+    audio: { input: { noise_reduction: { type: 'near_field' as const }, transcription: { model: 'gpt-4o-mini-transcribe' }, turn_detection: turnDetection }, output: { voice: nativeVoiceChoice(voice) as 'marin', speed: normalizeCallPreferences(preferences).callSpeed ?? buildVoiceDelivery('openai', 'realtime', '', persona, undefined, 'neutral').settings.speed } }, tools: [STUDIO_VOICE_TOOL], tool_choice: 'auto' as const };
 }
 export function geminiLiveTokenRequest(voice: string, instructions: string, history: unknown, now = Date.now()) {
   const context = nativeHistory(history).slice(-12).map(turn => ({ ...turn, content: turn.content.slice(0, 1200) }));

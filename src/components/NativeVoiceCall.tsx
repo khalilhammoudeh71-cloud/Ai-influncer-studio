@@ -117,7 +117,7 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
     setStudioSelected(!!onStudioCall && accountLocalStorage.getItem(routeKey) !== 'direct' && accountLocalStorage.getItem(lockKey) !== '1');
     setError(''); setLabel(''); setLiveText(''); setSettingsMessage(''); setAttempted(false);
     if(!setupTouched.current){
-      if(initialPreferences)setPreferences(previous => ({ ...initialPreferences, expression: previous.expression, nearMic: previous.nearMic, quickQwen: previous.quickQwen, callSpeed: previous.callSpeed }));
+      if(initialPreferences)setPreferences(previous => ({ ...initialPreferences, expression: previous.expression, nearMic: previous.nearMic, quickQwen: previous.quickQwen, quickOpenAI:previous.quickOpenAI, callSpeed: previous.callSpeed }));
       let saved=accountLocalStorage.getItem(`native-speech-model_${personaId||'super-agent'}`);
       try{setSpeechModel(elevenLabsCallModel(saved||initialModel));}catch{setSpeechModel('eleven_flash_v2_5');}
     }
@@ -261,7 +261,7 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
     try { await session.start(async (signal, sdp?: string) => {
       const setupAt = performance.now();
       const response = await fetch(`/api/native-voice/${provider}/session`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...await getAuthHeaders() },
-        body: JSON.stringify({ personaId: context.personaId, history: context.history, memories: context.memories, voice: selectedVoice, ...(provider === 'elevenlabs' ? {cloneOnly: locked, cloneId: cloneId || undefined} : {}), preferences, speechModel, ...(sdp ? { sdp } : {}), ...(provider === 'openai' && openaiModel ? { realtimeModel: openaiModel } : {}) }), signal });
+        body: JSON.stringify({ personaId: context.personaId, history: context.history, memories: context.memories, voice: selectedVoice, ...(provider === 'elevenlabs' ? {cloneOnly: locked, cloneId: cloneId || undefined} : {}), preferences: provider==="openai" ? {...preferences,quickOpenAI:!holdToSpeak && preferences.quickOpenAI!==false} : preferences, speechModel, ...(sdp ? { sdp } : {}), ...(provider === 'openai' && openaiModel ? { realtimeModel: openaiModel } : {}) }), signal });
       const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Call setup failed.');
       if (!signal.aborted && call.current === session) {
         setLabel(`${data.personaName} · ${data.voiceName || data.voice}${data.modelName?' · '+data.modelName:''}`);
@@ -420,6 +420,12 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
             <input type="checkbox" checked={!!preferences.nearMic}
               onChange={event => updatePreferences({ ...preferences, nearMic: event.target.checked })}/>
             Reduce background speech
+          </label>}
+        {!active && !holdToSpeak && provider==='openai' &&
+          <label className="flex items-start gap-3 text-sm text-zinc-300">
+            <input type="checkbox" checked={preferences.quickOpenAI!==false}
+              onChange={event=>updatePreferences({...preferences,quickOpenAI:event.target.checked})}/>
+            <span>Quick replies <span className="block text-xs text-zinc-400">Turn off if you often pause while speaking.</span></span>
           </label>}
         {personaId && provider === 'qwen' && <label className="flex items-start gap-3 text-sm text-zinc-300">
           <input type="checkbox" disabled={active} checked={!!preferences.quickQwen}

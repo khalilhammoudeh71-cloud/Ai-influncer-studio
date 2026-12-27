@@ -125,3 +125,10 @@ test('OpenAI call speed override is bounded and defaults to saved delivery',()=>
   assert.equal(speed(1.15),1.15);
   for(const value of [undefined,'1.15',0.2,2,NaN]) assert.equal(speed(value),.94);
 });
+test('Quick replies shorten silence detection while preserving interruptions and the selected voice',()=>{
+ const session=(quickOpenAI:boolean)=>openaiNativeSession({name:'Lina'},'marin',[],{quickOpenAI});
+ const quick=session(true),patient=session(false);
+ assert.equal(patient.audio.input.turn_detection.type,'semantic_vad');
+ assert.deepEqual(quick.audio.input.turn_detection,{type:'server_vad',silence_duration_ms:480,prefix_padding_ms:300,create_response:true,interrupt_response:true});
+ assert.deepEqual(quick.audio.output,patient.audio.output);
+});

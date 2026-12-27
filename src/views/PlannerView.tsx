@@ -1,3 +1,4 @@
+import PostShare from '../components/PostShare';
 import {calendarFile,localDay,postTime,suggestedSlot} from '../utils/postCalendar';
 import { authFetch } from '../services/imageService';
 import { useState, useEffect, useRef } from 'react';
@@ -1318,7 +1319,7 @@ Return ONLY valid JSON (no markdown) with exactly these keys:
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
               transition={{ type: 'spring', duration: 0.4 }}
-              className="relative w-full max-w-xl bg-[#161618]/95 border border-[#3f3f46] rounded-[28px] overflow-hidden shadow-2xl p-6 md:p-8 z-10"
+              className="relative w-full max-w-xl bg-[#161618]/95 border border-[#3f3f46] rounded-[28px] max-h-[90dvh] overflow-y-auto shadow-2xl p-6 md:p-8 z-10"
             >
               {/* Top ambient glow */}
               <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-24 bg-amber-500/10 blur-2xl rounded-full" />
@@ -1346,21 +1347,8 @@ Return ONLY valid JSON (no markdown) with exactly these keys:
 
               {/* Form Fields */}
               <div className="space-y-5">
-                {/* Publishing capability indicator */}
-                <div>
-                  <label className="text-[9px] font-black text-[var(--text-tertiary)] uppercase tracking-widest block mb-2">
-                    Publishing Target
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs font-bold text-white">
-                      <span className="w-2 h-2 rounded-full bg-[var(--gold-primary)]" />
-                      Manual workflow · OAuth not connected
-                    </span>
-                  </div>
-                  <p className="mt-2 text-[10px] leading-relaxed text-[var(--text-muted)]">
-                    This saves a draft or calendar reminder only. Direct publishing requires an official {platform} authorization flow.
-                  </p>
-                </div>
+                <PostShare key={schedulingPost.id} persona={persona} platform={platform} caption={scheduleCaption}/>
+                <p className="text-xs text-zinc-400">Save a draft or set a reminder. Automatic posting is unavailable.</p>
 
                 {/* Edit Caption */}
                 <div className="space-y-1.5">

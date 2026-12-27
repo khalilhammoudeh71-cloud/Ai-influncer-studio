@@ -21,6 +21,7 @@ export type CallPreferences = {
   callSpeed?: number;
   nearMic?: boolean;
   quickQwen?: boolean;
+  quickOpenAI?: boolean;
   expression?: typeof EXPRESSIONS[number];
   mode: typeof CALL_MODES[number]['id'];
   dialect: typeof CALL_DIALECTS[number]['id'];
@@ -34,6 +35,7 @@ export function normalizeCallPreferences(value?: unknown): CallPreferences {
     ...(typeof input.callSpeed === 'number' && input.callSpeed >= 0.7 && input.callSpeed <= 1.2
       ? { callSpeed: input.callSpeed } : {}),
     ...(input.nearMic === true ? { nearMic: true } : {}),
+    ...(typeof input.quickOpenAI === 'boolean' ? {quickOpenAI:input.quickOpenAI} : {}),
     ...(input.quickQwen === true ? { quickQwen: true } : {}),
     ...(input.expression && EXPRESSIONS.includes(input.expression) ? { expression: input.expression } : {}),
     mode: CALL_MODES.some(mode => mode.id === input.mode) ? input.mode! : 'arabic',
