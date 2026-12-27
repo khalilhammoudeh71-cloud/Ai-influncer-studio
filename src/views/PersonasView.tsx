@@ -1,5 +1,6 @@
+import {duplicatePersona} from '../utils/duplicatePersona';
 import { Plus, Search, Edit2, Trash2, X, Check, Camera, Upload, Image as ImageIcon, AlertTriangle, Sparkles, ArrowRight, ArrowLeft, Download, Heart, Trash, Eye, Loader2, ChevronDown, Cpu, Wand2, Pencil, ArrowUpCircle, Film, LayoutGrid, MessageSquare, Mic, Users, ChevronRight, DollarSign, Wrench, PlusCircle, Calendar, TrendingUp, CheckCircle2, Clock, Share2, Play, ExternalLink, ArrowUpRight, ArrowDownRight, Layers, Sliders, MoreVertical } from 'lucide-react';
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '../utils/cn';
 import { Persona, GeneratedImage, NavActions, Tab } from '../types';
@@ -21,6 +22,21 @@ export default function PersonasView({ personas, setPersonas, onSelectPersona, s
   const [searchQuery, setSearchQuery] = useState('');
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
+  const changing=useRef(false);
+  const handleDuplicate=async (source:Persona)=>{
+    if(changing.current)return;
+    changing.current=true;
+    const notice=toast.loading('Creating a draft with the same look and personality…');
+    try {
+      const copy=await api.personas.create(duplicatePersona(source,personas));
+      setPersonas([...personas,copy]);
+      setSearchQuery('');
+      onSelectPersona(copy.id);
+      toast.success('Draft created. Voices, chats and Library items stay with the original.',{id:notice});
+    } catch {toast.error('Could not duplicate this persona.',{id:notice});}
+    finally {changing.current=false;}
+  };
+
   const handleAddPersona = () => {
     nav.push({ view: 'create-persona' });
   };
@@ -30,7 +46,9 @@ export default function PersonasView({ personas, setPersonas, onSelectPersona, s
   };
 
   const handleDeletePersona = async (personaToDelete: Persona) => {
-    if (window.confirm(`Are you sure you want to delete "${personaToDelete.name}"?`)) {
+    if(changing.current)return;
+    if (window.confirm(`Permanently delete "${personaToDelete.name}", their Library records, planned posts and revenue entries? This cannot be undone.`)) {
+      changing.current=true;
       try {
         await api.personas.delete(personaToDelete.id);
         const updated = personas.filter(p => p.id !== personaToDelete.id);
@@ -38,7 +56,7 @@ export default function PersonasView({ personas, setPersonas, onSelectPersona, s
         toast.success(`Deleted persona "${personaToDelete.name}"`);
       } catch (err) {
         toast.error('Failed to delete persona');
-      }
+      } finally {changing.current=false;}
     }
   };
 
@@ -149,7 +167,11 @@ export default function PersonasView({ personas, setPersonas, onSelectPersona, s
                     </button>
                     {openMenuId === p.id && (
                       <div className="absolute left-0 top-10 w-40 overflow-hidden rounded-xl border border-white/10 bg-[#18181B] p-1 shadow-2xl">
-                        <button
+                        <button type="button" className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold text-white hover:bg-white/10"
+                        onClick={event=>{event.stopPropagation();setOpenMenuId(null);void handleDuplicate(p);}}>
+                        Duplicate as draft
+                      </button>
+                      <button
                           type="button"
                           onClick={(event) => {
                             event.stopPropagation();

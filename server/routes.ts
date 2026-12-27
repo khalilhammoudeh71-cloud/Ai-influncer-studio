@@ -14,7 +14,8 @@ import { needsCreativeReview, reviewCreativeDraft } from './agentCreativeReview'
 import { ideaFeedbackContext } from '../shared/agentIdeaLibrary';
 import { readCreatorProfile, readShotPresets } from '../shared/agentCreatorProfile';
 import { readReelIdeas, reelBuildRequest } from '../shared/agentReelIdeas';
-import { readIdentitySet, writeIdentitySet, deleteIdentitySet } from './personaIdentityStore';
+import {deletePersonaRecords} from './deletePersona';
+import { readIdentitySet, writeIdentitySet } from './personaIdentityStore';
 import { planningModelId, listPlanningModels, isTextPlanningModel } from './planningModels';
 import { discoverDirectModels, getStudioFlashModel, flashThinkingConfig } from './directModelCatalog';
 import { reviewCampaignDraft } from './agentDraftReview';
@@ -857,11 +858,7 @@ router.delete('/personas/:clientId/saved-voices/:voiceId', async (req: Authentic
 router.delete('/personas/:clientId', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const clientId = req.params.clientId as string;
-    await db.delete(generatedImages).where(and(eq(generatedImages.personaClientId, clientId), eq(generatedImages.userId, req.user.id)));
-    await db.delete(revenueEntries).where(and(eq(revenueEntries.personaClientId, clientId), eq(revenueEntries.userId, req.user.id)));
-    await db.delete(plannedPosts).where(and(eq(plannedPosts.personaClientId, clientId), eq(plannedPosts.userId, req.user.id)));
-    await db.delete(personas).where(and(eq(personas.clientId, clientId), eq(personas.userId, req.user.id)));
-    await deleteIdentitySet(req.user.id,clientId);
+    await deletePersonaRecords(db,req.user.id,clientId);
     res.json({ success: true });
   } catch (err) {
     console.error('[API] DELETE /personas error:', err);
