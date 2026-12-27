@@ -57,7 +57,8 @@ const require = createRequire(import.meta.url);
 let ffmpegPath: string | null = null;
 try { ffmpegPath = require('ffmpeg-static'); } catch {}
 import OpenAI, { toFile } from 'openai';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import {parsePlannerDraft} from './plannerDraft';
 import convert from 'heic-convert';
 import {requestQuote} from './toolPricing';
 import {reservationFailure} from './reservationFailure';
@@ -9629,6 +9630,27 @@ Return ONLY valid JSON:
 }));
 
 // 3. Viral Hook Generator
+const creatorJsonConfig = {
+  responseMimeType:'application/json',
+  maxOutputTokens:6144,
+  thinkingConfig:{thinkingLevel:ThinkingLevel.LOW},
+};
+app.post('/api/planner-draft', requireAuth, meteredJson('planner-draft','chat',async (req,res)=>{
+  const {kind,prompt}=req.body;
+  if((kind!=='week' && kind!=='post') || typeof prompt!=='string' || !prompt.trim() || prompt.length>12000)
+    return res.status(400).json({error:'Choose a weekly plan or a post and provide a brief.'});
+  try {
+    const response=await getGeminiClient().models.generateContent({
+      model:getStudioFlashModel(),contents:prompt,config:{...creatorJsonConfig,
+        systemInstruction:'Use only facts from the brief. Do not invent prices, statistics, partnerships or personal experiences. Use relevant hashtags in captions.'
+      },
+    });
+    return res.json(parsePlannerDraft(response.text || '',kind));
+  } catch {
+    return res.status(502).json({error:'The draft was incomplete. Your saved work is unchanged.'});
+  }
+}));
+
 app.post('/api/viral-hooks', meteredJson('viral-hooks','analysis',async (req, res) => {
   const { persona, topic, count = 10 } = req.body;
   if (!persona || !topic) return res.status(400).json({ error: 'persona and topic required' });
@@ -9649,7 +9671,7 @@ Return ONLY a valid JSON array:
   }
 ]
 Write each hook in ${persona.name}'s natural voice.`;
-    const response = await ai.models.generateContent({ model: getStudioFlashModel(), contents: prompt, config: { maxOutputTokens: 1500, temperature: 0.85 } });
+    const response = await ai.models.generateContent({ model: getStudioFlashModel(), contents: prompt, config: { ...creatorJsonConfig, temperature: 0.85 } });
     const raw = (response.text || '[]').trim().replace(/```json\n?|```/g, '');
     return res.json(JSON.parse(raw));
   } catch (err) {
@@ -9679,7 +9701,7 @@ Return ONLY valid JSON:
   "hybridCaption": "<best hybrid combining both strengths in persona voice>",
   "hybridReason": "<one sentence on what was taken from each>"
 }`;
-    const response = await ai.models.generateContent({ model: getStudioFlashModel(), contents: prompt, config: { maxOutputTokens: 900, temperature: 0.4 } });
+    const response = await ai.models.generateContent({ model: getStudioFlashModel(), contents: prompt, config: { ...creatorJsonConfig, temperature: 0.4 } });
     const raw = (response.text || '{}').trim().replace(/```json\n?|```/g, '');
     return res.json(JSON.parse(raw));
   } catch (err) {
@@ -9706,7 +9728,7 @@ Adapt for all platforms in ${persona.name}'s authentic voice. Return ONLY valid 
   "twitter": { "thread": ["<tweet1>","<tweet2>","<tweet3>","<tweet4>"], "standalone": "<single tweet under 280 chars>" },
   "linkedin": { "post": "<professional reframe 200-300 chars>", "angle": "<professional angle used>" }
 }`;
-    const response = await ai.models.generateContent({ model: getStudioFlashModel(), contents: prompt, config: { maxOutputTokens: 2000, temperature: 0.7 } });
+    const response = await ai.models.generateContent({ model: getStudioFlashModel(), contents: prompt, config: { ...creatorJsonConfig, temperature: 0.7 } });
     const raw = (response.text || '{}').trim().replace(/```json\n?|```/g, '');
     return res.json(JSON.parse(raw));
   } catch (err) {
@@ -9744,7 +9766,7 @@ Generate a creative collab concept and a 4-6 line script/dialogue between them. 
   "hashtags": ["<tag1>","<tag2>","<tag3>","<tag4>","<tag5>","<tag6>","<tag7>","<tag8>"],
   "estimatedReach": "<e.g. +40% combined reach>"
 }`;
-    const response = await ai.models.generateContent({ model: getStudioFlashModel(), contents: prompt, config: { maxOutputTokens: 1500, temperature: 0.75 } });
+    const response = await ai.models.generateContent({ model: getStudioFlashModel(), contents: prompt, config: { ...creatorJsonConfig, temperature: 0.75 } });
     const raw = (response.text || '{}').trim().replace(/```json\n?|```/g, '');
     return res.json(JSON.parse(raw));
   } catch (err) {
@@ -9772,7 +9794,7 @@ Create a deep audience profile. Return ONLY valid JSON:
   "contentInsights": { "bestPostingTimes": ["<time1>","<time2>","<time3>"], "topContentAngles": ["<angle1>","<angle2>","<angle3>","<angle4>","<angle5>"], "avoidAngles": ["<avoid1>","<avoid2>","<avoid3>"], "emotionalTriggers": ["<trigger1>","<trigger2>","<trigger3>","<trigger4>"] }
 }
 Create 3 distinct avatar objects covering different follower segments.`;
-    const response = await ai.models.generateContent({ model: getStudioFlashModel(), contents: prompt, config: { maxOutputTokens: 1500, temperature: 0.65 } });
+    const response = await ai.models.generateContent({ model: getStudioFlashModel(), contents: prompt, config: { ...creatorJsonConfig, temperature: 0.65 } });
     const raw = (response.text || '{}').trim().replace(/```json\n?|```/g, '');
     return res.json(JSON.parse(raw));
   } catch (err) {
@@ -9808,7 +9830,7 @@ Return ONLY valid JSON:
   "instagramReel": { "hook": "<first 3-second line>", "script": "<30-second script>" },
   "keyTakeaways": ["<takeaway1>","<takeaway2>","<takeaway3>","<takeaway4>","<takeaway5>"]
 }`;
-    const response = await ai.models.generateContent({ model: getStudioFlashModel(), contents: prompt, config: { maxOutputTokens: 2000, temperature: 0.7 } });
+    const response = await ai.models.generateContent({ model: getStudioFlashModel(), contents: prompt, config: { ...creatorJsonConfig, temperature: 0.7 } });
     const raw = (response.text || '{}').trim().replace(/```json\n?|```/g, '');
     return res.json(JSON.parse(raw));
   } catch (err) {
@@ -9839,7 +9861,7 @@ Suggest 5 ideal real celebrity/creator collabs. Return ONLY valid JSON array:
     "estimatedImpact": "<predicted reach impact e.g. 2-5x reach boost>"
   }
 ]`;
-    const response = await ai.models.generateContent({ model: getStudioFlashModel(), contents: prompt, config: { maxOutputTokens: 1200, temperature: 0.75 } });
+    const response = await ai.models.generateContent({ model: getStudioFlashModel(), contents: prompt, config: { ...creatorJsonConfig, temperature: 0.75 } });
     const raw = (response.text || '[]').trim().replace(/```json\n?|```/g, '');
     return res.json(JSON.parse(raw));
   } catch (err) {
@@ -9878,7 +9900,7 @@ Return ONLY valid JSON:
   "warning": null
 }
 sentiment percentages must add to 100.`;
-    const response = await ai.models.generateContent({ model: getStudioFlashModel(), contents: prompt, config: { maxOutputTokens: 1500, temperature: 0.4 } });
+    const response = await ai.models.generateContent({ model: getStudioFlashModel(), contents: prompt, config: { ...creatorJsonConfig, temperature: 0.4 } });
     const raw = (response.text || '{}').trim().replace(/```json\n?|```/g, '');
     return res.json(JSON.parse(raw));
   } catch (err) {

@@ -17,6 +17,10 @@ export class ElevenLabsVoiceTools {
   private async request(key:string,path:string,init:RequestInit={}) {
     if(!key) throw new VoiceLifecycleError('Connect ElevenLabs in Settings.',503);
     const response=await this.transport(`https://api.elevenlabs.io${path}`,{...init,headers:{'xi-api-key':key,...init.headers},redirect:'error',signal:AbortSignal.timeout(55_000)});
+    if(response.status===400 && path==='/v1/audio-isolation'){
+      const reason=await response.clone().json().catch(()=>null);
+      if(/below the minimum/i.test(reason?.detail?.message||''))throw new VoiceLifecycleError('Choose a recording at least 5 seconds long for Clean Audio.',400);
+    }
     if(!response.ok) throw new VoiceLifecycleError(response.status===401 || response.status===403 ? 'ElevenLabs denied access. Check the API key permissions and your plan.' : response.status===402 || response.status===429 ? 'ElevenLabs credits or capacity are unavailable. Check your account usage.' : 'ElevenLabs rejected the operation. Check the selected model, voice readiness and inputs.',response.status>=500 ? 502 : response.status);
     return response;
   }

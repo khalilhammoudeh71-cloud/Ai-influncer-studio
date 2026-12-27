@@ -1,3 +1,4 @@
+import {calendarFile,localDay,postTime,suggestedSlot} from '../utils/postCalendar';
 import { authFetch } from '../services/imageService';
 import { useState, useEffect, useRef } from 'react';
 import {
@@ -246,21 +247,35 @@ export default function PlannerView({ persona, personas, onSelectPersona, nav }:
   }, [persona.id]);
 
   useEffect(() => {
+    let active=true;
     setIsLoading(true);
-    api.plannedPosts.get(persona.id, platform)
-      .then(posts => {
-        if (posts && posts.length > 0) {
-          setPlan(posts.map((p, i) => ({ ...p, id: `plan-${i}-${Date.now()}` })));
-        } else {
-          setPlan([]);
-        }
-      })
-      .catch(() => setPlan([]))
-      .finally(() => setIsLoading(false));
+    setPlan([]);
+    setSchedulingPost(null);
+    setBatchContent({});
+    setExpandedCard(null);
+    api.plannedPosts.get(persona.id,platform).then(posts=>{
+      if(!active || !posts?.length)return;
+      const rows=posts.map(p=>({...p,id:JSON.stringify([persona.id,platform,p.day,p.hook])}));
+      setPlan(rows);
+      try {
+        const saved=JSON.parse(accountLocalStorage.getItem('planner_drafts_'+JSON.stringify([persona.id,platform]))||'{}');
+        setBatchContent(Object.fromEntries(rows.filter(p=>saved?.[p.id]?.caption).map(p=>[p.id,saved[p.id]])));
+      } catch { toast.error('Saved drafts could not be read.'); }
+    }).catch(()=>{if(active) toast.error('Could not load the weekly plan.');})
+      .finally(()=>{if(active)setIsLoading(false);});
+    return ()=>{active=false;};
   }, [persona.id, platform]);
 
+  const draftsKey='planner_drafts_'+JSON.stringify([persona.id,platform]);
+  const clearPlanExtras=()=>{
+    accountLocalStorage.removeItem(draftsKey);
+    setSchedules(prev=>Object.fromEntries(Object.entries(prev).filter(([key])=>!key.startsWith(platform+'_day_'))));
+    setBatchContent({});
+    setSchedulingPost(null);
+  };
+
   const handleGenerate = async (tweaks: string[] = activeStrategyTweaks) => {
-    if (plan.length > 0 && !window.confirm("Replace this plan with new ideas? Your current edits and generated captions will be replaced only after the new plan is saved. Choose Cancel to keep them.")) return;
+    if (plan.length > 0 && !window.confirm("Replace this plan with new ideas? Your current edits, scheduled entries and generated captions will be replaced only after the new plan is saved. Choose Cancel to keep them.")) return;
     setIsLoading(true);
     try {
       const tweakNote = tweaks.length > 0 ? ` Strategy tweaks to apply: ${tweaks.join(', ')}.` : '';
@@ -282,29 +297,17 @@ Return ONLY a JSON array of exactly 7 objects (no markdown, no explanation), eac
 
 Make hooks punchy, specific to the persona's voice and niche. Vary content types across the 7 days.`;
 
-      const res = await authFetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          persona,
-          messages: [],
-          userMessage: prompt,
-          systemOverride: 'You are a professional social media content strategist. Respond ONLY with valid JSON arrays.',
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Plan generation failed');
-
-      // Parse the JSON from the AI response
-      let raw = data.reply || '';
-      const match = raw.match(/\[\s*[\s\S]*?\s*\]/);
-      if (!match) throw new Error('Could not parse plan from AI response');
-      const parsed: PlannedPost[] = JSON.parse(match[0]);
-
-      const generated = parsed.slice(0, 7).map((p, i) => ({ ...p, day: i + 1, id: `plan-${i}-${Date.now()}` }));
+      const res = await authFetch('/api/planner-draft', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({kind:'week',prompt}),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+      const parsed: PlannedPost[] = data;
+      const generated = parsed.slice(0, 7).map((p, i) => ({ ...p, day: i + 1, id: JSON.stringify([persona.id,platform,i+1,p.hook]) }));
       await api.plannedPosts.save(persona.id, platform, generated.map(({ day, type, hook, angle, cta }) => ({ day, type, hook, angle, cta })));
       setPlan(generated);
-      setBatchContent({});
+      clearPlanExtras();
       toast.success('New weekly plan saved');
     } catch (err: any) {
       console.error('[Planner] Generate error:', err);
@@ -315,12 +318,12 @@ Make hooks punchy, specific to the persona's voice and niche. Vary content types
   };
 
   const handleReset = async () => {
-    if (!window.confirm('Clear this weekly plan and its generated captions? Choose Cancel to keep your work.')) return;
+    if (!window.confirm('Clear this weekly plan, calendar entries and generated captions? Choose Cancel to keep your work.')) return;
     setIsLoading(true);
     try {
       await api.plannedPosts.save(persona.id, platform, []);
       setPlan([]);
-      setBatchContent({});
+      clearPlanExtras();
       setActiveStrategyTweaks([]);
       toast.success('Plan cleared');
     } catch {
@@ -346,7 +349,7 @@ Make hooks punchy, specific to the persona's voice and niche. Vary content types
     try {
       const content: Record<string, { caption: string; imagePrompt: string; videoScript: string }> = {};
 
-      await Promise.all(targets.map(async (post) => {
+      const drafts = await Promise.allSettled(targets.map(async (post) => {
         const prompt = `You are writing content for an AI influencer persona named ${persona.name} (${persona.niche}, tone: ${persona.tone}).
 
 Create content for this ${platform} post:
@@ -362,32 +365,21 @@ Return ONLY valid JSON (no markdown) with exactly these keys:
   "videoScript": "<30-second video script with [SCENE] markers and spoken text>"
 }`;
 
-        const res = await authFetch('/api/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            persona,
-            messages: [],
-            userMessage: prompt,
-            systemOverride: 'You are a professional content creator. Respond ONLY with valid JSON.',
-          }),
+        const res = await authFetch('/api/planner-draft', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({kind:'post',prompt}),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error);
-
-        const raw = data.reply || '';
-        const match = raw.match(/\{[\s\S]*\}/);
-        if (match) {
-          try {
-            content[post.id] = JSON.parse(match[0]);
-          } catch {
-            content[post.id] = { caption: raw, imagePrompt: post.angle, videoScript: post.hook };
-          }
-        }
+        content[post.id] = data;
       }));
 
-      setBatchContent(previous => ({...previous,...content}));
-      toast.success(`Drafted captions and prompts for ${targets.length} selected posts.`);
+      const merged={...batchContent,...content};
+      setBatchContent(merged);
+      setDraftPostIds(new Set(targets.filter(post=>!content[post.id]).map(post=>post.id)));
+      accountLocalStorage.setItem(draftsKey,JSON.stringify(merged));
+      if(drafts.some(d=>d.status==="rejected")) toast.error(`Saved ${Object.keys(content).length} of ${targets.length} drafts. Retry unfinished posts.`);
+      else toast.success(`Drafted captions and prompts for ${targets.length} selected posts.`);
     } catch (err: any) {
       toast.error('Batch generation failed');
     } finally {
@@ -405,8 +397,10 @@ Return ONLY valid JSON (no markdown) with exactly these keys:
       text += `Angle: ${post.angle}\n`;
       text += `CTA: ${post.cta}\n`;
       const bc = batchContent[post.id];
+      const saved=schedules[platform+'_day_'+post.day];
+      if(saved) text+= [saved.status,saved.date,saved.time].filter(Boolean).join(' ')+'\n';
       if (bc) {
-        text += `\nCaption:\n${bc.caption}\n`;
+        text += `\nCaption:\n${saved?.caption ?? bc.caption}\n`;
         text += `\nImage Prompt:\n${bc.imagePrompt}\n`;
         text += `\nVideo Script:\n${bc.videoScript}\n`;
       }
@@ -422,6 +416,8 @@ Return ONLY valid JSON (no markdown) with exactly these keys:
   };
 
   const handleConfirmSchedule = () => {
+    if(!(postTime(scheduleDate,scheduleTime)>Date.now())) return toast.error('Choose a future date and time.');
+    if(!scheduleCaption.trim())return toast.error('Add a caption first.');
     if (!schedulingPost) return;
     const scheduleKey = `${platform}_day_${schedulingPost.day}`;
     setSchedules(prev => ({
@@ -843,7 +839,7 @@ Return ONLY valid JSON (no markdown) with exactly these keys:
                           ) : sched?.status === 'Scheduled' ? (
                             <>
                               <div className="w-2 h-2 rounded-full bg-[var(--gold-primary)] shadow-[0_0_8px_rgba(217,182,103,0.5)] animate-pulse" />
-                              <span className="text-[9px] font-black uppercase tracking-widest text-[var(--gold-primary)]">Scheduled ({sched.time})</span>
+                              <span className="text-[9px] font-black uppercase tracking-widest text-[var(--gold-primary)]">Scheduled ({sched.date} · {sched.time})</span>
                             </>
                           ) : sched?.status === 'Ready' ? (
                             <>
@@ -879,14 +875,25 @@ Return ONLY valid JSON (no markdown) with exactly these keys:
                         </div>
                       </div>
 
+                      {sched?.status==='Scheduled' && sched.date && sched.time && (
+                        <button type="button" className="mt-3 text-xs underline" onClick={()=>{
+                          const when=postTime(sched.date!,sched.time!);
+                          if(!(when>Date.now()))return toast.error('Reschedule this post for a future time.');
+                          const file=calendarFile(when,persona.name+' · '+platform,sched.caption||post.hook);
+                          const a=document.createElement('a');
+                          a.href=URL.createObjectURL(new Blob([file],{type:'text/calendar;charset=utf-8'}));
+                          a.download='post-day-'+post.day+'.ics';a.click();
+                          setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+                        }}>Add to calendar · 15 min reminder</button>
+                      )}
                       {expandedCard === post.id && batchContent[post.id] && (
                         <div className="mt-3 pt-3 border-t border-white/5 space-y-3 relative z-10">
                           <div>
                             <div className="flex items-center justify-between mb-1">
                               <span className="text-[8px] font-black text-amber-500 uppercase tracking-widest">Caption</span>
-                              <button onClick={() => { navigator.clipboard.writeText(batchContent[post.id].caption); toast.success('Caption copied!'); }} className="p-1 rounded hover:bg-white/5 text-[var(--text-muted)] hover:text-white transition-colors"><Copy size={10} /></button>
+                              <button onClick={() => { navigator.clipboard.writeText(sched?.caption ?? batchContent[post.id].caption); toast.success('Caption copied!'); }} className="p-1 rounded hover:bg-white/5 text-[var(--text-muted)] hover:text-white transition-colors"><Copy size={10} /></button>
                             </div>
-                            <p className="text-[10px] text-[var(--text-secondary)] leading-relaxed">{batchContent[post.id].caption}</p>
+                            <p className="text-[10px] text-[var(--text-secondary)] leading-relaxed">{(sched?.caption ?? batchContent[post.id].caption)}</p>
                           </div>
                           <div>
                             <div className="flex items-center justify-between mb-1">
@@ -908,9 +915,10 @@ Return ONLY valid JSON (no markdown) with exactly these keys:
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setScheduleCaption(batchContent[post.id].caption);
-                                setScheduleTime(POSTING_WINDOWS[platform]?.split(' ')[0] || '18:00');
-                                setScheduleDate(new Date(Date.now() + 86400000 * (post.day - 1)).toISOString().split('T')[0]);
+                                const slot=suggestedSlot(POSTING_WINDOWS[platform] || '',post.day);
+                                setScheduleCaption(sched?.caption ?? batchContent[post.id].caption);
+                                setScheduleTime(sched?.time || slot.time);
+                                setScheduleDate(sched?.date || slot.date);
                                 setSchedulingPost(post);
                               }}
                               className="flex-1 py-2 bg-[var(--gold-primary)] hover:brightness-110 text-black rounded-xl text-[10px] font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-md shadow-black/20"
@@ -1106,7 +1114,7 @@ Return ONLY valid JSON (no markdown) with exactly these keys:
                                 {sched?.status === 'Published' ? (
                                   <span className="text-[8px] font-black uppercase text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-full">Published</span>
                                 ) : sched?.status === 'Scheduled' ? (
-                                  <span className="text-[8px] font-black uppercase text-[var(--gold-primary)] bg-[var(--gold-bg-subtle)] border border-[var(--gold-border-active)] px-1.5 py-0.5 rounded-full">Scheduled ({sched.time})</span>
+                                  <span className="text-[8px] font-black uppercase text-[var(--gold-primary)] bg-[var(--gold-bg-subtle)] border border-[var(--gold-border-active)] px-1.5 py-0.5 rounded-full">Scheduled ({sched.date} · {sched.time})</span>
                                 ) : sched?.status === 'Ready' ? (
                                   <span className="text-[8px] font-black uppercase text-amber-300 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded-full">Ready · manual publish</span>
                                 ) : (
@@ -1376,7 +1384,7 @@ Return ONLY valid JSON (no markdown) with exactly these keys:
                     </label>
                     <input
                       type="date"
-                      value={scheduleDate}
+                      min={localDay(new Date())} value={scheduleDate}
                       onChange={(e) => setScheduleDate(e.target.value)}
                       className="w-full bg-[#06080d]/80 border border-[#3f3f46] rounded-2xl px-4 py-3 text-xs text-white focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all disabled:opacity-50"
                     />

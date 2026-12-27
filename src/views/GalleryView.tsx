@@ -74,8 +74,23 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
 
   const {records, legacy, loading, error} = useStudioLibraryRecords();
   const [removedIds, setRemovedIds] = useState<Set<string>>(() => new Set());
-  const allMedia = useMemo(() => buildStudioLibrary(personas, records, legacy)
+  const [showTrash,setShowTrash]=useState(false);
+  const [trash,setTrash]=useState<Set<string>>(()=>{
+    try{return new Set(JSON.parse(accountLocalStorage.getItem('gallery_trash_v1')||'[]'));}catch{return new Set();}
+  });
+  const changeTrash=(item:GalleryItem,remove:boolean)=>{
+    const next=new Set(trash);
+    if(remove)next.add(item.id);else next.delete(item.id);
+    try {accountLocalStorage.setItem('gallery_trash_v1',JSON.stringify([...next]));}
+    catch {toast.error('Could not save this change.');return;}
+    setTrash(next);
+    setSelectedItem(null);
+    setSelectedIds(prev=>{const ids=new Set(prev);ids.delete(item.id);return ids;});
+    toast.success(remove?'Moved to Trash on this device.':'Restored to Library.');
+  };
+  const libraryItems = useMemo(() => buildStudioLibrary(personas, records, legacy)
     .filter(item => !removedIds.has(item.id)), [personas, records, legacy, removedIds]);
+  const allMedia=useMemo(()=>libraryItems.filter(item=>(item.source!=='profile' && trash.has(item.id))===showTrash),[libraryItems,trash,showTrash]);
   const personaCounts = useMemo(() => {
     const counts = new Map<string,number>();
     allMedia.forEach(item => counts.set(item.personaId,(counts.get(item.personaId)||0)+1));
@@ -132,7 +147,8 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
 
   const handleDelete = async (item: GalleryItem) => {
     if (item.source === 'profile') return;
-    if (!window.confirm(`Delete this ${item.mediaType === 'video' ? 'video' : 'image'}? This cannot be undone.`)) return;
+    if(!showTrash){changeTrash(item,true);return;}
+    if (!window.confirm(`Permanently delete this ${item.mediaType === 'video' ? 'video' : 'image'}? This cannot be undone.`)) return;
     setDeletingId(item.id);
     try {
       if (item.storage === 'library') await api.images.delete(item.storagePersonaId, item.id);
@@ -161,12 +177,22 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
     }
   };
 
-  const downloadFile = (url: string, type: 'image' | 'video', name: string) => {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${name.replace(/\s+/g, '_')}_${Date.now()}.${type === 'video' ? 'mp4' : 'png'}`;
-    if (type === 'video') a.target = '_blank';
-    a.click();
+  const downloadFile = async (url:string,type:'image'|'video',name:string) => {
+    try {
+      const response=await fetch(url,{credentials:'same-origin'});
+      if(!response.ok) throw Error();
+      const file=await response.blob();
+      const extensions:Record<string,string>={'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/avif':'avif','image/gif':'gif','video/mp4':'mp4','video/quicktime':'mov','video/webm':'webm'};
+      if(!file.size || (file.type && file.type!=='application/octet-stream' && !file.type.startsWith(type+'/')))throw Error();
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(file);
+      a.download=name.replace(/\s+/g,'_')+'_'+Date.now()+'.'+(extensions[file.type] || (type==='video'?'mp4':'png'));
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+    } catch {
+      toast.error('Download unavailable. Open the original to save it.',{duration:5000});
+      toast(t=><a href={url} rel="noopener noreferrer" target="_blank" onClick={()=>toast.dismiss(t.id)}>Open original</a>);
+    }
   };
 
   const handleLocalFilesAdded = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -305,6 +331,10 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
             <h1 className="text-3xl font-extrabold tracking-tight">
               <span className="gradient-text">Library</span>
             </h1>
+            <button type="button" className="py-2 text-sm underline" onClick={()=>{
+              setShowTrash(!showTrash);setFilterType('all');setFilterPersonaId('all');setSearchQuery('');
+              setSelectedIds(new Set());setSelectedItem(null);setIsBatchMode(false);closeCtxMenu();
+            }}>{showTrash?'Back to Library':'Trash on this device ('+libraryItems.filter(i=>i.source!=='profile' && trash.has(i.id)).length+')'}</button>
             <p className="text-[var(--text-tertiary)] text-sm mt-1.5 font-medium">
               {loading && !allMedia.length ? 'Loading saved images…' : `${allMedia.length} items · reference photos and creations`}
             </p>
@@ -363,13 +393,8 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
                   setIsExporting(true);
                   const images = allMedia.filter(item => selectedIds.has(item.id) && (!item.mediaType || item.mediaType === 'image'));
                   for (const item of images) {
-                    try {
-                      const a = document.createElement('a');
-                      a.href = item.url;
-                      a.download = `${item.personaName.replace(/\s+/g, '_')}_${item.id}.png`;
-                      a.click();
-                      await new Promise(r => setTimeout(r, 300));
-                    } catch { /* skip failed */ }
+                    await downloadFile(item.url,'image',item.personaName);
+                    await new Promise(r=>setTimeout(r,300));
                   }
                   setIsExporting(false);
                 }}
@@ -613,9 +638,10 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
                         >
                           <Download className="w-3 h-3" />
                         </button>
+                        {showTrash && <button type="button" className="rounded-lg p-2 bg-black/80 text-xs text-white" onClick={e=>{e.stopPropagation();changeTrash(item,false);}}>Restore</button>}
                         {!isProfile&&<button
                           onClick={(e) => { e.stopPropagation(); handleDelete(item); }}
-                          aria-label={`Delete ${isVideo ? 'video' : 'image'}`}
+                          aria-label={showTrash?'Delete permanently':'Move to Trash'}
                           disabled={deletingId === item.id}
                           className="p-1.5 bg-black/50 hover:bg-rose-600 rounded-lg text-white transition-colors disabled:opacity-50"
                         >
@@ -791,13 +817,14 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
                       <Pencil className="w-4 h-4" /> Edit selected image
                     </button>
                   )}
+                  {showTrash && <button className="w-full py-3" onClick={()=>changeTrash(selectedItem,false)}>Restore to Library</button>}
                   {selectedItem.source!=='profile' ? <button
                     onClick={() => handleDelete(selectedItem)}
                     disabled={deletingId === selectedItem.id}
                     className="w-full py-2.5 rounded-xl font-bold text-sm bg-rose-600/20 hover:bg-rose-600/40 text-rose-400 border border-rose-500/20 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
                   >
                     {deletingId === selectedItem.id ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                    Delete
+                    {showTrash?'Delete permanently':'Move to Trash'}
                   </button> : <p className="text-xs text-zinc-400">Manage this photo in the persona profile.</p>}
                 </div>
               </div>
@@ -848,7 +875,7 @@ export default function GalleryView({ personas, activePersona, nav, onPersonasCh
               className="context-menu-item danger"
               onClick={() => { handleDelete(ctxMenu.item); closeCtxMenu(); }}
             >
-              <Trash2 size={14} /> Delete
+              <Trash2 size={14} /> {showTrash?'Delete permanently':'Move to Trash'}
             </div>}
           </motion.div>
         )}

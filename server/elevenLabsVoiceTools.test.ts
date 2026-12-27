@@ -53,3 +53,9 @@ test('an interrupted ownership save recovers without a second provider request',
   assert.equal((await service.status('alice','key','recovery')).voiceId,'new_voice');
   assert.equal(calls,1);assert.ok([...rows.keys()].some(k=>k.includes('remix-voice:')));
 });
+test('short recordings get actionable isolation guidance',async()=>{
+ const service=new ElevenLabsVoiceTools({claim:async()=>true,get:async()=>null,put:async()=>{}},async()=>'account',
+ async()=>Response.json({detail:{message:'Audio duration is 3.48 seconds, which is below the minimum of 4.6 seconds.'}},{status:400}));
+ const result=await service.run('owner','key',{operationId:'short',action:'isolate',audio:['ref']},async()=>{},async()=>[audio]);
+ assert.equal(result.status,'failed');assert.match(result.message,/5 seconds/);
+});
