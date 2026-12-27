@@ -60,7 +60,7 @@ export async function waveReference(reference:string,env:Record<string,string|un
  if(!match)throw new SelectedSpeechError('Upload an audio file or use a current HTTPS recording URL.',422);
  const bytes=Buffer.from(match[2],'base64');if(!bytes.length||bytes.length>20*1024*1024)throw new SelectedSpeechError('Audio must be under 20 MB.',422);
  const form=new FormData();form.append('file',new Blob([bytes],{type:match[1]}),'reference.'+(match[1].includes('wav')?'wav':'mp3'));
- const response=await fetcher('https://api.wavespeed.ai/api/v3/files/upload',{method:'POST',headers:{Authorization:`Bearer ${env.WAVESPEED_API_KEY}`},body:form,signal});
+ const response=await fetcher('https://api.wavespeed.ai/api/v3/media/upload/binary',{method:'POST',headers:{Authorization:`Bearer ${env.WAVESPEED_API_KEY}`},body:form,signal});
  const data=await response.json();const url=data.data?.download_url||data.data?.url||data.download_url||data.url||data.data?.fileUrl;
  if(!response.ok||typeof url!=='string'||!url.startsWith('https://'))throw new SelectedSpeechError('WaveSpeed could not upload the reference recording.',502);
  return url;

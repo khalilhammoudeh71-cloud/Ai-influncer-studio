@@ -59,14 +59,14 @@ test('WaveSpeed uploads data audio then uses only the chosen model and canonical
  const urls:string[]=[];let payload:any;
  const fetchImpl:typeof fetch=async(url,init)=>{
   urls.push(String(url));
-  if(String(url).includes('/files/upload'))return Response.json({data:{download_url:'https://cdn.wavespeed.ai/ref.wav'}});
+  if(String(url).includes('/media/upload/binary'))return Response.json({data:{download_url:'https://cdn.wavespeed.ai/ref.wav'}});
   if(String(url).includes('/voice-clone')){payload=JSON.parse(String(init?.body));return Response.json({code:200,data:{id:'prediction',urls:{get:'https://untrusted.invalid/leak'}}});}
   return Response.json({code:200,data:{status:'completed',outputs:['https://cdn.wavespeed.ai/out.wav']}});
  };
  const result=await renderReferenceSpeech('wavespeed:qwen3-clone','Hello',{reference:'data:audio/wav;base64,'+Buffer.alloc(120).toString('base64'),referenceText:'Source words'},{env:{WAVESPEED_API_KEY:'key'},fetchImpl,pollMs:0});
  assert.equal(result,'https://cdn.wavespeed.ai/out.wav');
  assert.equal(payload.audio,'https://cdn.wavespeed.ai/ref.wav');assert.equal(payload.reference_text,'Source words');
- assert.deepEqual(urls,['https://api.wavespeed.ai/api/v3/files/upload','https://api.wavespeed.ai/api/v3/wavespeed-ai/qwen3-tts/voice-clone','https://api.wavespeed.ai/api/v3/predictions/prediction/result']);
+ assert.deepEqual(urls,['https://api.wavespeed.ai/api/v3/media/upload/binary','https://api.wavespeed.ai/api/v3/wavespeed-ai/qwen3-tts/voice-clone','https://api.wavespeed.ai/api/v3/predictions/prediction/result']);
 });
 test('a terminal provider failure is surfaced without retry or fallback',async()=>{
  let calls=0;

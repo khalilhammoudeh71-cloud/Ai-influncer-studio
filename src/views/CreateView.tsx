@@ -1,3 +1,4 @@
+import {SYNC_LIPSYNC, INFINITE_HD, INFINITE_SD} from '../../shared/avatarModels';
 import { ANONYMOUS_PERSONA } from '../utils/anonymousPersona';
 import {Continuity} from '../components/Continuity';
 import {useMode,updateMode} from '../components/StudioRouting';
@@ -189,12 +190,14 @@ interface LipSyncModel {
 }
 
 const LIPSYNC_MODELS: LipSyncModel[] = [
-  { id: 'wavespeed', name: 'Wavespeed LTX Talking Photo', provider: 'Wavespeed', inputType: 'image', desc: 'Generate a talking photo using audio/script' },
-  { id: 'wavespeed-ai/multitalk', name: 'InfiniteTalk (Image)', provider: 'Wavespeed', inputType: 'image', desc: 'High-realism photo face animator' },
+  { id: INFINITE_SD, name: 'InfiniteTalk 480p', provider: 'Wavespeed', inputType: 'image', desc: 'Standard portrait animation' },
+  { id: INFINITE_HD, name: 'InfiniteTalk 720p', provider: 'Wavespeed', inputType: 'image', desc: 'Generate a talking photo using audio/script' },
+  { id: 'wavespeed-ai/multitalk', name: 'MultiTalk', provider: 'Wavespeed', inputType: 'image', desc: 'High-realism photo face animator' },
   { id: 'heygen', name: 'HeyGen AI Studio', provider: 'HeyGen', inputType: 'image', desc: 'Studio-quality photo-to-video avatar animator' },
+  { id: SYNC_LIPSYNC, name: 'Sync Lipsync v3 · fal', provider: 'fal', inputType: 'video', desc: 'Preserve the original performance while matching new speech' },
   { id: 'bytedance/lipsync/audio-to-video', name: 'Sync 1.0 (ByteDance)', provider: 'ByteDance', inputType: 'video', desc: 'High-fidelity video lipsync' },
   { id: 'kwaivgi/kling-lipsync/audio-to-video', name: 'Sync 2.0 (Kling AI)', provider: 'Kling', inputType: 'video', desc: 'Realtime video lipsync' },
-  { id: 'wavespeed-ai/infinitetalk/video-to-video', name: 'Sync 3.0 (Wavespeed)', provider: 'Wavespeed', inputType: 'video', desc: 'Temporal video lip synchronization' },
+  { id: 'wavespeed-ai/infinitetalk/video-to-video', name: 'InfiniteTalk Video (WaveSpeed)', provider: 'Wavespeed', inputType: 'video', desc: 'Temporal video lip synchronization' },
   { id: 'veed', name: 'VEED Lip-Sync 1.0', provider: 'Veed', inputType: 'video', desc: 'Veed style voice matching animation' },
   { id: 'veed2', name: 'VEED Lip-Sync 2.0', provider: 'Veed', inputType: 'video', desc: 'High-fidelity Veed voice-to-video alignment' },
   { id: 'pixverse', name: 'PixVerse Lip-Sync', provider: 'PixVerse', inputType: 'video', desc: 'Pixverse character lipsync editor' },
@@ -845,7 +848,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         audioUrl,
         script: avatarScript,
         voiceName: selectedAvatarVoice,
-        engine: selectedLipSyncModel === 'heygen' ? 'heygen' : 'wavespeed',
+        engine: selectedLipSyncModel === SYNC_LIPSYNC ? 'fal' : selectedLipSyncModel === 'heygen' ? 'heygen' : 'wavespeed',
         heygenEngine: talkingHeygenEngine,
         heygenApiKey,
         heygenAvatarId: selectedLipSyncModel === 'heygen' ? ((activePersona as any).heygenAvatarId || undefined) : undefined,
@@ -864,7 +867,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     }
   };
   const [selectedAvatarSource, setSelectedAvatarSource] = useState('');
-  const [selectedLipSyncModel, setSelectedLipSyncModel] = useState<string>('wavespeed');
+  const [selectedLipSyncModel, setSelectedLipSyncModel] = useState<string>(INFINITE_HD);
   const [uploadedAvatarVideoName, setUploadedAvatarVideoName] = useState<string | null>(null);
   const [selectedAvatarVideoSource, setSelectedAvatarVideoSource] = useState<string>('');
   const avatarVideoUploadRef = useRef<HTMLInputElement | null>(null);
@@ -2803,6 +2806,11 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
       <div className="mx-auto grid w-full max-w-6xl gap-4 pb-24 md:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)] md:items-start">
         <div className="min-w-0 space-y-4">
           <section className={panel} aria-labelledby="avatar-source-heading">
+            <div className="flex gap-2">
+              <button type="button" className={action} aria-pressed={!needsVideo} onClick={()=>setSelectedLipSyncModel(INFINITE_HD)}>Talking photo</button>
+              <button type="button" className={action} aria-pressed={needsVideo} onClick={()=>setSelectedLipSyncModel(SYNC_LIPSYNC)}>Lip-sync video</button>
+            </div>
+            <p className="text-sm">{model?.name} · Change in Model settings</p>
             <h2 id="avatar-source-heading" className="text-base font-semibold">{needsVideo ? 'Source video' : 'Who’s speaking?'}</h2>
             <select aria-label="Persona" className={field} value={localPersonaId} onChange={event => {
               setLocalPersonaId(event.target.value);

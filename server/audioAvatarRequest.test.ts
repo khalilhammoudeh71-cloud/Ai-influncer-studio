@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { audioAvatarModel, buildAudioAvatarRequest } from './audioAvatarRequest';
+import { audioAvatarModel, buildAudioAvatarRequest, buildSyncRequest } from './audioAvatarRequest';
 
 test('legacy photo-avatar callers retain their supplied voice through audio-driven animation',()=>{
   assert.equal(audioAvatarModel(), 'wavespeed-ai/infinitetalk');
@@ -9,8 +9,21 @@ test('legacy photo-avatar callers retain their supplied voice through audio-driv
 });
 test('the InfiniteTalk contract sends the verified image and exact audio using provider field names',()=>{
   assert.deepEqual(buildAudioAvatarRequest('data:image/jpeg;base64,verified','data:audio/wav;base64,voice'),{
-    image:'data:image/jpeg;base64,verified',audio:'data:audio/wav;base64,voice',resolution:'480p'
+    image:'data:image/jpeg;base64,verified',audio:'data:audio/wav;base64,voice',resolution:'720p'
   });
   assert.throws(()=>buildAudioAvatarRequest('', 'audio'),/image/);
   assert.throws(()=>buildAudioAvatarRequest('image', ''),/audio/);
+});
+test('preserves standard resolution when requested and maps legacy selectors',()=>{
+  assert.equal(buildAudioAvatarRequest('image','audio','wavespeed-ai/infinitetalk-480p').resolution,'480p');
+  assert.equal(audioAvatarModel('wavespeed'),audioAvatarModel());
+});
+test('Sync preserves the clip and uploads the exact voice',async()=>{
+  const input=await buildSyncRequest('https://example.org/v.mp4','data:audio/wav;base64,YWJj',async blob=>{
+    assert.equal(await blob.text(),'abc');
+    assert.equal(blob.type,'audio/wav');
+    return 'https://example.org/a.wav';
+  });
+  assert.deepEqual(input,{video_url:'https://example.org/v.mp4',audio_url:'https://example.org/a.wav',sync_mode:'cut_off'});
+  await assert.rejects(buildSyncRequest('blob:invalid',input.audio_url,async()=>''),/video/);
 });

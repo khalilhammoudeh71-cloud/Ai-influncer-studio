@@ -1503,7 +1503,7 @@ async function uploadAudioToWavespeedCDN(audioBase64: string, wsKey: string): Pr
     const formData = new FormData();
     formData.append('file', fileBlob as any, `voice_sample_${Date.now()}.${ext}`);
 
-    const res = await fetch('https://api.wavespeed.ai/api/v3/files/upload', {
+    const res = await fetch('https://api.wavespeed.ai/api/v3/media/upload/binary', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${wsKey}`
@@ -1512,9 +1512,9 @@ async function uploadAudioToWavespeedCDN(audioBase64: string, wsKey: string): Pr
     });
 
     const json = await res.json() as any;
-    const uploadedUrl = json.url || json.data?.url || json.fileUrl || json.data?.fileUrl;
+    const uploadedUrl = json.data?.download_url || json.url || json.data?.url || json.fileUrl || json.data?.fileUrl;
     if (uploadedUrl) {
-      console.log('[Wavespeed CDN Upload] ✅ Voice reference uploaded to Wavespeed CDN:', uploadedUrl);
+      console.log('[Wavespeed CDN Upload] ✅ Voice reference uploaded to Wavespeed CDN');
       return uploadedUrl;
     }
   } catch (err) {

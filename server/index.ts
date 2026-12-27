@@ -1,3 +1,4 @@
+import {SYNC_LIPSYNC} from '../shared/avatarModels';
 import {joinVideos} from './joinVideos';
 import {motionControl,motionResult} from './motionControl';
 import {videoProject,validateProject,FILM,ContinueVideo,type State as FilmState} from './videoProject';
@@ -11,7 +12,7 @@ import { claimSpokenImageMediaJob, definitiveSpokenPrimaryUnavailable, EXACT_SPO
 import { requestedExpression } from '../shared/personaExpression';
 import { prepareVerifiedScene, type VerifiedScene } from './verifiedScene';
 import { assessReferenceQuality, identityExampleFile, REFERENCE_QUALITY_PROMPT, type ReferenceQuality } from './identityReferenceQuality';
-import { audioAvatarModel, buildAudioAvatarRequest } from './audioAvatarRequest';
+import { audioAvatarModel, buildAudioAvatarRequest, buildSyncRequest } from './audioAvatarRequest';
 import { normalizeGeminiAudio } from './geminiStockSpeech';
 import { excludeVaultReferences } from './personaIdentityReferenceFilter';
 import { normalizePersonaMediaReference } from './personaMediaPersistence';
@@ -2677,7 +2678,7 @@ function collectProviderOutputUrls(value: unknown, kind: 'image' | 'video'): str
   return [...new Set(results)];
 }
 
-async function runFalDiscoveredModel(model: ModelInfo, input: Record<string, unknown>, kind: 'image' | 'video'): Promise<string[]> {
+async function runFalDiscoveredModel(model: Pick<ModelInfo,'apiPath'>, input: Record<string, unknown>, kind: 'image' | 'video'): Promise<string[]> {
   const falKey = process.env.FAL_KEY || process.env.FAL_API_KEY || '';
   if (!falKey) throw new Error('fal.ai API key not configured');
   const client = createFalClient({ credentials: falKey });
@@ -7624,7 +7625,7 @@ async function uploadAudioToWavespeedCDN(audioBase64: string, wsKey: string): Pr
     const formData = new FormData();
     formData.append('file', fileBlob as any, `voice_sample_${Date.now()}.${ext}`);
 
-    const res = await fetch('https://api.wavespeed.ai/api/v3/files/upload', {
+    const res = await fetch('https://api.wavespeed.ai/api/v3/media/upload/binary', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${wsKey}`
@@ -7633,9 +7634,9 @@ async function uploadAudioToWavespeedCDN(audioBase64: string, wsKey: string): Pr
     });
 
     const json = await res.json() as any;
-    const uploadedUrl = json.url || json.data?.url || json.fileUrl || json.data?.fileUrl;
+    const uploadedUrl = json.data?.download_url || json.url || json.data?.url || json.fileUrl || json.data?.fileUrl;
     if (uploadedUrl) {
-      console.log('[Wavespeed CDN Upload] ✅ Voice reference uploaded to Wavespeed CDN:', uploadedUrl);
+      console.log('[Wavespeed CDN Upload] ✅ Voice reference uploaded to Wavespeed CDN');
       return uploadedUrl;
     }
   } catch (err) {
@@ -8707,7 +8708,10 @@ const talkingHeadHandler = async (req: any, res: any) => {
   if (engine === 'heygen' && !finalHeygenKey) {
     return res.status(400).json({ error: 'HeyGen API key is not configured. Please add it in Settings.' });
   }
-  if (engine === 'wavespeed' && !WAVESPEED_API_KEY) {
+  if (model === SYNC_LIPSYNC && engine !== 'heygen') {
+    if (!video) return res.status(400).json({error:'Choose a video for Sync Lipsync v3.'});
+    if (!process.env.FAL_KEY && !process.env.FAL_API_KEY) return res.status(503).json({error:'fal.ai is not configured.'});
+  } else if (engine === 'wavespeed' && !WAVESPEED_API_KEY) {
     return res.status(503).json({ error: 'Wavespeed not configured' });
   }
 
@@ -8815,6 +8819,12 @@ const talkingHeadHandler = async (req: any, res: any) => {
   // --- Wavespeed Path ---
   try {
     const selectedModel = audioAvatarModel(model);
+    if (selectedModel === SYNC_LIPSYNC) {
+      const client = createFalClient({credentials:process.env.FAL_KEY || process.env.FAL_API_KEY});
+      const input = await buildSyncRequest(video || '', resolvedAudioUrl, blob => client.storage.upload(blob));
+      const [videoUrl] = await runFalDiscoveredModel({apiPath:SYNC_LIPSYNC}, input, 'video');
+      return sendAvatarSuccess({videoUrl, model:selectedModel});
+    }
     
     if (selectedModel === 'bytedance/lipsync/audio-to-video' || selectedModel === 'veed') {
       if (!video) return sendAvatarFailure(400, 'Reference video is required for Sync 1.0 / VEED');
@@ -8875,7 +8885,7 @@ const talkingHeadHandler = async (req: any, res: any) => {
     const r = await fetch(`${WAVESPEED_BASE}/wavespeed-ai/infinitetalk`, {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${WAVESPEED_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildAudioAvatarRequest(img, resolvedAudioUrl)),
+      body: JSON.stringify(buildAudioAvatarRequest(img, resolvedAudioUrl, model)),
     });
     const json = await r.json() as Record<string, unknown>;
     const videoUrl = await extractWavespeedVideoOutput(json);

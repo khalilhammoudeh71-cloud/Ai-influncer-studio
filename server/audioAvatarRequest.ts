@@ -1,10 +1,24 @@
+import {INFINITE_HD, INFINITE_SD} from '../shared/avatarModels';
 // AI Talking Photos now accepts text and generates its own voice. Existing
 // studio callers supply a selected voice/audio, so retain it with InfiniteTalk.
 export function audioAvatarModel(model?:string):string {
-  return !model || model==='wavespeed-ai/ai-talking-photos' ? 'wavespeed-ai/infinitetalk' : model;
+  return !model || model==='wavespeed' || model===INFINITE_SD || model==='wavespeed-ai/ai-talking-photos' ? INFINITE_HD : model;
 }
-export function buildAudioAvatarRequest(image:string,audio:string) {
+export function buildAudioAvatarRequest(image:string,audio:string,model?:string) {
   if(!image)throw new Error('A verified image is required');
   if(!audio)throw new Error('Speech audio is required');
-  return {image,audio,resolution:'480p'};
+  return {image,audio,resolution:model===INFINITE_SD?'480p':'720p'};
+}
+
+export async function buildSyncRequest(video:string,audio:string,upload:(blob:Blob)=>Promise<string>) {
+  async function source(value:string,kind:'video'|'audio') {
+    if (/^https:\/\//i.test(value)) return value;
+    const match=/^data:((?:audio|video)\/[\w.+-]+)(?:;codecs=[\w.,-]+)?;base64,/i.exec(value);
+    if (!match || !match[1].startsWith(kind+'/')) throw Error('Choose a valid '+kind+' file.');
+    const bytes=new Uint8Array(Buffer.from(value.slice(match[0].length),'base64'));
+    if(!bytes.length) throw Error('Empty '+kind+' file.');
+    return upload(new Blob([bytes],{type:match[1]}));
+  }
+  const [video_url,audio_url]=await Promise.all([source(video,'video'),source(audio,'audio')]);
+  return {video_url,audio_url,sync_mode:'cut_off'};
 }
