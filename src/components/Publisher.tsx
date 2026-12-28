@@ -708,6 +708,12 @@ export function Panel({
             Create a new channel on YouTube ↗
           </a>
         )}
+        {directTik && target && !target.reconnect && !info && (
+          <p role="status">
+            TikTok is connected. Posting is paused until TikTok returns privacy
+            options. Refresh under Manage connected accounts to try again.
+          </p>
+        )}
         {target?.reconnect && (
           <p role="alert">
             Reconnect this account under Manage connected accounts before

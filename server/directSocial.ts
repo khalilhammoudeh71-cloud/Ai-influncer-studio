@@ -28,7 +28,7 @@ function config(n: Network) {
     "/callback";
   const scope = instagram
     ? "instagram_business_basic,instagram_business_content_publish"
-    : "video.publish";
+    : "user.info.basic,video.publish";
   return { key, secret, redirect_uri, scope, instagram };
 }
 export function ready(n: Network) {
@@ -71,7 +71,13 @@ async function json(url: string, init: RequestInit = {}) {
     signal: AbortSignal.timeout(25000),
     redirect: "error",
   });
-  if (!r.ok) throw Error("Provider declined request");
+  if (!r.ok) {
+    const reason = await r.json().catch(() => null);
+    const code = reason?.error?.code ?? reason?.error;
+    const safe = ["invalid_grant", "invalid_client", "invalid_request", "scope_not_authorized", "access_token_invalid", "unaudited_client_can_only_post_to_private_accounts", "unauthorized", "invalid_scope"];
+    console.warn("Social provider declined", url.startsWith(tt) ? (url.includes("oauth/token") ? "token" : url.includes("creator_info") ? "creator" : "tiktok") : "instagram", r.status, safe.includes(code) ? code : "other");
+    throw Error("Provider declined request");
+  }
   const b = await r.json();
   if (b.error && b.error.code !== "ok")
     throw Error("Provider declined request");
@@ -119,13 +125,20 @@ async function exchange(n: Network, code: string) {
   const args = { redirect_uri, code, grant_type: "authorization_code" };
   if (!instagram) {
     const t = await tikToken(args);
-    if (!t.open_id || !t.refresh_token || !t.scope?.split(",").includes(scope))
+    if (!t.open_id || !t.refresh_token || !t.scope?.split(",").includes("video.publish"))
       throw Error();
-    const info = await tik(t.access_token, "creator_info/query");
+    const auth = tokens(t);
+    // Creator publishing settings are checked separately on refresh and before posting.
+    const profile = await json(tt + "user/info/?fields=open_id,display_name", {
+      headers: { Authorization: "Bearer " + auth.token },
+    }).catch(() => null);
+    const user = profile?.data?.user;
+    if (user && user.open_id !== t.open_id) throw Error();
+    const creator = user?.display_name ? null : await tik(auth.token, "creator_info/query");
     return {
       id: t.open_id,
-      name: info.creator_username || info.creator_nickname,
-      auth: tokens(t),
+      name: user?.display_name || creator?.creator_username || creator?.creator_nickname,
+      auth,
     };
   }
   const form = new FormData();
@@ -163,6 +176,7 @@ export function directCallback(n: Network) {
   return async (req: any, res: any) => {
     res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
     const cookie = "__Host-studio-" + n;
+    let stage = "session";
     try {
       if (!ready(n)) throw Error();
       const v = req.headers.cookie
@@ -178,8 +192,10 @@ export function directCallback(n: Network) {
       )
         throw Error();
       res.clearCookie(cookie, cookieOptions);
+      stage = "exchange";
       const { id, name, auth } = await exchange(n, req.query.code);
       if (!id || !name) throw Error();
+      stage = "storage";
       const stateKey = "direct:" + n + ":" + id;
       const value = JSON.stringify({
         name,
@@ -194,6 +210,7 @@ export function directCallback(n: Network) {
         });
       return res.redirect("/?social=connected");
     } catch {
+      console.warn("Social callback failed", n, stage);
       return res.redirect("/?social=retry");
     }
   };
@@ -287,7 +304,9 @@ export async function directAccounts(owner: string) {
         try {
           const token = await authorize(owner, platform, id);
           if (platform === "instagram") return account;
-          const info = creatorOptions(await tik(token, "creator_info/query"));
+          const creator = await tik(token, "creator_info/query").catch(() => null);
+          if (!creator) return account;
+          const info = creatorOptions(creator);
           return { ...account, name: info.name || account.name, info };
         } catch {
           return { ...account, reconnect: true };
