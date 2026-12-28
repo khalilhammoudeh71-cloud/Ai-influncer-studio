@@ -26,11 +26,16 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('[ErrorBoundary caught error]:', error, errorInfo);
-    this.setState({ error, errorInfo });
     // Old lazy-module URLs can disappear after any deployment, not just the first.
     if (isChunkLoadError(error) && claimChunkReload(() => window.sessionStorage)) {
-      window.setTimeout(this.handleReload, 250);
+      try {
+        this.handleReload();
+        return;
+      } catch {
+        // Navigation may be blocked. Keep manual recovery available.
+      }
     }
+    this.setState({ error, errorInfo });
   }
 
   private handleReset = () => {
@@ -46,6 +51,10 @@ export class ErrorBoundary extends Component<Props, State> {
   };
 
   public render() {
+    // Only show the interruption screen once automatic recovery is ruled out.
+    if (this.state.error && !this.state.errorInfo && isChunkLoadError(this.state.error)) {
+      return <div role="status" className="p-6 text-sm text-[var(--text-secondary)]">Loading Studio…</div>;
+    }
     if (this.state.hasError) {
       return (
         <div className="flex flex-col items-center justify-center min-h-[400px] h-full w-full bg-[#0d0e12] text-white p-6 rounded-3xl border border-white/10 shadow-2xl relative overflow-hidden">

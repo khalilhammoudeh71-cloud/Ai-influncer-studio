@@ -37,7 +37,7 @@ import { Persona, RevenueEntry, PlannedPost, Tab, NavEntry } from './types';
 import type { CreationBrief } from './types/creation';
 import BackButton from './components/BackButton';
 import { api } from './services/apiService';
-const PersonasView = lazy(() => import('./views/PersonasView'));
+import PersonasView from './views/PersonasView';
 const ChannelsView=lazy(()=>import('./views/ChannelsView'));
 const PlannerView = lazy(() => import('./views/PlannerView'));
 const CreateView = lazy(() => import('./views/CreateView'));
