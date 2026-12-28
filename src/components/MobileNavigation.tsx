@@ -1,4 +1,4 @@
-import { Home, Images, Menu, MessageCircle, Sparkles } from 'lucide-react';
+import { Radio, Home, Images, Menu, MessageCircle, Sparkles } from 'lucide-react';
 import { Tab } from '../types';
 import { cn } from '../utils/cn';
 
@@ -12,13 +12,14 @@ interface MobileNavigationProps {
 const items: Array<{ label: string; tab: Tab; icon: typeof Home }> = [
   { label: 'Personas', tab: 'personas', icon: Home },
   { label: 'Create', tab: 'create', icon: Sparkles },
+  { label: 'Channels', tab: 'channels', icon: Radio },
   { label: 'Chat', tab: 'assistant', icon: MessageCircle },
   { label: 'Library', tab: 'gallery', icon: Images },
 ];
 
 export default function MobileNavigation({ activeTab, onNavigate, onOpenMenu, newAssetsCount }: MobileNavigationProps) {
   return (
-    <nav aria-label="Mobile navigation" className="app-mobile-nav fixed inset-x-0 bottom-0 z-[9990] grid min-h-[68px] grid-cols-5 border-t border-[var(--border-default)] px-2 pb-[env(safe-area-inset-bottom)] lg:hidden">
+    <nav aria-label="Mobile navigation" className="app-mobile-nav fixed inset-x-0 bottom-0 z-[9990] grid min-h-[68px] grid-cols-[1fr_1fr_1.12fr_.85fr_1fr_.8fr] border-t border-[var(--border-default)] px-2 pb-[env(safe-area-inset-bottom)] lg:hidden">
       {items.map((item) => {
         const active = activeTab === item.tab;
         const ItemIcon = item.icon;
@@ -27,6 +28,7 @@ export default function MobileNavigation({ activeTab, onNavigate, onOpenMenu, ne
           <button
             key={item.tab}
             type="button"
+            aria-label={item.tab === 'channels' ? 'Channels · Create a channel and automate social posts' : undefined}
             onClick={() => onNavigate(item.tab)}
             aria-current={active ? 'page' : undefined}
             className={cn(
@@ -37,7 +39,7 @@ export default function MobileNavigation({ activeTab, onNavigate, onOpenMenu, ne
             <span
               className={cn(
                 'relative grid h-8 w-10 place-items-center rounded-xl transition-all',
-                active && 'bg-[var(--accent-subtle)]',
+                item.tab === 'channels' ? 'bg-amber-200 text-zinc-950' : active && 'bg-[var(--accent-subtle)]',
               )}
             >
               <ItemIcon size={18} strokeWidth={1.8} />
@@ -47,7 +49,7 @@ export default function MobileNavigation({ activeTab, onNavigate, onOpenMenu, ne
                 </span>
               )}
             </span>
-            <span>{item.label}</span>
+            <span className={item.tab === 'channels' ? 'font-bold text-amber-200' : undefined}>{item.label}</span>
           </button>
         );
       })}

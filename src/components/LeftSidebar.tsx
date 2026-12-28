@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Radio,
   BarChart3,
   Bot,
   CalendarDays,
@@ -42,7 +43,6 @@ const primaryItems: NavigationItem[] = [
   { id: 'create', label: 'Create content', description: 'Make photos, videos, and audio', icon: Sparkles, tabTarget: 'create' },
   { id: 'tools', label: 'Editing tools', description: 'Edit, enhance, and build content', icon: Wrench, tabTarget: 'intelligence' },
   { id: 'library', label: 'Library', description: 'Find and download your creations', icon: Images, tabTarget: 'gallery' },
-  { id:'channels', label:'Creator channels',description:'Find ideas, make series and publish',icon:Sparkles,tabTarget:'channels' },
   { id: 'planner', label: 'Content planner', description: 'Plan and schedule content', icon: CalendarDays, tabTarget: 'planner' },
 ];
 
@@ -176,6 +176,23 @@ export default function LeftSidebar({
         </div>
 
         <nav aria-label="Main navigation" className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4">
+          <button
+            type="button"
+            onClick={() => handleNavigate('channels')}
+            aria-current={activeTab === 'channels' ? 'page' : undefined}
+            className={cn(
+              'mb-5 flex w-full items-center gap-3 rounded-2xl border border-amber-200/40 px-3 py-3 text-left transition-colors',
+              activeTab === 'channels' ? 'bg-amber-200 text-zinc-950' : 'bg-amber-200/10 text-amber-200 hover:bg-amber-200/20',
+            )}
+          >
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-200 text-zinc-950">
+              <Radio size={21} />
+            </span>
+            <span>
+              <span className="block text-sm font-bold">Create a channel</span>
+              <span className="block text-xs leading-5">Automate social posts</span>
+            </span>
+          </button>
           <p className="mb-2 px-3 text-xs font-semibold tracking-normal text-[var(--text-muted)]">Workspace</p>
           <div className="space-y-1">{primaryItems.map(renderNavigationItem)}</div>
 

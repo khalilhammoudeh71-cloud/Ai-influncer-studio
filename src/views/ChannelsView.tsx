@@ -277,21 +277,20 @@ export default function ChannelsView({ persona }: { persona: Persona }) {
     <main className="mx-auto max-w-6xl space-y-6 p-4 pb-32 text-zinc-100 md:p-8">
       <header className="space-y-2">
         <p className="text-xs uppercase tracking-widest text-amber-200">
-          Creator channels
+          YouTube · Instagram · TikTok
         </p>
         <h1 className="text-3xl md:text-5xl font-serif">
-          What will you publish next?
+          Create a channel & automate your posts
         </h1>
         <p className="text-zinc-400">
-          Choose an audience, research ideas and make a series of narrated
-          videos.
+          Set up a channel or connect one you own. Create a video series, then choose how often your approved videos go live.
         </p>
       </header>
-      <Publisher persona={persona} episodes={episodes} />
+      <Publisher persona={persona} episodes={episodes} channelSetup />
       <fieldset disabled={!!busy} className="min-w-0 space-y-5">
         <div className="grid gap-5 lg:grid-cols-2">
           <section className={card}>
-            <h2 className="text-xl font-semibold">Your channels</h2>
+            <h2 className="text-xl font-semibold">Plan your content</h2>
             <Choices items={networks} value={platforms} change={setPlatforms} />
             <Choices items={formats} value={forms} change={setForms} />
             <label className="block text-sm">

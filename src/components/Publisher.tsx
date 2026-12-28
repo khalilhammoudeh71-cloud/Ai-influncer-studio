@@ -162,9 +162,11 @@ type Finished = {
   id: string;
 };
 export default function Publisher({
+  channelSetup = false,
   persona,
   episodes = [],
 }: {
+  channelSetup?: boolean;
   episodes?: Finished[];
   persona: { name: string; avatar?: string; niche?: string };
 }) {
@@ -177,11 +179,11 @@ export default function Publisher({
       open={open}
       onToggle={(e) => setOpen(e.currentTarget.open)}
     >
-      <summary className="cursor-pointer font-semibold text-amber-200">
-        Channel kit & automatic publishing{" "}
-        <span className="block text-xs font-normal text-zinc-400 mt-1">
+      <summary className={channelSetup ? "cursor-pointer rounded-xl bg-amber-200 px-4 py-3 font-bold text-zinc-950" : "cursor-pointer font-semibold text-amber-200"}>
+        {channelSetup ? "Set up a channel & schedule posts" : "Channel kit & automatic publishing"}
+        {!channelSetup && <span className="block text-xs font-normal text-zinc-400 mt-1">
           YouTube · Instagram · TikTok
-        </span>
+        </span>}
       </summary>
       {open && <Panel persona={persona} episodes={episodes} />}
     </details>
