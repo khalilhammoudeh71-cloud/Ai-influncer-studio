@@ -98,6 +98,7 @@ import { editImageJob, talkingAvatarJob, requestPersonaMediaJob, startSpokenPers
 import { cn } from '../utils/cn';
 import { trimAudioBase64To10Sec } from '../utils/audioUtils';
 import { canAutoRun, restoreConversation, imagePersona, requireOutput, previousImage, taskContext } from '../utils/agentWorkspace';
+import { readVoiceSetting, saveVoiceSetting, temporaryVoiceNotice } from '../utils/browserPreferences';
 import { accountLocalStorage, getActiveStorageUserId } from '../utils/accountStorage';
 import { withResultVersion, ResultVersion } from '../utils/agentVersions';
 import { projectKeys, readProjects, AgentProject } from '../utils/agentProjects';
@@ -745,11 +746,11 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     accountLocalStorage.getItem('super_agent_interaction_mode') === 'plan' ? 'plan' : 'build'
   );
   const [voiceLlmModel, setVoiceLlmModel] = useState<string>(() => {
-    const brainVersion = localStorage.getItem('super_agent_brain_version');
-    const saved = localStorage.getItem('agent_voice_llm');
+    const brainVersion = readVoiceSetting('super_agent_brain_version');
+    const saved = readVoiceSetting('agent_voice_llm');
     if (brainVersion !== '3') {
-      localStorage.setItem('super_agent_brain_version', '3');
-      localStorage.setItem('agent_voice_llm', 'adaptive');
+      saveVoiceSetting('super_agent_brain_version', '3');
+      saveVoiceSetting('agent_voice_llm', 'adaptive');
       return 'adaptive';
     }
     if (!saved || saved.includes('ollama') || saved.startsWith('venice-')) return 'adaptive';
@@ -3632,7 +3633,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                 onChange={(e) => {
                   const selected = e.target.value;
                   setVoiceLlmModel(selected);
-                  localStorage.setItem('agent_voice_llm', selected);
+                  if (!saveVoiceSetting('agent_voice_llm', selected)) { toast(temporaryVoiceNotice); return; }
                   const labels: Record<string, string> = {
                     adaptive: 'Cost-first agent ladder enabled — Luna starts, then Terra, Sol, and Astra only when quality requires it.',
                     'adaptive-fast': 'Adaptive Fast enabled — optimized for the lowest latency and cost.',

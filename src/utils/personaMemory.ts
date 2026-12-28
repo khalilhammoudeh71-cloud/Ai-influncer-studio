@@ -1,3 +1,4 @@
+import { tryBrowserWrite } from './browserPreferences';
 import { accountLocalStorage, getActiveStorageUserId } from './accountStorage';
 import type { ConversationRecord } from './conversationContinuity';
 
@@ -109,6 +110,17 @@ export function savePersonaMemoryNotes(personaId: string, notes: PersonaMemoryNo
   return clean;
 }
 
+// Voice settings read these notes during render. A failed cache write must
+// leave the loaded notes usable and the migration eligible for retry.
+function cacheLoadedNotes(personaId: string, notes: PersonaMemoryNote[]) {
+  let result = notes;
+  tryBrowserWrite(() => {
+    result = savePersonaMemoryNotes(personaId, notes);
+    accountLocalStorage.setItem(qualityMigrationKey(personaId), '1');
+  });
+  return result;
+}
+
 /**
  * Reads the new editable memory format and migrates the legacy string array in
  * place. Default facts are seeded only on first load so deleting one remains a
@@ -117,7 +129,7 @@ export function savePersonaMemoryNotes(personaId: string, notes: PersonaMemoryNo
 export function loadPersonaMemoryNotes(personaId: string, defaultFacts: string[] = []): PersonaMemoryNote[] {
   const raw = accountLocalStorage.getItem(memoryKey(personaId));
   if (!raw) {
-    return savePersonaMemoryNotes(
+    return cacheLoadedNotes(
       personaId,
       defaultFacts.map(text => normalizeText(text)).filter(Boolean).map(text => createNote(text, 'default')),
     );
@@ -143,8 +155,7 @@ export function loadPersonaMemoryNotes(personaId: string, defaultFacts: string[]
           ? { ...note, source: 'default' as const, pinned: true }
           : note)
         .filter(note => note.source !== 'automatic' || isDurablePersonaMemoryText(note.text));
-      accountLocalStorage.setItem(qualityMigrationKey(personaId), '1');
-      return savePersonaMemoryNotes(personaId, migrated);
+      return cacheLoadedNotes(personaId, migrated);
     }
 
     let notes = uniqueNotes(parsed.map(normalizeNote).filter((note): note is PersonaMemoryNote => Boolean(note)))
@@ -159,8 +170,7 @@ export function loadPersonaMemoryNotes(personaId: string, defaultFacts: string[]
           ? { ...note, source: 'default' as const, pinned: true }
           : note)
         .filter(note => note.source !== 'automatic' || isDurablePersonaMemoryText(note.text));
-      accountLocalStorage.setItem(qualityMigrationKey(personaId), '1');
-      return savePersonaMemoryNotes(personaId, notes);
+      return cacheLoadedNotes(personaId, notes);
     }
 
     return notes;

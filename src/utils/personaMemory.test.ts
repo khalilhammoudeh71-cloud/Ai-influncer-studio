@@ -126,3 +126,22 @@ test('corrections invalidate a delayed old fact and persona scopes cannot be reu
   assert.deepEqual(notes.map(n => n.text), ['I prefer coffee.']);
   assert.deepEqual(addPersonaMemoryNote('different-persona', 'I prefer tea.', 'automatic', [], scope), []);
 });
+
+test('voice render can read defaults and legacy notes when browser storage is full', () => {
+  values.clear();
+  setActiveStorageUserId('full-browser');
+  const key = accountStorageKey('persona_memories_test', 'full-browser');
+  const original = localStorage.setItem;
+  localStorage.setItem = () => { throw new DOMException('Storage full', 'QuotaExceededError'); };
+  try {
+    assert.equal(loadPersonaMemoryNotes('test', ['Creator'])[0].text, 'Creator');
+    const legacy = JSON.stringify(['I prefer beach photos']);
+    values.set(key, legacy);
+    assert.equal(loadPersonaMemoryNotes('test')[0].text, 'I prefer beach photos');
+    assert.equal(values.get(key), legacy);
+  } finally {
+    localStorage.setItem = original;
+  }
+  loadPersonaMemoryNotes('test');
+  assert.equal(JSON.parse(values.get(key)!)[0].text, 'I prefer beach photos');
+});

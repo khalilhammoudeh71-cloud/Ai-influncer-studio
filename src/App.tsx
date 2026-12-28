@@ -10,6 +10,7 @@ import type {MediaJob} from './services/mediaJobService';
 import { withDeadline } from './utils/requestDeadline';
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { saveBrowserPreference } from './utils/browserPreferences';
 import { Toaster } from 'react-hot-toast';
 import { 
   Users, 
@@ -355,7 +356,7 @@ function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', activeTheme);
-    localStorage.setItem('ai_studio_theme', activeTheme);
+    saveBrowserPreference('ai_studio_theme', activeTheme);
   }, [activeTheme]);
 
   useEffect(() => {
@@ -406,7 +407,7 @@ function App() {
   const pushView = useCallback((entry: NavEntry) => {
     setNavStack(prev => {
       const next = [...prev, entry];
-      localStorage.setItem('ai_influencer_nav_stack', JSON.stringify(next,(key,value)=>key==='channelAgent'?undefined:value));
+      saveBrowserPreference('ai_influencer_nav_stack', JSON.stringify(next,(key,value)=>key==='channelAgent'?undefined:value));
       return next;
     });
   }, []);
@@ -415,14 +416,14 @@ function App() {
     setNavStack(prev => {
       if (prev.length <= 1) return prev;
       const next = prev.slice(0, -1);
-      localStorage.setItem('ai_influencer_nav_stack', JSON.stringify(next,(key,value)=>key==='channelAgent'?undefined:value));
+      saveBrowserPreference('ai_influencer_nav_stack', JSON.stringify(next,(key,value)=>key==='channelAgent'?undefined:value));
       return next;
     });
   }, []);
 
   const replaceView = useCallback((entry: NavEntry) => {
     setNavStack([entry]);
-    localStorage.setItem('ai_influencer_nav_stack', JSON.stringify([entry]));
+    saveBrowserPreference('ai_influencer_nav_stack', JSON.stringify([entry]));
   }, []);
 
   const [checkoutReturn] = useState(() => {
@@ -512,7 +513,7 @@ function App() {
     if (!userId) return;
     const list = [id, ...recentPersonaIds.current.filter((x: string) => x !== id)].slice(0, 10);
     recentPersonaIds.current = list;
-    localStorage.setItem(getAccountStorageKeys(userId).recentPersonas, JSON.stringify(list));
+    saveBrowserPreference(getAccountStorageKeys(userId).recentPersonas, JSON.stringify(list));
   };
 
   const loadPersonas = useCallback(async (): Promise<{ personas: Persona[]; source: 'database' | 'cache' }> => {
@@ -663,7 +664,7 @@ function App() {
           : finalActive[0]?.id || 'empty';
         hydratedAccountIdRef.current = userId;
         setSelectedPersonaId(nextSelectedId);
-        localStorage.setItem(storageKeys.selectedPersona, nextSelectedId);
+        saveBrowserPreference(storageKeys.selectedPersona, nextSelectedId);
 
       } catch (err) {
         console.error('[App Init] Initialization error:', err);
@@ -726,11 +727,11 @@ function App() {
 
   useEffect(() => {
     if (!userId || hydratedAccountIdRef.current !== userId) return;
-    localStorage.setItem(getAccountStorageKeys(userId).selectedPersona, selectedPersonaId);
+    saveBrowserPreference(getAccountStorageKeys(userId).selectedPersona, selectedPersonaId);
   }, [selectedPersonaId, userId]);
 
   useEffect(() => {
-    localStorage.setItem('ai_influencer_active_tab', activeTab);
+    saveBrowserPreference('ai_influencer_active_tab', activeTab);
   }, [activeTab]);
 
   const [showTour, setShowTour] = useState(false);
@@ -748,7 +749,7 @@ function App() {
     }
 
     if (hasSavedPersonas) {
-      localStorage.setItem(launcherKey, 'true');
+      saveBrowserPreference(launcherKey, 'true');
       setShowTour(false);
       return;
     }
@@ -757,9 +758,9 @@ function App() {
   }, [isLoading, personas, userId]);
 
   const handleTourComplete = (task?: LaunchTask) => {
-    localStorage.setItem('ai_influencer_tour_complete', 'true');
+    saveBrowserPreference('ai_influencer_tour_complete', 'true');
     if (userId) {
-      localStorage.setItem(accountStorageKey('ai_influencer_task_launcher_complete', userId), 'true');
+      saveBrowserPreference(accountStorageKey('ai_influencer_task_launcher_complete', userId), 'true');
       localStorage.removeItem(accountStorageKey('ai_influencer_force_task_launcher', userId));
     }
     setShowTour(false);

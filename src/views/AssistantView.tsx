@@ -48,9 +48,10 @@ import VoiceNoteBubble from '../components/VoiceNoteBubble';
 import PersonaAvatar from '../components/PersonaAvatar';
 import MediaJobCenter from '../components/MediaJobCenter';
 import { getCreatorProfile } from '../utils/creatorProfile';
+import { readVoiceSetting, saveVoiceSetting, temporaryVoiceNotice, tryBrowserWrite } from '../utils/browserPreferences';
 import { accountLocalStorage, getActiveStorageUserId } from '../utils/accountStorage';
 import {
-  archiveConversationRecords,
+  archiveConversationRecords as persistArchive,
   clearConversationHistory,
   deleteConversationRecord,
   loadConversationArchive,
@@ -259,8 +260,18 @@ function loadHistory(personaId: string): ChatMessage[] {
   }) as ChatMessage[];
 }
 
+function saveChatData(write: () => void) {
+  if (!tryBrowserWrite(write)) {
+    toast('Browser storage unavailable. Recent chat changes may be lost on reload.', { id: 'chat-storage' });
+  }
+}
+
+function archiveConversationRecords(...args: Parameters<typeof persistArchive>) {
+  saveChatData(() => persistArchive(...args));
+}
+
 function saveHistory(personaId: string, msgs: ChatMessage[]) {
-  saveRecentConversation(personaId, msgs as ConversationRecord[]);
+  saveChatData(() => saveRecentConversation(personaId, msgs as ConversationRecord[]));
 }
 
 import { rankCallNotes } from '../utils/rankCallNotes';
@@ -468,7 +479,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   },[activePersona.id]);
   const updateCallPreferences=(next:CallPreferences,save=true)=>{
     callPreferencesRef.current=next;callPersonaRef.current=withCallPreferences(activePersona,next);setCallPreferences(next);
-    if(save)accountLocalStorage.setItem(`voice-call-preferences_${activePersona.id}`,JSON.stringify(next));
+    if (save && !tryBrowserWrite(() => accountLocalStorage.setItem(`voice-call-preferences_${activePersona.id}`, JSON.stringify(next)))) toast('Call settings couldn’t be saved.');
   };
 
   useEffect(() => {
@@ -482,30 +493,30 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     return () => window.removeEventListener('persona-updated', handlePersonaUpdated as EventListener);
   }, []);
   const [voiceLlmModel, setVoiceLlmModel] = useState<string>(() => {
-    const savedModel = localStorage.getItem('agent_voice_llm');
+    const savedModel = readVoiceSetting('agent_voice_llm');
 
     // Move existing installations to the newly benchmarked default once. Any
     // choice made after this migration remains sticky.
     const migrationKey = 'agent_voice_llm_grok_default_v3_migrated';
-    if (!localStorage.getItem(migrationKey)) {
-      localStorage.setItem(migrationKey, '1');
-      localStorage.setItem('agent_voice_llm', DEFAULT_PERSONA_LLM_ID);
+    if (!readVoiceSetting(migrationKey)) {
+      saveVoiceSetting(migrationKey, '1');
+      saveVoiceSetting('agent_voice_llm', DEFAULT_PERSONA_LLM_ID);
       localStorage.removeItem('agent_voice_llm_user_selected');
       return DEFAULT_PERSONA_LLM_ID;
     }
 
     const normalizedModel = normalizePersonaLlmId(savedModel);
-    if (savedModel !== normalizedModel) localStorage.setItem('agent_voice_llm', normalizedModel);
+    if (savedModel !== normalizedModel) saveVoiceSetting('agent_voice_llm', normalizedModel);
     return normalizedModel;
   });
   const [selectedVoiceEngine, setSelectedVoiceEngine] = useState<string>(() => {
-    const savedEngine = localStorage.getItem('agent_voice_engine');
+    const savedEngine = readVoiceSetting('agent_voice_engine');
     // Migrate once to clone-aware routing. Existing uploaded voices keep their
     // exact ElevenLabs identity; personas without a clone receive Maya.
     const migrationKey = 'agent_voice_engine_clone_first_v5_default_migrated';
-    if (!localStorage.getItem(migrationKey)) {
-      localStorage.setItem(migrationKey, '1');
-      localStorage.setItem('agent_voice_engine', AUTO_PERSONA_VOICE_ENGINE);
+    if (!readVoiceSetting(migrationKey)) {
+      saveVoiceSetting(migrationKey, '1');
+      saveVoiceSetting('agent_voice_engine', AUTO_PERSONA_VOICE_ENGINE);
       return AUTO_PERSONA_VOICE_ENGINE;
     }
     return savedEngine || AUTO_PERSONA_VOICE_ENGINE;
@@ -518,7 +529,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   const handleVoiceEngineChange = (engineId: string) => {
     setVoicePlaybackNotice('');
     selectedVoiceEngineRef.current=engineId;setSelectedVoiceEngine(engineId);
-    localStorage.setItem('agent_voice_engine', engineId);
+    if (!saveVoiceSetting('agent_voice_engine', engineId)) { toast(temporaryVoiceNotice); return; }
     const found = VOICE_CALL_ENGINES.find(e => e.id === engineId);
     if (found) {
       toast.success(`Voice set to ${isPro ? found.name : found.simpleLabel}`);
@@ -528,8 +539,8 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   const handleVoiceLlmChange = (modelId: string) => {
     const normalizedModel = normalizePersonaLlmId(modelId);
     voiceLlmModelRef.current=normalizedModel;setVoiceLlmModel(normalizedModel);
-    localStorage.setItem('agent_voice_llm', normalizedModel);
-    localStorage.setItem('agent_voice_llm_user_selected', '1');
+    if (!saveVoiceSetting('agent_voice_llm', normalizedModel)) { toast(temporaryVoiceNotice); return; }
+    saveVoiceSetting('agent_voice_llm_user_selected', '1');
     const selected = PERSONA_LLM_OPTIONS.find(model => model.id === normalizedModel);
     if (selected) toast.success(`Conversation set to ${isPro ? selected.name : selected.simpleLabel}`);
   };
@@ -871,7 +882,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     setVoiceAccuracyProfile(current => {
       const next = updater(current);
       voiceAccuracyProfileRef.current = next;
-      accountLocalStorage.setItem(VOICE_ACCURACY_STORAGE_KEY, JSON.stringify(next));
+      tryBrowserWrite(() => accountLocalStorage.setItem(VOICE_ACCURACY_STORAGE_KEY, JSON.stringify(next)));
       return next;
     });
   }, []);
@@ -3501,7 +3512,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
 
   useEffect(() => {
     // Load persisted history or reset when persona changes
-    migrateRecentConversationToArchive(selectedPersonaId);
+    saveChatData(() => migrateRecentConversationToArchive(selectedPersonaId));
     const history = loadHistory(selectedPersonaId);
     if (history.length > 0) {
       messagesRef.current = history;
