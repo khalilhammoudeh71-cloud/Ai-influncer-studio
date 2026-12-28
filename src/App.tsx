@@ -405,7 +405,7 @@ function App() {
   const pushView = useCallback((entry: NavEntry) => {
     setNavStack(prev => {
       const next = [...prev, entry];
-      localStorage.setItem('ai_influencer_nav_stack', JSON.stringify(next));
+      localStorage.setItem('ai_influencer_nav_stack', JSON.stringify(next,(key,value)=>key==='channelAgent'?undefined:value));
       return next;
     });
   }, []);
@@ -414,7 +414,7 @@ function App() {
     setNavStack(prev => {
       if (prev.length <= 1) return prev;
       const next = prev.slice(0, -1);
-      localStorage.setItem('ai_influencer_nav_stack', JSON.stringify(next));
+      localStorage.setItem('ai_influencer_nav_stack', JSON.stringify(next,(key,value)=>key==='channelAgent'?undefined:value));
       return next;
     });
   }, []);
@@ -972,7 +972,7 @@ function App() {
       case 'create': return <CreateView persona={activePersona} personas={personas} setPersonas={setPersonas} onSelectPersona={setSelectedPersonaId} nav={navActions} subView={currentNav.subView || params?.subView} initialBrief={params?.brief} billingInfo={billingInfo} />;
       case 'gallery': return <GalleryView personas={personas} activePersona={activePersona} nav={navActions} onPersonasChange={setPersonas} />;
       case 'intelligence': return <CreatorHubView persona={activePersona} personas={personas} nav={navActions} initialTool={params?.initialTool} billingInfo={billingInfo} />;
-      case 'channels': return <ChannelsView personas={personas} />;
+      case 'channels': return <ChannelsView personas={personas} agentPrompt={params?.channelAgent} />;
       case 'planner': return <PlannerView persona={activePersona} personas={personas} onSelectPersona={setSelectedPersonaId} nav={navActions} />;
       case 'assistant': return <AssistantView persona={activePersona} personas={personas} onSelectPersona={setSelectedPersonaId} nav={navActions} />;
       case 'agent': return <AgentView personas={personas} setPersonas={setPersonas} selectedPersonaId={selectedPersonaId} onSelectPersona={setSelectedPersonaId} nav={navActions} />;

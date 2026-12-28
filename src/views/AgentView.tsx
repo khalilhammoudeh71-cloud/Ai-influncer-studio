@@ -1,3 +1,4 @@
+import {channelIntent} from '../../shared/channelAgent';
 import {checkedImage,personaPlan} from '../services/portraitCheck';
 import {useMode,readMode,updateMode} from '../components/StudioRouting';
 import {automatic} from '../../shared/studioRouting';
@@ -2210,6 +2211,10 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
       speechDebounceTimerRef.current = null;
     }
 
+    if (!isLiveCall && !intent && !attachments.length && channelIntent(textToSend)) {
+      nav.push({view:'channels',params:{channelAgent:textToSend}});
+      return;
+    }
     const augmentedText = textToSend;
 
     const userMessage: Message = {
@@ -3530,7 +3535,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
             <h1 className="text-xl md:text-2xl font-serif text-[#F5F1E8] tracking-tight">
               Super Agent
             </h1>
-            <span className="hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 sm:inline">Draft room</span>
+            <button type="button" disabled={isSending||isLiveVoiceCallActive||!!attachments.length} onClick={()=>nav.push({view:'channels',params:{channelAgent:inputText}})} className="rounded-xl border border-amber-200/30 bg-amber-200/10 px-3 py-2 text-sm font-semibold text-amber-200 disabled:opacity-50">Channel mode</button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

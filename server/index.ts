@@ -1,3 +1,4 @@
+import {channelInstructions,readCommand} from './channelAgent';
 import {googleCallback} from './youtubePublisher';
 import {researchSources} from './agentResearch';
 import {assembleStory,seriesPrompt,checkScript} from './creatorSeries';
@@ -9646,6 +9647,18 @@ app.post('/api/series/render',requireAuth,async(req:any,res)=>{
  try{return res.json({url:await assembleStory(req.user.id,req.body.frames,req.body.wide===true)})}
  catch{return res.status(422).json({error:'Could not assemble this episode. Check the scene images and narration.'})}
 })
+app.post('/api/series/agent',requireAuth,meteredJson('planner-draft','chat',async(req,res)=>{
+  const {message,context,history}=req.body||{};
+  if(typeof message!=='string'||!message.trim()||message.length>2000||
+     JSON.stringify({context,history}).length>60000)return res.status(400).json({error:'Please shorten your request or select one episode.'});
+  try{
+    const result=await getGeminiClient().models.generateContent({
+      model:getStudioFlashModel(),contents:JSON.stringify({context,history,message}),
+      config:{...creatorJsonConfig,systemInstruction:channelInstructions}
+    })
+    return res.json(readCommand(result.text||''))
+  }catch{return res.status(502).json({error:'Super Agent could not prepare that change. Try one request at a time.'})}
+}))
 app.post('/api/series/plan',requireAuth,meteredJson('planner-draft','chat',async(req,res)=>{
   const topic=req.body?.topic;
   if(typeof topic!=='string'||!topic.trim()||topic.length>500)return res.status(400).json({error:'Enter a channel idea first.'});

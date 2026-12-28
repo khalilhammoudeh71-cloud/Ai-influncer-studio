@@ -1,3 +1,9 @@
+import ChannelAgent from "../components/ChannelAgent";
+import type { PublisherAgent } from "../components/Publisher";
+import {
+  publisherActions,
+  type ChannelCommand,
+} from "../../shared/channelAgent";
 import { prepareWorkspaceValueForStorage } from "../services/workspaceMediaService";
 import React, { useEffect, useState } from "react";
 import "./ChannelWizard.css";
@@ -247,8 +253,10 @@ const ideas = examples.map((item) => item.idea);
 const workspaceKey = "creator_series_workspace_v2";
 export default function ChannelsView({
   personas = [],
+  agentPrompt,
 }: {
   personas?: Persona[];
+  agentPrompt?: string;
 }) {
   const [draft, selectDraft] = useState(workspaceKey);
   const saved = React.useMemo(
@@ -273,6 +281,7 @@ export default function ChannelsView({
       personas={personas.filter(
         (p) => p.status !== "Deleted" && p.id !== "empty" && p.id !== "none",
       )}
+      agentPrompt={agentPrompt}
       key={draft}
       storageKey={draft}
       saved={saved}
@@ -282,11 +291,13 @@ export default function ChannelsView({
 }
 function ChannelWizard({
   personas,
+  agentPrompt,
   storageKey: key,
   saved,
   selectDraft,
 }: {
   personas: Persona[];
+  agentPrompt?: string;
   storageKey: string;
   saved: { id: string; label: string }[];
   selectDraft: (id: string) => void;
@@ -505,9 +516,25 @@ function ChannelWizard({
         status: "Waiting",
       })),
     );
+    startScripts(list);
+  }
+  function startScripts(list: Episode[]) {
     setEpisodes((prev) => [...list, ...prev]);
     go(2);
     batch(list, false);
+  }
+  async function loadTrends() {
+    const t = await api("social/trends?platform=all");
+    const posts: SocialTrend[] = t.trends.filter((x: SocialTrend) =>
+      x.title?.trim(),
+    );
+    setTrends(posts.slice(0, 15));
+    moreTrends(0);
+    changePage(0);
+    if (!posts.length)
+      throw Error(
+        "No recent trends found. Try again later or choose an example.",
+      );
   }
   const ready = episodes.filter((e) => e.scenes && !e.url);
 
@@ -594,6 +621,225 @@ function ChannelWizard({
     edit(false);
     go(1);
   }
+  const publisher = React.useRef<PublisherAgent>(null);
+  const agentContext = () => ({
+    localTime: new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16),
+    step: stages[step],
+    topic,
+    platforms,
+    formats: forms,
+    style,
+    days,
+    name: channel,
+    bio,
+    persona: host?.name || "none",
+    personas: personas.slice(0, 40).map((p) => p.name),
+    drafts: [
+      workspaceKey,
+      ...saved.map((d) => String(d.label).slice(0, 55)),
+    ].slice(0, 20),
+    examples: examples.map((e) => [e.label, e.earn]),
+    trends: trends.slice(0, 8).map((t) => [t.platform, t.title.slice(0, 130)]),
+    products: research?.ideas?.slice(0, 5).map((x: string) => x.slice(0, 240)),
+    videos: episodes.slice(0, 20).map((e, i) => ({
+      episode: i + 1,
+      title: e.title || e.topic.slice(0, 80),
+      network: e.network,
+      finished: !!e.url,
+      scenes: e.scenes?.length,
+    })),
+    firstScript: episodes[0]?.scenes?.map((s) => ({
+      narration: s.narration.slice(0, 450),
+      visual: s.visual.slice(0, 280),
+    })),
+    publishing: publisher.current?.snapshot(),
+  });
+  async function applyCommand(c: ChannelCommand): Promise<string> {
+    const a = c.action;
+    if (a === "switch") {
+      const id = [workspaceKey, ...saved.map((d) => d.id)][(c.draft || 0) - 1];
+      if (!id) throw Error("Specify a saved draft number.");
+      selectDraft(id);
+      return "Draft opened.";
+    }
+    if (publisherActions.has(a)) {
+      go(3);
+      for (let i = 0; i < 400 && !publisher.current?.ready; i++)
+        await new Promise((r) => setTimeout(r, 25));
+      if (!publisher.current?.ready) throw Error("Open Publish and try again.");
+      const episode = c.episode
+        ? episodes[c.episode - 1]
+        : episodes.length === 1
+          ? episodes[0]
+          : undefined;
+      return publisher.current.apply({
+        ...c,
+        network:
+          c.network ||
+          (a === "add"
+            ? (episode?.network.toLowerCase() as ChannelCommand["network"])
+            : undefined),
+      });
+    }
+    if (a === "trends") {
+      go(0);
+      show(true);
+      await loadTrends();
+      requestAnimationFrame(() => reveal("cw-trends"));
+      return "Review the sourced ideas below. Select one or ask me to build a plan around it.";
+    }
+    if (a === "research") {
+      const subject = c.topic || topic;
+      if (!subject) throw Error("Give me a topic to research.");
+      go(0);
+      setTopic(subject);
+      setResearch(null);
+      const data = await api("series/research", { topic: subject });
+      setResearch(data);
+      requestAnimationFrame(() => reveal("product-ideas"));
+      return (
+        "I found " +
+        data.ideas.length +
+        " sourced ideas. Review the suggestions and links below."
+      );
+    }
+    if (a === "earn") {
+      go(1);
+      requestAnimationFrame(() => reveal("earn-options"));
+      return "Opened earning options for your selected platforms.";
+    }
+    if (a === "videos") {
+      go(2);
+      return "Your videos are below.";
+    }
+    if (["edit", "remove", "render", "retry", "open"].includes(a)) {
+      const e = episodes[(c.episode || (episodes.length === 1 ? 1 : 0)) - 1];
+      if (a === "render" && c.all) {
+        if (!ready.length) throw Error("No scripts are ready to render.");
+        go(2);
+        batch(ready, true);
+        return "Check the video list for rendering progress.";
+      }
+      if (!e) throw Error("Choose an episode by its number.");
+      go(2);
+      if (a === "render") {
+        if (!e.scenes || e.url)
+          throw Error("Choose a script that is ready to render.");
+        batch([e], true);
+        return "Check the episode for rendering progress.";
+      }
+      if (a === "retry") {
+        if (e.scenes || e.url)
+          throw Error("This episode already has a script.");
+        batch([e], false);
+        return "Retrying the script.";
+      }
+      if (a === "remove") {
+        setEpisodes((prev) => prev.filter((x) => x !== e));
+        return "Episode removed from this draft.";
+      }
+      if (a === "open" && !e.url) throw Error("That episode has no MP4 yet.");
+      if (a === "edit") {
+        const changes: Partial<Episode> = {};
+        if (c.title) changes.title = c.title;
+        if (c.caption) changes.caption = c.caption;
+        if (c.visual || c.narration) {
+          if (e.url || !c.scene || !e.scenes?.[c.scene - 1])
+            throw Error("Choose a scene number in an unrendered script.");
+          changes.scenes = e.scenes.map((s, i) =>
+            i === c.scene! - 1
+              ? {
+                  visual: c.visual || s.visual,
+                  narration: c.narration || s.narration,
+                }
+              : s,
+          );
+        }
+        if (!Object.keys(changes).length)
+          throw Error("Specify the title, caption or scene text to change.");
+        patch(e.id, changes);
+      }
+      requestAnimationFrame(() => reveal("episode-" + e.id));
+      return a === "edit" ? "Updated the episode." : "Video ready to play.";
+    }
+    const names =
+      c.persona && c.persona !== "none"
+        ? personas.filter(
+            (p) => p.name.toLowerCase() === c.persona!.toLowerCase(),
+          )
+        : [];
+    if (c.persona && c.persona !== "none" && names.length !== 1)
+      throw Error("Choose an available persona in the Idea step.");
+    const nextHost = c.persona ? names[0] : host;
+    const nextTopic = c.topic || topic || c.topics?.[0] || "";
+    const nextNetworks = c.platforms || platforms,
+      nextForms = c.formats || forms;
+    if (
+      a === "draft" &&
+      (!nextTopic.trim() || !nextNetworks.length || !nextForms.length)
+    )
+      throw Error("Choose a topic, network and format before drafting.");
+    if (c.topic && c.topic !== topic && a === "plan") suggest(c.topic);
+    if (c.persona) chooseHost(nextHost?.id || "");
+    if (c.topic && c.topic !== topic && a === "draft" && !c.name)
+      setChannel(c.topic.split(/\s+/).slice(0, 4).join(" ").slice(0, 55));
+    if (c.topic) setTopic(c.topic);
+    if (c.name) setChannel(c.name);
+    if (c.bio) setBio(c.bio);
+    if (c.days) setDays(c.days);
+    if (c.style) setStyle(c.style);
+    if (c.platforms) setPlatforms(c.platforms);
+    if (c.formats) setForms(c.formats);
+    if (a === "idea") {
+      go(0);
+      return "Updated the channel idea.";
+    }
+    setBrief(nextTopic);
+    explain(c.reply);
+    edit(false);
+    if (a === "draft") {
+      const list = (c.topics || [nextTopic]).flatMap((episodeTopic) =>
+        nextNetworks.flatMap((network) =>
+          nextForms.map((format) => ({
+            id: crypto.randomUUID(),
+            hostId: nextHost?.id,
+            topic: episodeTopic,
+            network,
+            wide: format === formats[1],
+            style: c.style || style,
+            status: "Waiting",
+          })),
+        ),
+      );
+      if (list.length > 20)
+        throw Error("Please split this into batches of 20 or fewer scripts.");
+      if (
+        !confirm(
+          "Draft " +
+            list.length +
+            " scripts for " +
+            nextNetworks.join(", ") +
+            " using Studio credits?",
+        )
+      )
+        return "Script generation canceled. Your plan is saved.";
+      startScripts(list);
+      return "Drafting " + list.length + " scripts. Progress is shown below.";
+    }
+    go(1);
+    return "Your channel plan is updated.";
+  }
+  function reveal(id: string) {
+    const node = document.getElementById(id);
+    if (!node) return;
+    const details =
+      node instanceof HTMLDetailsElement ? node : node.querySelector("details");
+    if (details) details.open = true;
+    node.scrollIntoView({ block: "center" });
+  }
+
   const next = (label: string, i: number) => (
     <button className={primary} onClick={() => go(i)}>
       {label}
@@ -620,6 +866,12 @@ function ChannelWizard({
           </select>
         </label>
       )}
+      <ChannelAgent
+        initial={agentPrompt}
+        context={agentContext}
+        onApply={applyCommand}
+        disabled={!!busy}
+      />
       <nav aria-label="Channel setup">
         {stages.map((label, i) => (
           <button
@@ -692,19 +944,7 @@ function ChannelWizard({
                       return;
                     }
                     show(true);
-                    void run("Checking social trends", async () => {
-                      const t = await api("social/trends?platform=all");
-                      const posts: SocialTrend[] = t.trends.filter(
-                        (x: SocialTrend) => x.title?.trim(),
-                      );
-                      setTrends(posts.slice(0, 15));
-                      moreTrends(0);
-                      changePage(0);
-                      if (!posts.length)
-                        throw Error(
-                          "No recent trends found. Try again later or choose an example.",
-                        );
-                    });
+                    void run("Checking social trends", loadTrends);
                   }}
                 >
                   <TrendingUp size={18} />
@@ -838,7 +1078,7 @@ function ChannelWizard({
                 </button>
               </aside>
             </div>
-            <details className="cw-fold">
+            <details id="product-ideas" className="cw-fold">
               <summary>Research products and video ideas</summary>
               <div className="flex gap-2 flex-wrap">
                 <button
@@ -1009,7 +1249,7 @@ function ChannelWizard({
                 </div>
               )}
             </section>
-            <details className="cw-fold">
+            <details id="earn-options" className="cw-fold">
               <summary>How could this channel earn money?</summary>
               {platforms.map((p) => (
                 <div key={p}>
@@ -1085,8 +1325,8 @@ function ChannelWizard({
                 Generate all {ready.length} videos · credits
               </button>
             )}
-            {episodes.map((e) => (
-              <article key={e.id} className={card}>
+            {episodes.map((e, index) => (
+              <article id={"episode-" + e.id} key={e.id} className={card}>
                 <p className="text-amber-200 text-xs uppercase tracking-wide">
                   {e.hostId &&
                     (personas.find((p) => p.id === e.hostId)?.name ||
@@ -1094,7 +1334,9 @@ function ChannelWizard({
                   {e.network} · {e.wide ? "Long form" : "Short form"} ·{" "}
                   {e.style}
                 </p>
-                <h3 className="text-xl font-semibold">{e.title || e.topic}</h3>
+                <h3 className="text-xl font-semibold">
+                  #{index + 1} {e.title || e.topic}
+                </h3>
                 <p>{e.caption}</p>
                 <p role="status">{e.status}</p>
                 {e.url ? (
@@ -1178,7 +1420,7 @@ function ChannelWizard({
             approve will be scheduled.
           </p>
           <Panel
-            key={JSON.stringify([channel, days, platforms, bio, host?.id])}
+            agentRef={publisher}
             persona={{
               name: channel || "My channel",
               avatar: host?.avatar || host?.referenceImage,

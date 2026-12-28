@@ -1,3 +1,9 @@
+import type { ChannelCommand } from "../../shared/channelAgent";
+export type PublisherAgent = {
+  ready: boolean;
+  snapshot: () => unknown;
+  apply: (cmd: ChannelCommand) => Promise<string>;
+};
 import React, { useEffect, useState } from "react";
 import { authFetch } from "../services/imageService";
 import {
@@ -200,10 +206,12 @@ export default function Publisher({
   );
 }
 export function Panel({
+  agentRef,
   defaults,
   persona,
   episodes = [],
 }: {
+  agentRef?: React.Ref<PublisherAgent>;
   defaults?: { network: string; days: number; bio: string };
   episodes?: Finished[];
   persona: { name: string; avatar?: string; niche?: string };
@@ -235,6 +243,23 @@ export function Panel({
           (persona.niche || "the things that inspire us") +
           ".",
     );
+  useEffect(() => {
+    if (defaults) N(persona.name);
+  }, [persona.name]);
+  useEffect(() => {
+    if (defaults?.days) I(defaults.days);
+  }, [defaults?.days]);
+  useEffect(() => {
+    if (defaults?.bio) setBio(defaults.bio);
+  }, [defaults?.bio]);
+  useEffect(() => {
+    if (defaults?.network) {
+      F(defaults.network);
+      choose("");
+      V("");
+      A("");
+    }
+  }, [defaults?.network]);
   const destinations =
     data?.accounts?.filter((a: any) => a.platform === platform) || [];
   const target =
@@ -274,6 +299,7 @@ export function Panel({
     void run(refresh);
   }, []);
   useEffect(() => {
+    P(undefined);
     if (!persona.avatar) return;
     const img = new Image();
     img.crossOrigin = "anonymous";
@@ -314,8 +340,158 @@ export function Panel({
     T("");
     await refresh();
   }
+  const root = React.useRef<HTMLFieldSetElement>(null);
+  React.useImperativeHandle(agentRef, () => ({
+    ready: !busy && (!!data || !!error),
+    snapshot: () => ({
+      platform,
+      account: target?.name,
+      accounts: data?.accounts?.map((a: any) => ({
+        platform: a.platform,
+        name: a.name,
+      })),
+      visibility,
+      audience,
+      start: date,
+      days: interval,
+      name,
+      bio,
+      clips: clips.map((c, i) => ({
+        clip: i + 1,
+        title: c.title,
+        caption: c.caption.slice(0, 240),
+      })),
+      posts: data?.posts?.slice(-20).map((p: any, i: number, list: any[]) => ({
+        post: data.posts.length - list.length + i + 1,
+        title: p.title,
+        status: p.status,
+        due: p.due,
+        platform: p.platform,
+      })),
+    }),
+    apply: async (cmd: ChannelCommand) => {
+      if (busy) throw Error("Wait for the current publishing task to finish.");
+      const network =
+        cmd.action === "create" ? "youtube" : cmd.network || platform;
+      const account = cmd.account
+        ? data?.accounts?.filter(
+            (a: any) => a.platform === network && a.name === cmd.account,
+          )
+        : null;
+      if (cmd.account && account?.length !== 1)
+        throw Error("Choose a connected destination in Publish.");
+      if (
+        cmd.visibility &&
+        !(
+          network === "youtube"
+            ? ["public", "private", "unlisted"]
+            : network === "instagram"
+              ? ["public"]
+              : ["public", "private", "friends", "followers"]
+        ).includes(cmd.visibility)
+      )
+        throw Error("Choose a visibility supported by that network.");
+      if (
+        cmd.start &&
+        (!Number.isFinite(Date.parse(cmd.start)) ||
+          Date.parse(cmd.start) < Date.now() + 300000)
+      )
+        throw Error("Choose a local time at least five minutes ahead.");
+      const index = (cmd.clip || 1) - 1;
+      if (
+        ["clip", "drop", "thumbnail"].includes(cmd.action) &&
+        (!clips[index] || (!cmd.clip && clips.length > 1))
+      )
+        throw Error("Choose a clip number from the upload list.");
+      const post = cmd.post && data?.posts?.[cmd.post - 1];
+      if (cmd.action === "cancel" && post?.status !== "queued")
+        throw Error("Choose a queued post by number.");
+      if (network !== platform) {
+        F(network);
+        choose("");
+        V("");
+        A("");
+      }
+      if (account) choose(account[0].id);
+      if (cmd.visibility) V(cmd.visibility);
+      if (cmd.audience) A(cmd.audience);
+      if (cmd.start) T(cmd.start);
+      if (cmd.days) I(cmd.days);
+      if (cmd.name) N(cmd.name);
+      if (cmd.bio) setBio(cmd.bio);
+      if (cmd.action === "clip")
+        C(
+          clips.map((c, i) =>
+            i === index
+              ? {
+                  ...c,
+                  title: cmd.title || c.title,
+                  caption: cmd.caption || c.caption,
+                }
+              : c,
+          ),
+        );
+      if (cmd.action === "drop") C(clips.filter((_, i) => i !== index));
+      if (cmd.action === "queue") await refresh();
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      const find = (key: string) =>
+        root.current?.querySelector<HTMLElement>(
+          '[data-channel="' + key + '"]',
+        );
+      let key: string = cmd.action;
+      if (key === "connect")
+        key = network === "youtube" && data?.google ? "google" : "ayrshare";
+      if (key === "cancel") key = "cancel-" + (cmd.post! - 1);
+      if (key === "thumbnail" || key === "clip") key += "-" + index;
+      if (key === "add") {
+        const item = episodes[(cmd.episode || 1) - 1];
+        if (!item?.url || (!cmd.episode && episodes.length > 1))
+          throw Error("Choose a finished video by number.");
+        const add = find("add-" + item.id) as HTMLButtonElement | null;
+        if (!add || add.disabled)
+          throw Error(
+            "Choose an eligible video for the selected network that is not already in the list.",
+          );
+        add.click();
+        return "Adding the finished video. Review its thumbnail and caption below.";
+      }
+      if (key === "create") {
+        F("youtube");
+        choose("");
+        V("");
+        A("");
+      }
+      if (key === "schedule" && !clips.length) key = "upload";
+      const el = find(key);
+      if (el && !el.hidden) {
+        const fold = el.closest("details");
+        if (fold) fold.open = true;
+        el.scrollIntoView({ block: "center" });
+        el.focus({ preventScroll: true });
+        if (["avatar", "banner"].includes(key) || cmd.action === "thumbnail")
+          el.click();
+      } else if (
+        ["google", "ayrshare", "disconnect", "applyBrand", "create"].includes(
+          key,
+        )
+      )
+        throw Error(
+          "This account action is unavailable. Check your selected network and connection.",
+        );
+      return cmd.action === "schedule"
+        ? "Review the destination, videos, audience and times below. Nothing has been scheduled yet."
+        : cmd.action === "cancel"
+          ? "Confirm cancellation beside the selected post."
+          : cmd.action === "queue"
+            ? "Queue refreshed."
+            : "Review the publishing controls below.";
+    },
+  }));
   return (
     <fieldset
+      ref={root}
       disabled={busy}
       className="mt-5 min-w-0 space-y-4 text-sm text-zinc-300"
     >
@@ -324,6 +500,7 @@ export function Panel({
         <label>
           Network
           <select
+            data-channel="publish"
             className={field}
             value={platform}
             onChange={(e) => {
@@ -339,6 +516,7 @@ export function Panel({
         </label>
         {platform === "youtube" && !target && (
           <a
+            data-channel="create"
             className="block text-amber-200 underline"
             target="_blank"
             rel="noreferrer"
@@ -387,6 +565,7 @@ export function Panel({
             <>
               {" "}
               <button
+                data-channel="google"
                 type="button"
                 className={button + " bg-white text-black"}
                 disabled={!data?.google}
@@ -420,6 +599,7 @@ export function Panel({
           {target?.native && (
             <div className="flex flex-wrap gap-2">
               <button
+                data-channel="applyBrand"
                 type="button"
                 className={button}
                 onClick={() =>
@@ -447,6 +627,7 @@ export function Panel({
                 Apply banner & description
               </button>
               <button
+                data-channel="disconnect"
                 type="button"
                 className={button}
                 onClick={() =>
@@ -463,6 +644,7 @@ export function Panel({
           )}
           <div className="flex flex-wrap gap-2 items-center">
             <button
+              data-channel="ayrshare"
               type="button"
               className={button}
               hidden={!data?.ayrshare}
@@ -518,6 +700,7 @@ export function Panel({
           <label>
             Channel name
             <input
+              data-channel="brand"
               className={field}
               value={name}
               maxLength={55}
@@ -527,6 +710,7 @@ export function Panel({
           <label>
             Channel portrait
             <input
+              data-channel="portrait"
               className={field}
               type="file"
               accept="image/jpeg,image/png,image/webp"
@@ -550,6 +734,7 @@ export function Panel({
         <div className="flex gap-4">
           {["avatar", "banner"].map((k) => (
             <a
+              data-channel={k}
               key={k}
               className="text-amber-200 min-w-0"
               download={k + ".jpg"}
@@ -649,6 +834,7 @@ export function Panel({
         .filter((e) => e.url && e.network.toLowerCase() === platform)
         .map((e) => (
           <button
+            data-channel={"add-" + e.id}
             className={button}
             key={e.id}
             type="button"
@@ -689,6 +875,7 @@ export function Panel({
         Choose up to 20 MP4s in posting order. Each posts once, then the series
         stops.
         <input
+          data-channel="upload"
           type="file"
           multiple
           accept="video/mp4"
@@ -737,6 +924,7 @@ export function Panel({
           className="grid gap-3 sm:grid-cols-[160px_1fr] rounded-xl border border-white/10 p-3"
         >
           <a
+            data-channel={"thumbnail-" + i}
             className="text-amber-200"
             download={"thumbnail-" + (i + 1) + ".jpg"}
             href={previews[i]}
@@ -753,6 +941,7 @@ export function Panel({
               {date ? new Date(due(i)).toLocaleString() : "Video " + (i + 1)}
             </p>
             <input
+              data-channel={"clip-" + i}
               className={field}
               aria-label="Title"
               maxLength={100}
@@ -801,6 +990,7 @@ export function Panel({
                 : ""}
           </p>
           <button
+            data-channel="schedule"
             type="button"
             className={button + " bg-amber-200 text-black"}
             disabled={
@@ -827,12 +1017,14 @@ export function Panel({
           {error}
         </p>
       )}
-      {data?.posts?.map((p: any) => (
+      {data?.posts?.map((p: any, i: number) => (
         <div key={p.id} className="border-t border-white/10 pt-3 break-words">
+          <span data-channel={i === 0 ? "queue" : undefined}>#{i + 1}</span>{" "}
           {p.title} · {p.platform} · {p.name} ·{" "}
           {new Date(p.due).toLocaleString()} · {p.status}{" "}
           {p.status === "queued" && (
             <button
+              data-channel={"cancel-" + i}
               type="button"
               className={button}
               onClick={() =>

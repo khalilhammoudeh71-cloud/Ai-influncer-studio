@@ -75,3 +75,16 @@
 .cw-copy label+label{margin-top:14px}
 .cw-trends .cw-next{color:var(--honey);font-size:14px;min-height:44px}
 @container(max-width:650px){.cw-copy textarea{font-size:16px;min-height:158px}}
+.channel-assistant{background:#211f1c;border:1px solid #514532;border-radius:16px;margin-bottom:20px;font-size:14px;overflow-wrap:anywhere}
+.channel-assistant>button{display:flex;gap:9px;align-items:center;color:var(--honey);width:100%;padding:14px 16px;font-weight:650}
+.channel-assistant>button span{margin-left:auto;font-size:13px;font-weight:500}
+.channel-assistant>div{padding:0 16px 16px}
+.channel-assistant textarea{width:100%;background:#141416;border:1px solid #494743;border-radius:14px;padding:10px;font-size:16px;color:white}
+.channel-assistant [role=log]{max-height:220px;overflow:auto}
+.channel-assistant [role=log] p{white-space:pre-line;padding:6px 0}
+.channel-assistant [role=log] strong{color:var(--honey);margin-right:6px}
+.channel-assistant button[aria-label="Send to Super Agent"]{padding:12px}
+.channel-assistant dl{max-height:210px;overflow:auto}
+.channel-assistant dl div{display:grid;grid-template-columns:6rem 1fr;gap:10px;margin-bottom:5px}
+.channel-assistant dt{text-transform:capitalize;color:#ccc2ae}
+.channel-assistant small{color:#c6bfb5}
