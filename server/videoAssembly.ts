@@ -16,7 +16,7 @@ async function unpack(){
   await pipeline(createReadStream(join(process.cwd(),'video-runtime.br')),createBrotliDecompress(),createWriteStream(path,{mode:0o700,flags:'wx'}));
   return path;
 }
-async function ff(args:string[],inspect?:(info:string)=>void){
+export async function ff(args:string[],inspect?:(info:string)=>void){
   const bin=await (executable??=unpack());
   try{
     const result=await promisify(execFile)(bin,['-nostdin','-nostats','-v','error','-y','-filter_threads','2','-filter_complex_threads','2',...args],

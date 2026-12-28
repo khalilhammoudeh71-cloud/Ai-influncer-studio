@@ -105,7 +105,7 @@ export type RevenueEntry = {
   notes: string;
 };
 
-export type Tab = 'personas' | 'create' | 'create-persona' | 'gallery' | 'assistant' | 'settings' | 'intelligence' | 'revenue' | 'planner' | 'agent' | 'trends';
+export type Tab = 'channels' | 'personas' | 'create' | 'create-persona' | 'gallery' | 'assistant' | 'settings' | 'intelligence' | 'revenue' | 'planner' | 'agent' | 'trends';
 
 export interface NavEntry {
   view: Tab | 'persona-builder';

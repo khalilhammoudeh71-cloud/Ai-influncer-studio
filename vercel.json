@@ -11,6 +11,7 @@
     }
   },
   "crons": [
+    {"path":"/api/publishing/worker","schedule":"* * * * *"},
     {
       "path": "/api/media-jobs/worker",
       "schedule": "* * * * *"

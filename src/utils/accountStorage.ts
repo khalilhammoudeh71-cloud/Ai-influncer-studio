@@ -38,6 +38,7 @@ const SYNCABLE_EXACT_KEYS = new Set([
 ]);
 
 const SYNCABLE_KEY_PREFIXES = [
+  "creator_series_",
   'voice-call-preferences_',
   'native-speech-model_',
   'chat_history_',

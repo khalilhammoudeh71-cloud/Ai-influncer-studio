@@ -1,0 +1,764 @@
+import React, { useEffect, useState } from "react";
+import { authFetch } from "../services/imageService";
+import {
+  prepareWorkspaceValueForStorage,
+  uploadWorkspaceVideo,
+} from "../services/workspaceMediaService";
+
+function art(
+  kind: string,
+  text: string,
+  source?: HTMLImageElement | HTMLVideoElement,
+) {
+  const c = document.createElement("canvas"),
+    g = c.getContext("2d")!;
+  const avatar = kind === "avatar",
+    banner = kind === "banner";
+  const w = (c.width = avatar ? 800 : banner ? 2560 : 1280),
+    h = (c.height = avatar ? 800 : banner ? 1440 : 720);
+  g.fillStyle = "#17151e";
+  g.fillRect(0, 0, w, h);
+  if (source) {
+    const sw =
+        source instanceof HTMLVideoElement
+          ? source.videoWidth
+          : source.naturalWidth,
+      sh =
+        source instanceof HTMLVideoElement
+          ? source.videoHeight
+          : source.naturalHeight;
+    const scale = Math.max(w / sw, h / sh);
+    g.drawImage(
+      source,
+      (w - sw * scale) / 2,
+      (h - sh * scale) * 0.34,
+      sw * scale,
+      sh * scale,
+    );
+  }
+  const fade = g.createLinearGradient(0, 0, w, 0);
+  fade.addColorStop(0, "#100e19fa");
+  fade.addColorStop(1, "#25183120");
+  if (!avatar || !source) {
+    g.fillStyle = fade;
+    g.fillRect(0, 0, w, h);
+    const x = banner ? 570 : 75;
+    g.fillStyle = "#e7c47b";
+    g.fillRect(x, h / 2 - 117, 110, 10);
+    g.fillStyle = "white";
+    g.font = "bold " + (avatar ? 274 : 106) + "px Georgia";
+    const words = text.trim().split(/\s+/);
+    if (avatar)
+      g.fillText(
+        words
+          .slice(0, 2)
+          .map((s) => s[0])
+          .join("")
+          .toUpperCase(),
+        145,
+        520,
+        510,
+      );
+    else {
+      const lines =
+        text.length > 19
+          ? [
+              words.slice(0, Math.ceil(words.length / 2)),
+              words.slice(Math.ceil(words.length / 2)),
+            ]
+          : [words];
+      lines.forEach((line, i) =>
+        g.fillText(
+          line.join(" "),
+          x,
+          h / 2 + (lines.length === 1 ? 28 : -8) + i * 106,
+          banner ? 1370 : 1050,
+        ),
+      );
+    }
+  }
+  return c.toDataURL("image/jpeg", 0.89);
+}
+async function frame(file: File) {
+  const v = document.createElement("video"),
+    url = URL.createObjectURL(file);
+  try {
+    v.muted = true;
+    v.playsInline = true;
+    await new Promise<void>((ok, fail) => {
+      const timer = setTimeout(
+        () => fail(Error("Video preview timed out.")),
+        15000,
+      );
+      v.onloadedmetadata = () => {
+        v.currentTime = Math.min(1, v.duration / 3);
+      };
+      v.onseeked = () => {
+        clearTimeout(timer);
+        ok();
+      };
+      v.onerror = () => {
+        clearTimeout(timer);
+        fail(Error("Choose a playable MP4."));
+      };
+      v.src = url;
+    });
+    const c = document.createElement("canvas");
+    c.width = 1280;
+    c.height = 720;
+    const s = Math.max(1280 / v.videoWidth, 720 / v.videoHeight);
+    c.getContext("2d")!.drawImage(
+      v,
+      (1280 - v.videoWidth * s) / 2,
+      (720 - v.videoHeight * s) / 2,
+      v.videoWidth * s,
+      v.videoHeight * s,
+    );
+    const img = new Image();
+    img.src = c.toDataURL("image/jpeg", 0.92);
+    await img.decode();
+    return img;
+  } finally {
+    URL.revokeObjectURL(url);
+    v.removeAttribute("src");
+    v.load();
+  }
+}
+async function request(body?: object) {
+  const r = await authFetch(
+    "/api/publishing",
+    body
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }
+      : {},
+  );
+  if (!r.ok)
+    throw Error(
+      "Check your connection, account and posting times. Refresh before retrying.",
+    );
+  return r.headers.get("content-type")?.includes("application/json")
+    ? r.json()
+    : null;
+}
+type Clip = {
+  file: File;
+  image: HTMLImageElement;
+  title: string;
+  caption: string;
+};
+const field =
+  "block w-full min-w-0 rounded-xl bg-zinc-900 border border-white/15 px-3 py-2 text-base text-white";
+const button =
+  "rounded-xl border border-white/20 px-4 py-2 font-semibold disabled:opacity-40";
+type Finished = {
+  url?: string;
+  title?: string;
+  caption?: string;
+  network: string;
+  style: string;
+  id: string;
+};
+export default function Publisher({
+  persona,
+  episodes = [],
+}: {
+  episodes?: Finished[];
+  persona: { name: string; avatar?: string; niche?: string };
+}) {
+  const [open, setOpen] = useState(
+    new URLSearchParams(location.search).has("youtube"),
+  );
+  return (
+    <details
+      className="premium-card mb-6 rounded-2xl p-4"
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary className="cursor-pointer font-semibold text-amber-200">
+        Channel kit & automatic publishing{" "}
+        <span className="block text-xs font-normal text-zinc-400 mt-1">
+          YouTube · Instagram · TikTok
+        </span>
+      </summary>
+      {open && <Panel persona={persona} episodes={episodes} />}
+    </details>
+  );
+}
+function Panel({
+  persona,
+  episodes = [],
+}: {
+  episodes?: Finished[];
+  persona: { name: string; avatar?: string; niche?: string };
+}) {
+  const [name, N] = useState(persona.name),
+    [photo, P] = useState<HTMLImageElement>(),
+    [clips, C] = useState<Clip[]>([]),
+    [data, D] = useState<any>(),
+    [error, E] = useState(""),
+    [busy, B] = useState(false);
+  const [platform, F] = useState("youtube"),
+    [visibility, V] = useState(""),
+    [audience, A] = useState(""),
+    [date, T] = useState(""),
+    [interval, I] = useState(1);
+  const [chosen, choose] = useState(""),
+    [bio, setBio] = useState(
+      persona.name +
+        " shares original videos about " +
+        (persona.niche || "the things that inspire us") +
+        ".",
+    );
+  const destinations =
+    data?.accounts?.filter((a: any) => a.platform === platform) || [];
+  const target =
+    destinations.find((a: any) => a.id === chosen) ||
+    (!chosen && destinations.length === 1 ? destinations[0] : null);
+  const callback = new URLSearchParams(location.search).get("youtube");
+  const artwork = React.useMemo(
+    () => ({
+      avatar: art("avatar", name, photo),
+      banner: art("banner", name, photo),
+    }),
+    [name, photo],
+  );
+  const previews = React.useMemo(
+    () => clips.map((c) => art("thumbnail", c.title, c.image)),
+    [clips],
+  );
+  async function run(fn: () => Promise<void>) {
+    B(true);
+    E("");
+    try {
+      await fn();
+    } catch (err) {
+      E(err instanceof Error ? err.message : "Please try again.");
+    } finally {
+      B(false);
+    }
+  }
+  async function refresh() {
+    D(await request());
+  }
+  useEffect(() => {
+    void run(refresh);
+  }, []);
+  useEffect(() => {
+    if (!persona.avatar) return;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => P(img);
+    img.src = persona.avatar;
+    return () => {
+      img.onload = null;
+    };
+  }, []);
+  function due(i: number) {
+    const d = new Date(date);
+    d.setDate(d.getDate() + i * interval);
+    return d.getTime();
+  }
+  async function queue() {
+    const posts = [];
+    for (const [i, c] of clips.entries()) {
+      const video = await uploadWorkspaceVideo(c.file);
+      const thumbnail =
+        platform === "youtube"
+          ? await prepareWorkspaceValueForStorage(previews[i])
+          : null;
+      posts.push({
+        platform,
+        account: target.id,
+        native: !!target.native,
+        visibility,
+        video,
+        thumbnail,
+        title: c.title,
+        caption: c.caption,
+        due: due(i),
+        kids: audience === "kids",
+      });
+    }
+    await request({ action: "schedule", approved: true, posts });
+    C([]);
+    T("");
+    await refresh();
+  }
+  return (
+    <fieldset
+      disabled={busy}
+      className="mt-5 min-w-0 space-y-4 text-sm text-zinc-300"
+    >
+      <div className="flex gap-3 flex-wrap text-amber-200 underline">
+        <a
+          target="_blank"
+          rel="noreferrer"
+          href="https://www.youtube.com/channel_switcher"
+        >
+          Create a YouTube channel ↗
+        </a>
+        <a target="_blank" rel="noreferrer" href="https://studio.youtube.com/">
+          Apply artwork in YouTube Studio ↗
+        </a>
+      </div>
+      <p>
+        Choose your handle on YouTube. Download the artwork below, then open
+        Customization in YouTube Studio.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label>
+          Channel name
+          <input
+            className={field}
+            value={name}
+            maxLength={55}
+            onChange={(e) => N(e.target.value)}
+          />
+        </label>
+        <label>
+          Channel portrait
+          <input
+            className={field}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f)
+                void run(async () => {
+                  const i = new Image();
+                  i.src = URL.createObjectURL(f);
+                  try {
+                    await i.decode();
+                    P(i);
+                  } finally {
+                    URL.revokeObjectURL(i.src);
+                  }
+                });
+            }}
+          />
+        </label>
+      </div>
+      <div className="flex gap-4">
+        {["avatar", "banner"].map((k) => (
+          <a
+            key={k}
+            className="text-amber-200 min-w-0"
+            download={k + ".jpg"}
+            href={artwork[k as keyof typeof artwork]}
+          >
+            <img
+              className={
+                "mb-2 h-24 object-contain " +
+                (k === "avatar" ? "rounded-full" : "rounded-xl")
+              }
+              src={artwork[k as keyof typeof artwork]}
+              alt={k}
+            />
+            ↓ {k === "avatar" ? "Avatar" : "Banner"}
+          </a>
+        ))}
+      </div>
+      <label className="block">
+        Suggested handle
+        <input
+          className={field}
+          key={name}
+          defaultValue={"@" + name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 30)}
+        />
+      </label>
+      <label className="block">
+        Channel description
+        <textarea
+          className={field}
+          value={bio}
+          maxLength={1000}
+          onChange={(e) => setBio(e.target.value)}
+        />
+      </label>
+      <hr className="border-white/10" />
+      {callback === "create" && (
+        <p>Create your channel on YouTube, then continue with Google again.</p>
+      )}
+      {callback === "retry" && (
+        <p>Google did not finish connecting. Try again and choose a channel.</p>
+      )}
+      {callback === "connected" && (
+        <p>Google connected. Review your destination below.</p>
+      )}
+      <button
+        type="button"
+        className={button + " bg-white text-black"}
+        disabled={!data?.google}
+        onClick={() =>
+          run(async () => {
+            location.assign((await request({ action: "google" })).url);
+          })
+        }
+      >
+        Continue with Google
+      </button>
+      {!data?.google && <p>YouTube sign-in needs Google API setup.</p>}
+      {destinations.length > 0 && (
+        <label className="block">
+          Destination
+          <select
+            className={field}
+            value={target?.id || ""}
+            onChange={(e) => choose(e.target.value)}
+          >
+            <option value="">Choose an account</option>
+            {destinations.map((d: any) => (
+              <option key={d.id} value={d.id}>
+                {d.name} · {d.native ? "Google" : "Ayrshare"}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {target?.native && (
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={button}
+            onClick={() =>
+              run(async () => {
+                if (
+                  !confirm(
+                    "Replace the banner and description on " +
+                      target.name +
+                      "?",
+                  )
+                )
+                  return;
+                await request({
+                  action: "brand",
+                  id: target.id,
+                  description: bio,
+                  banner: await prepareWorkspaceValueForStorage(artwork.banner),
+                });
+                E("Channel details updated.");
+              })
+            }
+          >
+            Apply banner & description
+          </button>
+          <button
+            type="button"
+            className={button}
+            onClick={() =>
+              run(async () => {
+                await request({ action: "unlink", id: target.id });
+                choose("");
+                await refresh();
+              })
+            }
+          >
+            Disconnect channel
+          </button>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2 items-center">
+        <button
+          type="button"
+          className={button}
+          disabled={!data?.ayrshare}
+          onClick={() =>
+            run(async () => {
+              const { url } = await request({ action: "connect" });
+              location.assign(url);
+            })
+          }
+        >
+          Manage accounts via Ayrshare ↗
+        </button>
+        <button type="button" className={button} onClick={() => run(refresh)}>
+          Refresh
+        </button>
+      </div>
+      <p>
+        {!data?.configured
+          ? "Automatic publishing needs server setup. You can still prepare your channel kit and videos."
+          : data.accounts === null
+            ? "Could not verify your accounts. Refresh to retry."
+            : target
+              ? "Posting to " + target.name + " · " + target.id
+              : "Link one account for this network, then return here."}
+      </p>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <label>
+          Network
+          <select
+            className={field}
+            value={platform}
+            onChange={(e) => {
+              F(e.target.value);
+              choose("");
+              V("");
+            }}
+          >
+            <option value="youtube">YouTube</option>
+            <option value="instagram">Instagram Reels</option>
+            <option value="tiktok">TikTok</option>
+          </select>
+        </label>
+        <label>
+          Visibility
+          <select
+            className={field}
+            value={visibility}
+            onChange={(e) => V(e.target.value)}
+          >
+            <option value="">Choose visibility</option>
+            {(platform === "youtube"
+              ? ["private", "unlisted", "public"]
+              : platform === "instagram"
+                ? ["public"]
+                : ["private", "friends", "followers", "public"]
+            ).map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </label>
+        {platform === "youtube" && (
+          <label>
+            Audience
+            <select
+              className={field}
+              value={audience}
+              onChange={(e) => A(e.target.value)}
+            >
+              <option value="">Choose audience</option>
+              <option value="general">Not made for kids</option>
+              <option value="kids">Made for kids</option>
+            </select>
+          </label>
+        )}
+        <label>
+          First post · local time
+          <input
+            type="datetime-local"
+            className={field}
+            value={date}
+            onChange={(e) => T(e.target.value)}
+          />
+        </label>
+        <label>
+          Days between videos
+          <input
+            type="number"
+            min="1"
+            max="365"
+            className={field}
+            value={interval || ""}
+            onChange={(e) => I(Number(e.target.value))}
+          />
+        </label>
+      </div>
+      {episodes
+        .filter((e) => e.url && e.network.toLowerCase() === platform)
+        .map((e) => (
+          <button
+            className={button}
+            key={e.id}
+            type="button"
+            disabled={
+              clips.length >= 20 ||
+              clips.some((c) => c.file.name === e.id + ".mp4") ||
+              (platform === "tiktok" && e.style === "UGC ad")
+            }
+            onClick={() =>
+              run(async () => {
+                const response = await fetch(e.url!, { credentials: "omit" });
+                if (!response.ok)
+                  throw Error(
+                    "Video link expired. Select your downloaded MP4.",
+                  );
+                const blob = await response.blob();
+                if (blob.size > 150 * 1024 * 1024)
+                  throw Error("Choose a video up to 150 MB.");
+                const file = new File([blob], e.id + ".mp4", {
+                  type: "video/mp4",
+                });
+                C([
+                  ...clips,
+                  {
+                    file,
+                    image: await frame(file),
+                    title: e.title || name,
+                    caption: e.caption || "",
+                  },
+                ]);
+              })
+            }
+          >
+            + {e.title}
+          </button>
+        ))}
+      <label className="block">
+        Choose up to 20 MP4s in posting order. Each posts once, then the series
+        stops.
+        <input
+          type="file"
+          multiple
+          accept="video/mp4"
+          className={field}
+          onChange={(e) => {
+            const files = Array.from(e.target.files || []);
+            e.target.value = "";
+            void run(async () => {
+              if (
+                files.length + clips.length > 20 ||
+                files.some((f) => f.type !== "video/mp4")
+              )
+                throw Error("Select up to 20 MP4 files.");
+              if (files.some((f) => f.size > 150 * 1024 * 1024))
+                throw Error("Choose MP4s up to 150 MB each.");
+              const list = [];
+              for (const file of files) {
+                const topic = file.name
+                  .replace(/\.mp4$/i, "")
+                  .replace(/[-_]+/g, " ")
+                  .trim();
+                const tags = [name, persona.niche, topic]
+                  .map((s) => s?.replace(/[^\p{L}\p{N}]/gu, "").slice(0, 35))
+                  .filter(Boolean);
+                list.push({
+                  file,
+                  image: await frame(file),
+                  title: (topic + " | " + name).slice(0, 100),
+                  caption:
+                    "Behind the scenes with " +
+                    name +
+                    " — " +
+                    topic +
+                    "\n" +
+                    tags.map((t) => "#" + t).join(" "),
+                });
+              }
+              C([...clips, ...list]);
+            });
+          }}
+        />
+      </label>
+      {clips.map((c, i) => (
+        <div
+          key={i}
+          className="grid gap-3 sm:grid-cols-[160px_1fr] rounded-xl border border-white/10 p-3"
+        >
+          <a
+            className="text-amber-200"
+            download={"thumbnail-" + (i + 1) + ".jpg"}
+            href={previews[i]}
+          >
+            <img
+              className="rounded-md mb-2"
+              src={previews[i]}
+              alt={c.file.name}
+            />
+            ↓ Thumbnail
+          </a>
+          <div className="min-w-0 space-y-2">
+            <p>
+              {date ? new Date(due(i)).toLocaleString() : "Video " + (i + 1)}
+            </p>
+            <input
+              className={field}
+              aria-label="Title"
+              maxLength={100}
+              value={c.title}
+              onChange={(e) =>
+                C(
+                  clips.map((x) =>
+                    x === c ? { ...c, title: e.target.value } : x,
+                  ),
+                )
+              }
+            />
+            <textarea
+              className={field}
+              aria-label="Description and hashtags"
+              maxLength={2000}
+              value={c.caption}
+              onChange={(e) =>
+                C(
+                  clips.map((x) =>
+                    x === c ? { ...c, caption: e.target.value } : x,
+                  ),
+                )
+              }
+            />
+            <button
+              type="button"
+              onClick={() => C(clips.filter((x) => x !== c))}
+            >
+              Remove video
+            </button>
+          </div>
+        </div>
+      ))}
+      {clips.length > 0 && (
+        <>
+          <p>
+            Choose a start at least five minutes ahead and finish within one
+            year. By approving you confirm rights to the videos and music and
+            authorize {target?.native ? "YouTube" : "Ayrshare"} to publish each
+            video as shown.{" "}
+            {platform === "tiktok"
+              ? "Only noncommercial content. AI label on. Comments, duet and stitch off."
+              : platform === "youtube"
+                ? "AI disclosure on. Custom thumbnails depend on YouTube eligibility."
+                : ""}
+          </p>
+          <button
+            type="button"
+            className={button + " bg-amber-200 text-black"}
+            disabled={
+              !target ||
+              !visibility ||
+              !date ||
+              due(0) < Date.now() + 300000 ||
+              due(clips.length - 1) > Date.now() + 366 * 86400000 ||
+              !Number.isInteger(interval) ||
+              interval < 1 ||
+              interval > 365 ||
+              (platform === "youtube" && !audience) ||
+              clips.some((c) => !c.title.trim())
+            }
+            onClick={() => run(queue)}
+          >
+            Approve & schedule {clips.length} for {target?.name || platform}
+          </button>
+        </>
+      )}
+      {busy && <p role="status">Working…</p>}
+      {error && (
+        <p role="alert" className="text-red-300">
+          {error}
+        </p>
+      )}
+      {data?.posts?.map((p: any) => (
+        <div key={p.id} className="border-t border-white/10 pt-3 break-words">
+          {p.title} · {p.platform} · {p.name} ·{" "}
+          {new Date(p.due).toLocaleString()} · {p.status}{" "}
+          {p.status === "queued" && (
+            <button
+              type="button"
+              className={button}
+              onClick={() =>
+                run(async () => {
+                  await request({ action: "cancel", id: p.id });
+                  await refresh();
+                })
+              }
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      ))}
+    </fieldset>
+  );
+}

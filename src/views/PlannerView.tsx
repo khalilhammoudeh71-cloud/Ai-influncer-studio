@@ -1,3 +1,4 @@
+import Publisher from "../components/Publisher";
 import PostShare from '../components/PostShare';
 import {calendarFile,localDay,postTime,suggestedSlot} from '../utils/postCalendar';
 import { authFetch } from '../services/imageService';
@@ -509,6 +510,7 @@ Return ONLY valid JSON (no markdown) with exactly these keys:
         </div>
       </header>
 
+      <Publisher key={persona.id} persona={persona} />
       {/* Secondary analytics stay available without displacing the planning workflow. */}
       <details className="premium-card group relative mb-6 overflow-hidden rounded-2xl">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gold-primary)]">

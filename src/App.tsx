@@ -37,6 +37,7 @@ import type { CreationBrief } from './types/creation';
 import BackButton from './components/BackButton';
 import { api } from './services/apiService';
 const PersonasView = lazy(() => import('./views/PersonasView'));
+const ChannelsView=lazy(()=>import('./views/ChannelsView'));
 const PlannerView = lazy(() => import('./views/PlannerView'));
 const CreateView = lazy(() => import('./views/CreateView'));
 const AssistantView = lazy(() => import('./views/AssistantView'));
@@ -150,6 +151,7 @@ const SECTION_LABELS: Record<Tab, string> = {
   'create-persona': 'Create a persona',
   create: 'Create content',
   gallery: 'Library',
+  channels: 'Creator channels',
   planner: 'Content planner',
   assistant: 'Persona Chat',
   agent: 'Super Agent',
@@ -378,6 +380,7 @@ function App() {
   ];
   
   const [navStack, setNavStack] = useState<NavEntry[]>(() => {
+    if(new URLSearchParams(location.search).has('youtube'))return [{view:'planner'}];
     const saved = localStorage.getItem('ai_influencer_nav_stack');
     if (saved) {
       try {
@@ -915,6 +918,7 @@ function App() {
     { id: 'personas', label: 'Personas', icon: Users },
     { id: 'create', label: 'AI Studio', icon: PlusCircle },
     { id: 'intelligence', label: 'AI Toolbox', icon: Wrench },
+    { id:'channels',label:'Creator channels',icon:Sparkles },
     { id: 'planner', label: 'Planner', icon: Calendar },
     { id: 'gallery', label: 'Gallery', icon: Sparkles },
     { id: 'assistant', label: 'Assistant', icon: MessageSquare },
@@ -968,6 +972,7 @@ function App() {
       case 'create': return <CreateView persona={activePersona} personas={personas} setPersonas={setPersonas} onSelectPersona={setSelectedPersonaId} nav={navActions} subView={currentNav.subView || params?.subView} initialBrief={params?.brief} billingInfo={billingInfo} />;
       case 'gallery': return <GalleryView personas={personas} activePersona={activePersona} nav={navActions} onPersonasChange={setPersonas} />;
       case 'intelligence': return <CreatorHubView persona={activePersona} personas={personas} nav={navActions} initialTool={params?.initialTool} billingInfo={billingInfo} />;
+      case 'channels': return <ChannelsView key={activePersona.id} persona={activePersona} />;
       case 'planner': return <PlannerView persona={activePersona} personas={personas} onSelectPersona={setSelectedPersonaId} nav={navActions} />;
       case 'assistant': return <AssistantView persona={activePersona} personas={personas} onSelectPersona={setSelectedPersonaId} nav={navActions} />;
       case 'agent': return <AgentView personas={personas} setPersonas={setPersonas} selectedPersonaId={selectedPersonaId} onSelectPersona={setSelectedPersonaId} nav={navActions} />;
