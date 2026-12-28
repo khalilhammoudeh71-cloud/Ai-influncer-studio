@@ -15,7 +15,7 @@ export function readQwenVoice(personaId?: string): QwenVoiceBinding | null {
   } catch { return null; }
 }
 
-export function QwenVoiceSetup(props: { personaId: string; onSave?(voice: QwenVoiceBinding): void }) {
+export function QwenVoiceSetup(props: { expanded?:boolean; personaId: string; onSave?(voice: QwenVoiceBinding): void }) {
   const { personaId } = props;
   const [saved, setSaved] = useState<QwenVoiceBinding | null>(() => readQwenVoice(personaId));
   const [pending, setPending] = useState<QwenVoiceBinding | null>(null);
@@ -80,7 +80,7 @@ export function QwenVoiceSetup(props: { personaId: string; onSave?(voice: QwenVo
   }
 
 
-  return <details className="rounded-xl border border-white/15 p-3 text-sm text-zinc-300" open={!saved}>
+  return <details className="rounded-xl border border-white/15 p-3 text-sm text-zinc-300" open={props.expanded||!saved}>
     <summary className="cursor-pointer">{saved ? `Saved Qwen voice: ${saved.name}` : 'Enroll a Qwen voice'}</summary>
     <div className="mt-3 space-y-3">
       <p>Alibaba Cloud processes this recording in Singapore. Enrollment and calls may incur provider charges.</p>

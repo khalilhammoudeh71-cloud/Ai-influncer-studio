@@ -980,7 +980,7 @@ function App() {
       case 'agent': return <AgentView personas={personas} setPersonas={setPersonas} selectedPersonaId={selectedPersonaId} onSelectPersona={setSelectedPersonaId} nav={navActions} />;
       case 'revenue': return <RevenueView persona={activePersona} />;
       case 'trends': return <TrendView persona={activePersona} nav={navActions} />;
-      case 'create-persona': return <CreatePersonaPage personas={personas} setPersonas={setPersonas} onSelectPersona={setSelectedPersonaId} nav={navActions} editingPersona={targetEditingPersona} />;
+      case 'create-persona': return <CreatePersonaPage callClone={params?.callClone} personas={personas} setPersonas={setPersonas} onSelectPersona={setSelectedPersonaId} nav={navActions} editingPersona={targetEditingPersona} />;
       case 'settings': return (
         <SettingsView initialBilling={!!params?.billing}
           nav={navActions} 

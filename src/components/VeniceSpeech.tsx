@@ -3,7 +3,7 @@ import {authFetch} from '../services/imageService';
 import {parseVeniceSelection,veniceSelection,type VeniceSpeechModel} from '../../shared/veniceSpeech';
 
 const field='mt-1 block min-h-11 w-full min-w-0 rounded-xl border border-white/15 bg-zinc-800 px-3 text-base text-white sm:text-sm';
-export function VeniceSpeech({value,onChange}:{value:string;onChange:(id:string)=>void}){
+export function VeniceSpeech({value,onChange,mode='all'}:{mode?:'all'|'voice'|'delivery';value:string;onChange:(id:string)=>void}){
   const [models,setModels]=useState<VeniceSpeechModel[]>([]);
   const [error,setError]=useState('');
   const [retry,setRetry]=useState(0);
@@ -28,7 +28,7 @@ export function VeniceSpeech({value,onChange}:{value:string;onChange:(id:string)
     audio.current?.pause();
     audio.current=null;
   }
-  useEffect(()=>{setPlaying('');return stop;},[value]);
+  useEffect(()=>{setPlaying('');return stop;},[value,mode]);
   async function preview(){
     if(playing){stop();setPlaying('');return;}
     const controller=new AbortController();
@@ -53,7 +53,14 @@ export function VeniceSpeech({value,onChange}:{value:string;onChange:(id:string)
     {!models.length && !error && <p role="status">Loading Venice voices…</p>}
     {!!models.length && <>
       {!model && ['tts-kokoro','tts-chatterbox-hd'].every(id=>models.some(m=>m.id===id)) && <p className="text-xs leading-5 text-zinc-300">Try Kokoro for a wide voice selection or Chatterbox HD for expressive delivery. Preview a speaker before deciding.</p>}
-      <label className="block">Speech model · how it sounds
+      {mode==='voice' ? <label className="block">Speaker · grouped by speech model
+        <select className={field} value={voice?value:''} onChange={e=>{setError('');onChange(e.target.value);}}>
+          <option value="" disabled>Choose a speaker</option>
+          {models.map(m=><optgroup key={m.id} label={m.name}>{m.voices.map(v=>
+            <option key={v} value={veniceSelection(m.id,v)}>{v.replace(/_/g,' ')}</option>)}</optgroup>)}
+        </select>
+        {model && <span className="block mt-1 text-xs text-zinc-400">{model.name} · Change the model in Delivery</span>}
+      </label> : <label className="block">Speech model · how it sounds
         <select className={field} value={model?.id||''} onChange={e=>{
           const next=models.find(m=>m.id===e.target.value);
           if(next){setError('');onChange(veniceSelection(next.id,next.voices.includes(voice)?voice:next.voices[0]));}
@@ -61,16 +68,17 @@ export function VeniceSpeech({value,onChange}:{value:string;onChange:(id:string)
           <option value="" disabled>Choose a speech model</option>
           {models.map(m=><option key={m.id} value={m.id}>{m.name} · {m.voices.length} voices</option>)}
         </select>
-      </label>
+      </label>}
       {model && <>
         <p className="text-xs leading-5 text-zinc-400">{model.description}</p>
         {model.id==='tts-orpheus' && <p className="text-xs text-amber-200">Orpheus can be slow. Preview before calling.</p>}
-        <label className="block">Speaker · whose voice you hear
+        {mode==='delivery' && <p className="text-xs text-zinc-300">Changing models can change the speaker. Preview the new voice below.</p>}
+        {mode!=='voice' && <label className="block">Speaker · whose voice you hear
           <select className={field} value={voice} onChange={e=>{setError('');onChange(veniceSelection(model.id,e.target.value));}}>
             <option value="" disabled>Choose a speaker</option>
             {model.voices.map(v=><option key={v} value={v}>{v.replace(/_/g,' ')}</option>)}
           </select>
-        </label>
+        </label>}
         {voice && <button type="button" className="min-h-11 rounded-xl border border-white/20 px-3 text-[#E7C477]" onClick={preview}>{playing||'Preview voice'} · uses credits</button>}
       </>}
       {pair && !voice && <p role="alert">Your previous preset is unavailable. Choose another voice.</p>}

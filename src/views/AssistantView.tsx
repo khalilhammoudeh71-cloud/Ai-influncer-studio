@@ -433,24 +433,26 @@ export const VOICE_CALL_ENGINES = [
 
 const venicePending = 'venice:';
 const voiceField = 'mt-2 block min-h-11 w-full min-w-0 rounded-xl border border-white/15 bg-zinc-800 px-3 text-base text-white sm:text-sm';
-function StudioSpeaker({persona,value,onChange}:{persona:Persona;value:string;onChange:(id:string)=>void}) {
+function StudioSpeaker({persona,value,onChange,delivery}:{delivery:boolean;persona:Persona;value:string;onChange:(id:string)=>void}) {
   const venice=value.startsWith(venicePending);
-  const eleven=value.startsWith('eleven');
+  const eleven=resolvePersonaVoiceEngine(persona,value).startsWith('eleven');
   const speaker=persona.voiceName || persona.name;
+  const savedEleven=resolvePersonaVoiceEngine(persona,AUTO_PERSONA_VOICE_ENGINE).startsWith('eleven');
   return <>
-    <label className="block text-sm text-zinc-300">Voice source · who speaks
-      <select className={voiceField} value={venice?venicePending:eleven?'eleven':value}
+    {!delivery && <label className="block text-sm text-zinc-300">Voice source
+      <select className={voiceField} value={venice?venicePending:value.startsWith('eleven')?(savedEleven?AUTO_PERSONA_VOICE_ENGINE:'eleven'):value}
         onChange={e=>onChange(e.target.value==='eleven'?'eleven_turbo_v2_5':e.target.value)}>
         <option value={AUTO_PERSONA_VOICE_ENGINE}>Saved voice · {speaker}</option>
-        <option value="eleven">ElevenLabs · use persona voice</option>
-        <option value={venicePending}>Venice · browse preset voices</option>
-        <option value="fal_maya_stream" disabled={recognitionLanguage(persona).scribe!=='en'}>Maya · generated English voice</option>
-        <option value="cartesia-sonic">Cartesia · stock voice</option>
+        {!savedEleven && <option value="eleven" disabled={!persona.voiceId}>ElevenLabs · requires a saved voice</option>}
+        <option value={venicePending}>Venice · presets only</option>
+        <option value="fal_maya_stream" disabled={recognitionLanguage(persona).scribe!=='en'}>Maya · generated only (English)</option>
+        <option value="cartesia-sonic">Cartesia · presets only</option>
       </select>
-    </label>
-    {venice ? <VeniceSpeech value={value} onChange={onChange}/> : <>
-      {eleven && <label className="block text-sm text-zinc-300">Speech model · how it sounds
+    </label>}
+    {venice ? <VeniceSpeech mode={delivery?'delivery':'voice'} value={value} onChange={onChange}/> : <>
+      {delivery && eleven && <label className="block text-sm text-zinc-300">Speech model · how it sounds
         <select className={voiceField} value={value} onChange={e=>onChange(e.target.value)}>
+          {savedEleven && <option value={AUTO_PERSONA_VOICE_ENGINE}>Use saved delivery</option>}
           {VOICE_CALL_ENGINES.filter(m=>m.id.startsWith('eleven')).map(m=><option key={m.id} value={m.id}>{m.name} · {m.badge}</option>)}
         </select>
       </label>}
@@ -4110,19 +4112,21 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               <button type="button" aria-label="New conversation" title="New conversation · keep saved history" disabled={isCallActive || isGenerating} onClick={()=>void resetConversation(activePersona)} className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477] disabled:opacity-40"><Plus size={17}/></button>
               <NativeVoiceCall voiceLibrary={personas} voiceSource={activePersona} hideTrigger showSpokenImageNotice personaName={activePersona.name}
                 onStudioCall={requestStartCall} studioPending={selectedVoiceEngine===venicePending}
-                studioSettings={<>
-                  <p className="text-sm leading-5 text-zinc-300">The reply model decides what to say. Keep Saved voice for your persona’s usual sound, or try a Venice preset.</p>
+                onClone={activePersona.id==='empty'?undefined:id=>nav.push({view:'create-persona',params:{personaId:activePersona.id,callClone:id}})}
+                studioSettings={tab=>tab==='replies'?<>
+                  <p className="text-sm leading-5 text-zinc-300">Studio transcribes your speech. Your chat model writes the reply, then the selected voice reads it aloud.</p>
                   <ControlSelect label="Reply model · what to say (also changes chat)" value={voiceLlmModel} onChange={handleVoiceLlmChange}
                     choices={PERSONA_LLM_OPTIONS.map(m=>({id:m.id,name:m.name+(m.id===DEFAULT_PERSONA_LLM_ID?' · default':'')}))}/>
-                  <StudioSpeaker persona={callPersonaRef.current} value={selectedVoiceEngine} onChange={handleVoiceEngineChange}/>
-                  <details className="rounded-xl border border-white/10 p-3 text-sm">
+                </>:<>
+                  <StudioSpeaker persona={callPersonaRef.current} delivery={tab==='delivery'} value={selectedVoiceEngine} onChange={handleVoiceEngineChange}/>
+                  {tab==='delivery' && <details className="rounded-xl border border-white/10 p-3 text-sm">
                     <summary className="cursor-pointer">Language & speech</summary>
                     <div className="mt-3 space-y-3">
                       <CallLanguageControls value={callPreferences} onChange={updateCallPreferences}/>
                       <SpeechAccuracySetting enabled={accurateTranscription} onChange={enabled=>{setAccurateTranscription(enabled);accountLocalStorage.setItem('voice_audio_verification',enabled?'on':'off');}}/>
                       {<PronunciationSettings key={activePersona.id} personaId={activePersona.id} revision={pronunciationRevision} onPreview={isCallActive?text=>void playTTS(text):undefined}/>}
                     </div>
-                  </details>
+                  </details>}
                 </>} openRequest={nativeCallRequest} initialPreferences={callPreferences} initialModel={selectedVoiceEngine} personaId={activePersona.id} disabled={isCallActive} memories={rankCallNotes(loadPersonaMemoryNotes(activePersona.id, getDefaultPersonaMemoryFacts()), messages)} history={messages}
                 onMessage={message=>setMessages(previous=>previous.some(item=>item.id===message.id)?previous.map(item=>item.id===message.id?{...item,content:message.content}:item):[...previous,{...message,role:message.role==='user'?'user':'persona',type:'text',timestamp:new Date(),source:'voice'}])}
                 onPlan={data=>setMessages(previous=>[...previous,{id:crypto.randomUUID(),role:'persona',content:(data.text||'Studio plan ready.')+'\n'+(data.suggestedSteps||[]).map((step:any,index:number)=>`${index+1}. ${String(step.description||step.type||'Proposed task').replace(/_/g,' ')}`).join('\n')+'\nProposed only. Open Super Agent to review and execute studio actions.',type:'text',timestamp:new Date(),source:'voice'}])}/>

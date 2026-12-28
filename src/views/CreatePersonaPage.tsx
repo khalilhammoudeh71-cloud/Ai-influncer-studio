@@ -46,6 +46,7 @@ import {
 } from '../utils/indexedPersonaDraftDb';
 
 interface CreatePersonaPageProps {
+  callClone?: string;
   personas: Persona[];
   setPersonas: (personas: Persona[]) => void;
   onSelectPersona: (id: string) => void;
@@ -321,7 +322,7 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T
   }
 }
 
-export default function CreatePersonaPage({ personas, setPersonas, onSelectPersona, nav, editingPersona }: CreatePersonaPageProps) {
+export default function CreatePersonaPage({ callClone, personas, setPersonas, onSelectPersona, nav, editingPersona }: CreatePersonaPageProps) {
   // Form State
   const [name, setName] = useState('');
   const [niche, setNiche] = useState('');
@@ -1019,7 +1020,12 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
       } else {
         setAudioSampleList([]);
       }
-      setStudioStep(0);
+      const requested=voiceCloningModel(callClone);
+      if(requested && (requested.kind==='reference'||requested.kind==='enrollment')){
+        setStudioStep(3);
+        setVoiceTab('clone');
+        setCloneModel(requested.id);
+      }else setStudioStep(0);
     } else {
       setAvatarChoice('');
       setName('');
@@ -1079,7 +1085,7 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
     }
 
     hasRestoredDraftRef.current = true;
-  }, [editingPersona]);
+  }, [editingPersona,callClone]);
 
   useEffect(() => {
     hasRestoredImageDraftRef.current = false;
@@ -1524,7 +1530,8 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
       await clearPersonaDraftReferenceImages().catch(error => {
         console.warn('[Persona Image Draft Clear Note]:', error);
       });
-      nav.replace({ view: 'personas' });
+      if (editingPersona && callClone) nav.pop();
+      else nav.replace({ view: 'personas' });
     } catch (error) {
       console.error('[Save Persona Error]:', error);
       const message = error instanceof Error ? error.message : 'Failed to save persona';
@@ -2029,7 +2036,7 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
             <div>
               <h3 className="text-lg font-bold text-white flex items-center gap-2">
                 <Mic className="text-[#D9BA72]" size={20} />
-                2. Persona Voice
+                Persona Voice
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
                 Choose a built-in voice or upload audio clips to clone a custom voice.

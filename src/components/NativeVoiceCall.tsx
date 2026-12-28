@@ -1,3 +1,4 @@
+import {CallSettingsTabs,CloneOptions,tabQuestion,type CallTab} from './CallSettingsTabs';
 import {WalletCalls,CallPrice} from '../components/WalletCallContext';
 import { CallCloneOptions } from './CallCloneOptions';
 import { cloneOnlyKey, allowsCall } from '../utils/cloneOnly';
@@ -24,10 +25,16 @@ import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage } from '../utils/accountStorage';
 import { summarizeVoiceMetrics } from '../utils/voiceCallMetrics';
 
-type Props = { voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; studioSettings?:React.ReactNode; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
+type Props = { voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
 type VoiceOptions = { verifiedClone?: boolean; voice: string; voiceName: string; voiceAccent?: string; personaName?: string; model?: string; eviVersion?: string };
-export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studioPending, studioSettings, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
+export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studioPending, studioSettings, onClone, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
   const [open, setOpen] = useState(false), [status, setStatus] = useState('idle'), [error, setError] = useState(''), [muted, setMuted] = useState(false);
+  const [tab,setTab]=useState<CallTab>('replies');
+  const [enrollQwen,setEnrollQwen]=useState(false);
+  const tabbed=!!studioSettings && !!voiceSource;
+  const panel=useRef<HTMLDivElement>(null);
+  useEffect(()=>{ if(!open)setTab('replies'); else if(studioPending)setTab('voice'); },[open,studioPending]);
+  useEffect(()=>{if(panel.current)panel.current.scrollTop=0;},[tab]);
   const [pushToTalk, setPushToTalk] = useState(false);
   const [speechModel,setSpeechModel]=useState('eleven_flash_v2_5');
   const [openaiModel, setOpenaiModel] = useState<string>(superAgent ? OPENAI_NATIVE_MODELS[0].id : '');
@@ -279,19 +286,20 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
   const badge = studio ? 'S' : {openai:'AI', gemini:'✦', qwen:'Q', grok:'xAI', elevenlabs:'Ⅱ', hume:'H'}[provider];
 
   function chooseProvider(selected:string) {
-    const value=selected.startsWith('clone:')?'elevenlabs':selected.startsWith('grok:')?'grok':selected;
+    const value=(selected==='saved-elevenlabs'||selected.startsWith('clone:'))?'elevenlabs':selected.startsWith('grok:')?'grok':selected;
     if(selected.startsWith('grok:')){
       const id=grokVoiceId(selected.slice(5));
       if(!id || !rememberSetting(grokVoiceStorageKey(personaId),id))return;
       setGrokVoice(id);
     }
-    if(value==='elevenlabs' && voiceSource){
+    if(value==='elevenlabs' && voiceSource && selected!=='saved-elevenlabs'){
       const id=selected.startsWith('clone:')?selected.slice(6):'';
       setCloneId(id);
       rememberSetting(cloneKey,id);
     }
     setStudioSelected(value==='studio');
     if(onStudioCall) rememberSetting(routeKey,value==='studio'?'studio':'direct');
+    setEnrollQwen(false);
     if(value!=='studio'){
       setProvider(value as NativeProvider);
       rememberSetting(providerStorageKey,value);
@@ -346,13 +354,42 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
           <h2 id="voice-call-title" className="truncate text-xl font-semibold">{onStudioCall && !active && !checking ? 'Call settings' : personaName ? 'Call ' + personaName : 'Voice call'}</h2>
           {!active && <button ref={endButton} type="button" aria-label="Close" className="grid size-10 shrink-0 place-items-center rounded-full text-zinc-400 hover:bg-white/10" onClick={()=>{stop();setOpen(false);}}><X size={19}/></button>}
         </div>
-        <div className="min-h-0 overflow-y-auto overscroll-contain space-y-3 pr-1">
+        {tabbed && !active && !checking && <CallSettingsTabs value={tab} select={setTab}/>}
+        <div ref={panel} role={tabbed&&!active&&!checking?'tabpanel':undefined} id="call-settings-panel" aria-labelledby={tabbed&&!active&&!checking?'call-tab-'+tab:undefined} className="min-h-0 overflow-y-auto overscroll-contain space-y-3 pr-1">
         {checking && <p role="status" className="text-sm text-zinc-300">Connecting to {providerName}…</p>}
         {!active && !checking && <>
-        {walletCalls ? <div><CallPrice/>{locked&&<p>Direct clones are unavailable on credit plans. Turn off cloned voices only to use Studio.</p>}</div> : voiceSource ? <CallCloneOptions key={personaId} source={voiceSource} personas={voiceLibrary}
-          grok={grokVoice} selected={cloneId} qwen={qwenVoice?.name} locked={locked}
-          value={studio ? 'studio' : provider === 'grok' && grokVoice ? 'grok:'+grokVoice : provider === 'elevenlabs' && cloneId ? 'clone:'+cloneId : provider}
-          onSelect={chooseProvider}/> :
+        {tabbed && <h3 className="font-semibold">{tabQuestion(tab)}</h3>}
+        {tabbed && tab==='replies' && !walletCalls && <label className="block text-sm text-zinc-300">Conversation type
+          <select className={fieldClass} value={studio?'studio':provider==='elevenlabs'?'saved-elevenlabs':provider}
+            onChange={e=>chooseProvider(e.target.value)}>
+            <optgroup label="Speech → text → spoken reply">
+              {!locked && <option value="studio">Studio · clones or presets</option>}
+              <option value="saved-elevenlabs">ElevenLabs · create or use a clone</option>
+            </optgroup>
+            <optgroup label="Speech to speech">
+              <option value="qwen">Qwen Omni · clone a voice</option>
+              <option value="grok">Grok · existing clone</option>
+              {!locked && <option value="openai">OpenAI Realtime · presets only</option>}
+              {!locked && <option value="gemini">Gemini Live · presets only</option>}
+            </optgroup>
+            {!locked && <optgroup label="Voice with a supporting language model">
+              <option value="hume">Hume EVI · no cloning</option>
+            </optgroup>}
+          </select>
+        </label>}
+        {tabbed && <p className="text-xs leading-5 text-[#E7C477]">{studio?'Studio · Speech → text → spoken reply · Clones or presets':
+          provider==='elevenlabs'?'ElevenLabs · Speech → text → spoken reply · Supports clones':
+          provider==='hume'?'Hume EVI · Configured voice · No cloning here':
+          providerName+' · Speech to speech · '+(provider==='qwen'?'Clone a voice':provider==='grok'?'Existing Grok clone':'Presets only')}</p>}
+        {tabbed && tab==='voice' && onClone && <CloneOptions direct={!studio} allowQwen={!walletCalls} choose={id=>{
+          if(id==='qwen'){chooseProvider('qwen');setEnrollQwen(true);return;}
+          setOpen(false);onClone(id);
+        }}/>}
+        {tabbed && voiceSource && tab==='voice' && !studio && !walletCalls && (provider==='elevenlabs'||provider==='grok') && <CallCloneOptions key={personaId+':'+provider} source={voiceSource} personas={voiceLibrary}
+          grok={grokVoice} selected={cloneId} provider={provider}
+          value={provider==='grok' && grokVoice ? 'grok:'+grokVoice : provider==='elevenlabs' && cloneId ? 'clone:'+cloneId : provider}
+          onSelect={chooseProvider}/>}
+        {walletCalls ? <div><CallPrice/>{locked&&<p>Direct clones are unavailable on credit plans. Turn off the direct call filter to use Studio.</p>}</div> : tabbed ? null :
           <label className="block text-sm text-zinc-300">Call with
             <select value={provider} className={fieldClass} onChange={event=>chooseProvider(event.target.value)}>
               {personaId && !superAgent && <option value="qwen">Qwen Omni</option>}
@@ -365,7 +402,7 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
               </>}
             </select>
           </label>}
-        {lockKey && (!walletCalls||locked) && <label className="block text-sm">
+        {lockKey && (!tabbed||tab==='replies') && (!walletCalls||locked) && <label className="block text-sm">
           <input type="checkbox" className="mr-2 accent-[#E7C477]" checked={locked} onChange={event => {
             const next = event.target.checked;
             if (rememberSetting(lockKey, next ? '1' : '0')) {
@@ -377,10 +414,11 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
                 setError(''); setLabel(''); setOptions(null);
               }
             }
-          }} />Cloned voices only
-          <span className="mt-1 block text-xs leading-5 text-zinc-400">{locked ? 'Only providers with clone support are shown. Turn this off to use Studio or preset voices.' : 'This limits calls to Qwen, Grok and ElevenLabs. Studio can also use a saved clone with this off.'}</span>
+          }} />Direct calls with clones only
+          <span className="mt-1 block text-xs leading-5 text-zinc-400">{locked ? 'Turn this off to use Studio, including its saved clones.' : 'Limit calls to Qwen, Grok and ElevenLabs.'}</span>
         </label>}
-        {studio ? studioSettings : walletCalls ? null : <>
+        {studio ? studioSettings?.(tab) : walletCalls ? null : <>
+        {(!tabbed||tab==='replies') && <>
         <p className="text-sm leading-5 text-zinc-300">
           {provider === 'elevenlabs' ? 'Scribe transcribes your speech. Gemini 3.8 Flash writes the reply. ElevenLabs reads it in the selected voice.'
             : provider === 'hume' ? 'Hume EVI processes your voice with ' + (options?.model || 'its supporting language model') + '.'
@@ -391,9 +429,12 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
             setOpenaiModel(event.target.value); rememberSetting(modelStorageKey, event.target.value);
           }}>{!superAgent && <option value="">OpenAI server default</option>}{OPENAI_NATIVE_MODELS.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select>
         </label>}
-        {provider === 'grok' ? (!active && <GrokVoiceSetup key={grokVoice} personaId={personaId} onSave={setGrokVoice} />) : provider === 'qwen' ? (!active && personaId && <QwenVoiceSetup key={personaId} personaId={personaId} onSave={setQwenVoice} />) : provider === 'elevenlabs' ? <>
+        {tabbed && !ready && !loading && <button type="button" onClick={()=>setTab('voice')} className="min-h-11 text-sm text-[#E7C477]">Set up a voice →</button>}
+        </>}
+        <div hidden={tabbed && tab!=='voice'} className="space-y-3">
+        {provider === 'grok' ? (!active && <GrokVoiceSetup key={grokVoice} personaId={personaId} onSave={setGrokVoice} />) : provider === 'qwen' ? (!active && personaId && <QwenVoiceSetup key={personaId} personaId={personaId} expanded={enrollQwen} onSave={v=>{setQwenVoice(v);setEnrollQwen(false);}} />) : provider === 'elevenlabs' ? <>
           {(locked || cloneId) && options && !options.verifiedClone && <p role="alert">Choose a verified ElevenLabs clone.</p>}
-          <label className="block text-sm text-zinc-300">Speech model · how the voice sounds<select aria-label="ElevenLabs speech model" value={speechModel} onChange={event=>{setSpeechModel(event.target.value);rememberSetting(`native-speech-model_${personaId||'super-agent'}`,event.target.value);}} className={fieldClass}>{ELEVENLABS_CALL_MODELS.map(m=><option key={m.id} value={m.id}>{m.name} · {m.id.includes('flash')?'Speed':m.id.includes('turbo')?'Balanced':'Expression'}</option>)}</select></label>
+
           <div className="rounded-xl border border-white/10 px-4 py-3 text-sm"><span className="text-zinc-400">Saved voice</span><p className="mt-1 font-medium">{loading ? 'Checking voice…' : options?.voiceName || 'Select an ElevenLabs voice in your persona’s Voice tab'}</p>{options?.voiceAccent && <p className="mt-1 text-xs text-zinc-400">{options.voiceAccent}</p>}</div>
         </> : provider === 'openai' ? <label className="block text-sm text-zinc-300">OpenAI voice · {OPENAI_NATIVE_VOICES.length} presets<select aria-label="OpenAI voice" disabled={active} value={voice} onChange={event => { setVoice(event.target.value); rememberSetting(openaiVoiceKey, event.target.value); }} className={fieldClass}>{OPENAI_NATIVE_VOICES.map(value => <option key={value}>{value}</option>)}</select></label>
           : provider === 'gemini' ? <div className="text-sm text-zinc-300">{GEMINI_LIVE_NAME} voice
@@ -406,8 +447,13 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
               {visibleVoices.map(value => <option key={value}>{value}</option>)}</select>
             {!catalog.includes(geminiVoice) && catalogState !== 'loading' && <p>Saved voice unavailable. Choose a voice to continue.</p>}
           </div> : <p className="text-sm text-zinc-300">Hume voice: {options?.voiceName || (loading ? 'Checking voice…' : 'Setup required')}</p>}
+        </div>
+        {(!tabbed||tab==='delivery') && <>
+        {provider==='elevenlabs' ?
+          <label className="block text-sm text-zinc-300">Speech model · how the voice sounds<select aria-label="ElevenLabs speech model" value={speechModel} onChange={event=>{setSpeechModel(event.target.value);rememberSetting(`native-speech-model_${personaId||'super-agent'}`,event.target.value);}} className={fieldClass}>{ELEVENLABS_CALL_MODELS.map(m=><option key={m.id} value={m.id}>{m.name} · {m.id.includes('flash')?'Speed':m.id.includes('turbo')?'Balanced':'Expression'}</option>)}</select></label>
+          : tabbed && <p className="text-sm text-zinc-300">{providerName} handles speech delivery. Adjust the language and available speaking controls below.</p>}
         {humeArabicUnavailable && <p role="alert" className="text-sm text-amber-300">Arabic requires Hume EVI 4-mini. Choose another provider, or use English with switching off.</p>}
-        <details className="rounded-xl border border-white/10 p-3 text-sm text-zinc-200">
+        <details open={tabbed || undefined} className="rounded-xl border border-white/10 p-3 text-sm text-zinc-200">
           <summary className="cursor-pointer">Voice & language <span className="ml-2 text-xs text-zinc-400">{CALL_MODES.find(m=>m.id===preferences.mode)?.label.split(' · ')[0]}{pushToTalkAvailable && preferences.expression ? ' · '+preferences.expression : ''}</span></summary>
           <div className="mt-3 space-y-4">
         {!active && (provider === 'openai' || (provider === 'elevenlabs' && speechModel !== 'eleven_v3_conversational')) &&
@@ -456,6 +502,7 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
           <button type="button" className="text-[#E7C477]" onClick={saveSettings}>Save settings</button>
           </div>
         </details>
+        </>}
         {settingsMessage && <p role="status" className="text-xs text-zinc-400">{settingsMessage}</p>}
         </>}
         </>}
@@ -481,7 +528,7 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
         </details>}
         </div>
         {!checking && <footer className="shrink-0 space-y-3 border-t border-white/10 pt-3">
-        {!active && !walletCalls && !studio && <p className="text-xs leading-5 text-zinc-400">{providerName} receives mic audio. Transcripts appear here. {showSpokenImageNotice ? 'Images, Speaker Lock and speech checks require Studio.' : 'Studio speech checks are off.'}</p>}
+        {!active && !walletCalls && !studio && (!tabbed||tab==='replies') && <p className="text-xs leading-5 text-zinc-400">{providerName} receives mic audio. Transcripts appear here. {showSpokenImageNotice ? 'Images, Speaker Lock and speech checks require Studio.' : 'Studio speech checks are off.'}</p>}
         {!active && !walletCalls && !studio && pushToTalkAvailable && <label className="flex items-center gap-2 text-sm text-zinc-300">
           <input type="checkbox" checked={pushToTalk} onChange={event => setPushToTalk(event.target.checked)} /> Push to talk
         </label>}
