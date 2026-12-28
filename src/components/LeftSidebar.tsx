@@ -105,8 +105,8 @@ export default function LeftSidebar({
           onClick={() => handleNavigate(item.tabTarget)}
           aria-current={active ? 'page' : undefined}
           className={cn(
-            'flex w-full items-center gap-3 rounded-2xl border border-amber-200/40 px-3 py-3 text-left transition-colors',
-            active ? 'bg-amber-200 text-zinc-950' : 'bg-amber-200/10 text-amber-200 hover:bg-amber-200/20',
+            'channel-action flex w-full items-center gap-3 rounded-2xl border border-amber-200/40 px-3 py-3 text-left transition-colors',
+            active ? 'bg-amber-200 text-zinc-950 hover:bg-amber-100' : 'bg-amber-200/10 text-amber-200 hover:bg-amber-200/20',
           )}
         >
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-200 text-zinc-950">
