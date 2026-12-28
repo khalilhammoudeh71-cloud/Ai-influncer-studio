@@ -42,6 +42,7 @@ const primaryItems: NavigationItem[] = [
   { id: 'personas', label: 'Personas', description: 'Your AI influencers', icon: Users, tabTarget: 'personas' },
   { id: 'create', label: 'Create content', description: 'Make photos, videos, and audio', icon: Sparkles, tabTarget: 'create' },
   { id: 'tools', label: 'Editing tools', description: 'Edit, enhance, and build content', icon: Wrench, tabTarget: 'intelligence' },
+  { id: 'channels', label: 'Create a channel', description: 'Automate social posts', icon: Radio, tabTarget: 'channels' },
   { id: 'library', label: 'Library', description: 'Find and download your creations', icon: Images, tabTarget: 'gallery' },
   { id: 'planner', label: 'Content planner', description: 'Plan and schedule content', icon: CalendarDays, tabTarget: 'planner' },
 ];
@@ -96,6 +97,28 @@ export default function LeftSidebar({
   const renderNavigationItem = (item: NavigationItem) => {
     const active = isItemActive(item, activeTab);
     const ItemIcon = item.icon;
+    if (item.id === 'channels') {
+      return (
+        <button
+          key={item.id}
+          type="button"
+          onClick={() => handleNavigate(item.tabTarget)}
+          aria-current={active ? 'page' : undefined}
+          className={cn(
+            'flex w-full items-center gap-3 rounded-2xl border border-amber-200/40 px-3 py-3 text-left transition-colors',
+            active ? 'bg-amber-200 text-zinc-950' : 'bg-amber-200/10 text-amber-200 hover:bg-amber-200/20',
+          )}
+        >
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-200 text-zinc-950">
+            <ItemIcon size={21} />
+          </span>
+          <span>
+            <span className="block text-sm font-bold">{item.label}</span>
+            <span className="block text-xs leading-5">{item.description}</span>
+          </span>
+        </button>
+      );
+    }
     const badge = item.id === 'library' ? newAssetsCount : item.badge;
 
     return (
@@ -176,23 +199,6 @@ export default function LeftSidebar({
         </div>
 
         <nav aria-label="Main navigation" className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4">
-          <button
-            type="button"
-            onClick={() => handleNavigate('channels')}
-            aria-current={activeTab === 'channels' ? 'page' : undefined}
-            className={cn(
-              'mb-5 flex w-full items-center gap-3 rounded-2xl border border-amber-200/40 px-3 py-3 text-left transition-colors',
-              activeTab === 'channels' ? 'bg-amber-200 text-zinc-950' : 'bg-amber-200/10 text-amber-200 hover:bg-amber-200/20',
-            )}
-          >
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-200 text-zinc-950">
-              <Radio size={21} />
-            </span>
-            <span>
-              <span className="block text-sm font-bold">Create a channel</span>
-              <span className="block text-xs leading-5">Automate social posts</span>
-            </span>
-          </button>
           <p className="mb-2 px-3 text-xs font-semibold tracking-normal text-[var(--text-muted)]">Workspace</p>
           <div className="space-y-1">{primaryItems.map(renderNavigationItem)}</div>
 
