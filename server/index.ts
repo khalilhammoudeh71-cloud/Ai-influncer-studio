@@ -1,3 +1,4 @@
+import { isNsfwPromptText } from './imagePromptClassification';
 import {channelInstructions,readCommand} from './channelAgent';
 import {googleCallback} from './youtubePublisher';
 import {researchSources} from './agentResearch';
@@ -5201,22 +5202,6 @@ async function generateWithXAI(
   } catch (err: any) {
     throw new Error(`xAI Grok generation failed: ${err.message}`);
   }
-}
-
-function isNsfwPromptText(promptText: string, allowNsfw?: boolean): boolean {
-  if (allowNsfw) return true;
-  if (!promptText) return false;
-  const lower = promptText.toLowerCase();
-  const nsfwKeywords = [
-    'nsfw', 'adult', 'nude', 'naked', 'erotic', 'sensual', 'lingerie', 'bikini',
-    'swimsuit', 'boudoir', 'topless', 'bottomless', 'cock', 'penis', 'dick', 'boobs', 'breasts',
-    'sexy', 'flirty', 'uncensored', 'explicit', 'intimate', 'stripping', 'strip',
-    'fuck', 'fucking', 'fucks', 'ass', 'butt', 'pussy', 'vagina', 'clit', 'anal', 'fingering',
-    'threesome', 'blowjob', 'suck', 'creampie', 'cum', 'ejaculat', 'horny', 'kinky', 'fetish',
-    'dildo', 'masturbat', 'orgasm', 'sex', 'sexual', 'tits', 'cleavage', 'nip', 'nipples',
-    'behind', 'doggy', 'bed', 'bedroom'
-  ];
-  return nsfwKeywords.some(kw => new RegExp('\\b'+kw+'\\b').test(lower));
 }
 
 async function performFaceSwapPass(targetImage: string, swapImage: string): Promise<string> {

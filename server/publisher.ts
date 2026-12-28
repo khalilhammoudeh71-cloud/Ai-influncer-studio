@@ -47,16 +47,16 @@ async function accounts(profile: string) {
       a.linkedAccountId &&
       user.activeSocialAccounts?.includes(a.platform),
   );
-  if (linked.length)
-    return linked.map((a: any) => ({
-      platform: a.platform,
-      id: String(a.linkedAccountId),
-      name: a.displayName || a.externalId || a.platform,
-      linked: a.linkedAccountId,
-    }));
-  return (user.displayNames || [])
+  const primary = linked.map((a: any) => ({
+    platform: a.platform,
+    id: String(a.linkedAccountId),
+    name: a.displayName || a.externalId || a.platform,
+    linked: a.linkedAccountId,
+  }));
+  const legacy = (user.displayNames || [])
     .filter(
       (a: any) =>
+        !primary.some((x: any) => x.platform === a.platform) &&
         (a.platform === "youtube" ? a.channelId : a.id) &&
         networks.includes(a.platform) &&
         user.activeSocialAccounts?.includes(a.platform) &&
@@ -77,6 +77,7 @@ async function accounts(profile: string) {
       linked: user.accounts?.find((x: any) => x.platform === a.platform)
         ?.linkedAccountId,
     }));
+  return [...primary, ...legacy];
 }
 export function validatePost(item: any, user: string) {
   const {
@@ -201,17 +202,21 @@ publisher.all("/", async (req: any, res) => {
           };
         })
         .sort((a, b) => a.due - b.due);
+      let accountLookupFailed = false;
+      const external =
+        configured() && profile
+          ? await accounts(profile).catch(() => {
+              accountLookupFailed = true;
+              return [];
+            })
+          : [];
       return res.json({
+        accountLookupFailed,
         configured: configured() || googleReady(),
         ayrshare: configured(),
         google: googleReady(),
         posts,
-        accounts: [
-          ...(await listChannels(owner)),
-          ...(configured() && profile
-            ? await accounts(profile).catch(() => [])
-            : []),
-        ],
+        accounts: [...(await listChannels(owner)), ...external],
       });
     }
     if (req.method !== "POST") return res.sendStatus(405);
@@ -240,6 +245,8 @@ publisher.all("/", async (req: any, res) => {
     }
     if (!configured() && !googleReady()) return res.sendStatus(503);
     if (b.action === "connect") {
+      if (!configured() || (b.network && !networks.includes(b.network)))
+        return res.sendStatus(400);
       if (!profile) {
         const result = await api("profiles", undefined, {
           title: "Studio " + req.user.id,
@@ -258,7 +265,10 @@ publisher.all("/", async (req: any, res) => {
       if (!profile) throw Error();
       const { url } = await api("profiles/generateJWT", undefined, {
         profileKey: profile,
-        allowedSocial: networks,
+        allowedSocial: b.network ? [b.network] : networks,
+        redirect:
+          (process.env.YOUTUBE_ORIGIN || "https://ai-influencerstudio.com") +
+          "/?social=return",
       });
       if (new URL(url).origin !== "https://profile.ayrshare.com") throw Error();
       return res.json({ url });

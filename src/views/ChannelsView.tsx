@@ -1,3 +1,8 @@
+import {
+  pendingScenes,
+  produceScenes,
+  type Progress,
+} from "../../shared/seriesProgress";
 import { channelNarrator } from "../../shared/stockVoices";
 import ChannelAgent from "../components/ChannelAgent";
 import type { PublisherAgent } from "../components/Publisher";
@@ -77,6 +82,7 @@ const networks = Object.keys(earnings),
   formats = ["Short form", "Long form"];
 type Scene = { visual: string; narration: string };
 type Episode = {
+  progress?: Progress;
   hostId?: string;
   id: string;
   topic: string;
@@ -435,48 +441,60 @@ function ChannelWizard({
         patch(e.id, { ...s, status: "Ready to review" });
         return;
       }
-      const frames = [];
-      const model = pickDefaultImageModel(await fetchAvailableModels());
-      if (!model || !e.scenes) throw Error("No image model available.");
-      for (const [index, scene] of e.scenes.entries()) {
-        patch(e.id, {
-          status:
-            "Illustrating scene " + (index + 1) + " of " + e.scenes.length,
-        });
-        const result = await generateImage({
-          persona:
-            onCamera ||
-            ({
-              id: "none",
-              name: "",
-              niche: "",
-              tone: "",
-              visualStyle: "Editorial illustration",
-            } as Persona),
-          modelId: model.id,
-          prompt: scene.visual,
-          preservePromptVerbatim: !onCamera,
-          identityLock: !!onCamera,
-          aspectRatio: e.wide ? "16:9" : "9:16",
-          allowNsfw: false,
-        });
-        const image = await jpeg(
-          (Array.isArray(result) ? result[0] : result).imageUrl,
-          e.wide,
-        );
-        patch(e.id, { status: "Narrating scene " + (index + 1) });
-        const { audioUrl } = await textToSpeech({
-          text: scene.narration,
-          ...channelNarrator,
-        });
-        frames.push({
-          image: await prepareWorkspaceValueForStorage(image),
-          audio: await prepareWorkspaceValueForStorage(audioUrl),
-        });
-      }
+      if (!e.scenes?.length) throw Error("No scenes to render.");
+      const scenes = e.scenes;
+      const model = pendingScenes(e).some((s) => !s.image)
+        ? pickDefaultImageModel(await fetchAvailableModels())
+        : null;
+      const frames = await produceScenes(
+        e,
+        async (index, kind) => {
+          const scene = scenes[index];
+          if (kind === "audio") {
+            patch(e.id, { status: "Narrating scene " + (index + 1) });
+            const { audioUrl } = await textToSpeech({
+              text: scene.narration,
+              ...channelNarrator,
+            });
+            return prepareWorkspaceValueForStorage(audioUrl);
+          }
+          if (!model) throw Error("No image model available.");
+          patch(e.id, {
+            status:
+              "Illustrating scene " + (index + 1) + " of " + scenes.length,
+          });
+          const result = await generateImage({
+            persona:
+              onCamera ||
+              ({
+                id: "none",
+                name: "",
+                niche: "",
+                tone: "",
+                visualStyle: "Editorial illustration",
+              } as Persona),
+            modelId: model.id,
+            prompt: scene.visual,
+            preservePromptVerbatim: !onCamera,
+            identityLock: !!onCamera,
+            aspectRatio: e.wide ? "16:9" : "9:16",
+            allowNsfw: false,
+          });
+          const image = await jpeg(
+            (Array.isArray(result) ? result[0] : result).imageUrl,
+            e.wide,
+          );
+          return prepareWorkspaceValueForStorage(image);
+        },
+        (progress) => patch(e.id, { progress }),
+      );
       patch(e.id, { status: "Assembling MP4" });
       const { url } = await api("series/render", { frames, wide: e.wide });
-      patch(e.id, { url, status: "Ready · download within 7 days" });
+      patch(e.id, {
+        url,
+        progress: undefined,
+        status: "Ready · download within 7 days",
+      });
     } catch (error) {
       patch(e.id, {
         status:
@@ -485,17 +503,19 @@ function ChannelWizard({
     }
   }
   function batch(list: Episode[], render: boolean) {
-    if (
-      render &&
-      !confirm(
-        "Generate " +
-          list.length +
-          " illustrated videos using up to " +
-          list.reduce((n, e) => n + (e.scenes?.length || 0), 0) +
-          " images and the same number of voice generations? Studio credits apply.",
+    if (render) {
+      const scenes = list.flatMap(pendingScenes);
+      const images = scenes.filter((s) => !s.image).length;
+      const voices = scenes.filter((s) => !s.audio).length;
+      const reused = scenes.length * 2 - images - voices;
+      if (
+        !confirm(
+          `Produce ${list.length} video(s)? ${reused} saved assets will be reused. ` +
+            `Up to ${images} new images and ${voices} voice clips will use Studio credits.`,
+        )
       )
-    )
-      return;
+        return;
+    }
     void run(render ? "Producing videos" : "Writing scripts", async () => {
       const queue = [...list];
       async function worker() {
@@ -1392,7 +1412,9 @@ function ChannelWizard({
                       onClick={() => batch([e], true)}
                     >
                       <Clapperboard size={16} />
-                      Generate illustrated video · credits
+                      {e.progress?.length
+                        ? "Resume video"
+                        : "Generate illustrated video · credits"}
                     </button>
                   </>
                 ) : (

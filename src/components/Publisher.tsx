@@ -11,6 +11,12 @@ import {
   uploadWorkspaceVideo,
 } from "../services/workspaceMediaService";
 
+const socialSites = [
+  { id: "youtube", label: "YouTube", url: "https://studio.youtube.com/" },
+  { id: "instagram", label: "Instagram", url: "https://www.instagram.com/" },
+  { id: "tiktok", label: "TikTok", url: "https://www.tiktok.com/tiktokstudio" },
+];
+
 function art(
   kind: string,
   text: string,
@@ -292,11 +298,83 @@ export function Panel({
       B(false);
     }
   }
+  const linking = React.useRef(false);
+  const [connectionNote, note] = useState("");
   async function refresh() {
-    D(await request());
+    const next = await request();
+    D(next);
+    if (next.accountLookupFailed)
+      E("Could not verify connected social accounts. Refresh before posting.");
+  }
+  function switchNetwork(id: string) {
+    if (id === platform) return;
+    F(id);
+    choose("");
+    V("");
+    A("");
+  }
+  function linkAccount(id: string, google: boolean) {
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) {
+      E(
+        "Allow pop-ups for Studio, then choose Connect again. Your draft is safe.",
+      );
+      return;
+    }
+    tab.opener = null;
+    tab.sessionStorage.setItem("studio-link-window", "1");
+    switchNetwork(id);
+    void run(async () => {
+      try {
+        const result = await request(
+          google ? { action: "google" } : { action: "connect", network: id },
+        );
+        const origin = new URL(result.url).origin;
+        if (
+          origin !==
+          (google
+            ? "https://accounts.google.com"
+            : "https://profile.ayrshare.com")
+        )
+          throw Error("Unexpected account provider.");
+        linking.current = true;
+        note("Finish connecting in the new tab. Your draft stays here.");
+        tab.location.replace(result.url);
+      } catch (err) {
+        tab.close();
+        throw err;
+      }
+    });
   }
   useEffect(() => {
     void run(refresh);
+    const channel =
+      typeof BroadcastChannel === "function"
+        ? new BroadcastChannel("studio-publishing")
+        : null;
+    const resume = (event?: MessageEvent) => {
+      if (!linking.current) return;
+      if (event) {
+        linking.current = false;
+        note(
+          event.data === "create"
+            ? "Create a YouTube channel and connect again."
+            : event.data === "retry"
+              ? "Google did not connect. Try again."
+              : "Check the connected accounts below.",
+        );
+      } else note("");
+      void refresh().catch(() =>
+        E("Could not verify the connection. Try Refresh."),
+      );
+    };
+    const focus = () => resume();
+    window.addEventListener("focus", focus);
+    if (channel) channel.onmessage = resume;
+    return () => {
+      channel?.close();
+      window.removeEventListener("focus", focus);
+    };
   }, []);
   useEffect(() => {
     P(undefined);
@@ -490,18 +568,72 @@ export function Panel({
       className="mt-5 min-w-0 space-y-4 text-sm text-zinc-300"
     >
       <section className="space-y-3 rounded-2xl bg-white/5 p-4">
-        <h2 className="text-lg font-semibold">Connect your account</h2>{" "}
+        <h2 className="text-lg font-semibold">Social accounts</h2>
+        <p>Connect each account once. You approve which videos go live.</p>
+        {connectionNote && <p role="status">{connectionNote}</p>}
+        <div className="grid gap-2 lg:grid-cols-3">
+          {socialSites.map((site) => {
+            const linked =
+              data?.accounts?.filter((a: any) => a.platform === site.id) || [];
+            const google = site.id === "youtube" && !!data?.google;
+            const enabled = google || data?.ayrshare;
+            return (
+              <div
+                key={site.id}
+                className="min-w-0 rounded-xl border border-white/15 p-3 space-y-2"
+              >
+                <a
+                  href={site.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-semibold text-white underline"
+                >
+                  {site.label} ↗
+                </a>
+                <p className="break-words">
+                  {linked.length
+                    ? linked.map((a: any) => a.name).join(", ")
+                    : !data
+                      ? "Checking connection…"
+                      : !enabled
+                        ? "Setup required"
+                        : data.accountLookupFailed
+                          ? "Status unknown"
+                          : "Not connected"}
+                </p>
+                {linked.length ? (
+                  <button
+                    type="button"
+                    className={button}
+                    onClick={() => {
+                      switchNetwork(site.id);
+                      root.current
+                        ?.querySelector('[data-channel="publish"]')
+                        ?.scrollIntoView({ block: "center" });
+                    }}
+                  >
+                    {platform === site.id ? "Selected" : "Use account"}
+                  </button>
+                ) : enabled ? (
+                  <button
+                    type="button"
+                    className={button + " text-amber-200"}
+                    onClick={() => linkAccount(site.id, google)}
+                  >
+                    Connect {site.label}
+                  </button>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
         <label>
           Network
           <select
             data-channel="publish"
             className={field}
             value={platform}
-            onChange={(e) => {
-              F(e.target.value);
-              choose("");
-              V("");
-            }}
+            onChange={(e) => switchNetwork(e.target.value)}
           >
             <option value="youtube">YouTube</option>
             <option value="instagram">Instagram Reels</option>
@@ -531,15 +663,15 @@ export function Panel({
           </p>
         )}
         <details
-          key={platform + String(!!target)}
-          open={!target && available}
+          key={platform + String(destinations.length)}
+          open={destinations.length > 1 && !target}
           className="space-y-3"
         >
           <summary className="cursor-pointer font-semibold">
             {target
               ? "Manage connected accounts"
               : available
-                ? "Choose an account"
+                ? "More connection options"
                 : "Check connection status"}
           </summary>
           {callback === "create" && (
@@ -563,11 +695,7 @@ export function Panel({
                 type="button"
                 className={button + " bg-white text-black"}
                 disabled={!data?.google}
-                onClick={() =>
-                  run(async () => {
-                    location.assign((await request({ action: "google" })).url);
-                  })
-                }
+                onClick={() => linkAccount("youtube", true)}
               >
                 Continue with Google
               </button>
@@ -642,12 +770,7 @@ export function Panel({
               type="button"
               className={button}
               hidden={!data?.ayrshare}
-              onClick={() =>
-                run(async () => {
-                  const { url } = await request({ action: "connect" });
-                  location.assign(url);
-                })
-              }
+              onClick={() => linkAccount(platform, false)}
             >
               Manage accounts via Ayrshare ↗
             </button>
