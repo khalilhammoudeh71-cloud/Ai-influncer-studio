@@ -121,6 +121,7 @@ export async function googleCallback(req: any, res: any) {
     if (!c) return res.redirect("/?youtube=create");
     const record = JSON.stringify({
       name: c.snippet.title,
+      avatar: c.snippet.thumbnails?.default?.url,
       token: seal(t.refresh_token, owner + c.id),
     });
     await db
@@ -135,17 +136,28 @@ export async function googleCallback(req: any, res: any) {
     return res.redirect("/?youtube=retry");
   }
 }
-export async function listChannels(owner: string) {
+export async function listChannels(owner: string, verify = false) {
   if (!googleReady()) return [];
   const rows = await db
     .select()
     .from(s)
     .where(and(eq(s.userId, owner), like(s.stateKey, "yt:%")));
-  return rows.map((r: typeof s.$inferSelect) => ({
-    platform: "youtube",
-    id: r.stateKey.slice(3),
-    name: JSON.parse(r.value).name,
-    native: true,
+  return Promise.all(rows.map(async (r: typeof s.$inferSelect) => {
+    const saved = JSON.parse(r.value);
+    const account = {
+      platform: "youtube",
+      id: r.stateKey.slice(3),
+      name: saved.name,
+      avatar: saved.avatar,
+      native: true,
+    };
+    if (!verify) return account;
+    try {
+      const { c } = await authorize(owner, account.id);
+      return { ...account, name: c.snippet.title, avatar: c.snippet.thumbnails?.default?.url };
+    } catch {
+      return { ...account, reconnect: true };
+    }
   }));
 }
 export async function unlink(owner: string, id: string) {

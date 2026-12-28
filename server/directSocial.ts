@@ -139,7 +139,7 @@ async function exchange(n: Network, code: string, progress: (stage: string) => v
     if (!t.scope?.split(/[,\s]+/).includes("video.publish")) throw Error();
     progress("profile");
     // Creator publishing settings are checked separately on refresh and before posting.
-    const profile = await json(tt + "user/info/?fields=open_id,display_name", {
+    const profile = await json(tt + "user/info/?fields=open_id,display_name,avatar_url", {
       headers: { Authorization: "Bearer " + auth.token },
     }).catch(() => null);
     const user = profile?.data?.user;
@@ -147,6 +147,7 @@ async function exchange(n: Network, code: string, progress: (stage: string) => v
     const creator = user?.display_name ? null : await tik(auth.token, "creator_info/query");
     return {
       id: t.open_id,
+      avatar: user?.avatar_url,
       name: user?.display_name || creator?.creator_username || creator?.creator_nickname,
       auth,
     };
@@ -179,8 +180,8 @@ async function exchange(n: Network, code: string, progress: (stage: string) => v
         }),
     ),
   );
-  const me = await insta(auth.token, "me?fields=user_id,username");
-  return { id: me.user_id, name: me.username, auth };
+  const me = await insta(auth.token, "me?fields=user_id,username,profile_picture_url");
+  return { id: me.user_id, name: me.username, avatar: me.profile_picture_url, auth };
 }
 export function directCallback(n: Network) {
   return async (req: any, res: any) => {
@@ -203,12 +204,13 @@ export function directCallback(n: Network) {
         throw Error();
       res.clearCookie(cookie, cookieOptions);
       stage = "exchange";
-      const { id, name, auth } = await exchange(n, req.query.code, (step) => { stage = step; });
+      const { id, name, auth, avatar } = await exchange(n, req.query.code, (step) => { stage = step; });
       if (!id || !name) throw Error();
       stage = "storage";
       const stateKey = "direct:" + n + ":" + id;
       const value = JSON.stringify({
         name,
+        avatar,
         auth: seal(JSON.stringify(auth), owner + stateKey),
       });
       await db
@@ -311,15 +313,19 @@ export async function directAccounts(owner: string) {
             id,
             platform,
             name: JSON.parse(row.value).name,
+            avatar: JSON.parse(row.value).avatar,
             native: true,
           };
         try {
           const token = await authorize(owner, platform, id);
           if (platform === "instagram") return account;
-          const creator = await tik(token, "creator_info/query").catch(() => null);
+          const creator = await tik(token, "creator_info/query").catch((err) => {
+            if (err instanceof ProviderFailure && /401|access_token_invalid|scope_not_authorized/.test(err.message)) throw err;
+            return null;
+          });
           if (!creator) return account;
           const info = creatorOptions(creator);
-          return { ...account, name: info.name || account.name, info };
+          return { ...account, avatar: creator.creator_avatar_url || account.avatar, name: info.name || account.name, info };
         } catch {
           return { ...account, reconnect: true };
         }

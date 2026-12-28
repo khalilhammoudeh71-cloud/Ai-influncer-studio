@@ -1,0 +1,40 @@
+.account-setup{max-width:760px;font-size:15px}
+.as-list{margin:22px 0 16px;border-block:1px solid #414047}
+.as-row{padding:16px 0}
+.as-row+.as-row{border-top:1px solid #323238}
+.as-head,.as-person,.as-footer,.as-person small,.account-setup button{display:flex;align-items:center;gap:10px}
+.as-head h2{flex:1;font-size:19px}
+.as-logo,.as-person>span,.as-person img{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:12px;object-fit:cover}
+.as-logo{color:white}
+.as-youtube{background:#d41726}
+.as-tiktok{background:#050505;box-shadow:inset 0 0 0 1px #424248}
+.as-tiktok svg{filter:drop-shadow(-1px -1px #25f4ee) drop-shadow(1px 1px #fe2c55)}
+.as-instagram{background:linear-gradient(35deg,#ffab32,#d52b77 48%,#7042d4)}
+.as-head small{color:#c2c1c9;font-size:13px}
+.account-setup button,.account-setup summary{min-height:44px;font-weight:600;font-size:14px}
+.as-connect,.as-next{padding:0 18px;border-radius:12px;color:var(--honey);background:#ecca8310;border:1px solid #edca8366}
+.as-next{background:var(--honey);color:#17140d;min-height:48px!important}
+.as-connect:hover,.as-next:hover{background:#ffe1a9;color:#18140e}
+.as-row details,.as-row>.as-text,.as-person,.as-limit,.as-row>p{margin-left:50px}
+.as-row details{font-size:14px}
+.as-row summary{color:#c0bfc8;line-height:22px;padding-block:11px}
+.as-row a,.as-text,.as-row summary:hover{color:var(--honey)}
+.as-row a{text-decoration:underline}
+.as-row>p,.as-person{font-size:14px;margin-top:8px}
+.as-person{flex-wrap:wrap}
+.as-person strong{min-width:0}
+.as-person img,.as-person>span{width:28px;height:28px;border-radius:50%;background:#37363d}
+.as-person small{font-size:13px;gap:4px;color:#7de2b1}
+.as-person .as-warn,.account-setup .as-limit{color:var(--honey)}
+.as-footer{margin-top:20px;flex-wrap:wrap;gap:8px 20px}
+.as-footer button:last-child{margin-left:auto}
+.account-setup [role=alert]{color:#ffb6a8}
+@container(max-width:480px){
+.as-head h2{font-size:16px}
+.as-head small{font-size:12px}
+.as-logo{width:34px;height:34px}
+.as-connect{padding:0 10px;gap:3px}
+.as-row details,.as-row>.as-text,.as-person,.as-row>p{margin-left:0}
+.as-next{width:100%;justify-content:center}
+.as-row{padding:12px 0 6px}
+}

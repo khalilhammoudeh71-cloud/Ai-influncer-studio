@@ -13,6 +13,7 @@ import {
 import { prepareWorkspaceValueForStorage } from "../services/workspaceMediaService";
 import React, { useEffect, useState } from "react";
 import "./ChannelWizard.css";
+import "../components/AccountSetup.css";
 import {
   ArrowRight,
   ArrowLeft,
@@ -265,7 +266,12 @@ export default function ChannelsView({
   personas?: Persona[];
   agentPrompt?: string;
 }) {
-  const [draft, selectDraft] = useState(workspaceKey);
+  const [draft, selectDraft] = useState(() => {
+    const resume = /[?&](youtube|social)=/.test(location.search)
+      ? sessionStorage.getItem("studio-account-draft") : null;
+    return resume?.startsWith("creator_series_") ? resume : workspaceKey;
+  });
+  useEffect(() => { sessionStorage.removeItem("studio-account-draft"); }, []);
   const saved = React.useMemo(
     () =>
       personas.flatMap((p) => {
@@ -325,7 +331,7 @@ function ChannelWizard({
   const ideaBox = React.useRef<HTMLTextAreaElement>(null);
 
   const [step, setStep] = useState<number>(
-    [1, 2, 3].includes(initial.step) ? initial.step : 0,
+    [0, 1, 2, 3, 4].includes(initial.step) ? initial.step : initial.topic || initial.episodes?.length ? 0 : 4,
   );
   const [brief, setBrief] = useState<string>(initial.brief || "");
   const [days, setDays] = useState<number>(initial.days || 3);
@@ -333,18 +339,19 @@ function ChannelWizard({
   const [channel, setChannel] = useState(initial.channel || examples[0].title);
   const [bio, setBio] = useState(initial.bio || "");
   const [editing, edit] = useState(false);
-  const [publishVisited, visit] = useState(step === 3);
+  const [publishVisited, visit] = useState(step >= 3);
   const heading = React.useRef<HTMLHeadingElement>(null);
-  const stages = ["Idea", "Plan", "Videos", "Publish"];
+  const stages = ["Idea", "Plan", "Videos", "Publish", "Accounts"];
   const titles = [
     "What’s your channel about?",
     "Your channel plan",
     "Bring your scripts to life",
     "Set up automatic publishing",
+    "Where will you publish?",
   ];
   function go(i: number) {
     setError("");
-    if (i === 3) visit(true);
+    if (i >= 3) visit(true);
     setStep(i);
     requestAnimationFrame(() => {
       heading.current?.focus({ preventScroll: true });
@@ -685,7 +692,8 @@ function ChannelWizard({
       return "Draft opened.";
     }
     if (publisherActions.has(a)) {
-      go(3);
+      go(a === "connect" || a === "create" ? 4 : 3);
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
       for (let i = 0; i < 400 && !publisher.current?.ready; i++)
         await new Promise((r) => setTimeout(r, 25));
       if (!publisher.current?.ready) throw Error("Open Publish and try again.");
@@ -893,9 +901,9 @@ function ChannelWizard({
         disabled={!!busy}
       />
       <nav aria-label="Channel setup">
-        {stages.map((label, i) => (
+        {[4, 0, 1, 2, 3].map((i, position) => (
           <button
-            key={label}
+            key={stages[i]}
             disabled={!!busy}
             aria-current={step === i ? "step" : undefined}
             onClick={() =>
@@ -904,8 +912,8 @@ function ChannelWizard({
                 : go(i)
             }
           >
-            <span>{i + 1}</span>
-            {label}
+            <span>{position + 1}</span>
+            {stages[i]}
           </button>
         ))}
       </nav>
@@ -1436,12 +1444,16 @@ function ChannelWizard({
         )}
       </fieldset>
       {publishVisited && (
-        <div hidden={step !== 3}>
-          <p>
+        <div hidden={step < 3}>
+          <p hidden={step !== 3}>
             Connect your account or prepare your artwork first. Only videos you
             approve will be scheduled.
           </p>
           <Panel
+            accountSetup={step === 4}
+            onNext={() => go(0)}
+            onManage={() => go(3)}
+            draftKey={key}
             agentRef={publisher}
             persona={{
               name: channel || "My channel",
@@ -1454,7 +1466,7 @@ function ChannelWizard({
               bio,
             }}
           />
-          <button className={button} onClick={() => go(2)}>
+          <button hidden={step !== 3} className={button} onClick={() => go(2)}>
             Back to videos
           </button>
         </div>

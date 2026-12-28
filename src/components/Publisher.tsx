@@ -1,3 +1,4 @@
+import { AccountSetup } from "./AccountSetup";
 import type { ChannelCommand } from "../../shared/channelAgent";
 export type PublisherAgent = {
   ready: boolean;
@@ -161,9 +162,9 @@ async function frame(file: File) {
     v.load();
   }
 }
-async function request(body?: object) {
+async function request(body?: object, verify = false) {
   const r = await authFetch(
-    "/api/publishing",
+    verify ? "/api/publishing?verify=accounts" : "/api/publishing",
     body
       ? {
           method: "POST",
@@ -237,11 +238,16 @@ export default function Publisher({
   );
 }
 export function Panel({
+  accountSetup = false, onNext, onManage, draftKey,
   agentRef,
   defaults,
   persona,
   episodes = [],
 }: {
+  accountSetup?: boolean;
+  onNext?: () => void;
+  onManage?: () => void;
+  draftKey?: string;
   agentRef?: React.Ref<PublisherAgent>;
   defaults?: { network: string; days: number; bio: string };
   episodes?: Finished[];
@@ -334,9 +340,18 @@ export function Panel({
     }
   }
   const linking = React.useRef(false);
-  const [connectionNote, note] = useState("");
+  const [connectionNote, note] = useState(
+    callback === "create" ? "Create a channel on YouTube, then connect again."
+    : callback === "retry" ? "Sign-in didn’t finish. Please try again." : ""
+  );
+  const [fallback, setFallback] = useState("");
+  const setupRef = React.useRef(accountSetup);
+  setupRef.current = accountSetup;
+  const latestRefresh = React.useRef(0);
   async function refresh() {
-    const next = await request();
+    const version = ++latestRefresh.current;
+    const next = await request(undefined, setupRef.current);
+    if (version !== latestRefresh.current) return;
     D(next);
     if (next.accountLookupFailed)
       E("Could not verify connected social accounts. Refresh before posting.");
@@ -349,15 +364,18 @@ export function Panel({
     A("");
   }
   function linkAccount(id: string, google: boolean) {
-    const tab = window.open("about:blank", "_blank");
-    if (!tab) {
-      E(
-        "Allow pop-ups for Studio, then choose Connect again. Your draft is safe.",
-      );
-      return;
+    setFallback("");
+    note("");
+    let tab = window.open("about:blank", "_blank");
+    if (tab) {
+      try {
+        tab.opener = null;
+        tab.sessionStorage.setItem("studio-link-window", "1");
+      } catch {
+        tab.close();
+        tab = null;
+      }
     }
-    tab.opener = null;
-    tab.sessionStorage.setItem("studio-link-window", "1");
     switchNetwork(id);
     void run(async () => {
       try {
@@ -381,17 +399,29 @@ export function Panel({
               : "https://profile.ayrshare.com")
         )
           throw Error("Unexpected account provider.");
+        if (!tab || tab.closed) {
+          if (draftKey && !clips.length && accountSetup && !data?.ayrshare) {
+            sessionStorage.setItem("studio-account-draft", draftKey);
+            window.location.assign(result.url);
+            return;
+          }
+          setFallback(result.url);
+          note("Your browser blocked the sign-in window. Open the link below, then return and refresh.");
+          return;
+        }
         linking.current = true;
         note("Finish connecting in the new tab. Your draft stays here.");
         tab.location.replace(result.url);
       } catch (err) {
-        tab.close();
+        tab?.close();
         throw err;
       }
     });
   }
   useEffect(() => {
-    void run(refresh);
+    if (accountSetup || !data) void run(refresh);
+  }, [accountSetup]);
+  useEffect(() => {
     const channel =
       typeof BroadcastChannel === "function"
         ? new BroadcastChannel("studio-publishing")
@@ -422,7 +452,7 @@ export function Panel({
   }, []);
   useEffect(() => {
     P(undefined);
-    if (!persona.avatar) return;
+    if (accountSetup || !persona.avatar) return;
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => P(img);
@@ -430,7 +460,7 @@ export function Panel({
     return () => {
       img.onload = null;
     };
-  }, []);
+  }, [persona.avatar, accountSetup]);
   function due(i: number) {
     const d = new Date(date);
     d.setDate(d.getDate() + i * interval);
@@ -471,9 +501,16 @@ export function Panel({
     snapshot: () => ({
       platform,
       account: target?.name,
+      connections: data ? {
+        youtube: !!(data.google || data.ayrshare),
+        instagram: !!(data.direct?.instagram || data.ayrshare),
+        tiktok: !!(data.direct?.tiktok || data.ayrshare),
+        tiktokPrivateOnly: !!data.tiktokPrivateOnly,
+      } : undefined,
       accounts: data?.accounts?.map((a: any) => ({
         platform: a.platform,
         name: a.name,
+        reconnect: !!a.reconnect,
       })),
       visibility,
       audience,
@@ -566,6 +603,21 @@ export function Panel({
           '[data-channel="' + key + '"]',
         );
       let key: string = cmd.action;
+      if (key === "create" && accountSetup) {
+        const link = find("create");
+        if (!link) throw Error("YouTube setup is currently unavailable.");
+        const details = link.closest("details");
+        if (details) details.open = true;
+        link.focus();
+        return "Open YouTube to choose a name and create your channel. Then return and select Connect.";
+      }
+      if (key === "connect" && accountSetup) {
+        const link = find("link-" + network);
+        if (!link) return "This connection is not available yet. You can still plan videos for this platform.";
+        link.focus();
+        link.scrollIntoView({block: "center"});
+        return "Use the highlighted button to sign in on the platform. Your password stays there.";
+      }
       if (key === "connect")
         key =
           network === "youtube" && data?.google
@@ -618,6 +670,29 @@ export function Panel({
             : "Review the publishing controls below.";
     },
   }));
+  const manualLink = fallback && (
+    <a className="inline-block py-3 text-amber-200 underline" href={fallback} target="_blank" rel="noreferrer">
+      Open secure sign-in ↗
+    </a>
+  );
+  if (accountSetup && onNext && onManage) return (
+    <fieldset className="min-w-0" ref={root}>
+      <AccountSetup
+        data={data} busy={busy} message={connectionNote} error={error}
+        connect={linkAccount} next={onNext}
+        refresh={() => { note(""); setFallback(""); void run(refresh); }}
+        manage={id => {
+          switchNetwork(id);
+          onManage();
+          requestAnimationFrame(() => {
+            const fold = root.current?.querySelector<HTMLDetailsElement>("details[data-accounts]");
+            if (fold) { fold.open = true; fold.scrollIntoView({block: "center"}); }
+          });
+        }}
+      />
+      {manualLink}
+    </fieldset>
+  );
   return (
     <fieldset
       ref={root}
@@ -628,6 +703,10 @@ export function Panel({
         <h2 className="text-lg font-semibold">Social accounts</h2>
         <p>Connect each account once. You approve which videos go live.</p>
         {connectionNote && <p role="status">{connectionNote}</p>}
+        {manualLink}
+        {data?.accounts?.some((a: any) => a.reconnect) && (
+          <p role="alert">An account needs to reconnect. Open Accounts to check its status.</p>
+        )}
         <div className="grid gap-2 lg:grid-cols-3">
           {socialSites.map((site) => {
             const linked =
@@ -653,11 +732,13 @@ export function Panel({
                     : !data
                       ? "Checking connection…"
                       : !enabled
-                        ? "Setup required"
+                        ? "Coming soon"
                         : data.accountLookupFailed
                           ? "Status unknown"
                           : "Not connected"}
                 </p>
+                {site.id === "tiktok" && data?.direct?.tiktok && data.tiktokPrivateOnly &&
+                  <p className="text-xs">Test accounts only · Private videos</p>}
                 {linked.length ? (
                   <button
                     type="button"
@@ -722,7 +803,7 @@ export function Panel({
         )}
         {target && (
           <p>
-            Posting to {target.name} · {target.id}
+            Posting to {target.name}
           </p>
         )}
         {data && !available && (
@@ -731,7 +812,7 @@ export function Panel({
             prepare your profile and download artwork and thumbnails.
           </p>
         )}
-        <details
+        <details data-accounts=""
           key={platform + String(destinations.length)}
           open={destinations.length > 1 && !target}
           className="space-y-3"

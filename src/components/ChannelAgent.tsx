@@ -9,6 +9,7 @@ import {
 
 type Turn = { role: "user" | "assistant"; text: string };
 const examples = [
+  "Help me connect my YouTube channel",
   "Find trending ideas with ways to earn",
   "Plan a faceless YouTube channel about weekend trips",
   "Draft short scripts for Instagram and TikTok",

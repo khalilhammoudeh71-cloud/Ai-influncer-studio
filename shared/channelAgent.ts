@@ -104,7 +104,7 @@ export const publisherActions = new Set([
   "cancel",
 ]);
 export function channelIntent(message: string) {
-  return /\b(?:channel automation|channel wizard|channel kit|channel branding|channel plan|youtube channel|instagram channel|tiktok channel|channel setup|channel ideas?)\b|\b(?:create|start|set up|automate|manage|build|launch|plan)\b.{0,42}\bchannel\b|\b(?:schedule|auto.?post|auto.?publish)\b.{0,70}\b(?:videos?|reels?|shorts?|posts?|youtube|tiktok|instagram)\b|(?:أنشئ|انشئ|اعمل|سوي|أتمتة|ادارة|إدارة).{0,20}قناة/i.test(
+  return /\b(?:connect|reconnect|link|disconnect)\b.{0,35}\b(?:youtube|instagram|tiktok|social accounts?)\b|\b(?:channel automation|channel wizard|channel kit|channel branding|channel plan|youtube channel|instagram channel|tiktok channel|channel setup|channel ideas?)\b|\b(?:create|start|set up|automate|manage|build|launch|plan)\b.{0,42}\bchannel\b|\b(?:schedule|auto.?post|auto.?publish)\b.{0,70}\b(?:videos?|reels?|shorts?|posts?|youtube|tiktok|instagram)\b|(?:أنشئ|انشئ|اعمل|سوي|أتمتة|ادارة|إدارة).{0,20}قناة/i.test(
     message,
   );
 }

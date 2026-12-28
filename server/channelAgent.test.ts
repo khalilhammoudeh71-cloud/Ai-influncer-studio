@@ -7,6 +7,9 @@ const parse = (cmd: object) =>
 test("channel intent recognizes management and schedules without claiming unrelated tools", () => {
   for (const text of [
     "Start a YouTube channel",
+    "Connect my TikTok account",
+    "Reconnect Instagram",
+    "Link my social accounts",
     "schedule three reels",
     "Create a channel for travel",
     "انشئ قناة يوتيوب",

@@ -380,6 +380,7 @@ function App() {
   ];
   
   const [navStack, setNavStack] = useState<NavEntry[]>(() => {
+    if(sessionStorage.getItem("studio-account-draft") && /[?&](youtube|social)=/.test(location.search)) return [{view:'channels'}];
     if(new URLSearchParams(location.search).has('youtube'))return [{view:'planner'}];
     const saved = localStorage.getItem('ai_influencer_nav_stack');
     if (saved) {

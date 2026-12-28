@@ -220,16 +220,21 @@ publisher.all("/", async (req: any, res) => {
               return [];
             })
           : [];
+      const [youtube, direct] = await Promise.all([
+        listChannels(owner, req.query.verify === "accounts"),
+        directAccounts(owner),
+      ]);
       return res.json({
         accountLookupFailed,
         configured: enabled(),
+        tiktokPrivateOnly: process.env.TIKTOK_AUDITED !== "true",
         direct: { instagram: ready("instagram"), tiktok: ready("tiktok") },
         ayrshare: configured(),
         google: googleReady(),
         posts,
         accounts: [
-          ...(await listChannels(owner)),
-          ...(await directAccounts(owner)),
+          ...youtube,
+          ...direct,
           ...external,
         ],
       });
