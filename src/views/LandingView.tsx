@@ -108,17 +108,18 @@ export default function LandingView({ onGetStarted }: LandingViewProps) {
   const handleResendConfirmation = async () => {
     if (!confirmationEmail) return;
     setResendLoading(true);
-    const { error } = await supabase.auth.resend({
-      type: 'signup',
-      email: confirmationEmail,
-      options: { emailRedirectTo: getAuthRedirectUrl() },
-    });
-    setResendLoading(false);
-
-    if (error) {
-      toast.error(error.message);
-    } else {
-      toast.success('A new confirmation link is on its way.');
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: confirmationEmail,
+        options: { emailRedirectTo: getAuthRedirectUrl() },
+      });
+      if (error) toast.error(error.message);
+      else toast.success('A new confirmation link is on its way.');
+    } catch {
+      toast.error('Could not send the link. Check your connection and try again.');
+    } finally {
+      setResendLoading(false);
     }
   };
 

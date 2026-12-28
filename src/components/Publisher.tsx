@@ -457,12 +457,6 @@ export function Panel({
         add.click();
         return "Adding the finished video. Review its thumbnail and caption below.";
       }
-      if (key === "create") {
-        F("youtube");
-        choose("");
-        V("");
-        A("");
-      }
       if (key === "schedule" && !clips.length) key = "upload";
       const el = find(key);
       if (el && !el.hidden) {
@@ -514,7 +508,7 @@ export function Panel({
             <option value="tiktok">TikTok</option>
           </select>
         </label>
-        {platform === "youtube" && !target && (
+        {platform === "youtube" && (
           <a
             data-channel="create"
             className="block text-amber-200 underline"
