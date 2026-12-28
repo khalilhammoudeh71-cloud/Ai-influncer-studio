@@ -65,22 +65,27 @@ export function directStart(n: Network, owner: string, res: any) {
     : "https://www.tiktok.com/v2/auth/authorize/";
   return res.json({ url: url + (instagram ? "" : "?") + params });
 }
+class ProviderFailure extends Error {}
 async function json(url: string, init: RequestInit = {}) {
   const r = await fetch(url, {
     ...init,
     signal: AbortSignal.timeout(25000),
     redirect: "error",
   });
-  if (!r.ok) {
-    const reason = await r.json().catch(() => null);
-    const code = reason?.error?.code ?? reason?.error;
-    const safe = ["invalid_grant", "invalid_client", "invalid_request", "scope_not_authorized", "access_token_invalid", "unaudited_client_can_only_post_to_private_accounts", "unauthorized", "invalid_scope"];
-    console.warn("Social provider declined", url.startsWith(tt) ? (url.includes("oauth/token") ? "token" : url.includes("creator_info") ? "creator" : "tiktok") : "instagram", r.status, safe.includes(code) ? code : "other");
-    throw Error("Provider declined request");
+  const b = await r.json().catch(() => null);
+  if (!r.ok || !b || (b.error && b.error.code !== "ok")) {
+    const code = b?.error?.code ?? b?.error;
+    const safe = [
+      "invalid_grant", "invalid_client", "invalid_request", "scope_not_authorized",
+      "access_token_invalid", "unauthorized", "invalid_scope", "invalid_redirect_uri",
+      "invalid_client_key", "invalid_client_secret", "invalid_code", "server_error",
+    ];
+    const endpoint = !url.startsWith(tt) ? "instagram"
+      : url.includes("oauth/token") ? "token"
+      : url.includes("creator_info") ? "creator" : "tiktok";
+    const reason = safe.includes(code) ? code : "other";
+    throw new ProviderFailure([endpoint, r.status, reason].join(" "));
   }
-  const b = await r.json();
-  if (b.error && b.error.code !== "ok")
-    throw Error("Provider declined request");
   return b;
 }
 async function tik(token: string, path: string, body: object = {}) {
@@ -98,6 +103,7 @@ function tikToken(args: Record<string, string>) {
   const { key, secret } = config("tiktok");
   return json(tt + "oauth/token/", {
     method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       client_key: key,
       client_secret: secret,
@@ -120,14 +126,18 @@ function tokens(t: any): Credentials {
     expires: Date.now() + Number(t.expires_in) * 1000,
   };
 }
-async function exchange(n: Network, code: string) {
+async function exchange(n: Network, code: string, progress: (stage: string) => void) {
   const { instagram, key, secret, redirect_uri, scope } = config(n);
   const args = { redirect_uri, code, grant_type: "authorization_code" };
   if (!instagram) {
+    progress("token");
     const t = await tikToken(args);
-    if (!t.open_id || !t.refresh_token || !t.scope?.split(",").includes("video.publish"))
-      throw Error();
+    progress("token fields");
+    if (!t.open_id || !t.refresh_token) throw Error();
     const auth = tokens(t);
+    progress("permission");
+    if (!t.scope?.split(/[,\s]+/).includes("video.publish")) throw Error();
+    progress("profile");
     // Creator publishing settings are checked separately on refresh and before posting.
     const profile = await json(tt + "user/info/?fields=open_id,display_name", {
       headers: { Authorization: "Bearer " + auth.token },
@@ -193,7 +203,7 @@ export function directCallback(n: Network) {
         throw Error();
       res.clearCookie(cookie, cookieOptions);
       stage = "exchange";
-      const { id, name, auth } = await exchange(n, req.query.code);
+      const { id, name, auth } = await exchange(n, req.query.code, (step) => { stage = step; });
       if (!id || !name) throw Error();
       stage = "storage";
       const stateKey = "direct:" + n + ":" + id;
@@ -209,8 +219,10 @@ export function directCallback(n: Network) {
           set: { value, updatedAt: new Date() },
         });
       return res.redirect("/?social=connected");
-    } catch {
-      console.warn("Social callback failed", n, stage);
+    } catch (err) {
+      const reason = err instanceof ProviderFailure ? err.message
+        : err instanceof TypeError ? "request" : "validation";
+      console.warn("Social callback failed", n, stage, reason);
       return res.redirect("/?social=retry");
     }
   };
