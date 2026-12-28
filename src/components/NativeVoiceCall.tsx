@@ -8,7 +8,6 @@ import { grokVoiceId, grokVoiceStorageKey } from '../../shared/grokVoice';
 import { QwenNativeCall } from '../utils/qwenNativeCall';
 import { QwenVoiceSetup, readQwenVoice } from './QwenVoiceSetup';
 import type { QwenVoiceBinding } from '../../shared/qwenVoice';
-import CompanyModelSelect from './CompanyModelSelect';
 import { ELEVENLABS_CALL_MODELS, elevenLabsCallModel } from '../../shared/elevenLabsCallModels';
 import { PronunciationSettings } from './PronunciationSettings';
 import { useContext, useCallback, useEffect, useRef, useState } from 'react';
@@ -26,7 +25,7 @@ import { accountLocalStorage } from '../utils/accountStorage';
 import { summarizeVoiceMetrics } from '../utils/voiceCallMetrics';
 
 type Props = { voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioSettings?:React.ReactNode; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
-type VoiceOptions = { verifiedClone?: boolean; voice: string; voiceName: string; voiceAccent?: string; personaName?: string; eviVersion?: string };
+type VoiceOptions = { verifiedClone?: boolean; voice: string; voiceName: string; voiceAccent?: string; personaName?: string; model?: string; eviVersion?: string };
 export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studioSettings, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
   const [open, setOpen] = useState(false), [status, setStatus] = useState('idle'), [error, setError] = useState(''), [muted, setMuted] = useState(false);
   const [pushToTalk, setPushToTalk] = useState(false);
@@ -379,16 +378,22 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
               }
             }
           }} />Cloned voices only
+          <span className="mt-1 block text-xs leading-5 text-zinc-400">{locked ? 'Only providers with clone support are shown. Turn this off to use Studio or preset voices.' : 'This limits calls to Qwen, Grok and ElevenLabs. Studio can also use a saved clone with this off.'}</span>
         </label>}
         {studio ? studioSettings : walletCalls ? null : <>
+        <p className="text-sm leading-5 text-zinc-300">
+          {provider === 'elevenlabs' ? 'Scribe transcribes your speech. Gemini 3.8 Flash writes the reply. ElevenLabs reads it in the selected voice.'
+            : provider === 'hume' ? 'Hume EVI processes your voice with ' + (options?.model || 'its supporting language model') + '.'
+            : 'Speech to speech · ' + providerName + ' listens and answers directly. A transcript can still appear.'}
+        </p>
         {provider === 'openai' && <label className="block text-sm text-zinc-300">OpenAI Realtime model
           <select aria-label="OpenAI Realtime model" value={openaiModel} className={fieldClass} onChange={event => {
             setOpenaiModel(event.target.value); rememberSetting(modelStorageKey, event.target.value);
-          }}>{!superAgent && <option value="">Studio default</option>}{OPENAI_NATIVE_MODELS.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select>
+          }}>{!superAgent && <option value="">OpenAI server default</option>}{OPENAI_NATIVE_MODELS.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select>
         </label>}
         {provider === 'grok' ? (!active && <GrokVoiceSetup key={grokVoice} personaId={personaId} onSave={setGrokVoice} />) : provider === 'qwen' ? (!active && personaId && <QwenVoiceSetup key={personaId} personaId={personaId} onSave={setQwenVoice} />) : provider === 'elevenlabs' ? <>
           {(locked || cloneId) && options && !options.verifiedClone && <p role="alert">Choose a verified ElevenLabs clone.</p>}
-          <label className="block text-sm text-zinc-300">ElevenLabs model<CompanyModelSelect aria-label="ElevenLabs model" value={speechModel} onChange={event=>{setSpeechModel(event.target.value);rememberSetting(`native-speech-model_${personaId||'super-agent'}`,event.target.value);}} className={fieldClass}>{ELEVENLABS_CALL_MODELS.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</CompanyModelSelect></label>
+          <label className="block text-sm text-zinc-300">Speech model · how the voice sounds<select aria-label="ElevenLabs speech model" value={speechModel} onChange={event=>{setSpeechModel(event.target.value);rememberSetting(`native-speech-model_${personaId||'super-agent'}`,event.target.value);}} className={fieldClass}>{ELEVENLABS_CALL_MODELS.map(m=><option key={m.id} value={m.id}>{m.name} · {m.id.includes('flash')?'Speed':m.id.includes('turbo')?'Balanced':'Expression'}</option>)}</select></label>
           <div className="rounded-xl border border-white/10 px-4 py-3 text-sm"><span className="text-zinc-400">Saved voice</span><p className="mt-1 font-medium">{loading ? 'Checking voice…' : options?.voiceName || 'Select an ElevenLabs voice in your persona’s Voice tab'}</p>{options?.voiceAccent && <p className="mt-1 text-xs text-zinc-400">{options.voiceAccent}</p>}</div>
         </> : provider === 'openai' ? <label className="block text-sm text-zinc-300">OpenAI voice · {OPENAI_NATIVE_VOICES.length} presets<select aria-label="OpenAI voice" disabled={active} value={voice} onChange={event => { setVoice(event.target.value); rememberSetting(openaiVoiceKey, event.target.value); }} className={fieldClass}>{OPENAI_NATIVE_VOICES.map(value => <option key={value}>{value}</option>)}</select></label>
           : provider === 'gemini' ? <div className="text-sm text-zinc-300">{GEMINI_LIVE_NAME} voice

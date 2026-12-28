@@ -83,23 +83,33 @@ export function CallCloneOptions({source, selected, personas=[], grok, qwen, loc
   const groups=new Map<string,Choice[]>([
     ['Qwen Omni',[{id:'qwen',name:qwen || 'Set up clone'},...Array.from(linked,([id,name])=>({id:'linked:'+id,name:name+' (other persona)',disabled:true}))]],
     ['Grok',[...Array.from(grokNames,([id,name])=>({id:'grok:'+id,name})),...(!grok ? [{id:'grok',name:'Set up clone'}] : [])]],
-    ['ElevenLabs',[{id:'elevenlabs',name:'Persona default'},...Array.from(eleven,([id,name])=>({
+    ['ElevenLabs',[{id:'elevenlabs',name:'Use the persona’s ElevenLabs voice'},...Array.from(eleven,([id,name])=>({
       id:'clone:'+id,name:name+(id===source.voiceId?' (current)':(counts.get(name)||0)>1?' · …'+id.slice(-4):'')
     }))]],
   ]);
   for(const [service,items] of other){
     groups.set(service,[...groups.get(service)||[],...Array.from(items,([id,name])=>({id:'other:'+id,name,disabled:true}))]);
   }
-  const direct=locked?[]:[
-    {id:'studio',name:'Studio · use chat model'},{id:'openai',name:'OpenAI Realtime'},
+  const [studio,openai,gemini,hume]=[
+    {id:'studio',name:'Studio · choose replies and voice'},{id:'openai',name:'OpenAI Realtime'},
     {id:'gemini',name:'Gemini Live'},{id:'hume',name:'Hume EVI'}
   ];
+  const direct=locked?[]:[studio,openai,gemini,hume];
   const current=[...groups].find(([,rows])=>rows.some(row=>row.id===value));
   const summary=current ? current[0]+' · '+current[1].find(row=>row.id===value)?.name : direct.find(row=>row.id===value)?.name;
   const rows=groups.get(page) || [];
   const matches=rows.filter(row=>row.name.toLowerCase().includes(query.trim().toLowerCase()));
   const button='flex w-full min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-left text-sm hover:bg-white/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#E7C477] disabled:text-zinc-400';
   function navigate(target:string){setQuery('');setPage(target);}
+  function group(name:string, hint:string){
+    const active=current?.[0]===name;
+    return <button type="button" key={name} onClick={()=>navigate(name)} aria-pressed={active}
+      className={button+(active?' bg-[#E7C477]/10 text-[#E7C477]':'')}>
+      <span className="flex-1">{name}<span className="block text-xs text-zinc-400">{hint}</span></span>
+      {active && <Check size={16}/>}<ChevronRight size={17}/>
+    </button>;
+  }
+  const heading='px-3 pt-3 pb-1 text-xs font-semibold text-[#E7C477]';
   function choice(row:Choice){
     return <button key={row.id} type="button" disabled={row.disabled} aria-pressed={row.id===value}
       onClick={()=>{onSelect(row.id);dialog.current?.close();}}
@@ -108,37 +118,48 @@ export function CallCloneOptions({source, selected, personas=[], grok, qwen, loc
     </button>;
   }
   return <>
-    <div className="text-sm text-zinc-300">Call with</div>
+    <div className="text-sm text-zinc-300">Call type</div>
     <button type="button" aria-label={'Call with '+summary} aria-haspopup="dialog"
       className={button+' border border-white/15 bg-zinc-800'}
       onClick={()=>{navigate('');dialog.current?.showModal();}}>
       <span className="min-w-0 flex-1 truncate">{summary}</span><ChevronDown size={17}/>
     </button>
-    <dialog ref={dialog} aria-label={page || 'Choose provider'}
+    <dialog ref={dialog} aria-label={page || 'How should the call work?'}
       onCancel={event=>{if(page){event.preventDefault();navigate('');}}}
       onClick={event=>{if(event.target===event.currentTarget)dialog.current?.close();}}
       className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-white/10 bg-zinc-900 p-0 text-white shadow-2xl backdrop:bg-black/70">
       <div className="flex max-h-[80dvh] flex-col">
         <header className="flex shrink-0 items-center gap-2 border-b border-white/10 p-3">
           {page && <button type="button" aria-label="Back to providers" className="grid size-10 place-items-center rounded-xl hover:bg-white/10" onClick={()=>navigate('')}><ArrowLeft size={18}/></button>}
-          <h3 className="flex-1 truncate px-1 font-semibold">{page || 'Choose provider'}</h3>
+          <h3 className="flex-1 truncate px-1 font-semibold">{page || 'How should the call work?'}</h3>
           <button type="button" aria-label="Close picker" className="grid size-10 place-items-center rounded-xl hover:bg-white/10" onClick={()=>dialog.current?.close()}><X size={18}/></button>
         </header>
         {rows.length>6 && <input type="search" aria-label="Search voices" placeholder="Search voices" className="mx-3 mt-3 shrink-0 rounded-xl border border-white/10 bg-black/20 p-3 text-sm" value={query} onChange={e=>setQuery(e.target.value)}/>}
         <div ref={list} className="min-h-0 overflow-y-auto overscroll-contain p-2">
           {page ? <>
+            {page==='ElevenLabs' && <p className="px-3 pt-3 text-sm leading-5 text-zinc-300">Choose who speaks. Then choose Flash, Turbo or v3 for delivery. The last four characters distinguish voices with the same name.</p>}
             {rows.length>0 && rows.every(row=>row.disabled) && <p className="p-3 text-xs text-zinc-400">Voice Studio only · unavailable for calls</p>}
             {matches.map(choice)}
             {!matches.length && <p className="p-3 text-sm">No matching voices</p>}
             {page==='ElevenLabs' && status && <p role="status" className="p-3 text-xs">{status}</p>}
           </> : <>
-            {Array.from(groups,([name,items])=><button type="button" key={name} onClick={()=>navigate(name)}
-              className={button+(current?.[0]===name?' bg-[#E7C477]/10 text-[#E7C477]':'')}>
-              <span className="flex-1">{name}</span>
-              {items.every(row=>row.disabled) && <span className="text-xs text-zinc-400">Studio only</span>}
-              {current?.[0]===name && <Check size={16}/>}<ChevronRight size={17}/>
-            </button>)}
-            {!!direct.length && <div className="mt-2 border-t border-white/10 pt-2">{direct.map(choice)}</div>}
+            <h4 className={heading}>Speech → text → spoken reply</h4>
+            {!locked && choice(studio)}
+            {group('ElevenLabs','Gemini writes replies · choose a voice first')}
+            <h4 className={heading}>Speech to speech</h4>
+            <p className="px-3 pb-1 text-xs leading-5 text-zinc-400">The provider hears you and answers directly. Your Studio chat model stays out of the call.</p>
+            {group('Qwen Omni','Use a Qwen voice clone')}
+            {group('Grok','Use a Grok voice clone')}
+            {!locked && [openai,gemini].map(choice)}
+            {!locked && <>
+              <h4 className={heading}>Voice with a supporting language model</h4>
+              {choice(hume)}
+            </>}
+            {[...groups].some(([,items])=>items.length && items.every(row=>row.disabled)) &&
+              <details className="mt-2 border-t border-white/10 p-3 text-xs text-zinc-400">
+                <summary className="cursor-pointer">Voices unavailable for calls</summary>
+                {Array.from(groups,([name,items])=>items.length && items.every(row=>row.disabled)?group(name,'Voice Studio only'):null)}
+              </details>}
             {missing.map(name=><p key={name} className="p-2 text-xs text-zinc-400">{name} library unavailable</p>)}
           </>}
         </div>

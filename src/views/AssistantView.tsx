@@ -421,13 +421,22 @@ function detectIntent(message: string): 'image' | 'video' | 'chat' {
 
 export const VOICE_CALL_ENGINES = [
   { id: AUTO_PERSONA_VOICE_ENGINE, name: 'Use persona’s saved voice', simpleLabel: 'Recommended for this persona', badge: 'Recommended', desc: 'Uses the saved speaker and a model appropriate for the persona language' },
-  { id: 'eleven_v3_conversational', name: 'ElevenLabs v3 Conversational', simpleLabel: 'Most expressive cloned voice', badge: 'Human (~280ms)', desc: 'Most expressive delivery using the saved cloned voice' },
-  { id: 'eleven_flash_v2_5', name: 'ElevenLabs Flash 2.5', simpleLabel: 'Fastest cloned voice', badge: 'Ultra Fast (~75ms)', desc: 'Fastest delivery using the saved cloned voice' },
-  { id: 'fal_maya_stream', name: 'Fal Maya Stream', simpleLabel: 'Emotional voice without a clone', badge: 'Variable latency', desc: 'Emotional prompt-designed voice for personas without a clone' },
-  { id: 'eleven_turbo_v2_5', name: 'ElevenLabs Turbo 2.5', simpleLabel: 'Natural tone with quick replies', badge: 'Fast (~250ms)', desc: 'Rich human tone and nuance' },
+  { id: 'eleven_flash_v2_5', name: 'ElevenLabs Flash 2.5', simpleLabel: 'Fastest cloned voice', badge: 'Speed', desc: 'Fastest delivery using the saved cloned voice' },
+  { id: 'eleven_turbo_v2_5', name: 'ElevenLabs Turbo 2.5', simpleLabel: 'Natural tone with quick replies', badge: 'Balanced', desc: 'Rich human tone and nuance' },
+  { id: 'eleven_v3_conversational', name: 'ElevenLabs v3 Conversational', simpleLabel: 'Most expressive cloned voice', badge: 'Expressive', desc: 'Most expressive delivery using the saved cloned voice' },
+  { id: 'eleven_multilingual_v2', name: 'ElevenLabs Multilingual v2', simpleLabel: 'Most cinematic emotion', badge: 'Multiple languages', desc: 'High cinematic emotion' },
+  { id: 'fal_maya_stream', name: 'Maya via fal · generated English voice', simpleLabel: 'Emotional voice without a clone', badge: 'No clone', desc: 'Emotional prompt-designed voice for personas without a clone' },
   { id: 'cartesia-sonic', name: 'Cartesia Sonic 3.5', simpleLabel: 'Alternative voice', badge: 'Stock voice', desc: 'Uses a Cartesia stock voice, not your saved persona voice' },
-  { id: 'eleven_multilingual_v2', name: 'ElevenLabs Multilingual v2', simpleLabel: 'Most cinematic emotion', badge: 'Expressive (~800ms)', desc: 'High cinematic emotion' },
 ];
+
+function describeCallVoice(persona: Persona, selected: string) {
+  const engine = resolvePersonaVoiceEngine(persona, selected);
+  if (engine === 'voice_selection_required') return 'Set a voice in the persona editor or choose a generated voice.';
+  if (engine === 'fal_maya_stream') return 'Maya streams English speech from a description of the persona. It does not use your clone.';
+  if (engine === 'cartesia-sonic') return 'Cartesia uses a stock voice instead of the saved clone.';
+  const model = engine === 'eleven_v3' ? 'ElevenLabs v3' : VOICE_CALL_ENGINES.find(item=>item.id===engine)?.name || engine;
+  return [persona.voiceName || persona.name, model].join(' · ');
+}
 
 export const PERSONA_VOICE_CHARACTERS = [
   { id: 'W4ynDvR6NFiK8lj2I8iL', name: 'Rawan Hasan (Cloned Voice)', gender: 'Female' },
@@ -4067,9 +4076,19 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               <NativeVoiceCall voiceLibrary={personas} voiceSource={activePersona} hideTrigger showSpokenImageNotice personaName={activePersona.name}
                 onStudioCall={requestStartCall}
                 studioSettings={<>
-                  <p className="text-sm text-zinc-400">Uses your chat model for replies. Supports image requests and Speaker Lock.</p>
-                  <ControlSelect label="Studio voice engine" value={selectedVoiceEngine} onChange={handleVoiceEngineChange} choices={VOICE_CALL_ENGINES.map(engine=>({id:engine.id,name:engine.name,disabled:engine.id==='fal_maya_stream'&&recognitionLanguage(callPersonaRef.current).scribe!=='en'}))}/>
-                  <p className="text-xs text-zinc-400">Persona voice · {activePersona.voiceName || activePersona.name}</p>
+                  <p className="text-sm leading-5 text-zinc-300">Studio transcribes your speech, writes a reply and reads it aloud. Supports image requests and Speaker Lock.</p>
+                  <ControlSelect label="Reply model · shared with chat" value={voiceLlmModel} onChange={handleVoiceLlmChange}
+                    choices={PERSONA_LLM_OPTIONS.map(m=>({id:m.id,name:m.name+(m.id===DEFAULT_PERSONA_LLM_ID?' · default':'')}))}/>
+                  <label className="block text-sm text-zinc-300">Speech model · how the voice sounds
+                    <select className="mt-2 block min-h-11 w-full rounded-xl border border-white/15 bg-zinc-800 px-3 text-sm text-white"
+                      value={selectedVoiceEngine} onChange={e=>handleVoiceEngineChange(e.target.value)}>
+                      {VOICE_CALL_ENGINES.map(engine=><option key={engine.id} value={engine.id}
+                        disabled={engine.id==='fal_maya_stream' && recognitionLanguage(callPersonaRef.current).scribe!=='en'}>
+                        {engine.name} · {engine.badge}
+                      </option>)}
+                    </select>
+                  </label>
+                  <p className="text-sm leading-5 text-zinc-300" aria-live="polite">{describeCallVoice(callPersonaRef.current,selectedVoiceEngine)}</p>
                   <details className="rounded-xl border border-white/10 p-3 text-sm">
                     <summary className="cursor-pointer">Language & speech</summary>
                     <div className="mt-3 space-y-3">
@@ -4686,7 +4705,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                   </CompanyModelSelect>
                 </div>
                 <div className="relative min-w-0 flex-1 basis-48">
-                  <CompanyModelSelect
+                  <select
                     value={selectedVoiceEngine}
                     onChange={e => handleVoiceEngineChange(e.target.value)}
                     className="w-full min-w-0 bg-[#1c1d22] hover:bg-[#222329] border border-white/[0.12] text-zinc-200 text-xs font-semibold rounded-lg px-2 py-0.5 outline-none cursor-pointer backdrop-blur-md transition-all"
@@ -4694,11 +4713,11 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                     aria-label="Voice engine"
                   >
                     {VOICE_CALL_ENGINES.map(eng => (
-                      <option key={eng.id} value={eng.id} disabled={eng.id === 'fal_maya_stream' && recognitionLanguage(activePersona).scribe === 'ar'} className="bg-[#1c1d22] text-white">
-                        {eng.id === 'fal_maya_stream' && recognitionLanguage(activePersona).scribe === 'ar' ? 'Maya — unavailable for Arabic' : `${eng.name} (${eng.badge})`}
+                      <option key={eng.id} value={eng.id} disabled={eng.id === 'fal_maya_stream' && recognitionLanguage(activePersona).scribe !== 'en'} className="bg-[#1c1d22] text-white">
+                        {eng.id === 'fal_maya_stream' && recognitionLanguage(activePersona).scribe !== 'en' ? 'Maya · English only' : `${eng.name} (${eng.badge})`}
                       </option>
                     ))}
-                  </CompanyModelSelect>
+                  </select>
                 </div>
                 <button
                   onClick={() => setShowVoiceAccuracyPanel(open => !open)}
