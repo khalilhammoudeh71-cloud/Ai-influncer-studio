@@ -1,9 +1,5 @@
-import {
-  randomBytes,
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-} from "node:crypto";
+import { seal, open } from "./socialVault";
+import { randomBytes, createHash } from "node:crypto";
 import { and, eq, like } from "drizzle-orm";
 import { workspaceStates as s } from "../shared/schema";
 import { db } from "./db";
@@ -23,30 +19,6 @@ export function googleReady() {
       process.env.CRON_SECRET &&
       Buffer.from(process.env.YOUTUBE_TOKEN_KEY || "", "base64").length === 32,
   );
-}
-function key() {
-  return Buffer.from(process.env.YOUTUBE_TOKEN_KEY!, "base64");
-}
-function seal(input: string, owner: string) {
-  const iv = randomBytes(12),
-    cipher = createCipheriv("aes-256-gcm", key(), iv);
-  cipher.setAAD(Buffer.from(owner));
-  return Buffer.concat([
-    iv,
-    cipher.update(input),
-    cipher.final(),
-    cipher.getAuthTag(),
-  ]).toString("base64");
-}
-function open(input: string, owner: string) {
-  const b = Buffer.from(input, "base64"),
-    cipher = createDecipheriv("aes-256-gcm", key(), b.subarray(0, 12));
-  cipher.setAAD(Buffer.from(owner));
-  cipher.setAuthTag(b.subarray(-16));
-  return Buffer.concat([
-    cipher.update(b.subarray(12, -16)),
-    cipher.final(),
-  ]).toString();
 }
 const cookie = "__Host-studio-youtube";
 const options = {

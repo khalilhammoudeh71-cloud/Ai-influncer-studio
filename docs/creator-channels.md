@@ -18,6 +18,14 @@ Use server environment variables only. Set CRON_SECRET to a strong random secret
 
 ### Instagram and TikTok
 
+Direct publishing uses the same server-only encryption key and cron secret as YouTube. Keep YOUTUBE_TOKEN_KEY stable even when YouTube is disabled. The callback origin defaults to https://ai-influencerstudio.com and can be overridden with YOUTUBE_ORIGIN for all three providers.
+
+- In Meta for Developers enable Instagram API with Instagram Login for professional accounts. Register `https://ai-influencerstudio.com/api/publishing/instagram/callback`. Store the Instagram product's credentials as INSTAGRAM_APP_ID and INSTAGRAM_APP_SECRET. Request instagram_business_basic and instagram_business_content_publish. Test with an authorized professional account before applying for external access. Reels are created as containers. The worker checks processing before it publishes.
+- In TikTok for Developers enable Login Kit for Web and Content Posting API with Direct Post and video.publish. Register `https://ai-influencerstudio.com/api/publishing/tiktok/callback`. Store TIKTOK_CLIENT_KEY and TIKTOK_CLIENT_SECRET. Only set TIKTOK_AUDITED=true after approval for public posting. Check creator eligibility, duration, privacy, commercial disclosures and interaction preferences on the review screen. The worker uploads the MP4 in chunks and checks the publishing result on subsequent runs.
+- Review each platform's current policies before launch. Confirm callbacks and posting on controlled accounts. Reconnect when grants expire or are revoked. Each queued post is bound to the selected destination. Check the platform before retrying ambiguous requests.
+
+### Optional Ayrshare connection
+
 Configure AYRSHARE_API_KEY from a multi-user plan with profile creation and social linking enabled. The current hosted linking origin is https://profile.ayrshare.com. One provider profile is created per Studio account when the owner starts linking. Connect eligible accounts and refresh. Test with controlled accounts. TikTok scheduling is for noncommercial videos only. Do not schedule paid promotional content through this path.
 
 ### Operational limits

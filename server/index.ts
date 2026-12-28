@@ -1,5 +1,6 @@
 import { isNsfwPromptText } from './imagePromptClassification';
 import {channelInstructions,readCommand} from './channelAgent';
+import {directCallback} from './directSocial';
 import {googleCallback} from './youtubePublisher';
 import {researchSources} from './agentResearch';
 import {assembleStory,seriesPrompt,checkScript} from './creatorSeries';
@@ -214,6 +215,8 @@ app.use(async (req, res, next) => {
   next();
 });
 
+app.get("/api/publishing/instagram/callback",directCallback("instagram"));
+app.get("/api/publishing/tiktok/callback",directCallback("tiktok"));
 app.get("/api/publishing/google/callback",googleCallback);
 app.get("/api/publishing/worker",publishingWorker);
 // Protect all /api endpoints except Stripe webhooks

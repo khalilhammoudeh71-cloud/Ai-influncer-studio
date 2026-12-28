@@ -17,6 +17,31 @@ const socialSites = [
   { id: "tiktok", label: "TikTok", url: "https://www.tiktok.com/tiktokstudio" },
 ];
 
+const emptyTik = {
+  comment: false,
+  duet: false,
+  stitch: false,
+  disclose: false,
+  own: false,
+  partner: false,
+};
+function MoviePreview({ file }: { file: File }) {
+  const [src, setSrc] = useState("");
+  useEffect(() => {
+    const url = URL.createObjectURL(file);
+    setSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return src ? (
+    <video
+      controls
+      playsInline
+      preload="metadata"
+      className="w-full max-h-64"
+      src={src}
+    />
+  ) : null;
+}
 function art(
   kind: string,
   text: string,
@@ -129,7 +154,7 @@ async function frame(file: File) {
     const img = new Image();
     img.src = c.toDataURL("image/jpeg", 0.92);
     await img.decode();
-    return img;
+    return Object.assign(img, { duration: v.duration });
   } finally {
     URL.revokeObjectURL(url);
     v.removeAttribute("src");
@@ -157,7 +182,7 @@ async function request(body?: object) {
 }
 type Clip = {
   file: File;
-  image: HTMLImageElement;
+  image: HTMLImageElement & { duration: number };
   title: string;
   caption: string;
 };
@@ -271,11 +296,21 @@ export function Panel({
   const target =
     destinations.find((a: any) => a.id === chosen) ||
     (!chosen && destinations.length === 1 ? destinations[0] : null);
+  const directTik = platform === "tiktok" && target?.native;
+  const [tik, setTik] = useState(emptyTik);
+  useEffect(() => {
+    setTik(emptyTik);
+    if (directTik) V("");
+  }, [target?.id, directTik]);
+  const info = directTik ? target?.info : null;
   const available = !!(
+    data?.direct?.[platform] ||
     data?.ayrshare ||
     (platform === "youtube" && data?.google)
   );
-  const callback = new URLSearchParams(location.search).get("youtube");
+  const callback =
+    new URLSearchParams(location.search).get("youtube") ||
+    new URLSearchParams(location.search).get("social");
   const artwork = React.useMemo(
     () => ({
       avatar: art("avatar", name, photo),
@@ -327,14 +362,23 @@ export function Panel({
     void run(async () => {
       try {
         const result = await request(
-          google ? { action: "google" } : { action: "connect", network: id },
+          google
+            ? { action: "google" }
+            : {
+                action: data?.direct?.[id] ? "direct" : "connect",
+                network: id,
+              },
         );
         const origin = new URL(result.url).origin;
         if (
           origin !==
           (google
             ? "https://accounts.google.com"
-            : "https://profile.ayrshare.com")
+            : data?.direct?.[id]
+              ? id === "instagram"
+                ? "https://www.instagram.com"
+                : "https://www.tiktok.com"
+              : "https://profile.ayrshare.com")
         )
           throw Error("Unexpected account provider.");
         linking.current = true;
@@ -360,7 +404,7 @@ export function Panel({
           event.data === "create"
             ? "Create a YouTube channel and connect again."
             : event.data === "retry"
-              ? "Google did not connect. Try again."
+              ? "Account did not connect. Try again."
               : "Check the connected accounts below.",
         );
       } else note("");
@@ -404,6 +448,9 @@ export function Panel({
         platform,
         account: target.id,
         native: !!target.native,
+        tik: directTik
+          ? { ...tik, duration: c.image.duration, consent: true }
+          : undefined,
         visibility,
         video,
         thumbnail,
@@ -491,7 +538,7 @@ export function Panel({
         A("");
       }
       if (account) choose(account[0].id);
-      if (cmd.visibility) V(cmd.visibility);
+      if (cmd.visibility && network !== "tiktok") V(cmd.visibility);
       if (cmd.audience) A(cmd.audience);
       if (cmd.start) T(cmd.start);
       if (cmd.days) I(cmd.days);
@@ -520,7 +567,12 @@ export function Panel({
         );
       let key: string = cmd.action;
       if (key === "connect")
-        key = network === "youtube" && data?.google ? "google" : "ayrshare";
+        key =
+          network === "youtube" && data?.google
+            ? "google"
+            : data?.direct?.[network]
+              ? "direct"
+              : "ayrshare";
       if (key === "cancel") key = "cancel-" + (cmd.post! - 1);
       if (key === "thumbnail" || key === "clip") key += "-" + index;
       if (key === "add") {
@@ -545,9 +597,14 @@ export function Panel({
         if (["avatar", "banner"].includes(key) || cmd.action === "thumbnail")
           el.click();
       } else if (
-        ["google", "ayrshare", "disconnect", "applyBrand", "create"].includes(
-          key,
-        )
+        [
+          "google",
+          "direct",
+          "ayrshare",
+          "disconnect",
+          "applyBrand",
+          "create",
+        ].includes(key)
       )
         throw Error(
           "This account action is unavailable. Check your selected network and connection.",
@@ -576,7 +633,7 @@ export function Panel({
             const linked =
               data?.accounts?.filter((a: any) => a.platform === site.id) || [];
             const google = site.id === "youtube" && !!data?.google;
-            const enabled = google || data?.ayrshare;
+            const enabled = google || data?.direct?.[site.id] || data?.ayrshare;
             return (
               <div
                 key={site.id}
@@ -651,6 +708,12 @@ export function Panel({
             Create a new channel on YouTube ↗
           </a>
         )}
+        {target?.reconnect && (
+          <p role="alert">
+            Reconnect this account under Manage connected accounts before
+            posting.
+          </p>
+        )}
         {target && (
           <p>
             Posting to {target.name} · {target.id}
@@ -680,12 +743,21 @@ export function Panel({
             </p>
           )}
           {callback === "retry" && (
-            <p>
-              Google did not finish connecting. Try again and choose a channel.
-            </p>
+            <p>Sign-in did not finish. Try connecting your account again.</p>
           )}
           {callback === "connected" && (
-            <p>Google connected. Review your destination below.</p>
+            <p>Account connected. Review your destination below.</p>
+          )}
+          {data?.direct?.[platform] && (
+            <button
+              type="button"
+              data-channel="direct"
+              className={button}
+              onClick={() => linkAccount(platform, false)}
+            >
+              Connect or reconnect{" "}
+              {platform === "tiktok" ? "TikTok" : "Instagram"}
+            </button>
           )}
           {platform === "youtube" && data?.google && (
             <>
@@ -712,7 +784,7 @@ export function Panel({
                 <option value="">Choose an account</option>
                 {destinations.map((d: any) => (
                   <option key={d.id} value={d.id}>
-                    {d.name} · {d.native ? "Google" : "Ayrshare"}
+                    {d.name} · {d.native ? "Direct" : "Ayrshare"}
                   </option>
                 ))}
               </select>
@@ -720,34 +792,36 @@ export function Panel({
           )}
           {target?.native && (
             <div className="flex flex-wrap gap-2">
-              <button
-                data-channel="applyBrand"
-                type="button"
-                className={button}
-                onClick={() =>
-                  run(async () => {
-                    if (
-                      !confirm(
-                        "Replace the banner and description on " +
-                          target.name +
-                          "?",
+              {platform === "youtube" && (
+                <button
+                  data-channel="applyBrand"
+                  type="button"
+                  className={button}
+                  onClick={() =>
+                    run(async () => {
+                      if (
+                        !confirm(
+                          "Replace the banner and description on " +
+                            target.name +
+                            "?",
+                        )
                       )
-                    )
-                      return;
-                    await request({
-                      action: "brand",
-                      id: target.id,
-                      description: bio,
-                      banner: await prepareWorkspaceValueForStorage(
-                        artwork.banner,
-                      ),
-                    });
-                    E("Channel details updated.");
-                  })
-                }
-              >
-                Apply banner & description
-              </button>
+                        return;
+                      await request({
+                        action: "brand",
+                        id: target.id,
+                        description: bio,
+                        banner: await prepareWorkspaceValueForStorage(
+                          artwork.banner,
+                        ),
+                      });
+                      E("Channel details updated.");
+                    })
+                  }
+                >
+                  Apply banner & description
+                </button>
+              )}
               <button
                 data-channel="disconnect"
                 type="button"
@@ -906,12 +980,85 @@ export function Panel({
               ? ["private", "unlisted", "public"]
               : platform === "instagram"
                 ? ["public"]
-                : ["private", "friends", "followers", "public"]
+                : directTik
+                  ? ((info?.choices as string[]) || []).filter(
+                      (x) => !tik.partner || x !== "private",
+                    )
+                  : ["private", "friends", "followers", "public"]
             ).map((x) => (
               <option key={x}>{x}</option>
             ))}
           </select>
         </label>
+        {directTik && info && (
+          <div className="space-y-2">
+            <p>
+              Posting to {info.name}. Maximum length is {info.max} seconds per
+              video.
+            </p>
+            {info.choices.length === 0 && (
+              <p role="alert">
+                No eligible visibility setting. During TikTok review, only
+                private posts from eligible accounts are available.
+              </p>
+            )}
+            {(
+              [
+                "comment",
+                "duet",
+                "stitch",
+                "disclose",
+                "own",
+                "partner",
+              ] as const
+            ).map((k) => {
+              if ((k === "own" || k === "partner") && !tik.disclose)
+                return null;
+              const disabled =
+                ["comment", "duet", "stitch"].includes(k) && !info[k];
+              return (
+                <label key={k} className="block">
+                  <input
+                    type="checkbox"
+                    checked={tik[k]}
+                    disabled={disabled}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      if (k === "partner" && on && visibility === "private")
+                        V("");
+                      setTik({
+                        ...tik,
+                        [k]: on,
+                        ...(k === "disclose" && !on
+                          ? { own: false, partner: false }
+                          : {}),
+                      });
+                    }}
+                  />{" "}
+                  {
+                    {
+                      comment: "Allow comments",
+                      duet: "Allow Duet",
+                      stitch: "Allow Stitch",
+                      disclose: "Disclose commercial content",
+                      own: "Your brand",
+                      partner: "Branded content (paid partnership)",
+                    }[k]
+                  }{" "}
+                  {disabled ? "· disabled by creator" : ""}
+                </label>
+              );
+            })}
+            {tik.partner ? (
+              <p>Paid partnership posts cannot be private.</p>
+            ) : tik.own ? (
+              <p>These videos will be labeled promotional content.</p>
+            ) : null}
+            {clips.some((c) => c.image.duration > info.max) && (
+              <p role="alert">Remove videos longer than {info.max} seconds.</p>
+            )}
+          </div>
+        )}
         {platform === "youtube" && (
           <label>
             Audience
@@ -1040,6 +1187,7 @@ export function Panel({
           key={i}
           className="grid gap-3 sm:grid-cols-[160px_1fr] rounded-xl border border-white/10 p-3"
         >
+          {directTik && <MoviePreview file={c.file} />}
           <a
             data-channel={"thumbnail-" + i}
             className="text-amber-200"
@@ -1098,20 +1246,61 @@ export function Panel({
           <p>
             Choose a start at least five minutes ahead and finish within one
             year. By approving you confirm rights to the videos and music and
-            authorize {target?.native ? "YouTube" : "Ayrshare"} to publish each
-            video as shown.{" "}
+            authorize{" "}
+            {target?.native
+              ? socialSites.find((s) => s.id === platform)?.label
+              : "Ayrshare"}{" "}
+            to publish each video as shown.{" "}
             {platform === "tiktok"
-              ? "Only noncommercial content. AI label on. Comments, duet and stitch off."
+              ? directTik
+                ? "AI-generated label on."
+                : "Only noncommercial content. AI label on. Comments, duet and stitch off."
               : platform === "youtube"
                 ? "AI disclosure on. Custom thumbnails depend on YouTube eligibility."
                 : ""}
           </p>
+          {directTik && (
+            <p>
+              By posting, you agree to TikTok’s{" "}
+              {tik.partner && (
+                <>
+                  <a
+                    className="underline"
+                    target="_blank"
+                    rel="noreferrer"
+                    href="https://www.tiktok.com/legal/page/global/bc-policy/en"
+                  >
+                    Branded Content Policy
+                  </a>{" "}
+                  and{" "}
+                </>
+              )}
+              <a
+                className="underline"
+                target="_blank"
+                rel="noreferrer"
+                href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en"
+              >
+                Music Usage Confirmation
+              </a>
+              .
+            </p>
+          )}
           <button
             data-channel="schedule"
             type="button"
             className={button + " bg-amber-200 text-black"}
             disabled={
               !target ||
+              target.reconnect ||
+              (directTik &&
+                (!info?.choices.includes(visibility) ||
+                  (tik.disclose && !tik.own && !tik.partner) ||
+                  (tik.partner && visibility === "private") ||
+                  clips.some(
+                    (c) =>
+                      !(c.image.duration > 0 && c.image.duration <= info.max),
+                  ))) ||
               !visibility ||
               !date ||
               due(0) < Date.now() + 300000 ||

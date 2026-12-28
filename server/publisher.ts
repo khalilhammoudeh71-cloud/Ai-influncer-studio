@@ -1,4 +1,12 @@
 import {
+  directAccounts,
+  directStart,
+  directUnlink,
+  directDelivery,
+  ready,
+  tikSettings,
+} from "./directSocial";
+import {
   googleReady,
   googleStart,
   listChannels,
@@ -8,11 +16,13 @@ import {
 } from "./youtubePublisher";
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
-import { and, eq, like, lte, asc } from "drizzle-orm";
+import { and, eq, like, lte, asc, or } from "drizzle-orm";
 import { workspaceStates as states } from "../shared/schema";
 import { db } from "./db";
 import { bucket } from "./videoProject";
 
+const enabled = () =>
+  configured() || googleReady() || ready("instagram") || ready("tiktok");
 const networks = ["youtube", "instagram", "tiktok"];
 const prefix = "publish:";
 const configured = () =>
@@ -212,11 +222,16 @@ publisher.all("/", async (req: any, res) => {
           : [];
       return res.json({
         accountLookupFailed,
-        configured: configured() || googleReady(),
+        configured: enabled(),
+        direct: { instagram: ready("instagram"), tiktok: ready("tiktok") },
         ayrshare: configured(),
         google: googleReady(),
         posts,
-        accounts: [...(await listChannels(owner)), ...external],
+        accounts: [
+          ...(await listChannels(owner)),
+          ...(await directAccounts(owner)),
+          ...external,
+        ],
       });
     }
     if (req.method !== "POST") return res.sendStatus(405);
@@ -234,16 +249,18 @@ publisher.all("/", async (req: any, res) => {
         .returning();
       return res.sendStatus(removed.length ? 200 : 409);
     }
+    if (b.action === "direct") return directStart(b.network, owner, res);
     if (b.action === "google") return googleStart(owner, res);
     if (b.action === "unlink") {
-      await unlink(owner, b.id);
+      if (String(b.id).startsWith("direct:")) await directUnlink(owner, b.id);
+      else await unlink(owner, b.id);
       return res.sendStatus(200);
     }
     if (b.action === "brand") {
       await setBranding(owner, b);
       return res.sendStatus(200);
     }
-    if (!configured() && !googleReady()) return res.sendStatus(503);
+    if (!enabled()) return res.sendStatus(503);
     if (b.action === "connect") {
       if (!configured() || (b.network && !networks.includes(b.network)))
         return res.sendStatus(400);
@@ -283,6 +300,7 @@ publisher.all("/", async (req: any, res) => {
       return res.sendStatus(400);
     const connected = [
       ...(await listChannels(owner)),
+      ...(await directAccounts(owner)),
       ...(profile && configured() && b.posts.some((p: any) => !p.native)
         ? await accounts(profile)
         : []),
@@ -295,7 +313,11 @@ publisher.all("/", async (req: any, res) => {
           a.platform === p.platform &&
           Boolean(a.native) === Boolean(item.native),
       );
-      if (!target) throw Error();
+      if (!target || target.reconnect) throw Error();
+      const tik =
+        target.native && p.platform === "tiktok"
+          ? tikSettings(item.tik, target.info, p.visibility)
+          : undefined;
       return {
         userId: owner,
         stateKey: "post:" + p.platform + ":" + p.due,
@@ -303,6 +325,7 @@ publisher.all("/", async (req: any, res) => {
         value: JSON.stringify({
           ...p,
           name: target.name,
+          tik,
           native: !!target.native,
           status: "queued",
           id: randomUUID(),
@@ -329,7 +352,12 @@ async function sign(ref: string) {
 }
 export async function deliver(row: typeof states.$inferSelect) {
   const p = JSON.parse(row.value);
-  if (p.status !== "queued" || p.due > Date.now()) return;
+  const processing =
+    p.status === "processing" &&
+    p.native &&
+    ["instagram", "tiktok"].includes(p.platform) &&
+    p.providerId;
+  if ((!processing && p.status !== "queued") || p.due > Date.now()) return;
   const where = match(row.userId, row.stateKey);
   const claim = await db
     .update(states)
@@ -344,7 +372,14 @@ export async function deliver(row: typeof states.$inferSelect) {
   try {
     const profile = await load(row.userId, "profile");
     if (Date.now() - p.due > 3600000) throw Error();
-    if (p.native) {
+    if (p.native && ["instagram", "tiktok"].includes(p.platform)) {
+      if (processing) p.status = "processing";
+      await directDelivery(
+        row.userId,
+        p,
+        processing ? undefined : await sign(p.video),
+      );
+    } else if (p.native) {
       p.status = "check YouTube Studio before retrying";
       await postGoogle(row.userId, p);
     } else {
@@ -376,7 +411,7 @@ export async function deliver(row: typeof states.$inferSelect) {
 }
 export async function publishingWorker(req: any, res: any) {
   if (
-    (!configured() && !googleReady()) ||
+    !enabled() ||
     req.headers.authorization !== "Bearer " + process.env.CRON_SECRET
   )
     return res.sendStatus(401);
@@ -388,13 +423,17 @@ export async function publishingWorker(req: any, res: any) {
         and(
           like(states.userId, "publish:%"),
           like(states.stateKey, "post:%"),
-          like(states.value, '%"status":"queued"%'),
+          or(
+            like(states.value, '%"status":"queued"%'),
+            like(states.value, '%"status":"processing"%'),
+          ),
           lte(states.updatedAt, new Date()),
         ),
       )
       .orderBy(asc(states.updatedAt))
       .limit(12);
-    await Promise.all(rows.map(deliver));
+    for (let i = 0; i < rows.length; i += 3)
+      await Promise.all(rows.slice(i, i + 3).map(deliver));
     res.json({ checked: rows.length });
   } catch {
     res.sendStatus(500);
