@@ -972,7 +972,7 @@ function App() {
       case 'create': return <CreateView persona={activePersona} personas={personas} setPersonas={setPersonas} onSelectPersona={setSelectedPersonaId} nav={navActions} subView={currentNav.subView || params?.subView} initialBrief={params?.brief} billingInfo={billingInfo} />;
       case 'gallery': return <GalleryView personas={personas} activePersona={activePersona} nav={navActions} onPersonasChange={setPersonas} />;
       case 'intelligence': return <CreatorHubView persona={activePersona} personas={personas} nav={navActions} initialTool={params?.initialTool} billingInfo={billingInfo} />;
-      case 'channels': return <ChannelsView key={activePersona.id} persona={activePersona} />;
+      case 'channels': return <ChannelsView personas={personas} />;
       case 'planner': return <PlannerView persona={activePersona} personas={personas} onSelectPersona={setSelectedPersonaId} nav={navActions} />;
       case 'assistant': return <AssistantView persona={activePersona} personas={personas} onSelectPersona={setSelectedPersonaId} nav={navActions} />;
       case 'agent': return <AgentView personas={personas} setPersonas={setPersonas} selectedPersonaId={selectedPersonaId} onSelectPersona={setSelectedPersonaId} nav={navActions} />;
@@ -1111,7 +1111,7 @@ function App() {
             )}
 
             {/* Persona Quick-Switcher */}
-            {hasPersonas && (
+            {hasPersonas && activeTab !== "channels" && (
               <div className="relative" ref={personaSwitcherRef}>
                 <button
                   type="button"

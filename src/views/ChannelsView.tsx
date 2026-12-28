@@ -5,6 +5,10 @@ import {
   ArrowRight,
   ArrowLeft,
   Shuffle,
+  Map,
+  Moon,
+  ShoppingBag,
+  Utensils,
   Sparkles,
   ArrowUpRight,
   Check,
@@ -144,8 +148,75 @@ function Choices({
     </div>
   );
 }
-export default function ChannelsView({ persona }: { persona: Persona }) {
-  const key = "creator_series_" + persona.id;
+const examples = [
+  {
+    label: "Faceless travel",
+    title: "Weekend Atlas",
+    icon: Map,
+    idea: "A faceless guide to exploring a new city in 48 hours on a small budget",
+  },
+  {
+    label: "Children’s stories",
+    title: "Little Lantern Tales",
+    icon: Moon,
+    idea: "Bedtime stories about a little fox who helps a different forest friend each night",
+  },
+  {
+    label: "Product demos",
+    title: "Everyday Test Lab",
+    icon: ShoppingBag,
+    idea: "UGC product demos that show how everyday gadgets solve one small problem",
+  },
+  {
+    label: "Quick recipes",
+    title: "Five Ingredient Kitchen",
+    icon: Utensils,
+    idea: "Quick dinner recipes using just five ingredients and one pan",
+  },
+];
+const ideas = examples.map((item) => item.idea);
+const workspaceKey = "creator_series_workspace_v2";
+export default function ChannelsView({
+  personas = [],
+}: {
+  personas?: Persona[];
+}) {
+  const [draft, selectDraft] = useState(workspaceKey);
+  const saved = React.useMemo(
+    () =>
+      personas.flatMap((p) => {
+        const id = "creator_series_" + p.id;
+        try {
+          const old = JSON.parse(accountLocalStorage.getItem(id) || "null");
+          if (
+            old?.brief ||
+            old?.episodes?.length ||
+            (old?.topic && old.topic !== p.niche)
+          )
+            return [{ id, label: old.channel || old.topic || p.name }];
+        } catch {}
+        return [];
+      }),
+    [personas],
+  );
+  return (
+    <ChannelWizard
+      key={draft}
+      storageKey={draft}
+      saved={saved}
+      selectDraft={selectDraft}
+    />
+  );
+}
+function ChannelWizard({
+  storageKey: key,
+  saved,
+  selectDraft,
+}: {
+  storageKey: string;
+  saved: { id: string; label: string }[];
+  selectDraft: (id: string) => void;
+}) {
   const [initial] = useState(() => {
     try {
       return JSON.parse(accountLocalStorage.getItem(key) || "{}") || {};
@@ -154,23 +225,6 @@ export default function ChannelsView({ persona }: { persona: Persona }) {
     }
   });
 
-  const niche = persona.niche?.trim() || "everyday creativity";
-  const host = persona.name?.split(" ")[0] || "Studio";
-  const opener = /travel/i.test(niche)
-    ? "How to pack for a weekend trip with just one small bag"
-    : /fitness|wellness/i.test(niche)
-      ? "A five-minute morning stretch for busy days"
-      : /beauty|fashion/i.test(niche)
-        ? "Three ways to style one outfit from morning to evening"
-        : /food|cooking/i.test(niche)
-          ? "Turn one grocery basket into three easy dinners"
-          : "Three beginner mistakes in " + niche + " and how to avoid them";
-  const ideas = [
-    opener,
-    "A behind-the-scenes look at " + niche + " on a small budget",
-    "One week of " + niche + " in seven simple steps",
-    "A faceless guide to the best tools for " + niche,
-  ];
   const [ideaIndex, cycle] = useState(0);
   const [step, setStep] = useState<number>(
     [1, 2, 3].includes(initial.step) ? initial.step : 0,
@@ -178,7 +232,7 @@ export default function ChannelsView({ persona }: { persona: Persona }) {
   const [brief, setBrief] = useState<string>(initial.brief || "");
   const [days, setDays] = useState<number>(initial.days || 3);
   const [reason, explain] = useState(initial.reason || "");
-  const [channel, setChannel] = useState(initial.channel || host + " Studio");
+  const [channel, setChannel] = useState(initial.channel || examples[0].title);
   const [bio, setBio] = useState(initial.bio || "");
   const [editing, edit] = useState(false);
   const [publishVisited, visit] = useState(step === 3);
@@ -383,24 +437,23 @@ export default function ChannelsView({ persona }: { persona: Persona }) {
           ][0],
       );
       setDays(custom?.days || (wide ? 7 : 3));
+      const example = examples.find((item) => item.idea === input);
       setChannel(
         custom?.name ||
-          host +
-            (story
-              ? " Storytime"
-              : product
-                ? " Tests"
-                : visual
-                  ? " Edit"
-                  : " Studio"),
+          example?.title ||
+          (story
+            ? "Little Lantern Tales"
+            : product
+              ? "Everyday Test Lab"
+              : visual
+                ? "The Daily Edit"
+                : input.split(/\s+/).slice(0, 4).join(" ").slice(0, 55)),
       );
       setBio(
         custom?.bio ||
-          "Join " +
-            host +
-            " for " +
-            (story ? "original illustrated adventures" : input.slice(0, 180)) +
-            ".",
+          (story
+            ? "Original illustrated stories for curious young listeners."
+            : input.slice(0, 250)),
       );
       explain(
         custom?.reason ||
@@ -426,6 +479,24 @@ export default function ChannelsView({ persona }: { persona: Persona }) {
   );
   return (
     <main className="channel-wizard">
+      {saved.length > 0 && (
+        <label className="mb-4 flex flex-wrap items-center gap-2 text-sm text-zinc-300">
+          Channel draft
+          <select
+            disabled={!!busy}
+            className="min-w-0 max-w-full rounded-lg bg-zinc-900 p-2"
+            value={key}
+            onChange={(e) => selectDraft(e.target.value)}
+          >
+            <option value={workspaceKey}>Independent channel</option>
+            {saved.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <nav aria-label="Channel setup">
         {stages.map((label, i) => (
           <button
@@ -452,8 +523,8 @@ export default function ChannelsView({ persona }: { persona: Persona }) {
             <div className="cw-intro">
               <div className="cw-copy">
                 <p>
-                  Start with this idea for {host}, or describe your own. We’ll
-                  suggest where to post, what to make and how often.
+                  Your channel can cover any topic, with or without a persona.
+                  We’ll suggest where to post, what to make and how often.
                 </p>
                 <label>
                   Channel idea
@@ -486,18 +557,27 @@ export default function ChannelsView({ persona }: { persona: Persona }) {
                   <small>Free preview</small>
                 </div>
               </div>
-              <aside aria-label="Channel preview">
-                {persona.avatar && (
-                  <img
-                    alt=""
-                    src={persona.avatar}
-                    onError={(e) => (e.currentTarget.hidden = true)}
-                  />
-                )}
-                <div>
-                  <span>{niche}</span>
-                  <strong>{persona.name || "Your channel"}</strong>
-                </div>
+              <aside aria-label="Channel examples">
+                <h2>Try a channel idea</h2>
+                {examples.map(({ label, icon: Icon, idea }, index) => (
+                  <button
+                    type="button"
+                    key={label}
+                    aria-pressed={topic === idea}
+                    onClick={() => {
+                      cycle(index);
+                      setTopic(idea);
+                    }}
+                  >
+                    <Icon size={21} aria-hidden="true" />
+                    <span>{label}</span>
+                    {topic === idea ? (
+                      <Check size={18} />
+                    ) : (
+                      <ArrowRight size={16} />
+                    )}
+                  </button>
+                ))}
               </aside>
             </div>
             <details className="cw-fold">
@@ -870,7 +950,7 @@ export default function ChannelsView({ persona }: { persona: Persona }) {
           </p>
           <Panel
             key={JSON.stringify([channel, days, platforms, bio])}
-            persona={{ ...persona, name: channel || persona.name }}
+            persona={{ name: channel || "My channel" }}
             episodes={episodes}
             defaults={{
               network: platforms[0]?.toLowerCase() || "youtube",
