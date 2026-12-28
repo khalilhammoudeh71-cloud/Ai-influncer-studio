@@ -5,6 +5,14 @@ import {
   ArrowRight,
   ArrowLeft,
   TrendingUp,
+  Dumbbell,
+  Camera,
+  House,
+  Shirt,
+  Laptop,
+  BookOpen,
+  PawPrint,
+  Leaf,
   Map,
   Moon,
   ShoppingBag,
@@ -62,6 +70,7 @@ const networks = Object.keys(earnings),
   formats = ["Short form", "Long form"];
 type Scene = { visual: string; narration: string };
 type Episode = {
+  hostId?: string;
   id: string;
   topic: string;
   network: string;
@@ -151,27 +160,87 @@ function Choices({
 const examples = [
   {
     label: "Faceless travel",
+    earn: "Trip guides",
     title: "Weekend Atlas",
     icon: Map,
     idea: "A faceless guide to exploring a new city in 48 hours on a small budget",
   },
   {
     label: "Children’s stories",
+    earn: "Book licensing",
     title: "Little Lantern Tales",
     icon: Moon,
     idea: "Bedtime stories about a little fox who helps a different forest friend each night",
   },
   {
     label: "Product demos",
+    earn: "Paid UGC",
     title: "Everyday Test Lab",
     icon: ShoppingBag,
     idea: "UGC product demos that show how everyday gadgets solve one small problem",
   },
   {
     label: "Quick recipes",
+    earn: "Recipe packs",
     title: "Five Ingredient Kitchen",
     icon: Utensils,
     idea: "Quick dinner recipes using just five ingredients and one pan",
+  },
+  {
+    label: "AI tools",
+    title: "Shortcut School",
+    icon: Laptop,
+    earn: "Software affiliates",
+    idea: "Compare two AI tools for the same small business task with a real screen recording",
+  },
+  {
+    label: "Fitness",
+    title: "Move in Ten",
+    icon: Dumbbell,
+    earn: "Training plans",
+    idea: "A ten-minute home fitness series with simple equipment-free exercises",
+  },
+  {
+    label: "Home makeovers",
+    title: "Room Reset",
+    icon: House,
+    earn: "Decor partnerships",
+    idea: "Show a one-room makeover using only thrifted furniture and lighting",
+  },
+  {
+    label: "Capsule fashion",
+    title: "Repeat Wear",
+    icon: Shirt,
+    earn: "Affiliate links",
+    idea: "Style one jacket for five occasions in a capsule fashion challenge",
+  },
+  {
+    label: "Phone photography",
+    title: "Pocket Studio",
+    icon: Camera,
+    earn: "Preset packs",
+    idea: "Teach one phone photography technique per day with before and after examples",
+  },
+  {
+    label: "Mini documentaries",
+    title: "Hidden Histories",
+    icon: BookOpen,
+    earn: "Sponsorships",
+    idea: "A faceless documentary series on the surprising origins of everyday objects",
+  },
+  {
+    label: "Pet care",
+    title: "Happy Paws",
+    icon: PawPrint,
+    earn: "Product reviews",
+    idea: "Test simple enrichment toys for indoor pets and compare setup time",
+  },
+  {
+    label: "Small gardens",
+    title: "Balcony Harvest",
+    icon: Leaf,
+    earn: "Seed partnerships",
+    idea: "Turn a small balcony into a kitchen herb garden and document weekly progress",
   },
 ];
 const ideas = examples.map((item) => item.idea);
@@ -201,6 +270,9 @@ export default function ChannelsView({
   );
   return (
     <ChannelWizard
+      personas={personas.filter(
+        (p) => p.status !== "Deleted" && p.id !== "empty" && p.id !== "none",
+      )}
       key={draft}
       storageKey={draft}
       saved={saved}
@@ -209,10 +281,12 @@ export default function ChannelsView({
   );
 }
 function ChannelWizard({
+  personas,
   storageKey: key,
   saved,
   selectDraft,
 }: {
+  personas: Persona[];
   storageKey: string;
   saved: { id: string; label: string }[];
   selectDraft: (id: string) => void;
@@ -225,6 +299,10 @@ function ChannelWizard({
     }
   });
 
+  const [hostId, chooseHost] = useState<string>(initial.hostId || "");
+  const host = personas.find((p) => p.id === hostId);
+  const [trendOffset, moreTrends] = useState(0);
+  const [page, changePage] = useState(0);
   const [showTrends, show] = useState(false);
   const ideaBox = React.useRef<HTMLTextAreaElement>(null);
 
@@ -270,6 +348,7 @@ function ChannelWizard({
     accountLocalStorage.setItem(
       key,
       JSON.stringify({
+        hostId,
         platforms,
         forms,
         topic,
@@ -284,6 +363,7 @@ function ChannelWizard({
       }),
     );
   }, [
+    hostId,
     platforms,
     forms,
     topic,
@@ -314,11 +394,29 @@ function ChannelWizard({
   }
   async function agent(e: Episode, render: boolean) {
     try {
+      const presenter = personas.find((p) => p.id === e.hostId);
+      if (e.hostId && !presenter)
+        throw Error(
+          "This persona is unavailable. Choose another and draft a new script.",
+        );
+      const onCamera =
+        presenter && e.style !== "Faceless" && e.style !== "Children’s story"
+          ? presenter
+          : null;
       if (!render) {
         patch(e.id, { status: "Writing script" });
         const s = await api("series/script", {
           wide: e.wide,
-          topic: e.topic,
+          topic: presenter
+            ? e.topic +
+              "\nChannel host: " +
+              presenter.name +
+              ". Tone: " +
+              String(presenter.tone || "").slice(0, 140) +
+              (onCamera
+                ? ". Include the same presenter in each scene."
+                : ". Keep the host off screen.")
+            : e.topic,
           network: e.network,
           style: e.style,
         });
@@ -334,17 +432,19 @@ function ChannelWizard({
             "Illustrating scene " + (index + 1) + " of " + e.scenes.length,
         });
         const result = await generateImage({
-          persona: {
-            id: "none",
-            name: "",
-            niche: "",
-            tone: "",
-            visualStyle: "Editorial illustration",
-          } as Persona,
+          persona:
+            onCamera ||
+            ({
+              id: "none",
+              name: "",
+              niche: "",
+              tone: "",
+              visualStyle: "Editorial illustration",
+            } as Persona),
           modelId: model.id,
           prompt: scene.visual,
-          preservePromptVerbatim: true,
-          identityLock: false,
+          preservePromptVerbatim: !onCamera,
+          identityLock: !!onCamera,
           aspectRatio: e.wide ? "16:9" : "9:16",
           allowNsfw: false,
         });
@@ -397,6 +497,7 @@ function ChannelWizard({
     const list = platforms.flatMap((network) =>
       forms.map((format) => ({
         id: crypto.randomUUID(),
+        hostId: host?.id,
         topic,
         network,
         wide: format === formats[1],
@@ -410,6 +511,26 @@ function ChannelWizard({
   }
   const ready = episodes.filter((e) => e.scenes && !e.url);
 
+  const signals = [
+    /travel|trip|luggage|flight|destination/i,
+    /kids|bedtime|children/i,
+    /gadget|unboxing|product review/i,
+    /recipe|dinner|meal prep/i,
+    /ai tools|chatgpt|automation/i,
+    /fitness|workout|gym/i,
+    /makeover|interior|decor/i,
+    /outfit|fashion|wardrobe/i,
+    /photography|camera|photo tips/i,
+    /history|documentary/i,
+    /puppy|dog|kitten|pets/i,
+    /garden|planting|balcony/i,
+  ];
+  const ranked = examples
+    .map((item, index) => ({
+      ...item,
+      hits: trends.filter((post) => signals[index].test(post.title)).length,
+    }))
+    .sort((a, b) => b.hits - a.hits);
   const count = platforms.length * forms.length;
   function suggest(input: string, custom?: any) {
     const story = /children|kids|bedtime|fairy tale/i.test(input);
@@ -525,13 +646,35 @@ function ChannelWizard({
             <div className="cw-intro">
               <div className="cw-copy">
                 <p>
-                  Choose any topic, with or without a persona. I can suggest
-                  ideas based on what’s trending on Instagram and TikTok.
+                  Start with your own idea or explore what’s trending on
+                  Instagram and TikTok.
                 </p>
+                <label>
+                  Channel persona · optional
+                  <select
+                    className={field + " mt-2"}
+                    value={host?.id || ""}
+                    onChange={(event) => chooseHost(event.target.value)}
+                  >
+                    <option value="">No persona</option>
+                    {personas.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {host && (
+                  <small className="block mt-2 text-zinc-300">
+                    Use {host.name} for branding, script tone and presenter
+                    scenes. Faceless videos and children’s stories keep the host
+                    off screen.
+                  </small>
+                )}
                 <label>
                   Channel idea
                   <textarea
-                    rows={3}
+                    rows={5}
                     maxLength={500}
                     value={topic}
                     onChange={(e) => setTopic(e.target.value)}
@@ -554,7 +697,9 @@ function ChannelWizard({
                       const posts: SocialTrend[] = t.trends.filter(
                         (x: SocialTrend) => x.title?.trim(),
                       );
-                      setTrends(posts.slice(0, 5));
+                      setTrends(posts.slice(0, 15));
+                      moreTrends(0);
+                      changePage(0);
                       if (!posts.length)
                         throw Error(
                           "No recent trends found. Try again later or choose an example.",
@@ -571,45 +716,75 @@ function ChannelWizard({
                   {busy === "Checking social trends" ? (
                     <p role="status">Checking Instagram and TikTok…</p>
                   ) : (
-                    trends.map((post, i) => {
-                      const subject = post.title.trim().slice(0, 96);
-                      const idea =
-                        [
-                          "Explain why people are sharing",
-                          "Show a beginner how to try",
-                          "Compare three different takes on",
-                          "Tell the story behind",
-                          "Answer common questions about",
-                        ][i] +
-                        " “" +
-                        subject +
-                        "”";
-                      return (
-                        <div key={post.id}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTopic(idea);
-                              show(false);
-                              ideaBox.current?.focus();
-                            }}
-                          >
-                            {idea}
-                          </button>
-                          {/^https:\/\//.test(post.sourceUrl) ? (
-                            <a
-                              href={post.sourceUrl}
-                              target="_blank"
-                              rel="noreferrer"
+                    trends
+                      .slice(trendOffset, trendOffset + 3)
+                      .map((post, index) => {
+                        const i = (index + trendOffset) % 5;
+                        const subject = post.title.trim().slice(0, 96);
+                        const idea =
+                          [
+                            "Explain why people are sharing",
+                            "Show a beginner how to try",
+                            "Compare three different takes on",
+                            "Tell the story behind",
+                            "Answer common questions about",
+                          ][i] +
+                          " “" +
+                          subject +
+                          "”";
+                        return (
+                          <div key={post.id}>
+                            <small>
+                              {
+                                [
+                                  "Sponsor a themed explainer",
+                                  "Sell a step-by-step guide",
+                                  "Use disclosed affiliate links for relevant products",
+                                  "Offer a paid extended episode",
+                                  "Create a downloadable FAQ",
+                                ][i]
+                              }
+                            </small>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTopic(idea);
+                                show(false);
+                                ideaBox.current?.focus();
+                              }}
                             >
-                              {post.platform} source ↗
-                            </a>
-                          ) : (
-                            <small>{post.platform}</small>
-                          )}
-                        </div>
-                      );
-                    })
+                              {idea}
+                            </button>
+                            {/^https:\/\//.test(post.sourceUrl) ? (
+                              <a
+                                href={post.sourceUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                {post.platform} source ↗
+                              </a>
+                            ) : (
+                              <small>{post.platform}</small>
+                            )}
+                          </div>
+                        );
+                      })
+                  )}
+                  {trends.length > 3 && (
+                    <button
+                      className="cw-next"
+                      type="button"
+                      onClick={() =>
+                        moreTrends(
+                          trendOffset + 3 >= trends.length
+                            ? 0
+                            : trendOffset + 3,
+                        )
+                      }
+                    >
+                      More trending ideas · {Math.floor(trendOffset / 3) + 1} of{" "}
+                      {Math.ceil(trends.length / 3)}
+                    </button>
                   )}
                 </div>
                 <div className="cw-actions">
@@ -624,25 +799,43 @@ function ChannelWizard({
                 </div>
               </div>
               <aside aria-label="Channel examples">
-                <h2>Try a channel idea</h2>
-                {examples.map(({ label, icon: Icon, idea }) => (
-                  <button
-                    type="button"
-                    key={label}
-                    aria-pressed={topic === idea}
-                    onClick={() => {
-                      setTopic(idea);
-                    }}
-                  >
-                    <Icon size={21} aria-hidden="true" />
-                    <span>{label}</span>
-                    {topic === idea ? (
-                      <Check size={18} />
-                    ) : (
-                      <ArrowRight size={16} />
-                    )}
-                  </button>
-                ))}
+                <h2>
+                  Channel ideas <small>· Ways to earn</small>
+                </h2>
+                {ranked
+                  .slice(page * 6, page * 6 + 6)
+                  .map(({ label, icon: Icon, idea, earn, hits }) => (
+                    <button
+                      type="button"
+                      key={label}
+                      aria-pressed={topic === idea}
+                      onClick={() => {
+                        setTopic(idea);
+                      }}
+                    >
+                      <Icon size={17} aria-hidden="true" />
+                      <span>
+                        {label}
+                        <small>
+                          {hits > 0 ? "Trend match · " : ""}
+                          {earn}
+                        </small>
+                      </span>
+                      {topic === idea ? (
+                        <Check size={18} />
+                      ) : (
+                        <ArrowRight size={16} />
+                      )}
+                    </button>
+                  ))}
+                <button
+                  type="button"
+                  className="cw-next"
+                  onClick={() => changePage(page === 0 ? 1 : 0)}
+                >
+                  {page === 0 ? "More ideas" : "Previous ideas"} · {page + 1} of
+                  2 <ArrowRight size={16} />
+                </button>
               </aside>
             </div>
             <details className="cw-fold">
@@ -714,6 +907,7 @@ function ChannelWizard({
           <>
             <section className="cw-plan">
               <h2>{channel}</h2>
+              {host && <p>Channel persona · {host.name}</p>}
               <p>{topic}</p>
               <dl>
                 {[
@@ -894,6 +1088,9 @@ function ChannelWizard({
             {episodes.map((e) => (
               <article key={e.id} className={card}>
                 <p className="text-amber-200 text-xs uppercase tracking-wide">
+                  {e.hostId &&
+                    (personas.find((p) => p.id === e.hostId)?.name ||
+                      "Unavailable persona") + " · "}
                   {e.network} · {e.wide ? "Long form" : "Short form"} ·{" "}
                   {e.style}
                 </p>
@@ -981,8 +1178,11 @@ function ChannelWizard({
             approve will be scheduled.
           </p>
           <Panel
-            key={JSON.stringify([channel, days, platforms, bio])}
-            persona={{ name: channel || "My channel" }}
+            key={JSON.stringify([channel, days, platforms, bio, host?.id])}
+            persona={{
+              name: channel || "My channel",
+              avatar: host?.avatar || host?.referenceImage,
+            }}
             episodes={episodes}
             defaults={{
               network: platforms[0]?.toLowerCase() || "youtube",

@@ -21,7 +21,7 @@
 .channel-wizard .cw-intro{display:grid;grid-template-columns:1.45fr 1fr;gap:clamp(20px,5cqw,52px);align-items:stretch}
 .cw-copy{padding:8px 0;align-self:center}
 .cw-copy label{display:block;font-size:14px;font-weight:600;margin:24px 0 4px}
-.cw-copy textarea{display:block;margin-top:9px;border:1px solid #56545b;border-radius:14px;background:#1e1d21;color:#fff;padding:14px;width:100%;font-size:17px;line-height:1.55;font-weight:400;resize:vertical}
+.cw-copy textarea{display:block;margin-top:9px;border:1px solid #56545b;border-radius:14px;background:#1e1d21;color:#fff;padding:14px;width:100%;min-height:166px;font-size:15px;line-height:1.5;font-weight:400;resize:vertical}
 .channel-wizard .cw-link{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:14px;min-height:44px;text-align:left}
 .channel-wizard .cw-link:hover{text-decoration:underline}
 .cw-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:16px}
@@ -50,9 +50,9 @@
 .cw-actions{margin-top:8px}
 }
 
-.cw-intro aside{display:grid;align-content:center;gap:10px;min-width:0}
+.cw-intro aside{display:grid;align-content:center;gap:6px;min-width:0}
 .cw-intro aside h2{font-size:16px;margin-bottom:4px}
-.cw-intro aside button{display:flex;align-items:center;gap:14px;padding:16px;border-radius:14px;text-align:left;background:#1c1c20;border:1px solid #36363c;font-size:15px;font-weight:600}
+.cw-intro aside button{display:flex;align-items:center;gap:10px;padding:6px 12px;border-radius:10px;text-align:left;background:#1c1c20;border:1px solid #36363c;font-size:14px;font-weight:600}
 .cw-intro aside button span{flex:1}
 .cw-intro aside svg{color:var(--honey)}
 .cw-intro aside button:hover{border-color:#93805b}
@@ -60,7 +60,7 @@
 @container(max-width:650px){
 .cw-intro aside{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .cw-intro aside h2{grid-column:1/-1}
-.cw-intro aside button{padding:12px 8px;gap:7px;font-size:13px}
+.cw-intro aside button{padding:7px 8px;gap:7px;font-size:13px}
 .cw-intro aside button svg:last-child{display:none}
 }
 .cw-trends>div{padding:10px 0;border-top:1px solid #38373d}
@@ -68,3 +68,10 @@
 .cw-trends button:hover{color:var(--honey)}
 .cw-trends a,.cw-trends small{font-size:13px;color:var(--honey)}
 .cw-trends a{text-decoration:underline}
+
+.cw-intro aside small{color:#c1bec5;font-size:12px;font-weight:400}
+.cw-intro aside button small{display:block}
+.cw-intro aside .cw-next{grid-column:1/-1;justify-content:center;background:none;color:var(--honey);border:none;min-height:44px}
+.cw-copy label+label{margin-top:14px}
+.cw-trends .cw-next{color:var(--honey);font-size:14px;min-height:44px}
+@container(max-width:650px){.cw-copy textarea{font-size:16px;min-height:158px}}
