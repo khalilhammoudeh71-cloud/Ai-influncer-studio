@@ -1,3 +1,4 @@
+import { channelNarrator } from "../../shared/stockVoices";
 import ChannelAgent from "../components/ChannelAgent";
 import type { PublisherAgent } from "../components/Publisher";
 import {
@@ -466,8 +467,7 @@ function ChannelWizard({
         patch(e.id, { status: "Narrating scene " + (index + 1) });
         const { audioUrl } = await textToSpeech({
           text: scene.narration,
-          engine: "elevenlabs",
-          voiceName: "nova",
+          ...channelNarrator,
         });
         frames.push({
           image: await prepareWorkspaceValueForStorage(image),

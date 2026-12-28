@@ -40,3 +40,11 @@ test('selected ElevenLabs v3, Flash and Turbo models preview the saved voice dir
  assert.deepEqual(p.calls,['el:saved-id']);assert.equal(result.engine,engine);assert.equal(result.voiceId,'saved-id');
  }
 });
+
+test('channel narration routes a catalog voice to its own provider', async () => {
+  const { channelNarrator, STOCK_VOICES } = await import('../shared/stockVoices');
+  assert.ok(STOCK_VOICES.some(v => v.engine === channelNarrator.engine && v.id === channelNarrator.voiceId));
+  const p = providers();
+  await dispatchSelectedSpeech(channelNarrator, p);
+  assert.deepEqual(p.calls, ['openai:nova']);
+});

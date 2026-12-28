@@ -15,3 +15,5 @@ export function voiceFilterLabel(value: string): string {
   const label = value.trim().replace(/\s+/g, " ").toLowerCase();
   return label ? label[0].toUpperCase() + label.slice(1) : "Not specified";
 }
+
+export const channelNarrator = { engine: 'openai', voiceId: 'nova' } as const;
