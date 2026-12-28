@@ -86,3 +86,28 @@
 .persona-reference-render:hover { background: rgb(255 255 255 / 6%); color: #e7c477; }
 .persona-reference-render:disabled { opacity: .5; cursor: default; }
 .persona-reference-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+
+.persona-avatar-choice {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px;
+  background: #26231e;
+  color: #f2d58d;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.persona-avatar-choice svg { flex: none; }
+.persona-avatar-choice:focus-visible { outline: 2px solid white; outline-offset: -3px; }
+.persona-avatar-choice:hover:enabled { background: #3b3324; }
+.persona-avatar-choice[aria-pressed="true"] {
+  background: #e7c477;
+  color: #171511;
+  opacity: 1;
+  cursor: default;
+}

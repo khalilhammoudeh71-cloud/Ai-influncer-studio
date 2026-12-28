@@ -4017,7 +4017,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               >
                 {activePersona.referenceImage || activePersona.avatar ? (
                   <PersonaAvatar
-                    src={activePersona.referenceImage || activePersona.avatar} 
+                    src={activePersona.avatar || activePersona.referenceImage}
                     alt={activePersona.name} 
                     className="w-10 h-10 rounded-xl object-cover ring-1 ring-white/20 shadow-md transition-transform duration-300 group-hover:scale-105" 
                   />
@@ -4251,7 +4251,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                     <div className="relative h-12 w-12 flex-shrink-0 overflow-hidden rounded-2xl border border-[#E7C477]/30 bg-[#E7C477]/10">
                       {activePersona.referenceImage || activePersona.avatar ? (
                         <PersonaAvatar
-                          src={activePersona.referenceImage || activePersona.avatar}
+                          src={activePersona.avatar || activePersona.referenceImage}
                           alt={activePersona.name}
                           className="h-full w-full object-cover"
                         />
@@ -4628,7 +4628,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               <div className="flex min-w-0 items-center gap-2">
                 {activePersona?.avatar || activePersona?.referenceImage ? (
                   <img 
-                    src={activePersona.avatar || activePersona.referenceImage} 
+                    src={activePersona.avatar || activePersona.referenceImage}
                     alt={activePersona.name} 
                     className="w-8 h-8 shrink-0 rounded-full border border-white/20 object-cover shadow-sm"
                     onError={(e) => {
@@ -5056,13 +5056,13 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                 >
                   {activePersona?.referenceImage || activePersona?.avatar ? (
                     <img 
-                      src={activePersona.referenceImage || activePersona.avatar} 
+                      src={activePersona.avatar || activePersona.referenceImage}
                       alt={activePersona?.name || 'Persona'} 
                       className="w-full h-full object-cover" 
                       onError={(e) => {
                         const target = e.target as HTMLImageElement;
-                        const fallback = activePersona?.avatar && target.src !== activePersona.avatar
-                          ? activePersona.avatar
+                        const fallback = activePersona?.referenceImage && target.src !== activePersona.referenceImage
+                          ? activePersona.referenceImage
                           : (activePersona?.additionalReferenceImages?.[0] || '/demo/ai_sample_influencer.png');
                         if (target.src !== fallback) target.src = fallback;
                       }}
@@ -5756,7 +5756,7 @@ function MessageBubble({ msg, persona, isLatest, onSaveToVault, isSaving, isSave
     >
       <div className="flex-shrink-0 w-7 h-7 rounded-lg overflow-hidden bg-white/[0.06] border border-white/10 flex items-center justify-center shadow-sm mt-0.5">
         {persona.referenceImage || persona.avatar ? (
-          <PersonaAvatar src={persona.referenceImage || persona.avatar} alt={persona.name} className="w-full h-full object-cover" />
+          <PersonaAvatar src={persona.avatar || persona.referenceImage} alt={persona.name} className="w-full h-full object-cover" />
         ) : (
           <Bot size={13} className="text-zinc-400" />
         )}

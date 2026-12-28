@@ -28,7 +28,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Sparkles, Upload, Image as ImageIcon, Wand2, Search, X, Check,
   Mic, User, Target, Hash, Info, Play, Music, Settings, Instagram, Twitter, Youtube,
-  CheckCircle2, Flame, Loader2, Music2, Plus, Volume2, VolumeX, Heart, UserCheck, Star, Trash2, Sliders, Zap, Shield, ArrowRight, Wand, Layers, ChevronRight, ChevronLeft, FolderHeart, Download, ExternalLink
+  CheckCircle2, Flame, Loader2, Music2, Plus, Volume2, VolumeX, Heart, UserCheck, CircleUserRound, Trash2, Sliders, Zap, Shield, ArrowRight, Wand, Layers, ChevronRight, ChevronLeft, FolderHeart, Download, ExternalLink
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Persona, NavActions, GeneratedImage } from '../types';
@@ -344,6 +344,10 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
   // Image State
   const [imageTab, setImageTab] = useState<'upload' | 'ai' | 'wizard'>('upload');
   const [referenceImages, setReferenceImages] = useState<string[]>([]);
+  const [avatarChoice, setAvatarChoice] = useState('');
+  const mainAvatar = avatarChoice || referenceImages[0] || '';
+  const avatarRevision = useRef<{id:string;revision:string} | null>(null);
+  const avatarPending = useRef(false);
   const initialIdentityDraft = useRef('');
   const [identityDetails, setIdentityDetails] = useState<Record<string,{view:IdentityView;approved:boolean}>>({});
   const [angleReference, setAngleReference] = useState<{image:string;view:IdentityView}|null>(null);
@@ -445,24 +449,60 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
   };
 
   const removeImage = (indexToRemove: number) => {
-    const image=referenceImages[indexToRemove];delete identityReviewTokens.current[image];
+    const image=referenceImages[indexToRemove];
+    if (image === avatarChoice) setAvatarChoice('');
+    delete identityReviewTokens.current[image];
     setIdentityReviews(prev=>{const next={...prev};delete next[image];return next;});
     setReferenceImages(prev => prev.filter((_, idx) => idx !== indexToRemove));
+  };
+
+  const chooseAvatar = async (image: string) => {
+    if (!image || isSaving || avatarPending.current) return;
+    if (!editingPersona) {
+      setAvatarChoice(image);
+      toast.success('Avatar selected. Save the persona to keep it.');
+      return;
+    }
+    avatarPending.current = true;
+    setIsSaving(true);
+    const notice = toast.loading('Saving default avatar…');
+    try {
+      const saved = await withTimeout(api.personas.setAvatar(editingPersona.id, image), 30000);
+      avatarRevision.current = { id: editingPersona.id, revision: saved.voiceRevision };
+      setAvatarChoice(image);
+      window.dispatchEvent(new CustomEvent('persona-updated', { detail: { id: editingPersona.id, ...saved } }));
+      toast.success('Default avatar saved', { id: notice });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Avatar could not be saved.', { id: notice });
+    } finally {
+      avatarPending.current = false;
+      setIsSaving(false);
+    }
+  };
+
+  const avatarButton = (image: string) => {
+    const selected = image === mainAvatar;
+    const Icon = selected ? UserCheck : CircleUserRound;
+    return (
+      <button type="button" className="persona-avatar-choice"
+        aria-pressed={selected} disabled={isSaving || selected}
+        onClick={() => void chooseAvatar(image)}>
+        <Icon size={17} aria-hidden="true" />
+        <span>{selected ? 'Default avatar' : 'Set as default avatar'}</span>
+      </button>
+    );
   };
 
   const setPrimaryImage = (indexToMakePrimary: number) => {
     if (indexToMakePrimary === 0) return;
     identityReviewTokens.current={};setIdentityReviews({});
-    if (!identityDetails[referenceImages[indexToMakePrimary]]?.approved) {
-      setIdentityDetails(prev=>Object.fromEntries(Object.entries(prev).map(([image,details])=>[image,{...details,approved:false}])));
-      setIdentityReviews({});
-    }
+    if (!identityDetails[referenceImages[indexToMakePrimary]]?.approved) return;
     setReferenceImages(prev => {
       const selected = prev[indexToMakePrimary];
       const rest = prev.filter((_, idx) => idx !== indexToMakePrimary);
       return [selected, ...rest];
     });
-    toast.success('⭐ Set as Primary Avatar');
+    toast.success('Primary face selected. Save changes to keep it.');
   };
 
   const togglePersonalityTrait = (trait: string) => {
@@ -873,12 +913,6 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
     }
   };
 
-  const handleSetAsAvatarFromVault = (genUrl: string) => {
-    const remaining = referenceImages.filter(img => img !== genUrl);
-    setReferenceImages([genUrl, ...remaining]);
-    toast.success('⭐ Set generation as primary avatar!');
-  };
-
   const handleDownloadGeneration = (url: string, prompt?: string) => {
     const a = document.createElement('a');
     a.href = url;
@@ -891,6 +925,13 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
   // Pre-fill fields when editingPersona is passed
   useEffect(() => {
     if (editingPersona) {
+      // A confirmed avatar-only write must not reset other fields or switch tabs.
+      if (avatarRevision.current?.id === editingPersona.id &&
+          avatarRevision.current.revision === editingPersona.voiceRevision) {
+        avatarRevision.current = null;
+        return;
+      }
+      setAvatarChoice(editingPersona.avatar || editingPersona.referenceImage || '');
       setPersonalitySettings(normalizePersonality(editingPersona));
       setName(editingPersona.name || '');
       setNiche(editingPersona.niche || '');
@@ -912,7 +953,7 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
       // 1. Reference Photos Vault: Strictly training and reference photos uploaded for this persona
       const refPhotos: string[] = [];
       if (editingPersona.referenceImage) refPhotos.push(editingPersona.referenceImage);
-      if (editingPersona.avatar && !refPhotos.includes(editingPersona.avatar)) refPhotos.push(editingPersona.avatar);
+      else if (editingPersona.avatar && !editingPersona.identityReferences) refPhotos.push(editingPersona.avatar);
       if (Array.isArray(editingPersona.additionalReferenceImages)) {
         editingPersona.additionalReferenceImages.forEach(img => {
           if (img && !refPhotos.includes(img)) refPhotos.push(img);
@@ -980,6 +1021,7 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
       }
       setStudioStep(0);
     } else {
+      setAvatarChoice('');
       setName('');
       setNiche('');
       setPlatform('Instagram');
@@ -1391,6 +1433,8 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
       const personaId = editingPersona?.id || `user-${Date.now()}`;
       const persistedReferenceImages = preserveIdentity ? referenceImages : await persistPersonaReferenceImages(referenceImages, personaId);
       const primaryImg = persistedReferenceImages[0] || '';
+      const avatar = persistedReferenceImages[referenceImages.indexOf(mainAvatar)] ||
+        (avatarChoice ? editingPersona?.avatar || avatarChoice : primaryImg);
       const additionalImgs = persistedReferenceImages.slice(1);
       const identityReferences = persistedReferenceImages.map((image,index)=>({image,view:identityDetails[referenceImages[index]]?.view || (index===0?'front' as const:'other' as const),approved:identityDetails[referenceImages[index]]?.approved===true}));
 
@@ -1419,7 +1463,7 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
           audienceType,
           contentGoals,
           contentBoundaries,
-          ...(!preserveIdentity && { referenceImage: primaryImg, avatar: primaryImg, additionalReferenceImages: additionalImgs, identityReferences }),
+          ...(!preserveIdentity && { referenceImage: primaryImg, avatar, additionalReferenceImages: additionalImgs, identityReferences }),
           visualLibrary: generationsVault,
           voiceId: selectedVoiceId,
           voiceName: selectedVoiceName,
@@ -1433,7 +1477,7 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
 
         const savedPersona = await withTimeout(api.personas.update(updatedPersona, { preserveIdentity }), 30000);
         const confirmedPersona = { ...updatedPersona, ...savedPersona } as Persona;
-        setPersonas(personas.map(p => p.id === editingPersona.id ? confirmedPersona : p));
+        window.dispatchEvent(new CustomEvent('persona-updated', { detail: confirmedPersona }));
         onSelectPersona(confirmedPersona.id);
         toast.success(`✅ Saved ${confirmedPersona.name}!`, { id: saveToastId });
 
@@ -1454,7 +1498,7 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
           contentGoals,
           contentBoundaries,
           referenceImage: primaryImg,
-          avatar: primaryImg,
+          avatar,
           additionalReferenceImages: additionalImgs,
           identityReferences,
           visualLibrary: generationsVault,
@@ -1703,7 +1747,7 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
                 1. Identity Reference Set ({referenceImages.length} Reference Photos)
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                Build your approved identity set. Label each view, approve the primary face, then check extra photos against it. Generated shoots stay separate until you choose and approve them.
+                {editingPersona ? 'Your default avatar saves immediately.' : 'Choose a default avatar for your profile.'} The primary face guides AI generation. Approve it before checking other angles.
               </p>
             </div>
 
@@ -1917,7 +1961,7 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
                   key={idx}
                   className={cn(
                     "persona-reference-card group relative rounded-xl overflow-hidden border bg-black/40",
-                    idx === 0 ? "border-[#E7C477] ring-2 ring-[#E7C477]/20" : "border-white/10"
+                    imgUrl === mainAvatar ? "border-[#E7C477] ring-2 ring-[#E7C477]/20" : "border-white/10"
                   )}
                 >
                   <img
@@ -1929,23 +1973,8 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
                     }}
                   />
 
-                  <div className="absolute top-2 left-2 right-2 flex items-center justify-between z-10">
-                    {idx === 0 ? (
-                      <span className="px-2 py-0.5 rounded bg-[#E7C477] text-[#161618] text-[9px] font-bold uppercase">
-                        Main Avatar
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isSaving}
-                        onClick={(e) => { e.stopPropagation(); setPrimaryImage(idx); }}
-                        className="p-1.5 rounded-full bg-black/80 text-white hover:text-[#E7C477] transition-all"
-                        title="Make Main Avatar"
-                      >
-                        <Star size={12} />
-                      </button>
-                    )}
-
+                  {avatarButton(imgUrl)}
+                  <div className="absolute top-2 right-2 z-10">
                     <button
                       type="button"
                       aria-label={`Remove reference ${idx+1}`}
@@ -1956,6 +1985,15 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
                       <Trash2 size={12} />
                     </button>
                   </div>
+                  {idx === 0 ? (
+                    <p className="py-2 text-center text-xs text-amber-200">Primary face for generation</p>
+                  ) : (
+                    <button type="button" className="min-h-11 w-full text-xs text-slate-300 hover:text-white"
+                      disabled={isSaving || !identityDetails[imgUrl]?.approved}
+                      title={identityDetails[imgUrl]?.approved ? 'Use as primary face' : 'Approve this reference first'} onClick={() => setPrimaryImage(idx)}>
+                      {identityDetails[imgUrl]?.approved ? 'Use as primary face' : 'Approve to use as primary face'}
+                    </button>
+                  )}
                   <div className="persona-reference-controls">
                     <select disabled={isSaving} aria-label={`Reference ${idx+1} photo view`} value={identityDetails[imgUrl]?.view || (idx===0?'front':'other')} onChange={e=>setIdentityDetails(prev=>({...prev,[imgUrl]:{view:e.target.value as IdentityView,approved:prev[imgUrl]?.approved===true}}))}>
                       {IDENTITY_VIEWS.map(view=><option key={view} value={view}>{({'front':'Front face','three-quarter':'Three-quarter','profile':'Side profile','full-body':'Full body','expression':'Expression','other':'Other view'})[view]}</option>)}
@@ -2585,8 +2623,8 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
 
           <div className="grid gap-6 p-5 sm:p-7 lg:grid-cols-[220px_1fr]">
             <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#0E0E10]">
-              {referenceImages[0] ? (
-                <img src={referenceImages[0]} alt={name || 'Persona preview'} className="aspect-[3/4] h-full w-full object-cover" />
+              {mainAvatar ? (
+                <img src={mainAvatar} alt={name || 'Persona preview'} className="aspect-[3/4] h-full w-full object-cover" />
               ) : (
                 <div className="flex aspect-[3/4] items-center justify-center text-slate-600">
                   <User size={42} />
@@ -2664,81 +2702,72 @@ export default function CreatePersonaPage({ personas, setPersonas, onSelectPerso
               {generationsVault.map((gen, idx) => (
                 <div
                   key={gen.id || idx}
-                  className="group relative h-48 rounded-xl overflow-hidden border border-white/10 bg-black/40 hover:border-[#E7C477]/50 transition-all flex flex-col justify-between"
+                  className="min-w-0 rounded-xl overflow-hidden border border-white/10 bg-black/40 hover:border-[#E7C477]/50 transition-all"
                 >
-                  <img
-                    src={gen.url}
-                    alt={gen.prompt || 'Generated Asset'}
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?q=80&w=600&auto=format&fit=crop';
-                    }}
-                  />
+                  <div className="group relative h-48 overflow-hidden">
+                    <img
+                      src={gen.url}
+                      alt={gen.prompt || 'Generated Asset'}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?q=80&w=600&auto=format&fit=crop';
+                      }}
+                    />
 
-                  {/* Hover Overlay with Action Buttons */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/60 opacity-0 group-hover:opacity-100 transition-opacity p-2.5 flex flex-col justify-between">
-                    <div className="flex items-center justify-between">
-                      <span className="px-1.5 py-0.5 rounded bg-black/60 backdrop-blur-md text-[9px] font-bold text-[#F2D58D] border border-white/10 uppercase">
-                        {gen.model || 'Generated'}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDownloadGeneration(gen.url, gen.prompt);
-                          }}
-                          className="p-1.5 rounded-full bg-black/80 text-white hover:text-[#E7C477] transition-all cursor-pointer"
-                          title="Download Image"
-                        >
-                          <Download size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDeleteGeneration(gen.id || gen.url);
-                          }}
-                          className="p-1.5 rounded-full bg-black/80 text-white hover:text-rose-400 transition-all cursor-pointer"
-                          title="Delete from Vault"
-                        >
-                          <Trash2 size={12} />
-                        </button>
+                    {/* Hover Overlay with Action Buttons */}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/60 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity p-2.5 flex flex-col justify-between">
+                      <div className="flex items-center justify-between">
+                        <span className="px-1.5 py-0.5 rounded bg-black/60 backdrop-blur-md text-[9px] font-bold text-[#F2D58D] border border-white/10 uppercase">
+                          {gen.model || 'Generated'}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDownloadGeneration(gen.url, gen.prompt);
+                            }}
+                            className="p-1.5 rounded-full bg-black/80 text-white hover:text-[#E7C477] transition-all cursor-pointer"
+                            title="Download Image"
+                          >
+                            <Download size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteGeneration(gen.id || gen.url);
+                            }}
+                            className="p-1.5 rounded-full bg-black/80 text-white hover:text-rose-400 transition-all cursor-pointer"
+                            title="Delete from Vault"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="space-y-1.5">
-                      <p className="text-[10px] text-white font-medium line-clamp-1">
-                        {gen.prompt || 'AI Generation'}
-                      </p>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handlePromoteToRef(gen.url);
-                          }}
-                          className="flex-1 py-1 rounded bg-[#1C1C20]/90 hover:bg-[#242428] text-[9px] font-bold text-slate-200 border border-white/10 flex items-center justify-center gap-1 transition-all cursor-pointer"
-                          title="Copy into Identity Reference Photos"
-                        >
-                          <Plus size={10} />
-                          <span>To Ref</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleSetAsAvatarFromVault(gen.url);
-                          }}
-                          className="flex-1 py-1 rounded bg-[#E7C477] text-[#161618] text-[9px] font-bold hover:bg-[#f2d58d] flex items-center justify-center gap-1 transition-all cursor-pointer"
-                          title="Set as Persona Main Avatar"
-                        >
-                          <Star size={10} />
-                          <span>Avatar</span>
-                        </button>
+                      <div className="space-y-1.5">
+                        <p className="text-[10px] text-white font-medium line-clamp-1">
+                          {gen.prompt || 'AI Generation'}
+                        </p>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handlePromoteToRef(gen.url);
+                            }}
+                            className="flex-1 py-1 rounded bg-[#1C1C20]/90 hover:bg-[#242428] text-[9px] font-bold text-slate-200 border border-white/10 flex items-center justify-center gap-1 transition-all cursor-pointer"
+                            title="Copy into Identity Reference Photos"
+                          >
+                            <Plus size={10} />
+                            <span>To Ref</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
+                  {gen.url && (!gen.mediaType || gen.mediaType === 'image') && avatarButton(gen.url)}
                 </div>
               ))}
             </div>

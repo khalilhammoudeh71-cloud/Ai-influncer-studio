@@ -255,6 +255,14 @@ export const api = {
   },
 
   personas: {
+    setAvatar: async (id: string, image: string) => {
+      const prepared = await preparePersonaMediaForStorage({ avatar: image });
+      const saved = await request<{ avatar: string; referenceImage?: string; voiceRevision: string }>(
+        `/personas/${encodeURIComponent(id)}/avatar`, { method: 'PUT', body: JSON.stringify(prepared) },
+      );
+      if (!saved.avatar || saved.avatar !== prepared.avatar) throw new Error('Avatar change was not confirmed.');
+      return resolvePersonaMediaFromStorage(saved);
+    },
     removeSavedVoice: async (personaId: string, voiceId: string) => resolvePersonaMediaFromStorage(await request<Persona>(`/personas/${encodeURIComponent(personaId)}/saved-voices/${encodeURIComponent(voiceId)}`, { method: 'DELETE' })),
     list: async () => Promise.all((await request<Persona[]>('/personas')).map(hydrateAndMigratePersonaMedia)),
     create: async (p: Persona) => {

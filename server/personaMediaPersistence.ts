@@ -102,3 +102,19 @@ export function normalizePersonaMediaReferences<T extends Record<string, any>>(b
   }
   return normalized as T;
 }
+
+// Keep the avatar independent of the face used for generation. Older personas
+// used the avatar itself as their only reference, so pin that fallback first.
+export function avatarUpdate(value: unknown, userId: string, current: {
+  avatar: string | null; referenceImage: string | null;
+}) {
+  const avatar = normalizePersonaMediaReference(value, userId);
+  if (typeof avatar !== 'string' || !(
+    avatar.startsWith(WORKSPACE_MEDIA_PREFIX + userId + '/image/') ||
+    /^https:\/\//i.test(avatar) || /^\/(?!\/)/.test(avatar)
+  )) throw new PersonaMediaPersistenceError('Choose a saved image for the main avatar.');
+  return {
+    avatar,
+    ...(!current.referenceImage && current.avatar ? { referenceImage: current.avatar } : {}),
+  };
+}

@@ -365,7 +365,7 @@ export default function ImageLightboxModal({
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-8 h-8 rounded-xl overflow-hidden bg-white/10 border border-white/15 flex-shrink-0">
               {persona.referenceImage || persona.avatar ? (
-                <img src={persona.referenceImage || persona.avatar} alt="" className="w-full h-full object-cover" />
+                <img src={persona.avatar || persona.referenceImage} alt="" className="w-full h-full object-cover" />
               ) : (
                 <div className="w-full h-full bg-[var(--accent-primary)] flex items-center justify-center text-xs font-bold text-[#161108]">
                   {persona.name.charAt(0)}

@@ -97,6 +97,7 @@ import {
   shouldUseWaveSpeedDeepSeekFallback,
 } from './voiceRouting';
 import {
+  avatarUpdate,
   normalizePersonaMediaReferences,
   PersonaMediaPersistenceError,
 } from './personaMediaPersistence';
@@ -751,6 +752,26 @@ router.post('/personas', async (req: AuthenticatedRequest, res: Response) => {
   } catch (err) {
     console.error('[API] POST /personas error:', err);
     res.status((err instanceof PersonaMediaPersistenceError || err instanceof VoiceLifecycleError) ? err.statusCode : 500).json({ error: err instanceof Error ? err.message : 'Unknown error' });
+  }
+});
+
+router.put('/personas/:clientId/avatar', async (req: AuthenticatedRequest, res: Response) => {
+  if (!db) return res.status(503).json({ error: 'Database persistence is unavailable' });
+  try {
+    const owner = and(eq(personas.clientId, req.params.clientId as string), eq(personas.userId, req.user.id));
+    const [current] = await db.select({
+      avatar: personas.avatar, referenceImage: personas.referenceImage, updatedAt: personas.updatedAt,
+    }).from(personas).where(owner);
+    if (!current) return res.status(404).json({ error: 'Persona not found for this account' });
+    const changes = avatarUpdate(req.body?.avatar, req.user.id, current);
+    const [row] = await db.update(personas).set({ ...changes, updatedAt: new Date() })
+      .where(and(owner, sql`date_trunc('milliseconds', ${personas.updatedAt}) = ${current.updatedAt.toISOString()}::timestamp`))
+      .returning({ avatar: personas.avatar, updatedAt: personas.updatedAt });
+    if (!row) return res.status(409).json({ error: 'The persona changed while saving. Please try again.' });
+    return res.json({ ...changes, avatar: row.avatar, voiceRevision: row.updatedAt.toISOString() });
+  } catch (err) {
+    if (err instanceof PersonaMediaPersistenceError) return res.status(400).json({ error: err.message });
+    return res.status(500).json({ error: 'Could not save the main avatar. Please try again.' });
   }
 });
 
