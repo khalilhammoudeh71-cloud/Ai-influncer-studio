@@ -1,6 +1,15 @@
 import { prepareWorkspaceValueForStorage } from "../services/workspaceMediaService";
 import React, { useEffect, useState } from "react";
-import { Sparkles, ArrowUpRight, Check, Clapperboard } from "lucide-react";
+import "./ChannelWizard.css";
+import {
+  ArrowRight,
+  ArrowLeft,
+  Shuffle,
+  Sparkles,
+  ArrowUpRight,
+  Check,
+  Clapperboard,
+} from "lucide-react";
 import { Persona } from "../types";
 import {
   authFetch,
@@ -10,7 +19,7 @@ import {
 } from "../services/imageService";
 import { pickDefaultImageModel } from "../../shared/mediaDefaults";
 import { accountLocalStorage } from "../utils/accountStorage";
-import Publisher from "../components/Publisher";
+import { Panel } from "../components/Publisher";
 import type { SocialTrend } from "../services/apiService";
 
 const earnings = {
@@ -144,12 +153,58 @@ export default function ChannelsView({ persona }: { persona: Persona }) {
       return {};
     }
   });
+
+  const niche = persona.niche?.trim() || "everyday creativity";
+  const host = persona.name?.split(" ")[0] || "Studio";
+  const opener = /travel/i.test(niche)
+    ? "How to pack for a weekend trip with just one small bag"
+    : /fitness|wellness/i.test(niche)
+      ? "A five-minute morning stretch for busy days"
+      : /beauty|fashion/i.test(niche)
+        ? "Three ways to style one outfit from morning to evening"
+        : /food|cooking/i.test(niche)
+          ? "Turn one grocery basket into three easy dinners"
+          : "Three beginner mistakes in " + niche + " and how to avoid them";
+  const ideas = [
+    opener,
+    "A behind-the-scenes look at " + niche + " on a small budget",
+    "One week of " + niche + " in seven simple steps",
+    "A faceless guide to the best tools for " + niche,
+  ];
+  const [ideaIndex, cycle] = useState(0);
+  const [step, setStep] = useState<number>(
+    [1, 2, 3].includes(initial.step) ? initial.step : 0,
+  );
+  const [brief, setBrief] = useState<string>(initial.brief || "");
+  const [days, setDays] = useState<number>(initial.days || 3);
+  const [reason, explain] = useState(initial.reason || "");
+  const [channel, setChannel] = useState(initial.channel || host + " Studio");
+  const [bio, setBio] = useState(initial.bio || "");
+  const [editing, edit] = useState(false);
+  const [publishVisited, visit] = useState(step === 3);
+  const heading = React.useRef<HTMLHeadingElement>(null);
+  const stages = ["Idea", "Plan", "Videos", "Publish"];
+  const titles = [
+    "What’s your channel about?",
+    "Your channel plan",
+    "Bring your scripts to life",
+    "Set up automatic publishing",
+  ];
+  function go(i: number) {
+    setError("");
+    if (i === 3) visit(true);
+    setStep(i);
+    requestAnimationFrame(() => {
+      heading.current?.focus({ preventScroll: true });
+      heading.current?.closest("main")?.scrollIntoView({ block: "start" });
+    });
+  }
   const [platforms, setPlatforms] = useState<string[]>(
       initial.platforms || ["YouTube"],
     ),
     [forms, setForms] = useState<string[]>(initial.forms || [formats[0]]),
-    [topic, setTopic] = useState(initial.topic || persona.niche || ""),
-    [style, setStyle] = useState(approaches[0][0]);
+    [topic, setTopic] = useState(initial.topic || ideas[0]),
+    [style, setStyle] = useState(initial.style || approaches[0][0]);
   const [episodes, setEpisodes] = useState<Episode[]>(initial.episodes || []),
     [trends, setTrends] = useState<SocialTrend[]>([]),
     [research, setResearch] = useState<any>(),
@@ -158,9 +213,33 @@ export default function ChannelsView({ persona }: { persona: Persona }) {
   useEffect(() => {
     accountLocalStorage.setItem(
       key,
-      JSON.stringify({ platforms, forms, topic, episodes }),
+      JSON.stringify({
+        platforms,
+        forms,
+        topic,
+        episodes,
+        step,
+        style,
+        days,
+        reason,
+        channel,
+        bio,
+        brief,
+      }),
     );
-  }, [platforms, forms, topic, episodes]);
+  }, [
+    platforms,
+    forms,
+    topic,
+    episodes,
+    step,
+    style,
+    days,
+    reason,
+    channel,
+    bio,
+    brief,
+  ]);
   function patch(id: string, changes: Partial<Episode>) {
     setEpisodes((prev) =>
       prev.map((x) => (x.id === id ? { ...x, ...changes } : x)),
@@ -270,263 +349,540 @@ export default function ChannelsView({ persona }: { persona: Persona }) {
       })),
     );
     setEpisodes((prev) => [...list, ...prev]);
+    go(2);
     batch(list, false);
   }
   const ready = episodes.filter((e) => e.scenes && !e.url);
+
+  const count = platforms.length * forms.length;
+  function suggest(input: string, custom?: any) {
+    const story = /children|kids|bedtime|fairy tale/i.test(input);
+    const product = /^product|ugc|product demo|sponsored/i.test(input);
+    const wide =
+      story || /documentary|long.form|deep dive|full tutorial/i.test(input);
+    const visual = /beauty|fashion|makeup|outfit|recipe|skincare/i.test(input);
+    const network =
+      product || visual
+        ? "Instagram"
+        : /tiktok/i.test(input)
+          ? "TikTok"
+          : "YouTube";
+    if (brief !== input || custom) {
+      setPlatforms([custom?.platform || network]);
+      setForms([custom?.format || formats[wide ? 1 : 0]]);
+      setStyle(
+        custom?.style ||
+          approaches[
+            story
+              ? 1
+              : product
+                ? 2
+                : /faceless|objects|hands.only/i.test(input)
+                  ? 0
+                  : 3
+          ][0],
+      );
+      setDays(custom?.days || (wide ? 7 : 3));
+      setChannel(
+        custom?.name ||
+          host +
+            (story
+              ? " Storytime"
+              : product
+                ? " Tests"
+                : visual
+                  ? " Edit"
+                  : " Studio"),
+      );
+      setBio(
+        custom?.bio ||
+          "Join " +
+            host +
+            " for " +
+            (story ? "original illustrated adventures" : input.slice(0, 180)) +
+            ".",
+      );
+      explain(
+        custom?.reason ||
+          (wide
+            ? "Eight chapters give the story room to develop. A weekly release leaves time to review the narration."
+            : product
+              ? "A vertical product demo fits Reels. Start with one use case and show the result."
+              : visual
+                ? "Reels are a good fit for showing a visual change in three quick scenes."
+                : "Start with one useful takeaway in three vertical scenes. Test the idea before investing in a longer episode."),
+      );
+      setBrief(input);
+    }
+    setTopic(input);
+    edit(false);
+    go(1);
+  }
+  const next = (label: string, i: number) => (
+    <button className={primary} onClick={() => go(i)}>
+      {label}
+      <ArrowRight size={17} />
+    </button>
+  );
   return (
-    <main className="mx-auto max-w-6xl space-y-6 p-4 pb-32 text-zinc-100 md:p-8">
-      <header className="space-y-2">
-        <p className="text-xs uppercase tracking-widest text-amber-200">
-          YouTube · Instagram · TikTok
-        </p>
-        <h1 className="text-3xl md:text-5xl font-serif">
-          Create a channel & automate your posts
-        </h1>
-        <p className="text-zinc-400">
-          Set up a channel or connect one you own. Create a video series, then choose how often your approved videos go live.
-        </p>
-      </header>
-      <Publisher persona={persona} episodes={episodes} channelSetup />
-      <fieldset disabled={!!busy} className="min-w-0 space-y-5">
-        <div className="grid gap-5 lg:grid-cols-2">
-          <section className={card}>
-            <h2 className="text-xl font-semibold">Plan your content</h2>
-            <Choices items={networks} value={platforms} change={setPlatforms} />
-            <Choices items={formats} value={forms} change={setForms} />
-            <label className="block text-sm">
-              Niches or episode brief
-              <textarea
-                className={field + " mt-2"}
-                maxLength={500}
-                value={topic}
-                placeholder="Budget travel, packing light, overnight trains"
-                onChange={(e) => setTopic(e.target.value)}
-              />
-            </label>
-            <div className="flex gap-2 flex-wrap">
-              <button
-                className={button}
-                onClick={() =>
-                  run("Checking social trends", async () => {
-                    const t = await api("social/trends?platform=all");
-                    setTrends(t.trends.slice(0, 8));
-                    if (!t.trends.length)
-                      throw Error("No recent social signals available.");
-                  })
-                }
-              >
-                Explore social trends
-              </button>
-              <button
-                className={button}
-                disabled={!topic.trim()}
-                onClick={() =>
-                  run("Searching the web", async () => {
-                    setResearch(null);
-                    setResearch(await api("series/research", { topic }));
-                  })
-                }
-              >
-                Find products & ideas · credits
-              </button>
-            </div>
-          </section>
-          <section className={card}>
-            <h2 className="text-xl font-semibold">Ways to earn</h2>
-            {platforms.map((p) => (
-              <div key={p}>
-                <a
-                  className="text-amber-200 inline-flex items-center gap-1"
-                  href={earnings[p as keyof typeof earnings][1]}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {p}
-                  <ArrowUpRight size={14} />
-                </a>
-                <p className="text-sm leading-6">
-                  {earnings[p as keyof typeof earnings][0]}
-                </p>
-              </div>
-            ))}
-            <p className="text-sm text-zinc-400">
-              Across platforms, consider sponsorships, UGC production,
-              licensing, affiliate links, paid communities, crowdfunding,
-              merchandise, digital products, courses and services. Check
-              availability, original content rules and eligibility in each
-              account. Income is never guaranteed.
-            </p>
-          </section>
-        </div>
-        {(trends.length > 0 || research) && (
-          <section className={card}>
-            <h2 className="text-xl">Choose an idea to use as your brief</h2>
-            {trends.map((t) => (
-              <div key={t.id} className="flex items-center gap-3">
-                <button
-                  className="text-left grow"
-                  onClick={() => setTopic(t.title.slice(0, 500))}
-                >
-                  {t.platform} · {t.title}
-                </button>
-                {/^https:\/\//.test(t.sourceUrl) && (
-                  <a
-                    className="text-amber-200"
-                    target="_blank"
-                    rel="noreferrer"
-                    href={t.sourceUrl}
-                  >
-                    Source
-                  </a>
-                )}
-              </div>
-            ))}
-            {research?.ideas.map((idea: string) => (
-              <button
-                key={idea}
-                className={button + " text-left"}
-                onClick={() => {
-                  setTopic(idea.slice(0, 500));
-                  if (/^product/i.test(idea)) setStyle("UGC ad");
-                }}
-              >
-                {idea}
-              </button>
-            ))}
-            {research && (
-              <p className="text-sm">
-                Research sources · Product ideas are independent suggestions.
-                Verify details before filming.{" "}
-                {research.sources.map((s: any) => (
-                  <a
-                    key={s.url}
-                    className="underline mr-3 text-amber-200"
-                    target="_blank"
-                    rel="noreferrer"
-                    href={s.url}
-                  >
-                    {s.title}
-                  </a>
-                ))}
-              </p>
-            )}
-          </section>
-        )}
-        <section className={card}>
-          <h2 className="text-xl font-semibold">Plan your series</h2>
-          <div className="grid sm:grid-cols-2 gap-3">
-            {approaches.map(([label, desc]) => (
-              <button
-                key={label}
-                aria-pressed={style === label}
-                className={
-                  "text-left rounded-xl p-4 border " +
-                  (style === label
-                    ? "border-amber-200 bg-amber-100/5"
-                    : "border-white/10")
-                }
-                onClick={() => setStyle(label)}
-              >
-                <strong className="text-amber-100">{label}</strong>
-                <p className="text-sm text-zinc-300 mt-2">{desc}</p>
-              </button>
-            ))}
-          </div>
-          <p className="text-sm">
-            One script per platform and format. Short videos use three vertical
-            scenes for Shorts, Reels or TikTok. Long videos use eight landscape
-            chapters. Check the destination’s length limits. Review each script
-            before rendering.
-          </p>
+    <main className="channel-wizard">
+      <nav aria-label="Channel setup">
+        {stages.map((label, i) => (
           <button
-            className={primary}
-            disabled={!topic.trim() || !platforms.length || !forms.length}
-            onClick={plan}
+            key={label}
+            disabled={!!busy}
+            aria-current={step === i ? "step" : undefined}
+            onClick={() =>
+              i === 1 && brief !== topic.trim()
+                ? suggest(topic.trim() || ideas[0])
+                : go(i)
+            }
           >
-            <Sparkles size={16} />
-            Draft {platforms.length * forms.length} scripts · uses credits
+            <span>{i + 1}</span>
+            {label}
           </button>
-        </section>
-        {ready.length > 1 && (
-          <button className={primary} onClick={() => batch(ready, true)}>
-            Generate all {ready.length} videos · credits
-          </button>
-        )}
-        {episodes.map((e) => (
-          <article key={e.id} className={card}>
-            <p className="text-amber-200 text-xs uppercase tracking-wide">
-              {e.network} · {e.wide ? "Long form" : "Short form"} · {e.style}
-            </p>
-            <h3 className="text-xl font-semibold">{e.title || e.topic}</h3>
-            <p>{e.caption}</p>
-            <p role="status">{e.status}</p>
-            {e.url ? (
-              <>
-                <video
-                  controls
-                  preload="metadata"
-                  className="max-h-96 max-w-full"
-                  src={e.url}
-                />
-                <a
-                  href={e.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={button}
+        ))}
+      </nav>
+      <h1 ref={heading} tabIndex={-1}>
+        {titles[step]}
+      </h1>
+      <fieldset disabled={!!busy} className="min-w-0 space-y-5">
+        {step === 0 && (
+          <>
+            <div className="cw-intro">
+              <div className="cw-copy">
+                <p>
+                  Start with this idea for {host}, or describe your own. We’ll
+                  suggest where to post, what to make and how often.
+                </p>
+                <label>
+                  Channel idea
+                  <textarea
+                    rows={3}
+                    maxLength={500}
+                    value={topic}
+                    onChange={(e) => setTopic(e.target.value)}
+                    placeholder="What would you love to teach or share?"
+                  />
+                </label>
+                <button
+                  className="cw-link"
+                  onClick={() => {
+                    cycle((ideaIndex + 1) % ideas.length);
+                    setTopic(ideas[(ideaIndex + 1) % ideas.length]);
+                  }}
                 >
-                  Open MP4
-                </a>
-              </>
-            ) : e.scenes ? (
-              <>
-                <details>
-                  <summary className="cursor-pointer">
-                    Review scenes & narration
-                  </summary>
-                  {e.scenes.map((s, i) => (
-                    <div key={i} className="my-3">
-                      <p>Scene {i + 1}</p>
-                      {(["visual", "narration"] as const).map((k) => (
-                        <label key={k} className="block capitalize">
-                          {k}
-                          <textarea
-                            className={field}
-                            maxLength={1100}
-                            value={s[k]}
-                            onChange={(event) =>
-                              patch(e.id, {
-                                scenes: e.scenes?.map((x) =>
-                                  x === s
-                                    ? { ...x, [k]: event.target.value }
-                                    : x,
-                                ),
-                              })
-                            }
-                          />
-                        </label>
-                      ))}
+                  <Shuffle size={16} />
+                  Suggest another idea
+                </button>
+                <div className="cw-actions">
+                  <button
+                    className={primary}
+                    disabled={!topic.trim()}
+                    onClick={() => suggest(topic.trim())}
+                  >
+                    Build my plan <ArrowRight size={17} />
+                  </button>
+                  <small>Free preview</small>
+                </div>
+              </div>
+              <aside aria-label="Channel preview">
+                {persona.avatar && (
+                  <img
+                    alt=""
+                    src={persona.avatar}
+                    onError={(e) => (e.currentTarget.hidden = true)}
+                  />
+                )}
+                <div>
+                  <span>{niche}</span>
+                  <strong>{persona.name || "Your channel"}</strong>
+                </div>
+              </aside>
+            </div>
+            <details className="cw-fold">
+              <summary>Explore trends and product ideas</summary>
+              <div className="flex gap-2 flex-wrap">
+                <button
+                  className={button}
+                  onClick={() =>
+                    run("Checking social trends", async () => {
+                      const t = await api("social/trends?platform=all");
+                      setTrends(t.trends.slice(0, 8));
+                      if (!t.trends.length)
+                        throw Error("No recent social signals available.");
+                    })
+                  }
+                >
+                  Explore social trends
+                </button>
+                <button
+                  className={button}
+                  disabled={!topic.trim()}
+                  onClick={() =>
+                    run("Searching the web", async () => {
+                      setResearch(null);
+                      setResearch(await api("series/research", { topic }));
+                    })
+                  }
+                >
+                  Find products & ideas · credits
+                </button>
+              </div>
+              {(trends.length > 0 || research) && (
+                <section className={card}>
+                  <h2 className="text-xl">
+                    Choose an idea to use as your brief
+                  </h2>
+                  {trends.map((t) => (
+                    <div key={t.id} className="flex items-center gap-3">
+                      <button
+                        className="text-left grow"
+                        onClick={() => suggest(t.title.slice(0, 500))}
+                      >
+                        {t.platform} · {t.title}
+                      </button>
+                      {/^https:\/\//.test(t.sourceUrl) && (
+                        <a
+                          className="text-amber-200"
+                          target="_blank"
+                          rel="noreferrer"
+                          href={t.sourceUrl}
+                        >
+                          Source
+                        </a>
+                      )}
                     </div>
                   ))}
-                </details>
-                <button className={primary} onClick={() => batch([e], true)}>
-                  <Clapperboard size={16} />
-                  Generate illustrated video · credits
+                  {research?.ideas.map((idea: string) => (
+                    <button
+                      key={idea}
+                      className={button + " text-left"}
+                      onClick={() => {
+                        suggest(idea.slice(0, 500));
+                        if (/^product/i.test(idea)) setStyle("UGC ad");
+                      }}
+                    >
+                      {idea}
+                    </button>
+                  ))}
+                  {research && (
+                    <p className="text-sm">
+                      Research sources · Product ideas are independent
+                      suggestions. Verify details before filming.{" "}
+                      {research.sources.map((s: any) => (
+                        <a
+                          key={s.url}
+                          className="underline mr-3 text-amber-200"
+                          target="_blank"
+                          rel="noreferrer"
+                          href={s.url}
+                        >
+                          {s.title}
+                        </a>
+                      ))}
+                    </p>
+                  )}
+                </section>
+              )}
+            </details>
+            <div className="cw-actions">
+              {episodes.length > 0 && (
+                <button className="cw-link" onClick={() => go(2)}>
+                  My videos ({episodes.length})
                 </button>
-              </>
-            ) : (
-              <button className={button} onClick={() => batch([e], false)}>
-                Retry script · credits
+              )}
+              <button className="cw-link" onClick={() => go(3)}>
+                Already have videos? Set up publishing <ArrowRight size={16} />
+              </button>
+            </div>
+          </>
+        )}
+        {step === 1 && (
+          <>
+            <section className="cw-plan">
+              <h2>{channel}</h2>
+              <p>{topic}</p>
+              <dl>
+                {[
+                  ["Platform", platforms.join(" + ")],
+                  ["Video", forms.join(" + ")],
+                  ["Style", style],
+                  ["Post every", days + " days"],
+                ].map(([k, v]) => (
+                  <div key={k}>
+                    <dt>{k}</dt>
+                    <dd>{v || "Choose below"}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p>{reason}</p>
+              <div className="cw-actions">
+                <button
+                  className="cw-link"
+                  aria-expanded={editing}
+                  onClick={() => edit(!editing)}
+                >
+                  {editing ? "Done editing" : "Customize plan"}
+                </button>
+                <button
+                  className="cw-link"
+                  disabled={!topic.trim()}
+                  onClick={() =>
+                    run("Personalizing your plan", async () => {
+                      const result = await api("series/plan", { topic });
+                      suggest(result.idea, result);
+                    })
+                  }
+                >
+                  <Sparkles size={16} />
+                  Refine with AI · uses credits
+                </button>
+              </div>
+              {editing && (
+                <div className="space-y-3">
+                  <label>
+                    Channel name
+                    <input
+                      className={field}
+                      maxLength={55}
+                      value={channel}
+                      onChange={(e) => setChannel(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    First episode
+                    <textarea
+                      className={field}
+                      value={topic}
+                      maxLength={500}
+                      onChange={(e) => {
+                        setTopic(e.target.value);
+                        setBrief(e.target.value);
+                        explain("");
+                      }}
+                    />
+                  </label>
+                  <p>Choose one or more platforms and formats.</p>
+                  <Choices
+                    items={networks}
+                    value={platforms}
+                    change={setPlatforms}
+                  />
+                  <Choices items={formats} value={forms} change={setForms} />
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    {approaches.map(([label, desc]) => (
+                      <button
+                        key={label}
+                        aria-pressed={style === label}
+                        className={
+                          "text-left rounded-xl p-4 border " +
+                          (style === label
+                            ? "border-amber-200 bg-amber-100/5"
+                            : "border-white/10")
+                        }
+                        onClick={() => setStyle(label)}
+                      >
+                        <strong className="text-amber-100">{label}</strong>
+                        <p className="text-sm text-zinc-300 mt-2">{desc}</p>
+                      </button>
+                    ))}
+                  </div>
+
+                  <label>
+                    Days between videos
+                    <input
+                      className={field}
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={days || ""}
+                      onChange={(e) => setDays(Number(e.target.value))}
+                    />
+                  </label>
+                </div>
+              )}
+            </section>
+            <details className="cw-fold">
+              <summary>How could this channel earn money?</summary>
+              {platforms.map((p) => (
+                <div key={p}>
+                  <a
+                    className="text-amber-200 inline-flex items-center gap-1"
+                    href={earnings[p as keyof typeof earnings][1]}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {p}
+                    <ArrowUpRight size={14} />
+                  </a>
+                  <p className="text-sm leading-6">
+                    {earnings[p as keyof typeof earnings][0]}
+                  </p>
+                </div>
+              ))}
+              <p className="text-sm text-zinc-400">
+                Across platforms, consider sponsorships, UGC production,
+                licensing, affiliate links, paid communities, crowdfunding,
+                merchandise, digital products, courses and services. Check
+                availability, original content rules and eligibility in each
+                account. Income is never guaranteed.
+              </p>
+            </details>
+            <p className="text-sm">
+              Check factual claims before publishing. You’ll review the script
+              before generating images or narration.
+            </p>
+            <div className="cw-actions">
+              <button className={button} onClick={() => go(0)}>
+                Back
+              </button>
+              <button
+                className={primary}
+                disabled={
+                  !Number.isInteger(days) ||
+                  days < 1 ||
+                  days > 365 ||
+                  !topic.trim() ||
+                  !platforms.length ||
+                  !forms.length
+                }
+                onClick={plan}
+              >
+                <Sparkles size={16} />
+                Draft {count} {count === 1 ? "script" : "scripts"} · uses
+                credits
+              </button>
+            </div>
+          </>
+        )}
+        {step === 2 && (
+          <>
+            {!episodes.length && (
+              <p>
+                Draft a script in Plan, or skip to Publish to use an existing
+                MP4.
+              </p>
+            )}
+            <div className="cw-actions">
+              <button
+                className={button}
+                onClick={() => suggest(topic.trim() || ideas[0])}
+              >
+                <ArrowLeft size={16} />
+                Plan
+              </button>
+              {next("Set up publishing", 3)}
+            </div>
+            {ready.length > 1 && (
+              <button className={primary} onClick={() => batch(ready, true)}>
+                Generate all {ready.length} videos · credits
               </button>
             )}
-            <button
-              className="ml-3 text-sm text-zinc-400"
-              onClick={() => setEpisodes((prev) => prev.filter((x) => x !== e))}
-            >
-              Remove from list
-            </button>
-          </article>
-        ))}
+            {episodes.map((e) => (
+              <article key={e.id} className={card}>
+                <p className="text-amber-200 text-xs uppercase tracking-wide">
+                  {e.network} · {e.wide ? "Long form" : "Short form"} ·{" "}
+                  {e.style}
+                </p>
+                <h3 className="text-xl font-semibold">{e.title || e.topic}</h3>
+                <p>{e.caption}</p>
+                <p role="status">{e.status}</p>
+                {e.url ? (
+                  <>
+                    <video
+                      controls
+                      preload="metadata"
+                      className="max-h-96 max-w-full"
+                      src={e.url}
+                    />
+                    <a
+                      href={e.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={button}
+                    >
+                      Open MP4
+                    </a>
+                  </>
+                ) : e.scenes ? (
+                  <>
+                    <details>
+                      <summary className="cursor-pointer">
+                        Review scenes & narration
+                      </summary>
+                      {e.scenes.map((s, i) => (
+                        <div key={i} className="my-3">
+                          <p>Scene {i + 1}</p>
+                          {(["visual", "narration"] as const).map((k) => (
+                            <label key={k} className="block capitalize">
+                              {k}
+                              <textarea
+                                className={field}
+                                maxLength={1100}
+                                value={s[k]}
+                                onChange={(event) =>
+                                  patch(e.id, {
+                                    scenes: e.scenes?.map((x) =>
+                                      x === s
+                                        ? { ...x, [k]: event.target.value }
+                                        : x,
+                                    ),
+                                  })
+                                }
+                              />
+                            </label>
+                          ))}
+                        </div>
+                      ))}
+                    </details>
+                    <button
+                      className={primary}
+                      onClick={() => batch([e], true)}
+                    >
+                      <Clapperboard size={16} />
+                      Generate illustrated video · credits
+                    </button>
+                  </>
+                ) : (
+                  <button className={button} onClick={() => batch([e], false)}>
+                    Retry script · credits
+                  </button>
+                )}
+                <button
+                  className="ml-3 text-sm text-zinc-400"
+                  onClick={() =>
+                    setEpisodes((prev) => prev.filter((x) => x !== e))
+                  }
+                >
+                  Remove from list
+                </button>
+              </article>
+            ))}
+          </>
+        )}
       </fieldset>
+      {publishVisited && (
+        <div hidden={step !== 3}>
+          <p>
+            Connect your account or prepare your artwork first. Only videos you
+            approve will be scheduled.
+          </p>
+          <Panel
+            key={JSON.stringify([channel, days, platforms, bio])}
+            persona={{ ...persona, name: channel || persona.name }}
+            episodes={episodes}
+            defaults={{
+              network: platforms[0]?.toLowerCase() || "youtube",
+              days: days >= 1 && days <= 365 ? days : 3,
+              bio,
+            }}
+          />
+          <button className={button} onClick={() => go(2)}>
+            Back to videos
+          </button>
+        </div>
+      )}
       {busy && (
         <p
           className="sticky bottom-24 rounded-xl bg-zinc-800 p-4 text-amber-200"

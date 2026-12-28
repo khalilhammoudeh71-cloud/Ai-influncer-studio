@@ -179,20 +179,32 @@ export default function Publisher({
       open={open}
       onToggle={(e) => setOpen(e.currentTarget.open)}
     >
-      <summary className={channelSetup ? "cursor-pointer rounded-xl bg-amber-200 px-4 py-3 font-bold text-zinc-950" : "cursor-pointer font-semibold text-amber-200"}>
-        {channelSetup ? "Set up a channel & schedule posts" : "Channel kit & automatic publishing"}
-        {!channelSetup && <span className="block text-xs font-normal text-zinc-400 mt-1">
-          YouTube · Instagram · TikTok
-        </span>}
+      <summary
+        className={
+          channelSetup
+            ? "cursor-pointer rounded-xl bg-amber-200 px-4 py-3 font-bold text-zinc-950"
+            : "cursor-pointer font-semibold text-amber-200"
+        }
+      >
+        {channelSetup
+          ? "Set up a channel & schedule posts"
+          : "Channel kit & automatic publishing"}
+        {!channelSetup && (
+          <span className="block text-xs font-normal text-zinc-400 mt-1">
+            YouTube · Instagram · TikTok
+          </span>
+        )}
       </summary>
       {open && <Panel persona={persona} episodes={episodes} />}
     </details>
   );
 }
-function Panel({
+export function Panel({
+  defaults,
   persona,
   episodes = [],
 }: {
+  defaults?: { network: string; days: number; bio: string };
   episodes?: Finished[];
   persona: { name: string; avatar?: string; niche?: string };
 }) {
@@ -202,23 +214,36 @@ function Panel({
     [data, D] = useState<any>(),
     [error, E] = useState(""),
     [busy, B] = useState(false);
-  const [platform, F] = useState("youtube"),
+  const [platform, F] = useState(defaults?.network || "youtube"),
     [visibility, V] = useState(""),
     [audience, A] = useState(""),
-    [date, T] = useState(""),
-    [interval, I] = useState(1);
+    [date, T] = useState(() => {
+      if (!defaults) return "";
+      const d = new Date();
+      d.setDate(d.getDate() + 1);
+      d.setHours(18, 0, 0, 0);
+      return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 16);
+    }),
+    [interval, I] = useState(defaults?.days || 1);
   const [chosen, choose] = useState(""),
     [bio, setBio] = useState(
-      persona.name +
-        " shares original videos about " +
-        (persona.niche || "the things that inspire us") +
-        ".",
+      defaults?.bio ||
+        persona.name +
+          " shares original videos about " +
+          (persona.niche || "the things that inspire us") +
+          ".",
     );
   const destinations =
     data?.accounts?.filter((a: any) => a.platform === platform) || [];
   const target =
     destinations.find((a: any) => a.id === chosen) ||
     (!chosen && destinations.length === 1 ? destinations[0] : null);
+  const available = !!(
+    data?.ayrshare ||
+    (platform === "youtube" && data?.google)
+  );
   const callback = new URLSearchParams(location.search).get("youtube");
   const artwork = React.useMemo(
     () => ({
@@ -294,202 +319,8 @@ function Panel({
       disabled={busy}
       className="mt-5 min-w-0 space-y-4 text-sm text-zinc-300"
     >
-      <div className="flex gap-3 flex-wrap text-amber-200 underline">
-        <a
-          target="_blank"
-          rel="noreferrer"
-          href="https://www.youtube.com/channel_switcher"
-        >
-          Create a YouTube channel ↗
-        </a>
-        <a target="_blank" rel="noreferrer" href="https://studio.youtube.com/">
-          Apply artwork in YouTube Studio ↗
-        </a>
-      </div>
-      <p>
-        Choose your handle on YouTube. Download the artwork below, then open
-        Customization in YouTube Studio.
-      </p>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label>
-          Channel name
-          <input
-            className={field}
-            value={name}
-            maxLength={55}
-            onChange={(e) => N(e.target.value)}
-          />
-        </label>
-        <label>
-          Channel portrait
-          <input
-            className={field}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f)
-                void run(async () => {
-                  const i = new Image();
-                  i.src = URL.createObjectURL(f);
-                  try {
-                    await i.decode();
-                    P(i);
-                  } finally {
-                    URL.revokeObjectURL(i.src);
-                  }
-                });
-            }}
-          />
-        </label>
-      </div>
-      <div className="flex gap-4">
-        {["avatar", "banner"].map((k) => (
-          <a
-            key={k}
-            className="text-amber-200 min-w-0"
-            download={k + ".jpg"}
-            href={artwork[k as keyof typeof artwork]}
-          >
-            <img
-              className={
-                "mb-2 h-24 object-contain " +
-                (k === "avatar" ? "rounded-full" : "rounded-xl")
-              }
-              src={artwork[k as keyof typeof artwork]}
-              alt={k}
-            />
-            ↓ {k === "avatar" ? "Avatar" : "Banner"}
-          </a>
-        ))}
-      </div>
-      <label className="block">
-        Suggested handle
-        <input
-          className={field}
-          key={name}
-          defaultValue={"@" + name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 30)}
-        />
-      </label>
-      <label className="block">
-        Channel description
-        <textarea
-          className={field}
-          value={bio}
-          maxLength={1000}
-          onChange={(e) => setBio(e.target.value)}
-        />
-      </label>
-      <hr className="border-white/10" />
-      {callback === "create" && (
-        <p>Create your channel on YouTube, then continue with Google again.</p>
-      )}
-      {callback === "retry" && (
-        <p>Google did not finish connecting. Try again and choose a channel.</p>
-      )}
-      {callback === "connected" && (
-        <p>Google connected. Review your destination below.</p>
-      )}
-      <button
-        type="button"
-        className={button + " bg-white text-black"}
-        disabled={!data?.google}
-        onClick={() =>
-          run(async () => {
-            location.assign((await request({ action: "google" })).url);
-          })
-        }
-      >
-        Continue with Google
-      </button>
-      {!data?.google && <p>YouTube sign-in needs Google API setup.</p>}
-      {destinations.length > 0 && (
-        <label className="block">
-          Destination
-          <select
-            className={field}
-            value={target?.id || ""}
-            onChange={(e) => choose(e.target.value)}
-          >
-            <option value="">Choose an account</option>
-            {destinations.map((d: any) => (
-              <option key={d.id} value={d.id}>
-                {d.name} · {d.native ? "Google" : "Ayrshare"}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {target?.native && (
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={button}
-            onClick={() =>
-              run(async () => {
-                if (
-                  !confirm(
-                    "Replace the banner and description on " +
-                      target.name +
-                      "?",
-                  )
-                )
-                  return;
-                await request({
-                  action: "brand",
-                  id: target.id,
-                  description: bio,
-                  banner: await prepareWorkspaceValueForStorage(artwork.banner),
-                });
-                E("Channel details updated.");
-              })
-            }
-          >
-            Apply banner & description
-          </button>
-          <button
-            type="button"
-            className={button}
-            onClick={() =>
-              run(async () => {
-                await request({ action: "unlink", id: target.id });
-                choose("");
-                await refresh();
-              })
-            }
-          >
-            Disconnect channel
-          </button>
-        </div>
-      )}
-      <div className="flex flex-wrap gap-2 items-center">
-        <button
-          type="button"
-          className={button}
-          disabled={!data?.ayrshare}
-          onClick={() =>
-            run(async () => {
-              const { url } = await request({ action: "connect" });
-              location.assign(url);
-            })
-          }
-        >
-          Manage accounts via Ayrshare ↗
-        </button>
-        <button type="button" className={button} onClick={() => run(refresh)}>
-          Refresh
-        </button>
-      </div>
-      <p>
-        {!data?.configured
-          ? "Automatic publishing needs server setup. You can still prepare your channel kit and videos."
-          : data.accounts === null
-            ? "Could not verify your accounts. Refresh to retry."
-            : target
-              ? "Posting to " + target.name + " · " + target.id
-              : "Link one account for this network, then return here."}
-      </p>
-      <div className="grid sm:grid-cols-2 gap-3">
+      <section className="space-y-3 rounded-2xl bg-white/5 p-4">
+        <h2 className="text-lg font-semibold">Connect your account</h2>{" "}
         <label>
           Network
           <select
@@ -506,6 +337,261 @@ function Panel({
             <option value="tiktok">TikTok</option>
           </select>
         </label>
+        {platform === "youtube" && !target && (
+          <a
+            className="block text-amber-200 underline"
+            target="_blank"
+            rel="noreferrer"
+            href="https://www.youtube.com/channel_switcher"
+          >
+            Create a new channel on YouTube ↗
+          </a>
+        )}
+        {target && (
+          <p>
+            Posting to {target.name} · {target.id}
+          </p>
+        )}
+        {data && !available && (
+          <p>
+            Automatic posting is unavailable for this network. You can still
+            prepare your profile and download artwork and thumbnails.
+          </p>
+        )}
+        <details
+          key={platform + String(!!target)}
+          open={!target && available}
+          className="space-y-3"
+        >
+          <summary className="cursor-pointer font-semibold">
+            {target
+              ? "Manage connected accounts"
+              : available
+                ? "Choose an account"
+                : "Check connection status"}
+          </summary>
+          {callback === "create" && (
+            <p>
+              Create your channel on YouTube, then continue with Google again.
+            </p>
+          )}
+          {callback === "retry" && (
+            <p>
+              Google did not finish connecting. Try again and choose a channel.
+            </p>
+          )}
+          {callback === "connected" && (
+            <p>Google connected. Review your destination below.</p>
+          )}
+          {platform === "youtube" && data?.google && (
+            <>
+              {" "}
+              <button
+                type="button"
+                className={button + " bg-white text-black"}
+                disabled={!data?.google}
+                onClick={() =>
+                  run(async () => {
+                    location.assign((await request({ action: "google" })).url);
+                  })
+                }
+              >
+                Continue with Google
+              </button>
+            </>
+          )}{" "}
+          {destinations.length > 0 && (
+            <label className="block">
+              Destination
+              <select
+                className={field}
+                value={target?.id || ""}
+                onChange={(e) => choose(e.target.value)}
+              >
+                <option value="">Choose an account</option>
+                {destinations.map((d: any) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} · {d.native ? "Google" : "Ayrshare"}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {target?.native && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={button}
+                onClick={() =>
+                  run(async () => {
+                    if (
+                      !confirm(
+                        "Replace the banner and description on " +
+                          target.name +
+                          "?",
+                      )
+                    )
+                      return;
+                    await request({
+                      action: "brand",
+                      id: target.id,
+                      description: bio,
+                      banner: await prepareWorkspaceValueForStorage(
+                        artwork.banner,
+                      ),
+                    });
+                    E("Channel details updated.");
+                  })
+                }
+              >
+                Apply banner & description
+              </button>
+              <button
+                type="button"
+                className={button}
+                onClick={() =>
+                  run(async () => {
+                    await request({ action: "unlink", id: target.id });
+                    choose("");
+                    await refresh();
+                  })
+                }
+              >
+                Disconnect channel
+              </button>
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2 items-center">
+            <button
+              type="button"
+              className={button}
+              hidden={!data?.ayrshare}
+              onClick={() =>
+                run(async () => {
+                  const { url } = await request({ action: "connect" });
+                  location.assign(url);
+                })
+              }
+            >
+              Manage accounts via Ayrshare ↗
+            </button>
+            <button
+              type="button"
+              className={button}
+              onClick={() => run(refresh)}
+            >
+              Refresh
+            </button>
+          </div>
+        </details>
+      </section>
+      <details className="cw-fold space-y-4">
+        <summary className="cursor-pointer font-semibold">
+          Channel artwork & profile
+        </summary>
+        {platform === "youtube" && (
+          <>
+            {" "}
+            <div className="flex gap-3 flex-wrap text-amber-200 underline">
+              <a
+                target="_blank"
+                rel="noreferrer"
+                href="https://www.youtube.com/channel_switcher"
+              >
+                Create a YouTube channel ↗
+              </a>
+              <a
+                target="_blank"
+                rel="noreferrer"
+                href="https://studio.youtube.com/"
+              >
+                Apply artwork in YouTube Studio ↗
+              </a>
+            </div>
+            <p>
+              Choose your handle on YouTube. Download the artwork below, then
+              open Customization in YouTube Studio.
+            </p>
+          </>
+        )}{" "}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label>
+            Channel name
+            <input
+              className={field}
+              value={name}
+              maxLength={55}
+              onChange={(e) => N(e.target.value)}
+            />
+          </label>
+          <label>
+            Channel portrait
+            <input
+              className={field}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f)
+                  void run(async () => {
+                    const i = new Image();
+                    i.src = URL.createObjectURL(f);
+                    try {
+                      await i.decode();
+                      P(i);
+                    } finally {
+                      URL.revokeObjectURL(i.src);
+                    }
+                  });
+              }}
+            />
+          </label>
+        </div>
+        <div className="flex gap-4">
+          {["avatar", "banner"].map((k) => (
+            <a
+              key={k}
+              className="text-amber-200 min-w-0"
+              download={k + ".jpg"}
+              href={artwork[k as keyof typeof artwork]}
+            >
+              <img
+                className={
+                  "mb-2 h-24 object-contain " +
+                  (k === "avatar" ? "rounded-full" : "rounded-xl")
+                }
+                src={artwork[k as keyof typeof artwork]}
+                alt={k}
+              />
+              ↓ {k === "avatar" ? "Avatar" : "Banner"}
+            </a>
+          ))}
+        </div>
+        <label className="block">
+          Suggested handle
+          <input
+            className={field}
+            key={name}
+            defaultValue={"@" + name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 30)}
+          />
+        </label>
+        <label className="block">
+          Channel description
+          <textarea
+            className={field}
+            value={bio}
+            maxLength={1000}
+            onChange={(e) => setBio(e.target.value)}
+          />
+        </label>
+      </details>
+      <h2 className="text-lg font-semibold">Your posting schedule</h2>
+      {defaults && (
+        <p>
+          The schedule uses your local time. Adjust the start and spacing below.
+        </p>
+      )}{" "}
+      <div className="grid sm:grid-cols-2 gap-3">
         <label>
           Visibility
           <select
