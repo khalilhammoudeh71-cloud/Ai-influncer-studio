@@ -1,3 +1,5 @@
+import { VeniceSpeech } from '../components/VeniceSpeech';
+import { parseVeniceSelection } from '../../shared/veniceSpeech';
 import {checkedImage,personaPlan} from '../services/portraitCheck';
 import {useMode,readMode} from '../components/StudioRouting';
 import {automatic} from '../../shared/studioRouting';
@@ -429,6 +431,34 @@ export const VOICE_CALL_ENGINES = [
   { id: 'cartesia-sonic', name: 'Cartesia Sonic 3.5', simpleLabel: 'Alternative voice', badge: 'Stock voice', desc: 'Uses a Cartesia stock voice, not your saved persona voice' },
 ];
 
+const venicePending = 'venice:';
+const voiceField = 'mt-2 block min-h-11 w-full min-w-0 rounded-xl border border-white/15 bg-zinc-800 px-3 text-base text-white sm:text-sm';
+function StudioSpeaker({persona,value,onChange}:{persona:Persona;value:string;onChange:(id:string)=>void}) {
+  const venice=value.startsWith(venicePending);
+  const eleven=value.startsWith('eleven');
+  const speaker=persona.voiceName || persona.name;
+  return <>
+    <label className="block text-sm text-zinc-300">Voice source · who speaks
+      <select className={voiceField} value={venice?venicePending:eleven?'eleven':value}
+        onChange={e=>onChange(e.target.value==='eleven'?'eleven_turbo_v2_5':e.target.value)}>
+        <option value={AUTO_PERSONA_VOICE_ENGINE}>Saved voice · {speaker}</option>
+        <option value="eleven">ElevenLabs · use persona voice</option>
+        <option value={venicePending}>Venice · browse preset voices</option>
+        <option value="fal_maya_stream" disabled={recognitionLanguage(persona).scribe!=='en'}>Maya · generated English voice</option>
+        <option value="cartesia-sonic">Cartesia · stock voice</option>
+      </select>
+    </label>
+    {venice ? <VeniceSpeech value={value} onChange={onChange}/> : <>
+      {eleven && <label className="block text-sm text-zinc-300">Speech model · how it sounds
+        <select className={voiceField} value={value} onChange={e=>onChange(e.target.value)}>
+          {VOICE_CALL_ENGINES.filter(m=>m.id.startsWith('eleven')).map(m=><option key={m.id} value={m.id}>{m.name} · {m.badge}</option>)}
+        </select>
+      </label>}
+      <p className="text-sm leading-5 text-zinc-300" aria-live="polite">{describeCallVoice(persona,value)}</p>
+    </>}
+  </>;
+}
+
 function describeCallVoice(persona: Persona, selected: string) {
   const engine = resolvePersonaVoiceEngine(persona, selected);
   if (engine === 'voice_selection_required') return 'Set a voice in the persona editor or choose a generated voice.';
@@ -538,6 +568,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   const handleVoiceEngineChange = (engineId: string) => {
     setVoicePlaybackNotice('');
     selectedVoiceEngineRef.current=engineId;setSelectedVoiceEngine(engineId);
+    if (engineId===venicePending) return;
     if (!saveVoiceSetting('agent_voice_engine', engineId)) { toast(temporaryVoiceNotice); return; }
     const found = VOICE_CALL_ENGINES.find(e => e.id === engineId);
     if (found) {
@@ -2218,7 +2249,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       } else {
         const response = await authFetch('/api/generate-speech', {
           method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,
-          body:JSON.stringify({engine:currentVoice.voiceModel,voiceId:currentVoice.voiceId,voiceReference:currentVoice.voiceReference,text,activePersona:speechPersona}),
+          body:JSON.stringify(currentVoice.voiceModel.startsWith(venicePending)?{engine:currentVoice.voiceModel,text}:{engine:currentVoice.voiceModel,voiceId:currentVoice.voiceId,voiceReference:currentVoice.voiceReference,text,activePersona:speechPersona}),
         });
         const data=await response.json();if(!response.ok)throw new Error(data.error || 'Selected voice unavailable.');
         if(data.voiceId && data.voiceId!==currentVoice.voiceId)throw new Error('The selected voice changed.');
@@ -2536,7 +2567,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
           const isEleven = targetVoiceRouting.voiceModel.startsWith('eleven');
           const response = await authFetch('/api/generate-speech', {
             method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,
-            body:JSON.stringify({activePersona,text:segment,voiceId:targetVoiceRouting.voiceId,voiceReference:targetVoiceRouting.voiceReference,
+            body:JSON.stringify(targetVoiceRouting.voiceModel.startsWith(venicePending)?{engine:targetVoiceRouting.voiceModel,text:segment}:{activePersona,text:segment,voiceId:targetVoiceRouting.voiceId,voiceReference:targetVoiceRouting.voiceReference,
               engine:isEleven?'elevenlabs':targetVoiceRouting.voiceModel,speechModel:targetVoiceRouting.voiceModel,stream:isEleven,emotion}),
           });
           if(isEleven && targetVoiceRouting.voiceId) return await createStreamingSpeech(response,targetVoiceRouting.voiceId,controller.signal);
@@ -3336,6 +3367,10 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   };
 
   const requestStartCall = () => {
+    if(selectedVoiceEngineRef.current===venicePending){
+      setNativeCallRequest(n=>n+1);
+      return;
+    }
     if (accountLocalStorage.getItem(cloneOnlyKey(activePersona.id)) === '1') {
       setShowSpeakerLockSetup(false);
       setNativeCallRequest(value => value + 1);
@@ -4074,21 +4109,12 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               <button type="button" aria-label="Chat settings" title="Chat settings" onClick={()=>{setShowEngineSettings(true);}} className="flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-medium text-zinc-200 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477]"><SlidersHorizontal size={17}/><span className="hidden sm:inline">Chat settings</span></button>
               <button type="button" aria-label="New conversation" title="New conversation · keep saved history" disabled={isCallActive || isGenerating} onClick={()=>void resetConversation(activePersona)} className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477] disabled:opacity-40"><Plus size={17}/></button>
               <NativeVoiceCall voiceLibrary={personas} voiceSource={activePersona} hideTrigger showSpokenImageNotice personaName={activePersona.name}
-                onStudioCall={requestStartCall}
+                onStudioCall={requestStartCall} studioPending={selectedVoiceEngine===venicePending}
                 studioSettings={<>
-                  <p className="text-sm leading-5 text-zinc-300">Studio transcribes your speech, writes a reply and reads it aloud. Supports image requests and Speaker Lock.</p>
-                  <ControlSelect label="Reply model · shared with chat" value={voiceLlmModel} onChange={handleVoiceLlmChange}
+                  <p className="text-sm leading-5 text-zinc-300">The reply model decides what to say. Keep Saved voice for your persona’s usual sound, or try a Venice preset.</p>
+                  <ControlSelect label="Reply model · what to say (also changes chat)" value={voiceLlmModel} onChange={handleVoiceLlmChange}
                     choices={PERSONA_LLM_OPTIONS.map(m=>({id:m.id,name:m.name+(m.id===DEFAULT_PERSONA_LLM_ID?' · default':'')}))}/>
-                  <label className="block text-sm text-zinc-300">Speech model · how the voice sounds
-                    <select className="mt-2 block min-h-11 w-full rounded-xl border border-white/15 bg-zinc-800 px-3 text-sm text-white"
-                      value={selectedVoiceEngine} onChange={e=>handleVoiceEngineChange(e.target.value)}>
-                      {VOICE_CALL_ENGINES.map(engine=><option key={engine.id} value={engine.id}
-                        disabled={engine.id==='fal_maya_stream' && recognitionLanguage(callPersonaRef.current).scribe!=='en'}>
-                        {engine.name} · {engine.badge}
-                      </option>)}
-                    </select>
-                  </label>
-                  <p className="text-sm leading-5 text-zinc-300" aria-live="polite">{describeCallVoice(callPersonaRef.current,selectedVoiceEngine)}</p>
+                  <StudioSpeaker persona={callPersonaRef.current} value={selectedVoiceEngine} onChange={handleVoiceEngineChange}/>
                   <details className="rounded-xl border border-white/10 p-3 text-sm">
                     <summary className="cursor-pointer">Language & speech</summary>
                     <div className="mt-3 space-y-3">
@@ -4684,7 +4710,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
                 <div 
                   className="flex items-center gap-1.5 bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs font-semibold rounded-lg px-2 py-0.5 backdrop-blur-md transition-all shadow-sm max-w-[150px] truncate"
-                  title={selectedVoiceEngine === 'cartesia-sonic' ? 'Cartesia stock voice; not the saved persona clone' : selectedVoiceEngine === 'fal_maya_stream' ? 'Maya generated voice; not the saved persona clone' : `Using ${activePersona.name}'s saved voice`}
+                  title={selectedVoiceEngine.startsWith(venicePending) ? 'Venice preset voice' : selectedVoiceEngine === 'cartesia-sonic' ? 'Cartesia stock voice; not the saved persona clone' : selectedVoiceEngine === 'fal_maya_stream' ? 'Maya generated voice; not the saved persona clone' : `Using ${activePersona.name}'s saved voice`}
                 >
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
                   <span className="truncate">🎙️ {activePersona.name}</span>
@@ -4712,6 +4738,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                     title={isPro ? 'Select Voice Engine' : 'Choose what the voice should prioritize'}
                     aria-label="Voice engine"
                   >
+                    {parseVeniceSelection(selectedVoiceEngine) && <option value={selectedVoiceEngine}>Venice · {parseVeniceSelection(selectedVoiceEngine)?.voice}</option>}
                     {VOICE_CALL_ENGINES.map(eng => (
                       <option key={eng.id} value={eng.id} disabled={eng.id === 'fal_maya_stream' && recognitionLanguage(activePersona).scribe !== 'en'} className="bg-[#1c1d22] text-white">
                         {eng.id === 'fal_maya_stream' && recognitionLanguage(activePersona).scribe !== 'en' ? 'Maya · English only' : `${eng.name} (${eng.badge})`}

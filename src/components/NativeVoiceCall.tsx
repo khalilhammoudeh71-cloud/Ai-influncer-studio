@@ -24,9 +24,9 @@ import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage } from '../utils/accountStorage';
 import { summarizeVoiceMetrics } from '../utils/voiceCallMetrics';
 
-type Props = { voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioSettings?:React.ReactNode; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
+type Props = { voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; studioSettings?:React.ReactNode; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
 type VoiceOptions = { verifiedClone?: boolean; voice: string; voiceName: string; voiceAccent?: string; personaName?: string; model?: string; eviVersion?: string };
-export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studioSettings, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
+export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studioPending, studioSettings, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
   const [open, setOpen] = useState(false), [status, setStatus] = useState('idle'), [error, setError] = useState(''), [muted, setMuted] = useState(false);
   const [pushToTalk, setPushToTalk] = useState(false);
   const [speechModel,setSpeechModel]=useState('eleven_flash_v2_5');
@@ -486,7 +486,7 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
           <input type="checkbox" checked={pushToTalk} onChange={event => setPushToTalk(event.target.checked)} /> Push to talk
         </label>}
         <div className="flex flex-wrap gap-3">
-          {!active ? <button type="button" disabled={disabled || (walletCalls ? !studio || !walletCalls.replyCredits : !studio && !ready)} onClick={() => {
+          {!active ? <button type="button" disabled={disabled || (studio && studioPending) || (walletCalls ? !studio || !walletCalls.replyCredits : !studio && !ready)} onClick={() => {
             if(studio){setOpen(false);onStudioCall?.();}else void start();
           }} className="flex-1 rounded-xl bg-[#E7C477] text-[#19160f] hover:brightness-105 px-4 py-3 text-sm font-semibold disabled:opacity-40">{attempted && error ? 'Retry connection' : 'Start call'}</button> : <>
             {holdToSpeak ? <button

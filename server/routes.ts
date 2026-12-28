@@ -38,6 +38,7 @@ import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { activateAgentVoice } from './agentVoiceActivation';
 import { buildVoiceDelivery, DEFAULT_SPEECH_MODEL } from '../shared/voiceDelivery';
+import { veniceCatalog, speechPair, veniceSpeech } from './veniceSpeech';
 import { dispatchSelectedSpeech, SelectedSpeechError } from './selectedSpeech';
 import { renderReferenceSpeech } from './referenceSpeech';
 import { ModelVoiceClones } from './modelVoiceClones';
@@ -1853,6 +1854,12 @@ router.post('/agent/test-voice-clone', handleTestVoiceClone);
 router.post('/test-voice-clone', handleTestVoiceClone);
 
 // Universal Speech Synthesis Endpoint for Voice Studio & Persona Studio
+router.get('/venice/speech-models', async (_req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try { return res.json({models:await veniceCatalog()}); }
+  catch(error){return res.status(503).json({error:error instanceof SelectedSpeechError?error.message:'Venice voices are temporarily unavailable.'});}
+});
+
 const handleGenerateSpeech = async (req: AuthenticatedRequest, res: Response) => {
   const cancelled = new AbortController();
   const onClose = () => { if (!res.writableEnded) cancelled.abort(); };
@@ -1864,6 +1871,12 @@ const handleGenerateSpeech = async (req: AuthenticatedRequest, res: Response) =>
     if (typeof body.text !== 'string' || !body.text.trim()) return res.status(400).json({ error: 'text is required' });
     const spokenRules = body.activePersona?.id && body.activePersona.id !== 'empty' ? await pronunciationRules(req.user.id, body.activePersona.id, body.preferences || body.activePersona) : [];
     body.text = applyPronunciations(body.text, spokenRules);
+    if (typeof body.engine==='string' && body.engine.startsWith('venice:')) {
+      const pair=speechPair(body.engine,await veniceCatalog());
+      const audioUrl=await billCustomerOutput(req.user,async()=>speechQuote(pair.model,body.text),
+        ()=>veniceSpeech(pair,body.text,cancelled.signal),url=>!!url);
+      return res.json({audioUrl,model:pair.model,engine:body.engine});
+    }
     if (body.engine === 'gemini') return res.json({audioUrl:await billCustomerOutput(req.user,async()=>speechQuote('gemini',body.text),()=>geminiStockSpeech(body.text,String(body.voiceId||body.voice||''),cancelled.signal),url=>!!url),engine:'gemini'});
     const speechModel = body.engine === 'openai' || body.engine === 'openai:tts' ? 'tts-1' : (!body.engine || body.engine === 'elevenlabs') ? (body.speechModel || body.activePersona?.elevenLabsSpeechModel || DEFAULT_SPEECH_MODEL) : body.engine;
     const delivery = buildVoiceDelivery(body.engine || 'elevenlabs', speechModel, body.text, body.activePersona, body.voiceSettings, body.emotion);

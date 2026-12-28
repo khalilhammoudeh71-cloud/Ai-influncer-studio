@@ -1,3 +1,5 @@
+import { VeniceSpeech } from '../components/VeniceSpeech';
+import { parseVeniceSelection } from '../../shared/veniceSpeech';
 import CompanyModelSelect from '../components/CompanyModelSelect';
 import { LatestVoicePreview, VoiceDraftGuard, type CloneResult } from '../../shared/personaVoiceLifecycle';
 import { restoreSavedVoice, type SavedPersonaVoice } from '../../shared/personaVoiceLibrary';
@@ -135,7 +137,7 @@ const QWEN_VOICES = [
   { id: 'qwen-neutral', name: 'Qwen Neutral', desc: 'Clear, informative neutral voice', gender: 'Neutral' },
 ];
 
-type VoiceEngine = 'elevenlabs' | 'openai' | 'gemini' | 'omnivoice' | 'minimax-clone' | 'qwen3-clone' | 'seed-speech' | 'chatterbox' | 'mureka-vocal' | 'qwen-tts';
+type VoiceEngine = 'venice' | 'elevenlabs' | 'openai' | 'gemini' | 'omnivoice' | 'minimax-clone' | 'qwen3-clone' | 'seed-speech' | 'chatterbox' | 'mureka-vocal' | 'qwen-tts';
 
 export default function VoiceView({ persona, personas, onSelectPersona, nav, billingInfo }: VoiceViewProps) {
   const [isPro, togglePro] = useProMode();
@@ -172,6 +174,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
   }, []);
 
   // ElevenLabs state
+  const [veniceVoice,setVeniceVoice]=useState('');
   const [voiceEngine, setVoiceEngine] = useState<VoiceEngine>('elevenlabs');
   const [elevenLabsVoices, setElevenLabsVoices] = useState<ElevenLabsVoice[]>([]);
   const [isLoadingVoices, setIsLoadingVoices] = useState(false);
@@ -611,7 +614,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
         }
       }
 
-      const res = await api.voice.generateSpeech(speechParams);
+      const res = await api.voice.generateSpeech(voiceEngine==='venice'?{text:script,engine:veniceVoice}:speechParams);
       setAudioUrl(res.audioUrl);
       setStudioStage('listen');
       const newProd: VoiceProduction = {
@@ -799,7 +802,8 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
         }}
         className="w-full max-w-full min-w-0 bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs font-bold text-[var(--text-primary)] hover:border-[var(--accent-primary)]/30 focus:border-[var(--accent-primary)]/50 outline-none transition-all cursor-pointer appearance-none pr-8 sm:w-auto sm:min-w-[160px]"
       >
-        {!['elevenlabs','omnivoice','minimax-clone','qwen3-clone','seed-speech','chatterbox','mureka-vocal','qwen-tts','openai','gemini'].includes(voiceEngine) && <option value={voiceEngine}>{voiceEngine} (saved provider)</option>}
+        {!['elevenlabs','omnivoice','minimax-clone','qwen3-clone','seed-speech','chatterbox','mureka-vocal','qwen-tts','openai','gemini','venice'].includes(voiceEngine) && <option value={voiceEngine}>{voiceEngine} (saved provider)</option>}
+        <option value="venice">Venice · preset voices</option>
         <option value="elevenlabs" disabled={!hasElevenLabsKey} className="bg-[#0f0f12] text-white">
           🎙️ ElevenLabs v3 / v2 (Multilingual & English Turbo) {!hasElevenLabsKey ? '(Unavailable)' : ''}
         </option>
@@ -1115,7 +1119,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
           <section className="glass-card mx-auto max-w-2xl space-y-4 rounded-2xl p-4 sm:p-6" aria-labelledby="choose-voice-heading">
             <h2 id="choose-voice-heading" className="text-xl font-bold">Choose a voice</h2>
             <div className="space-y-3">
-              {voiceEngine === 'elevenlabs' ? (
+              {voiceEngine === 'venice' ? <VeniceSpeech value={veniceVoice} onChange={setVeniceVoice}/> : voiceEngine === 'elevenlabs' ? (
                 <>
                   {/* Clone a voice Panel */}
                   {showClonePanel && (
@@ -1510,7 +1514,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
                 </div>
               </details>
             )}
-            <details className="rounded-xl border border-white/10 p-3">
+            {voiceEngine!=='venice' && <details className="rounded-xl border border-white/10 p-3">
               <summary className="cursor-pointer text-sm font-semibold">Delivery settings</summary>
               <div className="mt-3 space-y-4">
                 <label className="block space-y-1 text-sm">
@@ -1527,11 +1531,11 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
                   </>
                 )}
               </div>
-            </details>
+            </details>}
             {!script.trim() && <p className="text-xs text-[var(--text-muted)]">Add a script before rendering audio.</p>}
             {voiceEngine === 'elevenlabs' && !selectedELVoiceId && <p className="text-xs text-[var(--text-muted)]">Choose a voice to render audio.</p>}
             <button type="button" onClick={handleGenerateVoice}
-              disabled={isGeneratingVoice || !script.trim() || (voiceEngine === 'elevenlabs' && !selectedELVoiceId)}
+              disabled={isGeneratingVoice || (voiceEngine==='venice'&&!parseVeniceSelection(veniceVoice)) || !script.trim() || (voiceEngine === 'elevenlabs' && !selectedELVoiceId)}
               className="btn-gold-primary flex min-h-11 w-full items-center justify-center gap-2 px-4 text-sm disabled:opacity-50 sm:w-auto">
               {isGeneratingVoice ? <Loader2 size={17} className="animate-spin" /> : <Volume2 size={17} />}
               {isGeneratingVoice ? 'Generating audio…' : 'Generate audio'}

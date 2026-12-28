@@ -17,6 +17,7 @@ const known:[string,RegExp][]=[
 ];
 export function modelCompany(model:CompanyModel):string{
  if(model.company)return model.company;
+ if(model.id==='venice' && model.name.includes('preset voices'))return 'Venice';
  const text=`${model.name} ${model.id}`.toLowerCase();
  const matched=known.find(([,pattern])=>pattern.test(text))?.[0]||known.find(([,pattern])=>pattern.test((model.provider||'').toLowerCase()))?.[0];
  if(matched)return matched;
