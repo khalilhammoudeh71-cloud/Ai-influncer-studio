@@ -63,3 +63,8 @@
 .cw-intro aside button{padding:12px 8px;gap:7px;font-size:13px}
 .cw-intro aside button svg:last-child{display:none}
 }
+.cw-trends>div{padding:10px 0;border-top:1px solid #38373d}
+.cw-trends button{display:block;font-weight:550;text-align:left;line-height:1.45;padding-block:6px}
+.cw-trends button:hover{color:var(--honey)}
+.cw-trends a,.cw-trends small{font-size:13px;color:var(--honey)}
+.cw-trends a{text-decoration:underline}

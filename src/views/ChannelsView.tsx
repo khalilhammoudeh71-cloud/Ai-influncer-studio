@@ -4,7 +4,7 @@ import "./ChannelWizard.css";
 import {
   ArrowRight,
   ArrowLeft,
-  Shuffle,
+  TrendingUp,
   Map,
   Moon,
   ShoppingBag,
@@ -225,7 +225,9 @@ function ChannelWizard({
     }
   });
 
-  const [ideaIndex, cycle] = useState(0);
+  const [showTrends, show] = useState(false);
+  const ideaBox = React.useRef<HTMLTextAreaElement>(null);
+
   const [step, setStep] = useState<number>(
     [1, 2, 3].includes(initial.step) ? initial.step : 0,
   );
@@ -257,7 +259,7 @@ function ChannelWizard({
       initial.platforms || ["YouTube"],
     ),
     [forms, setForms] = useState<string[]>(initial.forms || [formats[0]]),
-    [topic, setTopic] = useState(initial.topic || ideas[0]),
+    [topic, setTopic] = useState(initial.topic ?? ""),
     [style, setStyle] = useState(initial.style || approaches[0][0]);
   const [episodes, setEpisodes] = useState<Episode[]>(initial.episodes || []),
     [trends, setTrends] = useState<SocialTrend[]>([]),
@@ -523,8 +525,8 @@ function ChannelWizard({
             <div className="cw-intro">
               <div className="cw-copy">
                 <p>
-                  Your channel can cover any topic, with or without a persona.
-                  We’ll suggest where to post, what to make and how often.
+                  Choose any topic, with or without a persona. I can suggest
+                  ideas based on what’s trending on Instagram and TikTok.
                 </p>
                 <label>
                   Channel idea
@@ -533,19 +535,83 @@ function ChannelWizard({
                     maxLength={500}
                     value={topic}
                     onChange={(e) => setTopic(e.target.value)}
-                    placeholder="What would you love to teach or share?"
+                    ref={ideaBox}
+                    placeholder="Describe your channel or tap “Suggest trending ideas” below."
                   />
                 </label>
                 <button
                   className="cw-link"
+                  aria-expanded={showTrends}
+                  aria-controls="cw-trends"
                   onClick={() => {
-                    cycle((ideaIndex + 1) % ideas.length);
-                    setTopic(ideas[(ideaIndex + 1) % ideas.length]);
+                    if (showTrends) {
+                      show(false);
+                      return;
+                    }
+                    show(true);
+                    void run("Checking social trends", async () => {
+                      const t = await api("social/trends?platform=all");
+                      const posts: SocialTrend[] = t.trends.filter(
+                        (x: SocialTrend) => x.title?.trim(),
+                      );
+                      setTrends(posts.slice(0, 5));
+                      if (!posts.length)
+                        throw Error(
+                          "No recent trends found. Try again later or choose an example.",
+                        );
+                    });
                   }}
                 >
-                  <Shuffle size={16} />
-                  Suggest another idea
+                  <TrendingUp size={18} />
+                  {showTrends
+                    ? "Hide trending ideas"
+                    : "Suggest trending ideas"}
                 </button>
+                <div hidden={!showTrends} id="cw-trends" className="cw-trends">
+                  {busy === "Checking social trends" ? (
+                    <p role="status">Checking Instagram and TikTok…</p>
+                  ) : (
+                    trends.map((post, i) => {
+                      const subject = post.title.trim().slice(0, 96);
+                      const idea =
+                        [
+                          "Explain why people are sharing",
+                          "Show a beginner how to try",
+                          "Compare three different takes on",
+                          "Tell the story behind",
+                          "Answer common questions about",
+                        ][i] +
+                        " “" +
+                        subject +
+                        "”";
+                      return (
+                        <div key={post.id}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTopic(idea);
+                              show(false);
+                              ideaBox.current?.focus();
+                            }}
+                          >
+                            {idea}
+                          </button>
+                          {/^https:\/\//.test(post.sourceUrl) ? (
+                            <a
+                              href={post.sourceUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              {post.platform} source ↗
+                            </a>
+                          ) : (
+                            <small>{post.platform}</small>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
                 <div className="cw-actions">
                   <button
                     className={primary}
@@ -559,13 +625,12 @@ function ChannelWizard({
               </div>
               <aside aria-label="Channel examples">
                 <h2>Try a channel idea</h2>
-                {examples.map(({ label, icon: Icon, idea }, index) => (
+                {examples.map(({ label, icon: Icon, idea }) => (
                   <button
                     type="button"
                     key={label}
                     aria-pressed={topic === idea}
                     onClick={() => {
-                      cycle(index);
                       setTopic(idea);
                     }}
                   >
@@ -581,21 +646,8 @@ function ChannelWizard({
               </aside>
             </div>
             <details className="cw-fold">
-              <summary>Explore trends and product ideas</summary>
+              <summary>Research products and video ideas</summary>
               <div className="flex gap-2 flex-wrap">
-                <button
-                  className={button}
-                  onClick={() =>
-                    run("Checking social trends", async () => {
-                      const t = await api("social/trends?platform=all");
-                      setTrends(t.trends.slice(0, 8));
-                      if (!t.trends.length)
-                        throw Error("No recent social signals available.");
-                    })
-                  }
-                >
-                  Explore social trends
-                </button>
                 <button
                   className={button}
                   disabled={!topic.trim()}
@@ -609,31 +661,11 @@ function ChannelWizard({
                   Find products & ideas · credits
                 </button>
               </div>
-              {(trends.length > 0 || research) && (
+              {research && (
                 <section className={card}>
                   <h2 className="text-xl">
                     Choose an idea to use as your brief
                   </h2>
-                  {trends.map((t) => (
-                    <div key={t.id} className="flex items-center gap-3">
-                      <button
-                        className="text-left grow"
-                        onClick={() => suggest(t.title.slice(0, 500))}
-                      >
-                        {t.platform} · {t.title}
-                      </button>
-                      {/^https:\/\//.test(t.sourceUrl) && (
-                        <a
-                          className="text-amber-200"
-                          target="_blank"
-                          rel="noreferrer"
-                          href={t.sourceUrl}
-                        >
-                          Source
-                        </a>
-                      )}
-                    </div>
-                  ))}
                   {research?.ideas.map((idea: string) => (
                     <button
                       key={idea}
