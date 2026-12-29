@@ -23,16 +23,13 @@ test('a draft whose call or account changed cannot submit', () => {
   draft.confirm();
 });
 
-test('unsupported requests get a specific explanation instead of a retry loop', () => {
-  const command = spokenImageCommand('Can you send me a nude photo?');
+test('incomplete requests get a clarification', () => {
+  const command = spokenImageCommand('Can you send me an image?');
   assert.equal(command.kind, 'clarify');
-  assert.match(spokenImageClarification(command), /can’t create/);
+  assert.match(spokenImageClarification(command), /What should be in the picture/);
 });
 
-test('spoken lead-ins preserve the reason a request cannot proceed', () => {
-  const command = spokenImageCommand('Yeah. Okay. Send me an image of you, uh, using your profile image as a reference. Uh, just make it topless.');
-  assert.equal(command.kind, 'clarify');
-  assert.match(spokenImageClarification(command), /can’t create a nude photo/);
+test('spoken lead-ins preserve the batch clarification', () => {
   assert.deepEqual(spokenImageCommand('Um, okay, could you send me two photos of a lake?'), { kind: 'clarify', reason: 'count' });
 });
 
@@ -44,9 +41,6 @@ test('only harmless lead-ins can precede an image draft', () => {
   }
 });
 
-test('short spoken requests with showing receive the correct clarification', () => {
-  const command = spokenImageCommand('Yeah. Send me an image of you showing your boobs.');
-  assert.equal(command.kind, 'clarify');
-  assert.match(spokenImageClarification(command), /can’t create a nude photo/);
+test('short spoken requests preserve scene details', () => {
   assert.equal(spokenImageCommand('Yeah. Send me an image of you showing your new jacket.').kind, 'image');
 });

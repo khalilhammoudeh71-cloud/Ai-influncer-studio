@@ -1,13 +1,13 @@
 export type SpokenImageCommand =
   | { kind: 'none' }
-  | { kind: 'clarify'; reason?: 'count' | 'unsupported' }
+  | { kind: 'clarify'; reason?: 'count' }
   | { kind: 'image'; prompt: string; requestedModel: string | null };
 
 // Strip only acknowledgements and hesitations. Never skip arbitrary sentences or negations.
 const spokenLeadIn = /^(?:(?:yeah|yes|ok(?:ay)?|uh+|um+|hmm+)[.,!…]* )+/iu;
 const politeRequest = /^(?:(?:hey studio|studio)[,:]?\s+)?(?:can|could|would|will) you (?:please )?/iu;
 const referenceClause = /^(?:(?:my|your|the|this|that|our) )?(?:current |default )?(?:profile (?:image|photo|picture)|avatar|profile\b|(?:image|photo|picture) as (?:a |the )?reference)\b/iu;
-const imperative = /^(?:(?:hey studio|studio|يا ستوديو)[,،:]?\s+)?(?:please\s+)?(?:(?:(?:generate|create|make|render|take)\s+(?:me\s+)?|send me )(?:(?:an?|one|1)\s+)?(?:(?:nude|topless|naked) )?(?:image|photo|picture)|(?:اعمل(?:ي)?|اعملي|أنشئ|انشئ|ولّد|ولد|صمّم|صمم|صوّر|صور)\s+صورة)(?=\s|[,،.:!?؟]|$)/iu;
+const imperative = /^(?:(?:hey studio|studio|يا ستوديو)[,،:]?\s+)?(?:please\s+)?(?:(?:(?:generate|create|make|render|take)\s+(?:me\s+)?|send me )(?:(?:an?|one|1)\s+)?(?:image|photo|picture)|(?:اعمل(?:ي)?|اعملي|أنشئ|انشئ|ولّد|ولد|صمّم|صمم|صوّر|صور)\s+صورة)(?=\s|[,،.:!?؟]|$)/iu;
 const directive = /\s+(?:using|use|via|with\s+(?:the\s+)?(?:image\s+)?model|باستخدام|بموديل|بالموديل|على\s+موديل)\s+(?:(?:the\s+)?(?:image\s+)?model\s*[:=]?\s+)?(?=(.+)$)/giu;
 
 const explicitImageCount = /^(?:(?:hey studio|studio|يا ستوديو)[,،:]?\s+)?(?:please\s+)?(?:(?:(?:generate|create|make|render|take)\s+(?:me\s+)?|send me )(?:(?!1\s)\d+|zero|two|three|four|five|six|seven|eight|nine|ten|multiple|several|a\s+set\s+of)\s+(?:images?|photos?|pictures?)|(?:اعمل(?:ي)?|أنشئ|انشئ|ولد|صمم|صور)\s+(?:[\d٠-٩]+|صورتين|ثلاث(?:ة)?|أربع(?:ة)?|اربع(?:ة)?)(?:\s+(?:صور|صور(?:ة)?))?)(?=\s|[,،.!?؟]|$)/iu;
@@ -27,9 +27,6 @@ export function spokenImageCommand(value: unknown): SpokenImageCommand {
   if (explicitImageCount.test(text)) return { kind: 'clarify', reason: 'count' };
   const opening = imperative.exec(text);
   if (!opening) return { kind: 'none' };
-  if (/\b(?:topless|naked|nudity|nudes?|nipples?|(?:bare|uncovered|exposed) breasts|(?:show(?:ing)?|see|reveal(?:ing)?) (?:me )?(?:your |her )?(?:boobs|breasts))\b/iu.test(text)) {
-    return { kind: 'clarify', reason: 'unsupported' };
-  }
   if (extraImageCount.test(text)) return { kind: 'clarify', reason: 'count' };
   if (/[?؟]/u.test(text) || /\b(?:do not|don['’]t|never|maybe|if|or|instead|but|another|redo|and then|and (?:publish|post|send|upload|generate|make|create|render|edit))\b|(?:^|\s)(?:لا|يمكن|أو|او|بدل)(?=\s|$)/iu.test(text)) return { kind: 'clarify' };
   const details = text.slice(opening[0].length).replace(/,?\s+please[.!]?$/iu, '');

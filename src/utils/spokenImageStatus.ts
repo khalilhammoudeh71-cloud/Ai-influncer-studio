@@ -19,9 +19,5 @@ export const SPOKEN_IMAGE_EXAMPLE = 'I couldn’t identify a single image to cre
 export const SPOKEN_IMAGE_BATCH = 'This voice shortcut creates one image per command. Use Image Studio for batches.';
 
 export function spokenImageClarification(command: Exclude<SpokenImageCommand, { kind: 'image' }>) {
-  if (command.kind === 'clarify') {
-    if (command.reason === 'count') return SPOKEN_IMAGE_BATCH;
-    if (command.reason === 'unsupported') return 'I can’t create a nude photo. I can help with a clothed portrait using the current profile picture.';
-  }
-  return SPOKEN_IMAGE_EXAMPLE;
+  return command.kind === 'clarify' && command.reason === 'count' ? SPOKEN_IMAGE_BATCH : SPOKEN_IMAGE_EXAMPLE;
 }
