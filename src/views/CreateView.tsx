@@ -1,3 +1,5 @@
+import { LIP_SYNC_ACCEPT, lipSyncVideo } from '../utils/lipSyncUpload';
+import { uploadWorkspaceVideo, resolvePortraitUrl } from '../services/workspaceMediaService';
 import { currentPortrait } from '../utils/avatarPortrait';
 import {SYNC_LIPSYNC, INFINITE_HD, INFINITE_SD} from '../../shared/avatarModels';
 import { ANONYMOUS_PERSONA } from '../utils/anonymousPersona';
@@ -882,6 +884,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     }
   };
   const [portraitChoice, setPortraitChoice] = useState('');
+  const [uploadingLipSync, setUploadingLipSync] = useState(false);
   const [recoveringAvatar, setRecoveringAvatar] = useState(false);
   const avatarRevision = useRef(0);
   const setSelectedAvatarSource = (image:string) => {
@@ -2867,20 +2870,31 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
               <option value="none">Use my own source</option>
               {personas.map(persona => <option key={persona.id} value={persona.id}>{persona.name}</option>)}
             </select>
-            <input ref={avatarVideoUploadRef} type="file" hidden accept="video/*" onChange={async event => {
+            <input ref={avatarVideoUploadRef} type="file" hidden accept={LIP_SYNC_ACCEPT} onChange={async event => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = '';
               if (!file) return;
+              const revision = ++avatarRevision.current;
+              setSelectedAvatarVideoSource('');
+              setUploadedAvatarVideoName(null);
+              setTalkingAvatarResult(null);
+              setGlobalError(null);
+              setUploadingLipSync(true);
               try {
-                const source = await readVideoUpload(file);
-                avatarRevision.current++;
-                setTalkingAvatarResult(null);
+                const ref = await uploadWorkspaceVideo(lipSyncVideo(file));
+                const source = await resolvePortraitUrl(ref);
+                if (revision !== avatarRevision.current) return;
                 setSelectedAvatarVideoSource(source);
                 setUploadedAvatarVideoName(file.name);
               } catch (error) {
-                toast.error(error instanceof Error ? error.message : 'Could not open this video.');
+                if (revision === avatarRevision.current) setGlobalError(error instanceof Error ? error.message : 'Could not upload this video.');
+              } finally {
+                setUploadingLipSync(false);
               }
             }} />
+            {needsVideo && <p role="status" className="text-sm text-[var(--text-secondary)]">
+              {uploadingLipSync ? 'Uploading video to private storage…' : 'MP4, MOV or WebM · Up to 50 MB'}
+            </p>}
             <input ref={avatarImageUploadRef} type="file" hidden accept="image/*" onChange={async event => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = '';
@@ -2906,7 +2920,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
               </div>
             )}
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={action} onClick={() => needsVideo ? avatarVideoUploadRef.current?.click() : avatarImageUploadRef.current?.click()}>
+              <button type="button" className={action} disabled={uploadingLipSync || isGenerating || recoveringAvatar} onClick={() => needsVideo ? avatarVideoUploadRef.current?.click() : avatarImageUploadRef.current?.click()}>
                 {needsVideo ? 'Upload video' : 'Upload photo'}
               </button>
               <button type="button" className={action} onClick={() => setIsWebcamCreatorOpen(true)}>Use webcam</button>
@@ -2975,9 +2989,9 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
             </CompanyModelSelect>
           </details>
           <button type="button" className="btn-gold-primary flex min-h-12 w-full items-center justify-center gap-2 px-4 disabled:opacity-50"
-            onClick={handleGenerateTalkingAvatar} disabled={isGenerating || recoveringAvatar || missingSource || missingSpeech}>
+            onClick={handleGenerateTalkingAvatar} disabled={isGenerating || recoveringAvatar || uploadingLipSync || missingSource || missingSpeech}>
             {isGenerating ? <Loader2 size={17} className="animate-spin" /> : <Sparkles size={17} />}
-            {recoveringAvatar ? 'Checking saved video…' : isGenerating ? 'Generating video…' : 'Generate video'}
+            {uploadingLipSync ? 'Uploading video…' : recoveringAvatar ? 'Checking saved video…' : isGenerating ? 'Generating video…' : 'Generate video'}
           </button>
           {!isGenerating && (missingSource || missingSpeech) && <p className="text-sm text-[var(--text-secondary)]">
             {missingSource ? (needsVideo ? 'Add a source video to continue.' : 'Choose a persona photo or upload one to continue.') : 'Write a script or upload audio to continue.'}

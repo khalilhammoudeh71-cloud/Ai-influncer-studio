@@ -324,7 +324,16 @@ export async function talkingAvatarJob(personaClientId: string | undefined, requ
   const portraitImage = typeof request.portraitImage === 'string'
     ? await compressForUpload(request.portraitImage)
     : request.portraitImage;
-  const job = await createAndRunMediaJob('avatar', personaClientId, { ...request, portraitImage });
+  // Keep both tracks out of the JSON request, including audio from voice synthesis.
+  const media = {...request};
+  if (typeof request.video === 'string' && request.video) {
+    const [video, audio] = await persistMediaStringsForPlayback([
+      request.video, typeof request.audioUrl === 'string' ? request.audioUrl : '',
+    ]);
+    media.video = video;
+    if (audio) media.audioUrl = audio;
+  }
+  const job = await createAndRunMediaJob('avatar', personaClientId, { ...media, portraitImage });
   if (!job.result?.url) throw new Error(job.error || 'Talking avatar generation failed');
   return { videoUrl: job.result.url, model: job.result.model || String(request.model || 'Talking Avatar'),sceneImageUrl:job.result.sceneImageUrl,sceneVerified:job.result.sceneVerified };
 }
