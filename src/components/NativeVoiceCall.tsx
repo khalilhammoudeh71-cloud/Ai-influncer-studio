@@ -12,7 +12,7 @@ import { grokVoiceId, grokVoiceStorageKey } from '../../shared/grokVoice';
 import { QwenNativeCall } from '../utils/qwenNativeCall';
 import { QwenVoiceSetup, readQwenVoice } from './QwenVoiceSetup';
 import type { QwenVoiceBinding } from '../../shared/qwenVoice';
-import { ELEVENLABS_CALL_MODELS, elevenLabsCallModel } from '../../shared/elevenLabsCallModels';
+import { ELEVENLABS_CALL_MODELS, hostedElevenLabsModel, elevenLabsCallModel } from '../../shared/elevenLabsCallModels';
 import { PronunciationSettings } from './PronunciationSettings';
 import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -22,19 +22,23 @@ import { HumeNativeCall } from '../utils/humeNativeCall';
 import { GeminiNativeCall } from '../utils/geminiNativeCall';
 import { ElevenLabsCall } from '../utils/elevenLabsCall';
 import { GEMINI_LIVE_NAME, GEMINI_LIVE_VOICES, OPENAI_NATIVE_MODELS, OPENAI_NATIVE_VOICES, NATIVE_SCENARIOS, type NativeMessage, type NativeProvider } from '../../shared/nativeVoice';
-import { CALL_MODES, CALL_DIALECTS, normalizeCallPreferences, type CallPreferences } from '../../shared/voiceCallPreferences';
+import { callLanguageCode, CALL_MODES, CALL_DIALECTS, normalizeCallPreferences, type CallPreferences } from '../../shared/voiceCallPreferences';
 import { OpenAINativeCall, type NativeCallCallbacks, type VoiceMetric } from '../utils/nativeVoiceCall';
 import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage } from '../utils/accountStorage';
 import { summarizeVoiceMetrics } from '../utils/voiceCallMetrics';
 
-type Props = { onChatCall?:(call:ChatCall|null)=>void; voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string; timestamp?:Date|string|number }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
+type Props = { onChatCall?:(call:ChatCall|null)=>void; voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; onStudioTurbo?:()=>void; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string; timestamp?:Date|string|number }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
 type VoiceOptions = { verifiedClone?: boolean; voice: string; voiceName: string; voiceAccent?: string; personaName?: string; model?: string; eviVersion?: string };
-export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, personaName, studioPending, studioSettings, onClone, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
+export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, personaName, studioPending, onStudioTurbo, studioSettings, onClone, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
   const [open, setOpen] = useState(false), [status, setStatus] = useState('idle'), [error, setError] = useState(''), [muted, setMuted] = useState(false);
   const [tab,setTab]=useState<CallTab>('replies');
   const [enrollQwen,setEnrollQwen]=useState(false);
   const tabbed=!!studioSettings && !!voiceSource;
+  const errorPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error && status === 'idle' && open) errorPanel.current?.scrollIntoView({block:'nearest'});
+  }, [error, status, open]);
   const panel=useRef<HTMLDivElement>(null);
   useEffect(()=>{ if(!open)setTab('replies'); else if(studioPending)setTab('voice'); },[open,studioPending]);
   useEffect(()=>{if(panel.current)panel.current.scrollTop=0;},[tab]);
@@ -413,7 +417,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
             onChange={e=>chooseProvider(e.target.value)}>
             <optgroup label="Speech → text → spoken reply">
               {!locked && <option value="studio">Studio · clones or presets</option>}
-              <option value="saved-elevenlabs">ElevenLabs · create or use a clone</option>
+              <option value="saved-elevenlabs">ElevenLabs hosted call · Gemini replies</option>
             </optgroup>
             <optgroup label="Speech to speech">
               <option value="qwen">Qwen Omni · clone a voice</option>
@@ -427,7 +431,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
           </select>
         </label>}
         {tabbed && <p className="text-xs leading-5 text-[#E7C477]">{studio?'Studio · Speech → text → spoken reply · Clones or presets':
-          provider==='elevenlabs'?'ElevenLabs · Speech → text → spoken reply · Supports clones':
+          provider==='elevenlabs'?'ElevenLabs hosted call · Gemini replies':
           provider==='hume'?'Hume EVI · Configured voice · No cloning here':
           providerName+' · Speech to speech · '+(provider==='qwen'?'Clone a voice':provider==='grok'?'Existing Grok clone':'Presets only')}</p>}
         {tabbed && tab==='voice' && onClone && <CloneOptions direct={!studio} allowQwen={!walletCalls} choose={id=>{
@@ -499,7 +503,16 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
         </div>
         {(!tabbed||tab==='delivery') && <>
         {provider==='elevenlabs' ?
-          <label className="block text-sm text-zinc-300">Speech model · how the voice sounds<select aria-label="ElevenLabs speech model" value={speechModel} onChange={event=>{setSpeechModel(event.target.value);rememberSetting(`native-speech-model_${personaId||'super-agent'}`,event.target.value);}} className={fieldClass}>{ELEVENLABS_CALL_MODELS.map(m=><option key={m.id} value={m.id}>{m.name} · {m.id.includes('flash')?'Speed':m.id.includes('turbo')?'Balanced':'Expression'}</option>)}</select></label>
+          <><label className="block text-sm text-zinc-300">Speech model · how the voice sounds<select aria-label="ElevenLabs speech model" value={speechModel} onChange={event=>{setSpeechModel(event.target.value);rememberSetting(`native-speech-model_${personaId||'super-agent'}`,event.target.value);}} className={fieldClass}>{ELEVENLABS_CALL_MODELS.map(m=><option key={m.id} value={m.id}>{hostedElevenLabsModel(m.id,callLanguageCode(preferences)).name} · {m.id.includes('flash')?'Speed':m.id.includes('turbo')?'Balanced':'Expression'}</option>)}</select></label>
+          {callLanguageCode(preferences)==='en' && <div className="space-y-1 text-sm text-zinc-300">
+            <p>English hosted calls use Turbo 2 or Flash 2. For version 2.5, choose Studio in Replies.</p>
+            {onStudioTurbo && !locked && options?.voice === voiceSource?.voiceId && !!voiceSource?.voiceId &&
+              <button type="button" className="min-h-11 text-[#E7C477] underline" onClick={()=>{
+                chooseProvider('studio');
+                onStudioTurbo();
+                setTab('delivery');
+              }}>Use this voice with Turbo 2.5 in Studio</button>}
+          </div>}</>
           : tabbed && <p className="text-sm text-zinc-300">{providerName} handles speech delivery. Adjust the language and available speaking controls below.</p>}
         {humeArabicUnavailable && <p role="alert" className="text-sm text-amber-300">Arabic requires Hume EVI 4-mini. Choose another provider, or use English with switching off.</p>}
         <details open={tabbed || undefined} className="rounded-xl border border-white/10 p-3 text-sm text-zinc-200">
@@ -565,10 +578,10 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
         <p aria-live="polite" className="text-sm text-[#E7C477]">{status === 'connecting' ? 'Connecting… First-time voice setup may take a moment.' : status === 'thinking' ? (muted ? 'Preparing a reply… Microphone muted.' : 'Preparing a reply… You can still speak to interrupt.') : status === 'speaking' ? 'Speaking — you can interrupt' : status === 'listening' ? (muted ? 'Microphone muted' : 'Listening…') : ''}</p>
         {liveText && <p dir="auto" className="rounded-xl bg-white/5 p-4 text-sm leading-relaxed">{liveText}</p>}
         {active && personaId&&<PronunciationSettings personaId={personaId} futureCallOnly={active}/>}
-        {error && <div role="alert" className="space-y-2 rounded-xl border border-amber-300/25 p-3 text-sm text-amber-200">
+        {error && <div ref={errorPanel} role="alert" className="space-y-2 rounded-xl border border-amber-300/25 p-3 text-sm text-amber-200">
           <p>Could not complete the {providerName} setup. Your voice, engine and language choices are still here.</p>
           <p className="text-xs leading-relaxed">{/permission|unauthorized|forbidden|api.?key|401|403/i.test(error) ? 'Check this provider’s connection and permissions in Settings, then retry. You can also choose another provider above; it uses its own voice.' : 'Retry with your current settings, or choose another provider above.'}</p>
-          <details className="text-xs"><summary className="cursor-pointer">Provider details</summary><p className="mt-2 break-words">{error}</p></details>
+          <p className="text-xs break-words">{error}</p>
           {!active && provider !== 'openai' && provider !== 'gemini' && provider !== 'qwen' && provider !== 'grok' && <button type="button" disabled={loading} onClick={() => setOptionsRevision(value => value + 1)} className="min-h-11 text-[#E7C477] underline disabled:opacity-40">{loading ? 'Checking…' : 'Retry provider check'}</button>}
         </div>}
         {(active || metrics.length>0 || error) && !studio && <details className="text-xs text-zinc-400"><summary className="cursor-pointer">Call diagnostics</summary>

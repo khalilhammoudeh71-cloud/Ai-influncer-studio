@@ -445,7 +445,7 @@ function StudioSpeaker({persona,value,onChange,delivery}:{delivery:boolean;perso
     {!delivery && <label className="block text-sm text-zinc-300">Voice source
       <select className={voiceField} value={venice?venicePending:value.startsWith('eleven')?(savedEleven?AUTO_PERSONA_VOICE_ENGINE:'eleven'):value}
         onChange={e=>onChange(e.target.value==='eleven'?'eleven_turbo_v2_5':e.target.value)}>
-        <option value={AUTO_PERSONA_VOICE_ENGINE}>Saved voice · {speaker}</option>
+        <option value={AUTO_PERSONA_VOICE_ENGINE}>{savedEleven ? 'ElevenLabs · ' : ''}Saved voice · {speaker}</option>
         {!savedEleven && <option value="eleven" disabled={!persona.voiceId}>ElevenLabs · requires a saved voice</option>}
         <option value="grok-tts">Grok · saved clone</option>
         <option value={venicePending}>Venice · presets only</option>
@@ -4136,7 +4136,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               {isCallActive ? <ActiveCallButton status={callStatus} muted={isMuted}
                 onMute={()=>setIsMuted(!isMuted)} onInterrupt={interruptPersona} onEnd={handleEndCall}/>
                 : <NativeVoiceCall onChatCall={setDirectCall} voiceLibrary={personas} voiceSource={activePersona} hideTrigger showSpokenImageNotice personaName={activePersona.name}
-                onStudioCall={requestStartCall} studioPending={missingStudioVoice(selectedVoiceEngine)}
+                onStudioCall={requestStartCall} onStudioTurbo={()=>handleVoiceEngineChange('eleven_turbo_v2_5')} studioPending={missingStudioVoice(selectedVoiceEngine)}
                 onClone={activePersona.id==='empty'?undefined:id=>nav.push({view:'create-persona',params:{personaId:activePersona.id,callClone:id}})}
                 studioSettings={tab=>tab==='replies'?<>
                   <p className="text-sm leading-5 text-zinc-300">Studio transcribes your speech. Your chat model writes the reply, then the selected voice reads it aloud.</p>

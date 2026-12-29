@@ -5,7 +5,7 @@ import { ElevenLabsClient } from '@elevenlabs/elevenlabs-js';
 import { voiceCallDialogue } from '../shared/voiceCallDialogue';
 import { nativeHistory } from '../shared/nativeVoice';
 import { buildVoiceDelivery } from '../shared/voiceDelivery';
-import { ELEVENLABS_CALL_MODELS, elevenLabsCallModel } from '../shared/elevenLabsCallModels';
+import { hostedElevenLabsModel, elevenLabsCallModel } from '../shared/elevenLabsCallModels';
 import { pronunciationContext, type PronunciationRule } from '../shared/pronunciation';
 import { normalizeCallPreferences, callLanguageCode } from '../shared/voiceCallPreferences';
 
@@ -19,7 +19,7 @@ const literal = (value: string) => value.replace(/\{\{/g, '{ {').replace(/\}\}/g
 export function buildElevenLabsCallConfig(owner: string, persona: any, input: unknown, continuing = false, model: unknown = undefined, pronunciations: PronunciationRule[] = [], dictionary?: {pronunciationDictionaryId:string;versionId:string}, dialectGuidance='') {
   const preferences = normalizeCallPreferences(input);
   const language = callLanguageCode(preferences);
-  const speechModel = elevenLabsCallModel(model);
+  const speechModel = hostedElevenLabsModel(model, language).id;
   const settings = buildVoiceDelivery('elevenlabs', speechModel, '', persona, undefined, 'neutral').settings;
   const prompt = [
     '# Personality',
@@ -53,7 +53,7 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
           parameters: { type: 'object' as const, required: ['request'], properties: { request: { type: 'string' as const, description: 'The caller’s current studio request with enough context to prepare a plan.' } } } }],
       },
     },
-    tts: { modelId: speechModel, ...(speechModel==='eleven_v3_conversational'?{expressiveMode:true}:{}), ...(dictionary?{pronunciationDictionaryLocators:[dictionary]}:{}), voiceId: persona.voiceId as string, stability: settings.stability, similarityBoost: settings.similarity_boost, speed: speechModel === 'eleven_v3_conversational' ? undefined : preferences.callSpeed ?? settings.speed, textNormalisationType: 'system_prompt' as const },
+    tts: { modelId: speechModel, ...(speechModel==='eleven_v3_conversational'?{expressiveMode:true}:{}), ...(dictionary?{pronunciationDictionaryLocators:[dictionary]}:{}), voiceId: persona.voiceId as string, stability: settings.stability, similarityBoost: settings.similarity_boost, ...(speechModel === 'eleven_v3_conversational' ? {} : {speed: preferences.callSpeed ?? settings.speed}), textNormalisationType: 'system_prompt' as const },
     asr: { provider: 'scribe_realtime' as const, quality: 'high' as const },
     turn: { turnEagerness: 'patient' as const, turnTimeout: 10, silenceEndCallTimeout: 90 },
     conversation: { maxDurationSeconds: 900, textOnly: false, clientEvents: ['audio', 'interruption', 'user_transcript', 'agent_response', 'agent_response_correction', 'client_tool_call', 'ping'] as ('audio' | 'interruption' | 'user_transcript' | 'agent_response' | 'agent_response_correction' | 'client_tool_call' | 'ping')[] },
@@ -110,7 +110,8 @@ export async function prepareElevenLabsCall(owner: string, input: any, deps: Dep
   const agentId = await deps.ensureAgent(buildElevenLabsCallConfig(owner, persona, preferences, nativeHistory(input?.history).length > 0,model,rules,dictionary,await deps.dialectContext?.(owner)||''));
   const token = await deps.token(agentId);
   const memories = Array.isArray(input?.memories) ? input.memories.filter((item: unknown) => typeof item === 'string').slice(0, 12).map((item: string) => item.slice(0, 800)) : [];
-  return { token, provider: 'elevenlabs' as const, model, modelName: ELEVENLABS_CALL_MODELS.find(m=>m.id===model)!.name, voice: persona.voiceId,
+  const effective = hostedElevenLabsModel(model, callLanguageCode(preferences));
+  return { token, provider: 'elevenlabs' as const, model: effective.id, modelName: effective.name, voice: persona.voiceId,
     voiceName: voice.name || persona.voiceName || persona.name, voiceAccent: voice.labels?.accent || '', personaName: persona.name,
     preferences, dynamicVariables: { call_context: JSON.stringify({ history: nativeHistory(input?.history), memories, continuity: callContinuity(input?.history) }) }, userId: hash(owner) };
 }

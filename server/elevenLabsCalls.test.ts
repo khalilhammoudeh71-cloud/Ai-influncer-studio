@@ -77,7 +77,7 @@ test('Arabic agent uses the exact saved voice, multilingual speech and patient t
 test('accented English starts in English and disables switching when requested', () => {
   const config = buildElevenLabsCallConfig('owner', persona, { mode: 'english-arabic-accent', dialect: 'levantine', allowLanguageSwitching: false });
   assert.equal(config.conversationConfig.agent.language, 'en');
-  assert.equal(config.conversationConfig.tts.modelId, 'eleven_flash_v2_5');
+  assert.equal(config.conversationConfig.tts.modelId, 'eleven_flash_v2');
   assert.doesNotMatch(config.conversationConfig.agent.firstMessage, /[\u0600-\u06ff]/);
   assert.equal(config.conversationConfig.agent.prompt.builtInTools.languageDetection, undefined);
   assert.deepEqual(config.conversationConfig.languagePresets, {});
@@ -150,4 +150,12 @@ test('a named clone is owner checked and verified before dialing, without replac
   assert.equal((await prepareElevenLabsCall('owner',input,deps)).voice,cloneId);
   assert.equal(agents,1);
   assert.notEqual(persona.voiceId,cloneId);
+});
+
+test('English hosted calls retain the clone and use supported delivery settings', () => {
+  const tts = (model:string) => buildElevenLabsCallConfig('owner',persona,{mode:'english'},true,model).conversationConfig.tts;
+  assert.equal(tts('eleven_turbo_v2_5').modelId,'eleven_turbo_v2');
+  assert.equal(tts('eleven_turbo_v2_5').voiceId,persona.voiceId);
+  assert.equal(tts('eleven_flash_v2_5').modelId,'eleven_flash_v2');
+  assert.equal('speed' in tts('eleven_v3_conversational'),false);
 });
