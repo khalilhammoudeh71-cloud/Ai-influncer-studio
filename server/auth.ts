@@ -29,6 +29,9 @@ export interface AuthenticatedRequest extends Request {
   user?: any;
 }
 
+// Several nested routers authenticate the same request. Only sync once per request.
+const syncedRequests = new WeakSet<Request>();
+
 export async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ') || authHeader.includes('undefined') || authHeader.includes('null')) {
@@ -65,7 +68,8 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
     req.user = user;
 
     // Lazily sync the user to our Postgres users table
-    if (db) {
+    if (db && !syncedRequests.has(req)) {
+      syncedRequests.add(req);
       try {
         const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('DB Timeout')), 500));
         await Promise.race([

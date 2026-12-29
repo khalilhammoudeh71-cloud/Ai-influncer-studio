@@ -1,4 +1,4 @@
-import {ActiveCallBar, type ChatCall} from '../components/ActiveCallBar';
+import {ActiveCallButton, type ChatCall} from '../components/ActiveCallButton';
 import { VeniceSpeech } from '../components/VeniceSpeech';
 import { parseVeniceSelection } from '../../shared/veniceSpeech';
 import {checkedImage,personaPlan} from '../services/portraitCheck';
@@ -603,7 +603,6 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   const [replyInput, setReplyInput] = useState('');
   const [generatedReplies, setGeneratedReplies] = useState<string[]>([]);
   const [showEngineSettings, setShowEngineSettings] = useState(false);
-  const chatBar = useRef<HTMLDivElement>(null);
   const [directCall,setDirectCall] = useState<ChatCall|null>(null);
   const [showCallDetails,setShowCallDetails] = useState(false);
   const [nativeCallRequest,setNativeCallRequest]=useState(0);
@@ -4126,7 +4125,9 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
 
               <button type="button" aria-label="Chat settings" title="Chat settings" onClick={()=>{setShowEngineSettings(true);}} className="flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-medium text-zinc-200 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477]"><SlidersHorizontal size={17}/><span className="hidden sm:inline">Chat settings</span></button>
               <button type="button" aria-label="New conversation" title="New conversation · keep saved history" disabled={inVoiceChat || isGenerating} onClick={()=>void resetConversation(activePersona)} className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477] disabled:opacity-40"><Plus size={17}/></button>
-              <NativeVoiceCall chatBar={chatBar} onChatCall={setDirectCall} voiceLibrary={personas} voiceSource={activePersona} hideTrigger showSpokenImageNotice personaName={activePersona.name}
+              {isCallActive ? <ActiveCallButton status={callStatus} muted={isMuted}
+                onMute={()=>setIsMuted(!isMuted)} onInterrupt={interruptPersona} onEnd={handleEndCall}/>
+                : <NativeVoiceCall onChatCall={setDirectCall} voiceLibrary={personas} voiceSource={activePersona} hideTrigger showSpokenImageNotice personaName={activePersona.name}
                 onStudioCall={requestStartCall} studioPending={selectedVoiceEngine===venicePending}
                 onClone={activePersona.id==='empty'?undefined:id=>nav.push({view:'create-persona',params:{personaId:activePersona.id,callClone:id}})}
                 studioSettings={tab=>tab==='replies'?<>
@@ -4145,16 +4146,12 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                   </details>}
                 </>} openRequest={nativeCallRequest} initialPreferences={callPreferences} initialModel={selectedVoiceEngine} personaId={activePersona.id} disabled={isCallActive} memories={rankCallNotes(loadPersonaMemoryNotes(activePersona.id, getDefaultPersonaMemoryFacts()), messages)} history={messages}
                 onMessage={message=>setMessages(previous=>previous.some(item=>item.id===message.id)?previous.map(item=>item.id===message.id?{...item,content:message.content}:item):[...previous,{...message,role:message.role==='user'?'user':'persona',type:'text',timestamp:new Date(),source:'voice'}])}
-                onPlan={data=>setMessages(previous=>[...previous,{id:crypto.randomUUID(),role:'persona',content:(data.text||'Studio plan ready.')+'\n'+(data.suggestedSteps||[]).map((step:any,index:number)=>`${index+1}. ${String(step.description||step.type||'Proposed task').replace(/_/g,' ')}`).join('\n')+'\nProposed only. Open Super Agent to review and execute studio actions.',type:'text',timestamp:new Date(),source:'voice'}])}/>
+                onPlan={data=>setMessages(previous=>[...previous,{id:crypto.randomUUID(),role:'persona',content:(data.text||'Studio plan ready.')+'\n'+(data.suggestedSteps||[]).map((step:any,index:number)=>`${index+1}. ${String(step.description||step.type||'Proposed task').replace(/_/g,' ')}`).join('\n')+'\nProposed only. Open Super Agent to review and execute studio actions.',type:'text',timestamp:new Date(),source:'voice'}])}/>}
             </div>
 
           </div>
         </header>
 
-        <div ref={chatBar} className="shrink-0" />
-        {isCallActive && <ActiveCallBar status={callStatus} muted={isMuted}
-          onMute={()=>setIsMuted(!isMuted)} onInterrupt={interruptPersona}
-          onEnd={handleEndCall} onDetails={()=>setShowCallDetails(true)}/>}
         {isCallActive && transcriptionNotice && <p role="status" className="px-4 py-1 text-xs text-amber-200">{transcriptionNotice}</p>}
         {activeSegment === 'chat' || inVoiceChat ? (
           <>
@@ -5569,7 +5566,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
             onClick={() => setShowEngineSettings(false)}
           >
             <div className="flex w-full justify-center" onClick={event=>event.stopPropagation()}>
-              <PersonaControls onCallSettings={()=>{setShowEngineSettings(false);setNativeCallRequest(n=>n+1);}} personaName={activePersona.name}
+              <PersonaControls onCallSettings={()=>{setShowEngineSettings(false);if(isCallActive)setShowCallDetails(true);else if(!directCall)setNativeCallRequest(n=>n+1);}} personaName={activePersona.name}
                 onClose={()=>setShowEngineSettings(false)} mode={activeSegment} onMode={value=>{setActiveSegment(value);accountLocalStorage.setItem('persona_chat_mode',value);}}
                 model={voiceLlmModel} onModel={handleVoiceLlmChange} models={PERSONA_LLM_OPTIONS.map(model=>({id:model.id,name:model.name}))}
                 remix={<VoiceRemix expanded key={activePersona.id} voiceId={/^eleven/.test(resolvePersonaVoiceEngine(activePersona, AUTO_PERSONA_VOICE_ENGINE)) ? activePersona.voiceId : undefined} voiceName={activePersona.voiceName || activePersona.name} disabled={isCallActive} onApply={async voice=>{

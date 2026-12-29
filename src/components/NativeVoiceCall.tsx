@@ -1,4 +1,4 @@
-import {ActiveCallBar, type ChatCall} from './ActiveCallBar';
+import {ActiveCallButton, type ChatCall} from './ActiveCallButton';
 import {CallSettingsTabs,CloneOptions,tabQuestion,type CallTab} from './CallSettingsTabs';
 import {WalletCalls,CallPrice} from '../components/WalletCallContext';
 import { CallCloneOptions } from './CallCloneOptions';
@@ -26,9 +26,9 @@ import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage } from '../utils/accountStorage';
 import { summarizeVoiceMetrics } from '../utils/voiceCallMetrics';
 
-type Props = { chatBar?:React.RefObject<HTMLDivElement|null>; onChatCall?:(call:ChatCall|null)=>void; voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
+type Props = { onChatCall?:(call:ChatCall|null)=>void; voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string; timestamp?:Date|string|number }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
 type VoiceOptions = { verifiedClone?: boolean; voice: string; voiceName: string; voiceAccent?: string; personaName?: string; model?: string; eviVersion?: string };
-export function NativeVoiceCall({ chatBar, onChatCall, voiceLibrary, voiceSource, personaName, studioPending, studioSettings, onClone, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
+export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, personaName, studioPending, studioSettings, onClone, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
   const [open, setOpen] = useState(false), [status, setStatus] = useState('idle'), [error, setError] = useState(''), [muted, setMuted] = useState(false);
   const [tab,setTab]=useState<CallTab>('replies');
   const [enrollQwen,setEnrollQwen]=useState(false);
@@ -163,7 +163,7 @@ export function NativeVoiceCall({ chatBar, onChatCall, voiceLibrary, voiceSource
   }, [stop]);
   useEffect(() => {
     if (!open) return;
-    if (chatBar && status !== 'idle') return;
+    if (onChatCall && (checking || status !== 'idle')) return;
     const before = document.activeElement as HTMLElement;
     endButton.current?.focus({preventScroll:true});
     const key = (event: KeyboardEvent) => {
@@ -178,7 +178,7 @@ export function NativeVoiceCall({ chatBar, onChatCall, voiceLibrary, voiceSource
     };
     window.addEventListener('keydown', key);
     return () => { window.removeEventListener('keydown', key); if (before?.isConnected) before.focus(); };
-  }, [open, stop, chatBar, status !== 'idle']);
+  }, [open, stop, onChatCall, checking, status !== 'idle']);
   useEffect(() => {
     if (!open || studio || provider === 'openai' || provider === 'gemini' || provider === 'qwen' || provider === 'grok') { setLoading(false); return; }
     const controller = new AbortController(); setError(''); setLoading(true); setOptions(null);
@@ -269,7 +269,7 @@ export function NativeVoiceCall({ chatBar, onChatCall, voiceLibrary, voiceSource
     try { await session.start(async (signal, sdp?: string) => {
       const setupAt = performance.now();
       const response = await fetch(`/api/native-voice/${provider}/session`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...await getAuthHeaders() },
-        body: JSON.stringify({ personaId: context.personaId, history: context.history, memories: context.memories, voice: selectedVoice, ...(provider === 'elevenlabs' ? {cloneOnly: locked, cloneId: cloneId || undefined} : {}), preferences: provider==="openai" ? {...preferences,quickOpenAI:!holdToSpeak && preferences.quickOpenAI!==false} : preferences, speechModel, ...(sdp ? { sdp } : {}), ...(provider === 'openai' && openaiModel ? { realtimeModel: openaiModel } : {}) }), signal });
+        body: JSON.stringify({ personaId: context.personaId, history: context.history.map(({id, role, content, timestamp}) => ({id, role, content, timestamp})), memories: context.memories, voice: selectedVoice, ...(provider === 'elevenlabs' ? {cloneOnly: locked, cloneId: cloneId || undefined} : {}), preferences: provider==="openai" ? {...preferences,quickOpenAI:!holdToSpeak && preferences.quickOpenAI!==false} : preferences, speechModel, ...(sdp ? { sdp } : {}), ...(provider === 'openai' && openaiModel ? { realtimeModel: openaiModel } : {}) }), signal });
       const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Call setup failed.');
       if (!signal.aborted && call.current === session) {
         setLabel(`${data.personaName} · ${data.voiceName || data.voice}${data.modelName?' · '+data.modelName:''}`);
@@ -281,7 +281,7 @@ export function NativeVoiceCall({ chatBar, onChatCall, voiceLibrary, voiceSource
     }
   }
   const active = status !== 'idle';
-  const inline = Boolean(chatBar && active);
+  const inline = Boolean(onChatCall && active);
   useEffect(()=>{
     if (!inline || !onChatCall) return;
     onChatCall({
@@ -373,13 +373,10 @@ export function NativeVoiceCall({ chatBar, onChatCall, voiceLibrary, voiceSource
               }}
               className="min-h-11 shrink-0 touch-none select-none rounded-xl bg-zinc-800 px-2 py-2 text-xs disabled:opacity-40"
             >{muted ? 'Hold to talk' : 'Release to mute'}</button>;
-  if (inline && chatBar?.current) return createPortal(<>
-    <ActiveCallBar status={status} muted={muted}
-      onMute={()=>{call.current?.mute(!muted);setMuted(!muted);}}
-      onInterrupt={()=>call.current?.interrupt()} holdButton={holdToSpeak ? holdButton : null}
-      onEnd={()=>{stop();setOpen(false);}}/>
-    {error && <p role="alert" className="px-3 py-1 text-sm text-rose-300">{error}</p>}
-  </>,chatBar.current);
+  if (inline || (onChatCall && checking)) return <ActiveCallButton status={checking ? 'connecting' : status} muted={muted}
+    onMute={()=>{call.current?.mute(!muted);setMuted(!muted);}}
+    onInterrupt={()=>call.current?.interrupt()} holdButton={holdToSpeak ? holdButton : null}
+    onEnd={()=>{stop();setOpen(false);}}/>;
   const timingSummary = summarizeVoiceMetrics(metrics);
   const fieldClass = 'mt-2 w-full rounded-xl border border-white/15 bg-zinc-800 px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#E7C477] disabled:opacity-50';
   return <>

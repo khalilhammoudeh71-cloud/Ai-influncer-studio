@@ -76,7 +76,7 @@ export function geminiLiveTokenRequest(voice: string, instructions: string, hist
   };
 }
 
-export function createNativeVoiceRouter(deps: { readPersonas(userId: string): Promise<any[]>; assertVoiceAccess(req: AuthenticatedRequest, voiceId: string, personaId: string): Promise<void>; agentChat(req: AuthenticatedRequest,res: Response): Promise<any> }) {
+export function createNativeVoiceRouter(deps: { readCallPersona?(userId:string, id:string):Promise<any>; readPersonas(userId: string): Promise<any[]>; assertVoiceAccess(req: AuthenticatedRequest, voiceId: string, personaId: string): Promise<void>; agentChat(req: AuthenticatedRequest,res: Response): Promise<any> }) {
   const router = Router();
   router.use(requireAuth);
   router.use((_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
@@ -108,7 +108,9 @@ export function createNativeVoiceRouter(deps: { readPersonas(userId: string): Pr
     const id = req.body?.personaId;
     if (!id || id==='empty') return undefined;
     if(typeof id!=='string') throw new Error('Invalid persona.');
-    const persona=(await deps.readPersonas(req.user.id)).find(p=>p.id===id);
+    const persona = deps.readCallPersona
+      ? await deps.readCallPersona(req.user.id, id)
+      : (await deps.readPersonas(req.user.id)).find(p=>p.id===id);
     if(!persona) throw new Error('This persona is not available in your account.');
     return persona;
   }

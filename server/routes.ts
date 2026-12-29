@@ -491,6 +491,15 @@ async function personaToClient(row: typeof personas.$inferSelect, images: typeof
   };
 }
 
+// Call setup needs one owned persona, without the workspace's generated media.
+async function readCallPersona(userId: string, id: string) {
+  if (!userId || !id || id.toLowerCase().includes('luna')) return;
+  const [row] = await db.select().from(personas)
+    .where(and(eq(personas.userId, userId), eq(personas.clientId, id))).limit(1);
+  if (!row || row.name?.toLowerCase().includes('luna')) return;
+  return personaToClient(row);
+}
+
 export async function readPersonasForUser(userId: string): Promise<any[]> {
   if (!userId) return [];
   const [dbPersonas, allImages] = await Promise.all([
@@ -4661,7 +4670,7 @@ router.get('/agent/planning-models', async (_req, res) => {
 router.post('/agent/chat', meteredJson('agent-chat','chat',handleAgentChat));
 router.use('/dialect-teaching', createDialectTeachingRouter());
 router.use('/voice-recognition', createVoiceRecognitionRouter(readPersonasForUser));
-router.use('/native-voice', createNativeVoiceRouter({readPersonas: readPersonasForUser, assertVoiceAccess, agentChat: handleAgentChat}));
+router.use('/native-voice', createNativeVoiceRouter({readCallPersona, readPersonas: readPersonasForUser, assertVoiceAccess, agentChat: handleAgentChat}));
 
 router.post('/agent/persona-chat', meteredJson('persona-chat','chat',async (req: AuthenticatedRequest, res: Response) => {
   const { persona, messages } = req.body as { persona: any; messages: any[] };
