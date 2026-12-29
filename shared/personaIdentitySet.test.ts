@@ -38,3 +38,19 @@ test('a full-body primary never displaces an approved clear-face anchor for prof
  const refs=selectIdentityReferences({referenceImage:'body',identityReferences:entries as any},'side profile','image');
  assert.deepEqual(refs.map(r=>r.image),['side','front']);
 });
+test('current profile means the displayed avatar, even with a different front or side reference',()=>{
+ const persona={avatar:'current', referenceImage:'old'};
+ const prompt='send me an image of u, same as ur profile, but with sunglasses';
+ assert.equal(referenceShot(prompt),'front');
+ assert.equal(selectIdentityReferences(persona,prompt)[0].image,'current');
+ const refs: import('./personaIdentitySet').IdentityReference[]=[
+  {image:'old',view:'front',approved:true},{image:'side',view:'profile',approved:true},
+  {image:'current',view:'expression',approved:true}
+ ];
+ const saved={...persona,identityReferences:refs};
+ assert.deepEqual(selectIdentityReferences(saved,'use your current profile picture'),[refs[2]]);
+ assert.equal(selectIdentityReferences(saved,'side profile portrait')[0].image,'side');
+ assert.equal(selectIdentityReferences(persona,'a portrait')[0].image,'old');
+ refs[2].approved=false;
+ assert.deepEqual(selectIdentityReferences(saved,prompt),[]);
+});

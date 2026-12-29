@@ -13,14 +13,27 @@ export function normalizeIdentitySet(value:unknown,available:string[]):IdentityR
   return [{image:raw.image,view:raw.view,approved:raw.approved}];
  });
 }
+// A profile picture is a saved photo. A side profile is a camera angle.
+function requestsCurrentProfile(prompt:string):boolean {
+ return !/\b(?:old|former|previous|original|last)\s+profile\b/i.test(prompt) &&
+  /\b(?:profile\s+(?:photo|picture|pic|image)|(?:your|ur|current)\s+(?:current\s+)?(?:profile|avatar)|(?:same as|like|match)\s+(?:the\s+)?profile)\b|صورة (?:البروفايل|بروفايلك)/i.test(prompt);
+}
 export function referenceShot(prompt:string):IdentityView {
  if(/full[ -]?body|head[ -]?to[ -]?toe|wide shot|whole body|كامل الجسم|جسم(?:ها|ه|ي|ك)? كامل|كل جسم/i.test(prompt))return 'full-body';
+ if(requestsCurrentProfile(prompt))return 'front';
  if(/profile|side[ -]?(?:view|portrait)|from the side|بروفايل|من الجانب|جانبي/i.test(prompt))return 'profile';
  if(/three[ -]?quarter|3\/4|ثلاثة أرباع/i.test(prompt))return 'three-quarter';
  if(/smil|laugh|expression|grin|يضحك|تضحك|مبتسم|ابتسام/i.test(prompt))return 'expression';
  return 'front';
 }
 export function selectIdentityReferences(persona:IdentityPersona,prompt='',kind:'image'|'video'|'avatar'='image'):IdentityReference[] {
+ if(kind==='image' && requestsCurrentProfile(prompt)){
+  const current=persona.avatar || persona.referenceImage;
+  if(!current)return [];
+  if(persona.identityReferences===undefined)return [{image:current,view:'front',approved:true}];
+  // Never substitute another photo when the visible one hasn't been approved.
+  return persona.identityReferences.filter(ref=>ref.approved===true && ref.image===current).slice(0,1);
+ }
  if(persona.identityReferences===undefined){
   const image=persona.referenceImage || persona.avatar || persona.alternateReferenceImage || persona.additionalReferenceImages?.[0];
   return image?[{image,view:'front',approved:true}]:[];
