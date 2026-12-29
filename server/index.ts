@@ -3303,14 +3303,14 @@ export async function inspectGeneratedImageQuality(
     parts.push({ text: 'GENERATED OUTPUT:' });
     const ai = getGeminiDirectClient();
     parts.push(video ? await videoIdentityInput(imageUrl, fetch, async file => {
-      let uploaded = await ai.files.upload({file,config:{mimeType:file.type,httpOptions:{timeout:45000}}});
+      let uploaded = await ai.files.upload({file,config:{mimeType:file.type,abortSignal:AbortSignal.timeout(45000)}});
       const name = uploaded.name;
       if (!name) throw new Error('Video review upload failed.');
       removeReviewFile = () => ai.files.delete({name});
       const deadline = Date.now()+60000;
       while (uploaded.state === 'PROCESSING' && Date.now()<deadline) {
         await new Promise(resolve=>setTimeout(resolve,2000));
-        uploaded = await ai.files.get({name,config:{httpOptions:{timeout:10000}}});
+        uploaded = await ai.files.get({name,config:{abortSignal:AbortSignal.timeout(10000)}});
       }
       if (uploaded.state !== 'ACTIVE' || !uploaded.uri) throw new Error('Video review file is not ready.');
       return {fileData:{fileUri:uploaded.uri,mimeType:file.type},videoMetadata:{fps:2}};
