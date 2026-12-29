@@ -27,7 +27,7 @@ export function spokenImageCommand(value: unknown): SpokenImageCommand {
   if (explicitImageCount.test(text)) return { kind: 'clarify', reason: 'count' };
   const opening = imperative.exec(text);
   if (!opening) return { kind: 'none' };
-  if (/\b(?:topless|naked|nudity|nudes?|nipples?|(?:bare|uncovered|exposed) breasts|(?:show|see|reveal) (?:me )?(?:your |her )?(?:boobs|breasts))\b/iu.test(text)) {
+  if (/\b(?:topless|naked|nudity|nudes?|nipples?|(?:bare|uncovered|exposed) breasts|(?:show(?:ing)?|see|reveal(?:ing)?) (?:me )?(?:your |her )?(?:boobs|breasts))\b/iu.test(text)) {
     return { kind: 'clarify', reason: 'unsupported' };
   }
   if (extraImageCount.test(text)) return { kind: 'clarify', reason: 'count' };

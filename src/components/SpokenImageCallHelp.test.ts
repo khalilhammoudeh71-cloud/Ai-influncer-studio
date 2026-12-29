@@ -43,3 +43,10 @@ test('only harmless lead-ins can precede an image draft', () => {
     assert.equal(spokenImageCommand(prefix).kind, 'none');
   }
 });
+
+test('short spoken requests with showing receive the correct clarification', () => {
+  const command = spokenImageCommand('Yeah. Send me an image of you showing your boobs.');
+  assert.equal(command.kind, 'clarify');
+  assert.match(spokenImageClarification(command), /can’t create a nude photo/);
+  assert.equal(spokenImageCommand('Yeah. Send me an image of you showing your new jacket.').kind, 'image');
+});
