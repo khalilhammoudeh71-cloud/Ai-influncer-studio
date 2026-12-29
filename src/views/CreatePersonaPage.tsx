@@ -1298,7 +1298,8 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
   const originalVoiceSamples = useRef(new Map<string, { name: string; base64: string }>());
   const voiceSampleCaps = useRef(new Map<string, number>());
   const cloneReadinessInput = { model:cloneChoice, sampleCount:audioSampleList.length, authorized:speakerAuthorized, transcript:voiceReferenceText, saving:isSaving, rendering:isCloning, result:cloneResult };
-  const renderRequirements = cloneRequirements(cloneReadinessInput);
+  const retryClone = cloneResult?.status === 'failed';
+  const renderRequirements = cloneRequirements({...cloneReadinessInput, retryRejected: retryClone});
   const voiceRequirements = voiceActionRequirements({ saving:isSaving, rendering:isCloning, hasVoice:Boolean(selectedVoiceId || readySamples.current.samples.length), draftChanged:draftSamplesChanged, name });
   const focusVoiceRequirement = (requirement: VoiceRequirement) => {
     if (requirement.target === 'identity') { setStudioStep(0); requestAnimationFrame(() => document.getElementById('persona-name')?.focus()); }
@@ -2549,14 +2550,14 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
                     <h4 className="text-sm font-bold text-white">{cloneResult?.status === 'ready' ? 'Voice ready' : 'Render voice'}</h4>
 
                   </div>
-                  {cloneResult?.status === 'ready' ? <button type="button" disabled={isSaving} onClick={() => { if(cloneChoice.kind==='preset')document.getElementById('voice-model')?.focus();else audioInputRef.current?.click(); }} className="min-h-11 rounded-xl border border-white/20 px-4 py-2.5 text-sm text-white disabled:opacity-40">Create another · choose {cloneChoice.kind==='preset'?'model':'recording'}</button> : <button type="button" aria-describedby="voice-render-requirements" onClick={() => runClone()} disabled={renderRequirements.length > 0} className="btn-gold-primary min-h-11 shrink-0 px-4 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-40">{isCloning ? 'Rendering… checking progress' : 'Render voice'}</button>}
+                  {cloneResult?.status === 'ready' ? <button type="button" disabled={isSaving} onClick={() => { if(cloneChoice.kind==='preset')document.getElementById('voice-model')?.focus();else audioInputRef.current?.click(); }} className="min-h-11 rounded-xl border border-white/20 px-4 py-2.5 text-sm text-white disabled:opacity-40">Create another · choose {cloneChoice.kind==='preset'?'model':'recording'}</button> : <button type="button" aria-describedby="voice-render-requirements" onClick={() => runClone(false, retryClone)} disabled={renderRequirements.length > 0} className="btn-gold-primary min-h-11 shrink-0 px-4 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-40">{isCloning ? 'Rendering… checking progress' : retryClone ? 'Retry with same samples' : 'Render voice'}</button>}
                   {isCloning && renderWaitController.current && <button type="button" onClick={stopRenderWait} className="rounded-xl border border-white/20 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/10">Stop waiting</button>}
                 </div>
                 {isCloning && <p className="text-xs leading-relaxed text-slate-400">Stop waiting closes this wait only. Provider work may still finish and use credits.</p>}
                 {(cloneResult || cloneError) && <div role="status" aria-live="polite" className="space-y-2 rounded-xl border border-white/10 bg-[#0E0E10] p-3 text-xs">
                   <p className="font-semibold text-slate-200">{cloneError || cloneResult?.message || cloneResult?.status}</p>
-                  {cloneResult && cloneResult.status !== 'ready' && <button type="button" disabled={isCloning} onClick={() => runClone(true)} className="underline">Check clone status</button>}
-                  {cloneResult?.status === 'failed' && <button type="button" disabled={cloneRequirements({...cloneReadinessInput,retryRejected:true}).length > 0} onClick={() => runClone(false, true)} className="block min-h-11 underline">Retry after fixing the provider issue</button>}
+                  {cloneResult && !retryClone && cloneResult.status !== 'ready' && <button type="button" disabled={isCloning} onClick={() => runClone(true)} className="underline">Check clone status</button>}
+                  {retryClone && cloneResult?.message?.includes('voice slots') && <a href="https://elevenlabs.io/app/voices" target="_blank" rel="noopener noreferrer" className="block min-h-11 py-3 underline">Manage voices in ElevenLabs</a>}
                   {cloneResult?.status === 'verification_required' && <a href="https://elevenlabs.io/app/voices" target="_blank" rel="noreferrer" className="block underline">Open ElevenLabs to verify the speaker</a>}
                   {cloneResult?.audioUrl && <audio controls src={cloneResult.audioUrl} onPlay={event=>{if(activeAudioRef.current!==event.currentTarget)stopVoicePreviews();activeAudioRef.current=event.currentTarget;}} className="w-full" aria-label="Prepared voice preview"/>}
                   {cloneResult?.assetKind==='singing' && cloneResult.voiceId && <p>Mureka vocal ID: <code className="select-all">{cloneResult.voiceId}</code>. Saved to this account; your speaking voice remains selected.</p>}

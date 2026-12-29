@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { VoiceLifecycle, type VoiceOperation, type VoiceStore } from './personaVoiceLifecycle';
 
-function fixture(options: { timeout?: boolean; verification?: boolean; speechFails?: boolean; rejectClone?: boolean } = {}) {
+function fixture(options: { timeout?: boolean; verification?: boolean; speechFails?: boolean; slots?: number; rejectClone?: boolean } = {}) {
   const rows = new Map<string, VoiceOperation>();
   const remote: any[] = [];
   const requests: string[] = [];
@@ -15,6 +15,7 @@ function fixture(options: { timeout?: boolean; verification?: boolean; speechFai
   const transport = async (url: string | URL | Request, init?: RequestInit) => {
     const endpoint = String(url); requests.push(`${init?.method || 'GET'} ${endpoint}`);
     if (endpoint.endsWith('/v1/user')) return Response.json({ user_id: String((init?.headers as any)['xi-api-key']).replace('-rotated', '') });
+    if (endpoint.endsWith('/user/subscription')) return Response.json({ voice_limit:30, voice_slots_used:options.slots ?? 1 });
     if (endpoint.endsWith('/voices/add')) {
       if (options.rejectClone) return Response.json({ detail: { message: 'Quota exceeded' } }, { status: 429 });
       const form = init!.body as FormData;
@@ -129,4 +130,21 @@ test('legacy form defaults do not force replacement of an unavailable saved voic
   const { prepareVoiceSave } = await import('./personaVoiceSave');
   const result = await prepareVoiceSave({ voiceId: 'old', voiceEngine: 'elevenlabs', voiceRevision: '1' }, { voiceId: 'old', voiceEngine: 'elevenlabs', voiceRevision: '1', voiceStability: 75, voiceLikeness: 85 }, async () => { throw new Error('unavailable'); });
   assert.equal(result.voiceId, 'old');
+});
+
+test('full slots keep the recording retryable and do not block existing clones', async () => {
+  const options = { slots: 30 };
+  const {service, input, requests} = fixture(options);
+  for (let i = 0; i < 4; i++) {
+    const result = await service.clone({...input, retryRejected: i > 0});
+    assert.equal(result.status, 'failed');
+    assert.match(result.message!, /30 voice slots/);
+  }
+  assert.equal(requests.some(url => url.endsWith('/voices/add')), false);
+  options.slots = 29;
+  const ready = await service.clone({...input, retryRejected:true});
+  assert.equal(ready.status, 'ready');
+  options.slots = 30;
+  assert.equal((await service.clone(input)).voiceId, ready.voiceId);
+  assert.equal(requests.filter(url => url.endsWith('/voices/add')).length, 1);
 });

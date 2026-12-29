@@ -109,6 +109,17 @@ export class VoiceLifecycle {
     if (audio.length < 100) throw new VoiceLifecycleError('ElevenLabs returned empty audio. Check again later.');
     return `data:audio/mpeg;base64,${audio.toString('base64')}`;
   }
+  private async slotWarning(apiKey: string): Promise<string | undefined> {
+    try {
+      const response = await this.request(apiKey, '/v1/user/subscription', { method: 'GET' });
+      if (!response.ok) return;
+      const { voice_slots_used: used, voice_limit: limit, can_use_instant_voice_cloning: allowed } = await response.json();
+      if (allowed === false) return 'This ElevenLabs plan does not include Instant Voice Cloning. Choose another model or change plans.';
+      if (Number.isInteger(used) && Number.isInteger(limit) && limit > 0 && used >= limit) {
+        return `ElevenLabs has used all ${limit} voice slots. Keep this tab open. Free a slot in ElevenLabs, then retry with this recording.`;
+      }
+    } catch { /* The clone endpoint remains authoritative without subscription access. */ }
+  }
   async clone(input: { owner: string; apiKey: string; name: string; description?: string; speakerAuthorized: boolean; retryRejected?: boolean; sampleBase64s: unknown }): Promise<VoiceOperation> {
     if (!input.speakerAuthorized) throw new VoiceLifecycleError('Confirm that you are authorized to clone the speaker’s voice.', 400);
     if (!input.name?.trim()) throw new VoiceLifecycleError('Enter a voice name.', 400);
@@ -122,6 +133,11 @@ export class VoiceLifecycle {
     const id = hash.digest('hex');
     const now = new Date().toISOString();
     let operation: VoiceOperation = { id, name: input.name.trim().slice(0, 100), owner: input.owner, account, provider: 'elevenlabs', status: 'submitting', createdAt: now, authorizedAt: now, model: VOICE_MODEL, attempts: 1 };
+    // Recover existing enrollments even when creating them consumed the last slot.
+    const existing = await this.store.get(input.owner, id);
+    if (existing && !(input.retryRejected && existing.status === 'failed')) return existing;
+    const warning = await this.slotWarning(input.apiKey);
+    if (warning) return { ...operation, status: 'failed', message: warning, attempts: existing?.attempts ?? 0 };
     if (!await this.store.claim(operation)) {
       const prior = (await this.store.get(input.owner, id))!;
       if (!input.retryRejected || prior.status !== 'failed' || (prior.attempts || 1) >= 3) return prior;
@@ -137,7 +153,12 @@ export class VoiceLifecycle {
       const response = await this.request(input.apiKey, '/v1/voices/add', { method: 'POST', body: form });
       if (!response.ok) {
         operation.status = response.status >= 500 || response.status === 408 ? 'unknown' : 'failed';
-        operation.message = `ElevenLabs returned ${response.status}. Check your cloning tier, quota and samples in ElevenLabs. No replacement was assigned.`;
+        const detail = (await response.json().catch(() => null))?.detail;
+        operation.message = operation.status === 'unknown'
+          ? 'ElevenLabs did not confirm the clone. Check its status before retrying.'
+          : /voice_limit|voice_slots|maximum number of voices/i.test(String(detail?.status) + ' ' + String(detail?.message))
+            ? 'ElevenLabs has no available voice slots. Keep this tab open. Free a slot in ElevenLabs, then retry with this recording.'
+            : `ElevenLabs returned ${response.status}. Check your cloning tier, quota and samples in ElevenLabs. No replacement was assigned.`;
       } else {
         const result = await response.json();
         if (!result.voice_id) throw new Error('Clone response has no ID');
