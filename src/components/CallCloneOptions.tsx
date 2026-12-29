@@ -12,12 +12,12 @@ import { accountLocalStorage } from '../utils/accountStorage';
 import { CallVoiceSamples } from './CallVoiceSamples';
 
 type Props = {
-  model:string; language:string;
+  model:string; language:string; studioPersona?:Persona;
   source:Persona; selected:string; personas?:Persona[]; grok:string;
   provider:"grok"|"elevenlabs"; value:string; onSelect:(id:string)=>void;
 };
 
-export function CallCloneOptions({model, language, source, selected, personas=[], grok, provider, value, onSelect}:Props) {
+export function CallCloneOptions({model, language, studioPersona, source, selected, personas=[], grok, provider, value, onSelect}:Props) {
   const [revision,refresh]=useState(0);
   const [team,setTeam]=useState<Array<{id:string;name:string}>>([]);
   const [missing,setMissing]=useState<string[]>([]);
@@ -72,7 +72,7 @@ export function CallCloneOptions({model, language, source, selected, personas=[]
   const isGrok=provider==='grok';
   const choices=isGrok?grokNames:eleven;
   return <div className="space-y-2">
-    <CallVoiceSamples key={JSON.stringify([source.id,model,language])} personaId={source.id}
+    <CallVoiceSamples studioPersona={studioPersona} key={JSON.stringify([source.id,model,language])} personaId={source.id}
       model={model} language={language} value={value} onSelect={onSelect}
       choices={[
         ...isGrok ? [] : [{value:'elevenlabs', label:'Use persona voice', voiceId:source.voiceId && eleven.has(source.voiceId) ? source.voiceId : undefined}],

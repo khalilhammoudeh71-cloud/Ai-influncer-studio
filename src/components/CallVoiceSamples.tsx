@@ -1,3 +1,4 @@
+import {studioSpeechRequest,studioTempo,setStudioTempo,type StudioVoice} from '../utils/studioCallSpeech';
 import { useEffect, useRef, useState } from 'react';
 import { Check, LoaderCircle, Play, Square } from 'lucide-react';
 import { getAuthHeaders } from '../services/apiService';
@@ -9,19 +10,21 @@ const arabic = "أهلين، إجيت بوقتك! كنت رح أحكيلك شو 
 type Choice = { value: string; label: string; voiceId?: string };
 type Props = {
   choices: Choice[]; value: string; onSelect: (value: string) => void;
-  personaId: string; model: string; language: string;
+  studioPersona?:StudioVoice['persona']; personaId: string; model: string; language: string;
 };
 
-async function sampleUrl(voiceId: string, { personaId, model, language }: Props, signal: AbortSignal) {
+async function sampleUrl(voiceId: string, { personaId, model, language, studioPersona }: Props, signal: AbortSignal) {
   const grok = model === 'grok-tts';
   const headers = new Headers(await getAuthHeaders());
   headers.set('Content-Type', 'application/json');
   signal.throwIfAborted();
+  const text=language === 'ar' ? arabic : english;
   const response = await fetch('/api/generate-speech', {
     method: 'POST', headers, signal,
-    body: JSON.stringify({
+    body: JSON.stringify(studioPersona && model==='eleven_v3_conversational'
+      ? studioSpeechRequest({persona:studioPersona,voiceModel:model,voiceId},text) : {
       engine: grok ? model : 'elevenlabs', voiceId, speechModel: model,
-      text: language === 'ar' ? arabic : english, activePersona: { id: personaId },
+      text, activePersona: { id: personaId },
       emotion: 'neutral', stream: !grok,
     }),
   });
@@ -80,6 +83,7 @@ export function CallVoiceSamples(props: Props) {
         cache.current.set(id, url);
       }
       const audio = new Audio(url);
+      if(props.studioPersona) setStudioTempo(audio,model,studioTempo(props.studioPersona));
       signal.addEventListener('abort', () => audio.pause(), { once: true });
       audio.addEventListener('ended', stop, { signal });
       audio.addEventListener('error', () => {

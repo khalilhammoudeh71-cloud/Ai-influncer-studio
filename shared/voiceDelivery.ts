@@ -4,7 +4,7 @@ import { personalityDelivery, type PersonalitySettings } from './personality';
 /** Provider-specific delivery. The stored speaker binding is never changed here. */
 export type VoiceEmotion = 'neutral' | 'comforting' | 'excited' | 'playful';
 export const DEFAULT_SPEECH_MODEL = 'eleven_turbo_v2_5';
-export type DeliveryPersona = {callPreferences?:import('./voiceCallPreferences').CallPreferences;voiceStability?:number;voiceLikeness?:number;voiceStyleExaggeration?:number;voiceSpeakingSpeed?:number;elevenLabsSpeakerBoost?:boolean;personalityTraits?:unknown;personalitySettings?:PersonalitySettings};
+export type DeliveryPersona = {studioConversation?:boolean;callPreferences?:import('./voiceCallPreferences').CallPreferences;voiceStability?:number;voiceLikeness?:number;voiceStyleExaggeration?:number;voiceSpeakingSpeed?:number;elevenLabsSpeakerBoost?:boolean;personalityTraits?:unknown;personalitySettings?:PersonalitySettings};
 const clamp=(n:number,lo:number,hi:number)=>Math.min(hi,Math.max(lo,n));
 const finite=(n:unknown,fallback:number)=>typeof n==='number'&&Number.isFinite(n)?n:fallback;
 export function inferVoiceEmotion(text:string):VoiceEmotion {
@@ -35,14 +35,21 @@ export function buildVoiceDelivery(provider:string,model:string,text:string,pers
  };
  const unsupported:string[]=[];
  if(provider==='elevenlabs'&&model.startsWith('eleven_v3')) {
+  const steady=model==='eleven_v3_conversational' && persona.studioConversation===true;
+  if(steady){
+   // Keep the spoken words, removing performance cues supplied by the reply model.
+   text=text.replace(/\[(?:[^\]\n]{0,50}accent|whisper(?:s|ing)?|soft(?:ly)?|warm(?:ly)?|laughs?|excited|sighs?|quickly|slowly|high pitch|low pitch)\]\s*/gi,'').trim();
+   settings.style=0;
+  }
   settings.stability=Math.round(Number(settings.stability)*2)/2;
   // v3 uses performance directions; never forward the numeric speed control.
   const pace=Number(settings.speed);delete settings.speed;unsupported.push('numeric speed (v3 uses delivery tags)');
   const tag={neutral:'',comforting:'[reassuring]',excited:'[excited]',playful:'[mischievously]'}[mood];
-  const pacing=pace<.97?'[slowly]':pace>1.03?'[quickly]':'';
+  const pacing=steady?'':pace<.97?'[slowly]':pace>1.03?'[quickly]':'';
   const language = normalizeLanguage(persona);
   const accents = {'jordanian-syrian':'Jordanian Syrian',jordanian:'Jordanian',syrian:'Syrian',lebanese:'Lebanese',palestinian:'Palestinian',egyptian:'Egyptian',gulf:'Saudi',msa:''};
-  const accent = /[\u0600-\u06ff]/.test(text) && accents[language.dialect]
+  const fixedEnglish=steady && persona.callPreferences?.mode==='english' && !persona.callPreferences.allowLanguageSwitching;
+  const accent = !fixedEnglish && /[\u0600-\u06ff]/.test(text) && accents[language.dialect]
     ? `[strong ${accents[language.dialect]} accent]` : persona.callPreferences?.englishAccent&&persona.callPreferences.englishAccent!=='natural'?`[strong ${persona.callPreferences.englishAccent} accent]`:'';
   text=[accent,tag,pacing,text].filter(Boolean).join(' ');
  }

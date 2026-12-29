@@ -34,10 +34,22 @@ export function studioSpeechRequest({persona, voiceModel, voiceId, voiceReferenc
     const {id, callPreferences, personalitySettings, personalityTraits, voiceStability, voiceLikeness,
       voiceStyleExaggeration, voiceSpeakingSpeed, elevenLabsSpeakerBoost, elevenLabsLanguageOverride,
       elevenLabsPronunciationDictionaries} = persona;
-    return {engine:'elevenlabs', voiceId, text, activePersona:{id, callPreferences, personalitySettings,
+    return {engine:'elevenlabs', voiceId, text, activePersona:{id, studioConversation:voiceModel==='eleven_v3_conversational', callPreferences, personalitySettings,
       personalityTraits, voiceStability, voiceLikeness, voiceStyleExaggeration, voiceSpeakingSpeed,
       elevenLabsSpeakerBoost, elevenLabsLanguageOverride, elevenLabsPronunciationDictionaries},
       speechModel:voiceModel, stream:!!voiceId, emotion:'neutral'};
   }
   return {engine:voiceModel, voiceId, voiceReference, text, activePersona:persona, emotion};
+}
+
+// Adjust tempo after synthesis so v3 doesn't reinterpret the delivery on every turn.
+export function studioTempo(persona:StudioVoice['persona']) {
+  const speed=persona.callPreferences?.callSpeed ?? persona.voiceSpeakingSpeed ?? 1;
+  return Number.isFinite(speed) ? Math.max(.7,Math.min(1.2,speed)) : 1;
+}
+export function setStudioTempo(audio:HTMLAudioElement,model:string,speed:number) {
+  const rate=model==='eleven_v3_conversational' ? speed : 1;
+  audio.preservesPitch=true;
+  audio.defaultPlaybackRate=rate;
+  audio.playbackRate=rate;
 }

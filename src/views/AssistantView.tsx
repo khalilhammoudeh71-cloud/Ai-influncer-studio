@@ -29,7 +29,7 @@ import { NativeVoiceCall } from '../components/NativeVoiceCall';
 import { createStreamingSpeech } from '../utils/streamingSpeech';
 import { CallAudioPlayback, needsReusableCallAudio } from '../utils/callAudioPlayback';
 import { StudioGrokVoice, savedStudioGrokVoice } from '../components/StudioGrokVoice';
-import { bindStudioVoice, finalStudioText, studioSpeechRequest, usesWholeReply, type StudioVoice } from '../utils/studioCallSpeech';
+import { setStudioTempo, studioTempo, bindStudioVoice, finalStudioText, studioSpeechRequest, usesWholeReply, type StudioVoice } from '../utils/studioCallSpeech';
 import { getSavedPersonaVoice } from '../utils/personaVoiceEngine';
 import { SpeechEnginePilot } from '../components/SpeechEnginePilot';
 import { recognitionLanguage } from '../../shared/personaLanguage';
@@ -2273,6 +2273,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       }
       if (!isCallActiveRef.current || controller.signal.aborted) { audio.pause(); return; }
       if(needsReusableCallAudio())audio=callAudioPlaybackRef.current.prepare(audio);
+      setStudioTempo(audio,currentVoice.voiceModel,studioTempo(currentVoice.persona));
       audioRef.current = audio;
       audio.volume = 1.0;
 
@@ -2598,6 +2599,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         let playbackBlocked = false;
         const playedToEnd = await new Promise<boolean>((resolve) => {
           const audio = needsReusableCallAudio()?callAudioPlaybackRef.current.prepare(preparedAudio):preparedAudio;
+          setStudioTempo(audio,targetVoiceRouting.voiceModel,studioTempo(targetVoiceRouting.persona));
           audioRef.current = audio;
           audio.volume = 1;
           let settled = false;
@@ -2933,6 +2935,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
 
         const preparedAudio = new Audio(data.audioUrl);
         const audio = needsReusableCallAudio()?callAudioPlaybackRef.current.prepare(preparedAudio):preparedAudio;
+        setStudioTempo(audio,targetVoiceRouting.voiceModel,studioTempo(targetVoiceRouting.persona));
         audioRef.current = audio;
         audio.src = data.audioUrl;
         audio.volume = 1.0;
@@ -4154,7 +4157,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                   <StudioSpeaker persona={callPersonaRef.current} delivery={tab==='delivery'} value={selectedVoiceEngine} onChange={handleVoiceEngineChange}/>
                   {tab==='voice' && studioModel.startsWith('eleven') &&
                     <CallCloneOptions key={activePersona.id} source={activePersona} personas={personas}
-                      language={callLanguageCode(callPreferences)} model={studioModel} provider="elevenlabs" grok=""
+                      studioPersona={callPersonaRef.current} language={callLanguageCode(callPreferences)} model={studioModel} provider="elevenlabs" grok=""
                       selected={selectedStudioClone} value={selectedStudioClone?'clone:'+selectedStudioClone:'elevenlabs'}
                       onSelect={value=>{
                         try {
@@ -4164,6 +4167,12 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                       }}/>}
                   {tab==='voice' && selectedVoiceEngine==='grok-tts' &&
                     <StudioGrokVoice key={activePersona.id} personaId={activePersona.id} onChange={()=>refreshStudioVoice(n=>n+1)}/>}
+                  {tab==='delivery' && studioModel==='eleven_v3_conversational' &&
+                    <label className="block text-sm text-zinc-300">Playback speed · {studioTempo(callPersonaRef.current).toFixed(2)}×
+                      <input className="block w-full accent-[#E7C477]" type="range" min=".7" max="1.2" step=".05"
+                        value={studioTempo(callPersonaRef.current)} onChange={e=>updateCallPreferences({...callPreferences,callSpeed:e.target.valueAsNumber})}/>
+                      <span className="text-xs text-zinc-400">Preserves pitch while adjusting speed.</span>
+                    </label>}
                   {tab==='delivery' && <details className="rounded-xl border border-white/10 p-3 text-sm">
                     <summary className="cursor-pointer">Language & speech</summary>
                     <div className="mt-3 space-y-3">

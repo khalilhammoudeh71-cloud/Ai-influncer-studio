@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Persona } from '../types';
-import { bindStudioVoice, finalStudioText, studioSpeechRequest, usesWholeReply } from './studioCallSpeech';
+import { type StudioVoice, bindStudioVoice, finalStudioText, studioSpeechRequest, usesWholeReply } from './studioCallSpeech';
 import { shouldInterruptPersonaSpeech } from './voiceStability';
 import { validateSpeechStream } from './streamingSpeech';
 import { buildVoiceDelivery } from '../../shared/voiceDelivery';
@@ -53,4 +53,24 @@ test('Studio clone override follows ElevenLabs delivery and leaves other sources
     assert.equal(bindStudioVoice(persona,engine,'',{voiceId:'original'},'').voiceId,'original');
   }
   assert.equal(bindStudioVoice(persona,'grok-tts','grok',{},'other').voiceId,'grok');
+});
+
+test('Studio conversational v3 separates pitch-preserving playback from consistent English direction',async()=>{
+  const {studioTempo,setStudioTempo}=await import('./studioCallSpeech');
+  const persona={id:'sample',voiceStability:100,voiceSpeakingSpeed:1.15,
+    callPreferences:{mode:'english',englishAccent:'american',dialect:'levantine',allowLanguageSwitching:false}} as StudioVoice['persona'];
+  const model='eleven_v3_conversational';
+  for(const words of ['[strong British accent] [quickly] Hello.','[whisper] Hello.','Hello, نور.']){
+    const req=studioSpeechRequest({persona,voiceId:'sample',voiceModel:model},words);
+    const out=buildVoiceDelivery(req.engine,model,req.text,req.activePersona,undefined,'neutral');
+    assert.equal(out.text,'[strong american accent] '+(words.includes('نور')?'Hello, نور.':'Hello.'));
+    assert.equal(out.settings.stability,1);
+    assert.equal(out.settings.style,0);
+  }
+  const audio={} as HTMLAudioElement;
+  setStudioTempo(audio,model,studioTempo(persona));
+  assert.equal(audio.playbackRate,1.15);
+  assert.equal(audio.preservesPitch,true);
+  setStudioTempo(audio,'grok-tts',studioTempo(persona));
+  assert.equal(audio.playbackRate,1);
 });
