@@ -17,7 +17,10 @@ export const CALL_DIALECTS = [
   { id: 'msa', label: 'Modern Standard Arabic', direction: 'Use clear, relaxed Modern Standard Arabic. Keep grammar and pronunciation standard, without inserting regional dialect slang.' },
 ] as const;
 export const EXPRESSIONS = ['Warm', 'Playful', 'Expressive', 'Calm'] as const;
+export const GROK_MIC_THRESHOLDS = { low: 0.92, normal: 0.85, high: 0.70 } as const;
 export type CallPreferences = {
+  grokMicSensitivity?: keyof typeof GROK_MIC_THRESHOLDS;
+  grokPauseMs?: number;
   callSpeed?: number;
   nearMic?: boolean;
   quickQwen?: boolean;
@@ -34,6 +37,10 @@ export function normalizeCallPreferences(value?: unknown): CallPreferences {
     ...(['natural','american','british','australian','arabic'].includes(input.englishAccent||'')?{englishAccent:input.englishAccent}:{}),
     ...(typeof input.callSpeed === 'number' && input.callSpeed >= 0.7 && input.callSpeed <= 1.2
       ? { callSpeed: input.callSpeed } : {}),
+    ...(input.grokMicSensitivity === 'low' || input.grokMicSensitivity === 'normal' || input.grokMicSensitivity === 'high'
+      ? { grokMicSensitivity: input.grokMicSensitivity } : {}),
+    ...(typeof input.grokPauseMs === 'number' && Number.isInteger(input.grokPauseMs) && input.grokPauseMs >= 500 && input.grokPauseMs <= 1500
+      ? { grokPauseMs: input.grokPauseMs } : {}),
     ...(input.nearMic === true ? { nearMic: true } : {}),
     ...(typeof input.quickOpenAI === 'boolean' ? {quickOpenAI:input.quickOpenAI} : {}),
     ...(input.quickQwen === true ? { quickQwen: true } : {}),

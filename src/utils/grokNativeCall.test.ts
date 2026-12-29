@@ -1,9 +1,11 @@
+import { normalizeCallPreferences } from '../../shared/voiceCallPreferences';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GrokNativeCall } from './grokNativeCall';
 import { GROK_REALTIME_URL } from '../../shared/grokVoice';
 
 test('sets up the selected clone, handles barge-in and releases call audio', async (t) => {
+  let constraints: MediaStreamConstraints | undefined;
   const messages: string[] = [];
   const sent: any[] = [], states: string[] = [], errors: string[] = [];
   let trackStopped = false, audioStopped = false, audioClosed = false, socketClosed = false;
@@ -39,13 +41,13 @@ test('sets up the selected clone, handles barge-in and releases call audio', asy
   class Worklet { port = {}; connect(node: object) { return node; } disconnect() {} }
   for (const [name, value] of Object.entries({
     WebSocket: Socket, AudioContext: Context, AudioWorkletNode: Worklet,
-    navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [mic], getAudioTracks: () => [mic] }) } },
+    navigator: { mediaDevices: { getUserMedia: async (options: MediaStreamConstraints) => { constraints = options; return { getTracks: () => [mic], getAudioTracks: () => [mic] }; } } },
   })) {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { configurable: true, value });
     t.after(() => { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); });
   }
-  const call = new GrokNativeCall({ state: value => states.push(value), error: value => errors.push(value), message(m) { if (m.role === "model") messages.push(m.content); }, metric() {}, tool: async () => ({}) });
+  const call = new GrokNativeCall({ grokInput: normalizeCallPreferences({grokMicSensitivity:'high', grokPauseMs:850}), state: value => states.push(value), error: value => errors.push(value), message(m) { if (m.role === "model") messages.push(m.content); }, metric() {}, tool: async () => ({}) });
   call.mute(true);
   await call.start(async () => ({ token: 'ephemeral-fixture', voice: 'rawan123', instructions: 'Use Rawan’s persona.', history: [], tools: [] }));
   const socket = Socket.instance;
@@ -55,6 +57,8 @@ test('sets up the selected clone, handles barge-in and releases call audio', asy
   call.mute(true);
   assert.equal(mic.enabled, false);
   socket.onopen?.();
+  assert.equal((constraints?.audio as MediaTrackConstraints).autoGainControl, true);
+  assert.deepEqual(sent[0].session.turn_detection, {type:'server_vad', threshold:0.7, silence_duration_ms:850});
   assert.equal(sent[0].session.voice, 'rawan123');
   assert.equal(sent[0].session.instructions, 'Use Rawan’s persona.');
   assert.equal(call.sendText('Too early'), false);
@@ -104,4 +108,11 @@ test('Grok expires stalled microphone startup and stops a late stream without au
   resolve({ getTracks: () => [{ stop() { stopped = true; } }] });
   await startup;
   assert.ok(stopped && !authenticated);
+});
+
+test('invalid Grok listening settings leave provider defaults intact', () => {
+  const preferences = normalizeCallPreferences({grokMicSensitivity:'loud', grokPauseMs:0, nearMic:false});
+  assert.equal(preferences.grokMicSensitivity, undefined);
+  assert.equal(preferences.grokPauseMs, undefined);
+  assert.ok(!preferences.nearMic);
 });

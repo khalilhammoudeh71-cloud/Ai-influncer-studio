@@ -124,7 +124,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
     setStudioSelected(!!onStudioCall && accountLocalStorage.getItem(routeKey) !== 'direct' && accountLocalStorage.getItem(lockKey) !== '1');
     setError(''); setLabel(''); setLiveText(''); setSettingsMessage(''); setAttempted(false);
     if(!setupTouched.current){
-      if(initialPreferences)setPreferences(previous => ({ ...initialPreferences, expression: previous.expression, nearMic: previous.nearMic, quickQwen: previous.quickQwen, quickOpenAI:previous.quickOpenAI, callSpeed: previous.callSpeed }));
+      if(initialPreferences)setPreferences(previous => ({ ...initialPreferences, expression: previous.expression, nearMic: previous.nearMic, grokMicSensitivity: previous.grokMicSensitivity, grokPauseMs: previous.grokPauseMs, quickQwen: previous.quickQwen, quickOpenAI:previous.quickOpenAI, callSpeed: previous.callSpeed }));
       let saved=accountLocalStorage.getItem(`native-speech-model_${personaId||'super-agent'}`);
       try{setSpeechModel(elevenLabsCallModel(saved||initialModel));}catch{setSpeechModel('eleven_flash_v2_5');}
     }
@@ -241,6 +241,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
     const selectedVoice = provider === 'openai' ? voice : provider === 'gemini' ? geminiVoice : provider === 'qwen' ? qwenVoice : provider === 'grok' ? grokVoice : options?.voice;
     let session: OpenAINativeCall | HumeNativeCall | ElevenLabsCall | GeminiNativeCall | QwenNativeCall | GrokNativeCall;
     const callbacks: NativeCallCallbacks = {
+      grokInput: { grokMicSensitivity: preferences.grokMicSensitivity, grokPauseMs: preferences.grokPauseMs },
       nearMic: preferences.nearMic && !holdToSpeak,
       state: value => { if (call.current === session) { setStatus(value); if (value === 'idle') setMuted(false); } },
       error: value => { if (call.current === session) setError(value); },
@@ -513,8 +514,29 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
           <label className="flex items-start gap-3 text-sm text-zinc-300">
             <input type="checkbox" checked={!!preferences.nearMic}
               onChange={event => updatePreferences({ ...preferences, nearMic: event.target.checked })}/>
-            Reduce background speech
+            <span>Reduce background speech
+              <span className="block text-xs text-zinc-400">Can cut off quiet words. Turn off for soft speech.</span>
+            </span>
           </label>}
+        {!active && provider === 'grok' && <>
+          <label className="block text-sm text-zinc-300">Microphone sensitivity
+            <select className={fieldClass} value={preferences.grokMicSensitivity ?? 'normal'}
+              onChange={event => updatePreferences({...preferences, grokMicSensitivity: event.target.value as CallPreferences['grokMicSensitivity']})}>
+              <option value="high">High · soft speech</option>
+              <option value="normal">Normal · everyday speech</option>
+              <option value="low">Low · noisy rooms</option>
+            </select>
+          </label>
+          <p className="text-xs text-zinc-400">{preferences.nearMic && !holdToSpeak
+            ? 'Background speech filtering turns off automatic microphone gain.'
+            : 'Automatic microphone gain requested. High sensitivity can also pick up nearby voices.'}</p>
+          <label className="block text-sm text-zinc-300">Pause before replying · {((preferences.grokPauseMs ?? 500) / 1000).toFixed(2)} s
+            <input type="range" min={500} max={1500} step={50} value={preferences.grokPauseMs ?? 500}
+              aria-label="Pause before replying" aria-valuetext={String(preferences.grokPauseMs ?? 500) + ' milliseconds'}
+              className="block w-full accent-[#E7C477]" onChange={event => updatePreferences({...preferences, grokPauseMs: event.target.valueAsNumber})}/>
+            <span className="block text-xs text-zinc-400">Increase this if Grok interrupts you mid-sentence.</span>
+          </label>
+        </>}
         {!active && !holdToSpeak && provider==='openai' &&
           <label className="flex items-start gap-3 text-sm text-zinc-300">
             <input type="checkbox" checked={preferences.quickOpenAI!==false}

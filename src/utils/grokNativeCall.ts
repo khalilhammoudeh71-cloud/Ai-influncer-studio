@@ -1,3 +1,4 @@
+import { GROK_MIC_THRESHOLDS } from '../../shared/voiceCallPreferences';
 import { nearMic, muteInput } from './nearMic';
 import { GROK_PCM_RATE, GROK_REALTIME_URL } from '../../shared/grokVoice';
 import { CallTranscript } from './callTranscript';
@@ -55,7 +56,7 @@ export class GrokNativeCall {
         : 'The browser did not start audio or the microphone. Retry in a foreground tab or try Chrome.'), 15000);
       const playback = context.resume().then(() => { playbackReady = true; });
       const microphone = (async () => {
-        const stream = this.callbacks.nearMic ? await nearMic(this.controller.signal) : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        const stream = this.callbacks.nearMic ? await nearMic(this.controller.signal) : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
         if (signal.aborted) { stream.getTracks().forEach(track => track.stop()); return; }
         this.stream = stream;
         this.mute(this.microphoneMuted);
@@ -89,7 +90,12 @@ export class GrokNativeCall {
         const format = { type: 'audio/pcm', rate: context.sampleRate };
         this.send({ type: 'session.update', session: {
           voice: session.voice, instructions: session.instructions, tools: session.tools,
-          turn_detection: { type: 'server_vad' }, audio: { input: { format, transcription: { model: 'grok-transcribe' } }, output: { format } },
+          turn_detection: {
+            type: 'server_vad',
+            threshold: GROK_MIC_THRESHOLDS[this.callbacks.grokInput?.grokMicSensitivity ?? 'normal'],
+            silence_duration_ms: this.callbacks.grokInput?.grokPauseMs ?? 500,
+          },
+          audio: { input: { format, transcription: { model: 'grok-transcribe' } }, output: { format } },
         } });
       };
       socket.onmessage = ({ data }) => {
