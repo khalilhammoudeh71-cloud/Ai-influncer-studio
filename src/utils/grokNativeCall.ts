@@ -1,5 +1,5 @@
 import { grokDeliveryInstructions } from '../../shared/grokDelivery';
-import { GROK_MIC_THRESHOLDS } from '../../shared/voiceCallPreferences';
+import { GROK_MIC_THRESHOLDS, type CallPreferences } from '../../shared/voiceCallPreferences';
 import { nearMic, muteInput } from './nearMic';
 import { GROK_PCM_RATE, GROK_REALTIME_URL } from '../../shared/grokVoice';
 import { CallTranscript } from './callTranscript';
@@ -28,6 +28,9 @@ export class GrokNativeCall {
   private interruptedIds = new Set<string>();
   private blocked = false;
   private ready = false;
+  private baseInstructions = '';
+  private pendingUpdate?: { id: string; confirm: (session: any) => void; finish: (ok: boolean) => void };
+
   private waiting = false;
   private turnStarted?: number;
   private transcript: CallTranscript;
@@ -43,6 +46,39 @@ export class GrokNativeCall {
     if (!this.controller.signal.aborted && this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(event));
     }
+  }
+
+  // Update the existing socket without replaying history or interrupting audio.
+  updateSettings(settings: CallPreferences): Promise<boolean> {
+    if (!this.ready || this.socket?.readyState !== WebSocket.OPEN) return Promise.resolve(false);
+    this.pendingUpdate?.finish(false);
+    const id = 'settings-' + crypto.randomUUID();
+    const delivery = settings.grokDelivery;
+    const instructions = this.baseInstructions + grokDeliveryInstructions(delivery);
+    const speed = delivery?.speed ?? 1;
+    const effort = delivery?.reasoning ?? 'high';
+    const threshold = GROK_MIC_THRESHOLDS[settings.grokMicSensitivity ?? 'normal'];
+    const pause = settings.grokPauseMs ?? 500;
+    return new Promise(resolve => {
+      const finish = (ok: boolean) => {
+        clearTimeout(timeout);
+        if (this.pendingUpdate?.id === id) this.pendingUpdate = undefined;
+        resolve(ok);
+      };
+      const timeout = setTimeout(() => finish(false), 6000);
+      this.pendingUpdate = { id, finish, confirm: session => {
+        // A previous slider position may still be awaiting acknowledgement.
+        if (session?.instructions === instructions && session.audio?.output?.speed === speed &&
+            session.reasoning?.effort === effort && session.turn_detection?.threshold === threshold &&
+            session.turn_detection.silence_duration_ms === pause) finish(true);
+      }};
+      try {
+        this.send({ type: 'session.update', event_id: id, session: {
+          instructions, audio: { output: { speed } }, reasoning: { effort },
+          turn_detection: { type: 'server_vad', threshold, silence_duration_ms: pause },
+        } });
+      } catch { finish(false); }
+    });
   }
 
   async start(authenticate: (signal: AbortSignal) => Promise<GrokSession>) {
@@ -88,6 +124,7 @@ export class GrokNativeCall {
         this.send({ type: 'input_audio_buffer.append', audio });
       };
       socket.onopen = () => {
+        this.baseInstructions = session.instructions;
         const delivery = this.callbacks.grokDelivery;
         const format = { type: 'audio/pcm', rate: context.sampleRate };
         this.send({ type: 'session.update', session: {
@@ -105,7 +142,9 @@ export class GrokNativeCall {
         if (signal.aborted) return;
         try {
           const event = JSON.parse(data);
-          if (event.type === 'session.updated' && !this.ready) {
+          if (event.type === 'session.updated' && this.ready) {
+            this.pendingUpdate?.confirm(event.session);
+          } else if (event.type === 'session.updated') {
             if (event.session?.voice !== session.voice) { this.fail(`Grok did not confirm the selected custom voice.`); return; }
             for (const turn of session.history || []) this.send({ type: 'conversation.item.create', item: {
               type: 'message', role: turn.role, content: [{ type: turn.role === 'user' ? 'input_text' : 'output_text', text: turn.content }],
@@ -129,6 +168,14 @@ export class GrokNativeCall {
   private receive(event: any) {
     switch (event.type) {
       case 'error':
+        // A late rejection for a superseded edit must not end the call.
+        if (typeof event.error?.event_id === 'string' && event.error.event_id.startsWith('settings-') &&
+            event.error.event_id !== this.pendingUpdate?.id) break;
+        if (this.pendingUpdate && (event.error?.event_id === this.pendingUpdate.id ||
+            (!event.error?.event_id && event.error?.code !== 'response_cancel_not_active'))) {
+          this.pendingUpdate.finish(false);
+          break;
+        }
         if (event.error?.code !== 'response_cancel_not_active') this.fail(`Grok rejected the call configuration or an event. Check the saved voice and retry.`);
         break;
       case 'input_audio_buffer.speech_started':
@@ -299,6 +346,7 @@ export class GrokNativeCall {
     if (this.controller.signal.aborted) return;
     this.controller.abort();
     this.ready = false;
+    this.pendingUpdate?.finish(false);
     clearTimeout(this.timeout);
     this.socket?.close();
     if (this.capture) { this.capture.port.onmessage = null; this.capture.disconnect(); }

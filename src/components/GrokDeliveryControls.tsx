@@ -1,10 +1,10 @@
 import { conversationalDelivery, deliveryTraits, type GrokDelivery } from '../../shared/grokDelivery';
 
-type Props = { value?: GrokDelivery; onChange: (value?: GrokDelivery) => void };
+type Props = { live?: boolean; value?: GrokDelivery; onChange: (value?: GrokDelivery) => void };
 
-export function GrokDeliveryControls({value, onChange}: Props) {
+export function GrokDeliveryControls({value, onChange, live}: Props) {
   const speed = value?.speed ?? 1;
-  return <details className="rounded-xl border border-white/10 bg-black/15 p-3 text-sm">
+  return <details open={live || undefined} className="rounded-xl border border-white/10 bg-black/15 p-3 text-sm">
     <summary className="cursor-pointer font-medium text-[#E7C477]">Advanced voice controls</summary>
     <div className="mt-4 space-y-4">
       <p className="text-xs leading-5 text-zinc-400">These five sliders guide how Grok performs your expression preset. Results can vary between replies. Stability guides tone consistency.</p>
@@ -33,7 +33,7 @@ export function GrokDeliveryControls({value, onChange}: Props) {
             <option value="none">Off · skip extra reasoning</option>
           </select>
         </label>
-        <p className="text-xs text-zinc-400">Grok applies speed and reasoning directly on your next call.</p>
+        <p className="text-xs text-zinc-400">{live ? 'Speed and reasoning apply to upcoming replies.' : 'Grok applies speed and reasoning directly on your next call.'}</p>
       </div>
       <div className="flex flex-wrap justify-between gap-2">
         <button type="button" className="min-h-11 rounded-xl bg-[#E7C477]/10 px-3 font-medium text-[#E7C477]" onClick={()=>onChange(conversationalDelivery)}>Use conversational settings</button>

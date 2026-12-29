@@ -4078,10 +4078,10 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
 
         {/* Sleek Charcoal Minimal Header */}
         <header className="sticky top-0 z-20 bg-[#1c1d22]/95 backdrop-blur-xl border-b border-white/[0.09] px-4 sm:px-5 py-2.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className={`flex items-center justify-between gap-2 ${directCall ? "max-sm:flex-wrap" : ""}`}>
 
             {/* Left: Active Persona Identity & Fast Switcher */}
-            <div className="flex items-center gap-3 min-w-0">
+            <div className={`flex items-center gap-3 min-w-0 ${directCall ? "max-sm:flex-1 max-sm:min-w-10" : ""}`}>
               <div 
                 className="relative flex-shrink-0 group cursor-pointer"
                 onClick={() => setIsReferenceModalOpen(true)}
@@ -4124,7 +4124,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
             <div className="flex shrink-0 items-center gap-1.5">
 
               <button type="button" aria-label="Chat settings" title="Chat settings" onClick={()=>{setShowEngineSettings(true);}} className="flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-medium text-zinc-200 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477]"><SlidersHorizontal size={17}/><span className="hidden sm:inline">Chat settings</span></button>
-              <button type="button" aria-label="New conversation" title="New conversation · keep saved history" disabled={inVoiceChat || isGenerating} onClick={()=>void resetConversation(activePersona)} className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477] disabled:opacity-40"><Plus size={17}/></button>
+              {!directCall && <button type="button" aria-label="New conversation" title="New conversation · keep saved history" disabled={inVoiceChat || isGenerating} onClick={()=>void resetConversation(activePersona)} className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477] disabled:opacity-40"><Plus size={17}/></button>}
               {isCallActive ? <ActiveCallButton status={callStatus} muted={isMuted}
                 onMute={()=>setIsMuted(!isMuted)} onInterrupt={interruptPersona} onEnd={handleEndCall}/>
                 : <NativeVoiceCall onChatCall={setDirectCall} voiceLibrary={personas} voiceSource={activePersona} hideTrigger showSpokenImageNotice personaName={activePersona.name}

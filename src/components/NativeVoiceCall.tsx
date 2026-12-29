@@ -1,3 +1,4 @@
+import { GrokListeningControls, LiveGrokSettings } from './LiveGrokSettings';
 import { GrokDeliveryControls } from './GrokDeliveryControls';
 import {ActiveCallButton, type ChatCall} from './ActiveCallButton';
 import {CallSettingsTabs,CloneOptions,tabQuestion,type CallTab} from './CallSettingsTabs';
@@ -215,7 +216,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
   }
   function updatePreferences(next: CallPreferences) {
     setPreferences(next);
-    rememberSetting(`voice-call-preferences_${personaId || 'super-agent'}`, JSON.stringify(next));
+    return rememberSetting(`voice-call-preferences_${personaId || 'super-agent'}`, JSON.stringify(next));
   }
   function saveSettings() {
     const suffix = personaId || 'super-agent';
@@ -377,6 +378,8 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
               className="min-h-11 shrink-0 touch-none select-none rounded-xl bg-zinc-800 px-2 py-2 text-xs disabled:opacity-40"
             >{muted ? 'Hold to talk' : 'Release to mute'}</button>;
   if (inline || (onChatCall && checking)) return <ActiveCallButton status={checking ? 'connecting' : status} muted={muted}
+    settings={status !== 'connecting' && call.current instanceof GrokNativeCall &&
+      <LiveGrokSettings session={call.current} preferences={preferences} holdToSpeak={holdToSpeak} save={updatePreferences}/>}
     onMute={()=>{call.current?.mute(!muted);setMuted(!muted);}}
     onInterrupt={()=>call.current?.interrupt()} holdButton={holdToSpeak ? holdButton : null}
     onEnd={()=>{stop();setOpen(false);}}/>;
@@ -520,25 +523,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
               <span className="block text-xs text-zinc-400">Can cut off quiet words. Turn off for soft speech.</span>
             </span>
           </label>}
-        {!active && provider === 'grok' && <>
-          <label className="block text-sm text-zinc-300">Microphone sensitivity
-            <select className={fieldClass} value={preferences.grokMicSensitivity ?? 'normal'}
-              onChange={event => updatePreferences({...preferences, grokMicSensitivity: event.target.value as CallPreferences['grokMicSensitivity']})}>
-              <option value="high">High · soft speech</option>
-              <option value="normal">Normal · everyday speech</option>
-              <option value="low">Low · noisy rooms</option>
-            </select>
-          </label>
-          <p className="text-xs text-zinc-400">{preferences.nearMic && !holdToSpeak
-            ? 'Background speech filtering turns off automatic microphone gain.'
-            : 'Automatic microphone gain requested. High sensitivity can also pick up nearby voices.'}</p>
-          <label className="block text-sm text-zinc-300">Pause before replying · {((preferences.grokPauseMs ?? 500) / 1000).toFixed(2)} s
-            <input type="range" min={500} max={1500} step={50} value={preferences.grokPauseMs ?? 500}
-              aria-label="Pause before replying" aria-valuetext={String(preferences.grokPauseMs ?? 500) + ' milliseconds'}
-              className="block w-full accent-[#E7C477]" onChange={event => updatePreferences({...preferences, grokPauseMs: event.target.valueAsNumber})}/>
-            <span className="block text-xs text-zinc-400">Increase this if Grok interrupts you mid-sentence.</span>
-          </label>
-        </>}
+        {!active && provider === 'grok' && <GrokListeningControls preferences={preferences} updatePreferences={updatePreferences} holdToSpeak={holdToSpeak}/>}
         {!active && !holdToSpeak && provider==='openai' &&
           <label className="flex items-start gap-3 text-sm text-zinc-300">
             <input type="checkbox" checked={preferences.quickOpenAI!==false}
