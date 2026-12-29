@@ -27,6 +27,7 @@ test('sets up the selected clone, handles barge-in and releases call audio', asy
     close() { socketClosed = true; }
     emit(event: object) { this.onmessage?.({ data: JSON.stringify(event) }); }
   }
+  const gains: number[] = [];
   class Context {
     sampleRate = 24000;
     currentTime = 1;
@@ -35,6 +36,11 @@ test('sets up the selected clone, handles barge-in and releases call audio', asy
     async resume() {}
     async close() { audioClosed = true; }
     createMediaStreamSource() { return { connect() {} }; }
+    createBiquadFilter() {
+      const index = gains.length;
+      gains.push(0);
+      return {frequency:{},connect(target:unknown){return target},gain:{setTargetAtTime(n:number){gains[index]=n}}};
+    }
     createGain() { return { gain: { value: 1 }, connect() {} }; }
     createBuffer() { return { duration: .02, getChannelData: () => new Float32Array(1) }; }
     createBufferSource() { return { connect() {}, start() {}, stop() { audioStopped = true; }, disconnect() {} }; }
@@ -66,7 +72,7 @@ test('sets up the selected clone, handles barge-in and releases call audio', asy
   assert.deepEqual(sent[0].session.reasoning, {effort:'high'});
   assert.equal(call.sendText('Too early'), false);
   socket.emit({ type: 'session.updated', session: { voice: 'rawan123' } });
-  const updated = normalizeCallPreferences({grokDelivery:{emotion:40,speed:1.25,reasoning:'none'}, grokPauseMs:950});
+  const updated = normalizeCallPreferences({grokDelivery:{style:"candid",speed:1.25,reasoning:'none'}, grokPauseMs:950});
   const first = call.updateSettings(updated);
   const old = sent.at(-1);
   assert.equal(old.session.audio.output.speed, 1.25);
@@ -91,6 +97,10 @@ test('sets up the selected clone, handles barge-in and releases call audio', asy
   socket.emit({ type: 'response.created', response: { id: 'reply' } });
   socket.emit({ type: 'response.output_audio.delta', response_id: 'reply', delta: 'AAA=' });
   assert.equal(states.at(-1), 'speaking');
+  call.setTone(-10);
+  assert.equal(gains[1], -10);
+  call.setTone(10);
+  assert.deepEqual(gains, [-10, 0]);
   socket.emit({ type: 'response.output_audio_transcript.delta', response_id: 'reply', delta: 'Wait' });
   call.takeTurn();
   assert.equal(mic.enabled, true);
@@ -143,11 +153,13 @@ test('invalid Grok listening settings leave provider defaults intact', () => {
   assert.ok(!preferences.nearMic);
 });
 
-test('Grok delivery preserves explicit zero, filters invalid values and leaves presets alone by default', () => {
+test('Grok delivery migrates old controls, filters invalid values and leaves presets alone by default', () => {
   const prefs = normalizeCallPreferences({grokDelivery:{emotion:0, speed:2, expression:105, warmth:'bad', reasoning:'none'}});
-  assert.deepEqual(prefs.grokDelivery, {emotion:0, reasoning:'none'});
-  assert.match(grokDeliveryInstructions(prefs.grokDelivery), /Emotional intensity 0\/100/);
+  assert.deepEqual(prefs.grokDelivery, {style:'calm', reasoning:'none'});
+  assert.match(grokDeliveryInstructions(prefs.grokDelivery), /understated/);
   assert.equal(grokDeliveryInstructions(), '');
+  assert.match(grokDeliveryInstructions({style:'candid'}), /frank/);
+  assert.equal(normalizeCallPreferences({grokDelivery:{style:'bad',tone:11}}).grokDelivery, undefined);
   assert.equal(grokDeliveryInstructions({speed:1.15}), '');
   assert.deepEqual(normalizeCallPreferences({grokDelivery:conversationalDelivery}).grokDelivery, conversationalDelivery);
 });

@@ -127,6 +127,7 @@ export function createNativeVoiceRouter(deps: { readCallPersona?(userId:string, 
       const key = grokVoiceKey(req.user.id);
       const persona = await owned(req);
       const instructions = nativeInstructions(persona, req.body.memories, req.body.preferences)
+        + '\nIf you decline a request, be brief and respectful. Avoid scolding, sarcasm, challenging the caller or guessing their motives. Answer any part you can and let the conversation move on.'
         + (persona ? callContinuity(req.body.history) : '')
         + await dialectContext(req.user.id)
         + (persona ? pronunciationContext(await pronunciationRules(req.user.id, persona.id, req.body.preferences)) : '');

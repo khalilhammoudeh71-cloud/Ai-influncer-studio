@@ -44,6 +44,7 @@ export function LiveGrokSettings({session, preferences, holdToSpeak, save}: Prop
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const revision = useRef(0);
+  const awaitingProvider = useRef(false);
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => {
@@ -73,14 +74,22 @@ export function LiveGrokSettings({session, preferences, holdToSpeak, save}: Prop
   }, [open]);
 
   function change(next: CallPreferences) {
+    session.setTone(next.grokDelivery?.tone);
     setDraft(next);
     setState('pending');
     const current = ++revision.current;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(async () => {
-      const confirmed = await session.updateSettings(next);
+      const localOnly = !awaitingProvider.current &&
+        next.grokMicSensitivity === preferences.grokMicSensitivity && next.grokPauseMs === preferences.grokPauseMs &&
+        next.grokDelivery?.speed === preferences.grokDelivery?.speed &&
+        next.grokDelivery?.reasoning === preferences.grokDelivery?.reasoning &&
+        next.grokDelivery?.style === preferences.grokDelivery?.style;
+      awaitingProvider.current = !localOnly;
+      const confirmed = localOnly || await session.updateSettings(next);
       if (current !== revision.current) return;
-      if (!confirmed) { setState('failed'); return; }
+      if (!confirmed) { session.setTone(preferences.grokDelivery?.tone); setState('failed'); return; }
+      awaitingProvider.current = false;
       setState(save(next) ? 'saved' : 'temporary');
     }, 200);
   }
@@ -101,7 +110,7 @@ export function LiveGrokSettings({session, preferences, holdToSpeak, save}: Prop
         <div role="status" className="text-xs text-zinc-300">
           {state === 'idle' && 'Changes apply automatically to upcoming replies.'}
           {state === 'pending' && 'Applying changes…'}
-          {state === 'saved' && <span className="text-emerald-300">Applied and saved for future calls</span>}
+          {state === 'saved' && <span className="text-emerald-300">Settings saved · reply style is a suggestion</span>}
           {state === 'temporary' && 'Applied to this call. Couldn’t save for future calls.'}
           {state === 'failed' && <span className="text-amber-300">Grok didn’t confirm these changes. <button type="button" className="underline" onClick={()=>change(draft)}>Retry</button></span>}
         </div>

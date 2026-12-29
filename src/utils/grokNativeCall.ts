@@ -24,6 +24,17 @@ export class GrokNativeCall {
   private timeout?: ReturnType<typeof setTimeout>;
   private sources = new Set<AudioBufferSourceNode>();
   private nextAudio = 0;
+  private bass?: BiquadFilterNode;
+  private treble?: BiquadFilterNode;
+
+  // Subtractive EQ keeps the neutral position flat and avoids boosting peaks.
+  setTone(tone = 0) {
+    if (!this.context || !this.bass || !this.treble) return;
+    const now = this.context.currentTime;
+    this.bass.gain.setTargetAtTime(-Math.max(0, tone), now, 0.015);
+    this.treble.gain.setTargetAtTime(Math.min(0, tone), now, 0.015);
+  }
+
   private responseId?: string;
   private interruptedIds = new Set<string>();
   private blocked = false;
@@ -104,6 +115,14 @@ export class GrokNativeCall {
       clearTimeout(this.timeout);
       this.timeout = setTimeout(() => this.fail(`Grok connection timed out.`), 30000);
 
+      this.bass = context.createBiquadFilter();
+      this.bass.type = 'lowshelf';
+      this.bass.frequency.value = 700;
+      this.treble = context.createBiquadFilter();
+      this.treble.type = 'highshelf';
+      this.treble.frequency.value = 1300;
+      this.bass.connect(this.treble).connect(context.destination);
+      this.setTone(this.callbacks.grokDelivery?.tone);
       const workletUrl = URL.createObjectURL(new Blob([PCM_CAPTURE_WORKLET], { type: 'application/javascript' }));
       try { await context.audioWorklet.addModule(workletUrl); }
       finally { URL.revokeObjectURL(workletUrl); }
@@ -265,7 +284,7 @@ export class GrokNativeCall {
 
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.connect(context.destination);
+    source.connect(this.bass ?? context.destination);
     this.sources.add(source);
     const at = this.nextAudio > context.currentTime ? this.nextAudio : context.currentTime;
     this.nextAudio = at + buffer.duration;

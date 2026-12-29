@@ -1,4 +1,4 @@
-import { conversationalDelivery, deliveryTraits, type GrokDelivery } from '../../shared/grokDelivery';
+import { conversationalDelivery, replyStyles, type GrokDelivery } from '../../shared/grokDelivery';
 
 type Props = { live?: boolean; value?: GrokDelivery; onChange: (value?: GrokDelivery) => void };
 
@@ -7,18 +7,24 @@ export function GrokDeliveryControls({value, onChange, live}: Props) {
   return <details open={live || undefined} className="rounded-xl border border-white/10 bg-black/15 p-3 text-sm">
     <summary className="cursor-pointer font-medium text-[#E7C477]">Advanced voice controls</summary>
     <div className="mt-4 space-y-4">
-      <p className="text-xs leading-5 text-zinc-400">These five sliders guide how Grok performs your expression preset. Results can vary between replies. Stability guides tone consistency.</p>
-      {deliveryTraits.map(([key, label, low, high]) => {
-        const level = value?.[key];
-        return <label key={key} className="block">
-          <span className="flex justify-between">{label}<span className="tabular-nums text-[#E7C477]">{level === undefined ? 'Preset' : level + '%'}</span></span>
-          <input type="range" aria-label={label} min={0} max={100} step={5} value={level ?? 50}
-            aria-valuetext={level === undefined ? 'Preset' : level + '%'}
-            className="block h-7 w-full accent-[#E7C477]"
-            onChange={event => onChange({...value, [key]: event.target.valueAsNumber})}/>
-          <span className="flex justify-between text-xs text-zinc-400">{low}<span>{high}</span></span>
-        </label>;
-      })}
+      <label className="block">Voice tone · audio EQ
+        <input type="range" aria-label="Voice tone" min={-10} max={10} step={1} value={value?.tone ?? 0}
+          className="block h-8 w-full accent-[#E7C477]" onChange={event=>onChange({...value,tone:event.target.valueAsNumber})}/>
+        <span className="flex justify-between text-xs text-zinc-400"><span>Darker</span><span>Original</span><span>Brighter</span></span>
+      </label>
+      <p className="text-xs text-zinc-400">Adjusts bass and treble {live ? 'as you listen' : 'during playback'}. The cloned voice stays the same.</p>
+      <label className="block">Reply style
+        <select aria-label="Reply style" value={value?.style ?? ''}
+          className="mt-2 w-full rounded-xl border border-white/15 bg-zinc-800 p-3 text-white"
+          onChange={event=>onChange({...value,style:event.target.value as keyof typeof replyStyles || undefined})}>
+          <option value="">Persona default</option>
+          <option value="candid">Candid · plain and direct</option>
+          <option value="lively">Lively · animated and playful</option>
+          <option value="calm">Calm · understated</option>
+          <option value="warm">Warm · gentle and friendly</option>
+        </select>
+      </label>
+      <p className="text-xs leading-5 text-zinc-400">Guides Grok’s wording. Vocal expression varies. Grok’s content rules still apply.</p>
       <div className="space-y-3 border-t border-white/10 pt-4">
         <label className="block">
           <span className="flex justify-between">Speaking speed<span className="tabular-nums text-[#E7C477]">{speed.toFixed(2)}×</span></span>
