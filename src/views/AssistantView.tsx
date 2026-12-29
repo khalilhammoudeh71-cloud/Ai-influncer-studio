@@ -12,7 +12,7 @@ import {WalletCalls,CallPrice} from '../components/WalletCallContext';
 import { cloneOnlyKey } from '../utils/cloneOnly';
 import { createSpokenImageDraft, SpokenImageCallHelp, type SpokenImageDraft } from '../components/SpokenImageCallHelp';
 import { inferVoiceEmotion, type VoiceEmotion } from '../../shared/voiceDelivery';
-import { spokenImageQueued, spokenImageFinished, spokenImageClarification, SPOKEN_IMAGE_FALLBACK_STATUS } from '../utils/spokenImageStatus';
+import { imageJobIssue, spokenImageQueued, spokenImageFinished, spokenImageClarification, SPOKEN_IMAGE_FALLBACK_STATUS } from '../utils/spokenImageStatus';
 import { spokenImageCommand } from '../../shared/spokenImageCommand';
 import CompanyModelSelect from '../components/CompanyModelSelect';
 import { enforceGreetingLanguage } from '../../shared/personaGreeting';
@@ -2513,11 +2513,11 @@ export default function AssistantView({ personas, persona: propActivePersona, on
               prompt: command.prompt, modelId: done.modelId || undefined, modelName: actual, participants: done.result.participants });
             if (sameCall()) setActiveCallMedia({ type: 'image', url: photo, prompt: command.prompt, messageId: imageId });
           } catch (error) {
-            announce(statusId, error instanceof Error ? error.message : 'Could not finish that image. Check Jobs.', false);
+            announce(statusId, imageJobIssue(fallback ? 'Seedream 5.5' : modelName, error), false);
           }
         }).catch(error => {
           removeChecking();
-          if (error?.name !== 'AbortError') announce(uid(), error?.message || 'Could not verify that image request.');
+          if (error?.name !== 'AbortError') announce(uid(), 'Image submission unconfirmed. ' + (error?.message || 'Check Jobs before retrying.'));
         });
       };
       setVoiceImageDraft(createSpokenImageDraft(command.prompt, command.requestedModel, sameCall, submit));
@@ -4189,6 +4189,12 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
           </div>
         </header>
 
+        {isCallActive && voiceImageDraft && !showCallDetails && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-2 text-sm text-zinc-200">
+            <span>Image awaiting review · {voiceImageDraft.model || 'Automatic model'} · Nothing submitted</span>
+            <button type="button" className="rounded-lg px-3 py-2 text-[#e7c477] hover:bg-white/10" onClick={() => setShowCallDetails(true)}>Review request</button>
+          </div>
+        )}
         {isCallActive && transcriptionNotice && <p role="status" className="px-4 py-1 text-xs text-amber-200">{transcriptionNotice}</p>}
         {activeSegment === 'chat' || inVoiceChat ? (
           <>

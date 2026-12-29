@@ -1,3 +1,4 @@
+import { hostedImageNotice } from '../utils/spokenImageStatus';
 import { HostedReplySelect } from './HostedReplySelect';
 import { GrokListeningControls, LiveGrokSettings } from './LiveGrokSettings';
 import { GrokDeliveryControls } from './GrokDeliveryControls';
@@ -263,6 +264,10 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
         context.history = context.history.some(item => item.id === message.id)
           ? context.history.map(item => item.id === message.id ? message : item)
           : [...context.history, message];
+        if (session instanceof ElevenLabsCall && showSpokenImageNotice) {
+          const notice = hostedImageNotice(message.role, message.content, replyModel);
+          if (notice) toast(notice, {id: 'hosted-image-notice', duration: 8500});
+        }
         context.onMessage(message);
       } },
       metric: metric => { if (call.current === session) setMetrics(previous => [...previous.slice(-199), metric]); },
@@ -502,7 +507,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
           setReplyModel(id); rememberSetting(replyKey,id);
         }}/>}
         <p className="text-sm leading-5 text-zinc-300">
-          {provider === 'elevenlabs' ? 'Scribe transcribes your speech. Your selected reply model writes the response. ElevenLabs reads it in the selected voice.'
+          {provider === 'elevenlabs' ? 'Scribe transcribes your speech. Your selected reply model writes the response. ElevenLabs reads it in the selected voice. Hosted calls cannot submit images.'
             : provider === 'hume' ? 'Hume EVI processes your voice with ' + (options?.model || 'its supporting language model') + '.'
             : 'Speech to speech · ' + providerName + ' listens and answers directly. A transcript can still appear.'}
         </p>
