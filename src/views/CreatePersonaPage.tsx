@@ -1,3 +1,4 @@
+import CloneRecorder from '../components/CloneRecorder';
 import {readMode} from '../components/StudioRouting';
 import {automatic} from '../../shared/studioRouting';
 import ReferenceAngleDialog from '../components/ReferenceAngleDialog';
@@ -1273,23 +1274,24 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
     }, 150);
   };
 
-  const handleAudioUpload = async (e: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    if (!files.length || cloneBusyRef.current) return;
+  const addVoiceSamples = async (files: File[], recording = false) => {
+    if (!files.length || cloneBusyRef.current || isSaving || isCloning) return false;
     const draft = voiceDraftGuard.current.begin();
     setIsCloning(true); stopVoicePreviews();
     try {
-      if (files.length > 10) throw new Error('Choose up to 10 audio or video files.');
-      const samples = await Promise.all(files.map(async file => {
-        const [sample, thumbnail] = await Promise.all([readCloneSampleFile(file), isCloneVideoFile(file) ? videoThumbnail(file) : Promise.resolve(undefined)]);
+      if (files.length + (recording ? audioSampleList.length : 0) > 10) throw new Error('Choose up to 10 audio or video files.');
+      const samples: VoiceSample[] = await Promise.all(files.map(async file => {
+        const [sample, thumbnail] = await Promise.all([readCloneSampleFile(file), !recording && isCloneVideoFile(file) ? videoThumbnail(file) : Promise.resolve(undefined)]);
         return { ...sample, ...(thumbnail ? { thumbnail } : {}) };
       }));
-      if (!voiceDraftGuard.current.isCurrent(draft)) return;
+      if (!voiceDraftGuard.current.isCurrent(draft)) return false;
+      if (recording) samples.push(...audioSampleList);
       setAudioSampleList(samples); setAudioSampleBase64(samples[0].base64); setAudioSampleName(samples.map(s => s.name).join(', '));
       setDraftSamplesChanged(true); setCloneResult(null); setCloneError(''); setSpeakerAuthorized(false);
       setVoiceReferenceText('');
       toast.success('Samples added. Confirm speaker authorization, then create the clone.');
-    } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not read audio.'); }
+      return true;
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not read audio.'); return false; }
     finally { setIsCloning(false); if (audioInputRef.current) audioInputRef.current.value = ''; }
   };
 
@@ -1300,7 +1302,7 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
   const voiceRequirements = voiceActionRequirements({ saving:isSaving, rendering:isCloning, hasVoice:Boolean(selectedVoiceId || readySamples.current.samples.length), draftChanged:draftSamplesChanged, name });
   const focusVoiceRequirement = (requirement: VoiceRequirement) => {
     if (requirement.target === 'identity') { setStudioStep(0); requestAnimationFrame(() => document.getElementById('persona-name')?.focus()); }
-    else if (requirement.target === 'recording') audioInputRef.current?.click();
+    else if (requirement.target === 'recording') document.getElementById('voice-files-heading')?.scrollIntoView({ block: 'center' });
     else if (requirement.target) document.getElementById(`voice-${requirement.target}`)?.focus();
   };
   const previewSelectedVoice = () => {
@@ -2039,7 +2041,7 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
                 Persona Voice
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                Choose a built-in voice or upload audio clips to clone a custom voice.
+                Choose a built-in voice, record your voice or upload clips.
               </p>
             </div>
 
@@ -2088,7 +2090,7 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
 
           </div>
 
-          {/^(elevenlabs|eleven_)/.test(selectedVoiceModel) && <VoiceRemix voiceId={selectedVoiceId} voiceName={selectedVoiceName} disabled={isSaving || isCloning} onApply={async voice=>{selectDraftVoice(voice.voiceId,'elevenlabs');setSelectedSavedVoiceName(voice.name);toast.success('Remixed voice selected. Save the persona to apply it.');}}/>}
+
 
           {voiceTab === 'saved' && <SavedPersonaVoices
             voices={editingPersona?.savedVoices || []}
@@ -2121,15 +2123,21 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
                 <section className="rounded-2xl border border-white/10 bg-[#0E0E10] p-4 space-y-3" aria-labelledby="voice-files-heading">
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <h4 id="voice-files-heading" className="text-sm font-bold text-white">1. Add voice files</h4>
-                      <p className="text-xs text-slate-400 mt-1">Upload one or more audio or video files. Long media is sampled automatically.</p>
+                      <h4 id="voice-files-heading" className="text-sm font-bold text-white">1. Record or upload your voice</h4>
+                      <p className="text-xs text-slate-400 mt-1">Speak naturally in a quiet room. For ElevenLabs, aim for 1–2 minutes of clear speech.</p>
                     </div>
 
                   </div>
+                  <CloneRecorder
+                    key={editingPersona?.id || 'new'}
+                    disabled={isSaving || isCloning}
+                    onStart={stopVoicePreviews}
+                    onUse={file => addVoiceSamples([file], true)}
+                  />
                   <input
                     type="file"
                     ref={audioInputRef}
-                    onChange={handleAudioUpload}
+                    onChange={e => void addVoiceSamples(Array.from(e.target.files || []))}
                     accept="audio/*,video/*,.aac,.flac,.m4a,.mp3,.ogg,.wav,.webm,.3gp,.avi,.m4v,.mkv,.mov,.mp4"
                     multiple
                     className="hidden"
@@ -2160,7 +2168,7 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
                       <button type="button" aria-label={`Remove sample: ${sample.name}`} disabled={isCloning || isSaving} onClick={() => { stopVoicePreviews(); removeAudioSample(idx); }} className="absolute right-1 top-1 rounded-full bg-black/80 p-1.5 text-white"><X size={13} /></button>
                     </article>)}
                   </div>}
-                  {audioSampleList.length > 0 && <button type="button" onClick={handleResetVoiceSamples} disabled={isCloning || isSaving} className="w-full rounded-xl border border-white/10 bg-[#18181B] px-4 py-2 text-xs font-semibold text-slate-400 transition-colors hover:border-white/20 hover:text-white disabled:cursor-not-allowed disabled:opacity-40">Clear uploaded files</button>}
+                  {audioSampleList.length > 0 && <button type="button" onClick={handleResetVoiceSamples} disabled={isCloning || isSaving} className="w-full rounded-xl border border-white/10 bg-[#18181B] px-4 py-2 text-xs font-semibold text-slate-400 transition-colors hover:border-white/20 hover:text-white disabled:cursor-not-allowed disabled:opacity-40">Clear voice samples</button>}
                   <p className="text-[11px] text-slate-500">Up to 10 files. The first file is the primary reference.</p>
                 </section>
 
@@ -2291,6 +2299,8 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
               </div>}
             </div>
           )}
+
+          {/^(elevenlabs|eleven_)/.test(selectedVoiceModel) && <VoiceRemix voiceId={selectedVoiceId} voiceName={selectedVoiceName} disabled={isSaving || isCloning} onApply={async voice=>{selectDraftVoice(voice.voiceId,'elevenlabs');setSelectedSavedVoiceName(voice.name);toast.success('Remixed voice selected. Save the persona to apply it.');}}/>}
 
           {voiceTab === 'account' && (
             <div className="space-y-4">

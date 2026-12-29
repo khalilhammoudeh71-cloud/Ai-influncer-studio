@@ -74,6 +74,12 @@ export class VoiceRemixes {
       if (!response.ok) {
         op.status = response.status >= 500 || response.status === 408 ? 'unknown' : 'failed';
         op.message = op.status === 'unknown' ? unknownPreview : providerFailure(response.status);
+        if (response.status === 401 || response.status === 403) {
+          const detail = (await response.json().catch(() => null))?.detail;
+          if (detail?.status === 'missing_permissions' && /\bvoice_generation\b/.test(detail.message)) {
+            op.message = 'The Studio API key needs Voice Generation permission in ElevenLabs to preview style changes. Your original voice is unchanged.';
+          }
+        }
       } else {
         const data = await response.json();
         if (!Array.isArray(data.previews) || !data.previews.length || data.previews.length > 10) throw new Error('Invalid preview response');

@@ -7,7 +7,7 @@ import type { VoiceRemixInput, SaveRemixedVoiceInput } from '../shared/voiceRemi
 
 const input: VoiceRemixInput = { operationId: 'd1b51ff6-f811-4b50-b983-5af6bec60a99', voiceId: 'original_owned_voice', description: 'Preserve this voice with a natural Jordanian Arabic accent.' };
 const saveInput: SaveRemixedVoiceInput = { operationId: input.operationId, generatedVoiceId: 'remix_preview_1', name: 'Levantine voice', description: input.description };
-function fixture(options: { previewTimeout?: boolean; saveTimeout?: boolean; previewStatus?: number; saveStatus?: number; invalidPreview?: boolean; denySource?: boolean; failPersistence?: boolean } = {}) {
+function fixture(options: { previewTimeout?: boolean; saveTimeout?: boolean; previewStatus?: number; missingGeneration?: boolean; saveStatus?: number; invalidPreview?: boolean; denySource?: boolean; failPersistence?: boolean } = {}) {
   const rows = new Map<string, any>(), calls: { url: string; init: RequestInit; body: any }[] = [], remote: any[] = [], authorized: string[] = [];
   const key = (owner: string, id: string) => `${owner}|${id}`;
   const store = {
@@ -28,6 +28,7 @@ function fixture(options: { previewTimeout?: boolean; saveTimeout?: boolean; pre
     assert.equal(JSON.stringify(body).includes('fixture-secret'),false);
     if (String(url).includes('/remix?') || String(url).includes('/design?')) {
       if (options.previewTimeout) throw new Error('provider exception includes fixture-secret');
+      if (options.missingGeneration) return Response.json({detail:{status:'missing_permissions',message:'fixture-secret missing voice_generation'}},{status:401});
       if (options.previewStatus) return Response.json({detail:'fixture-secret provider raw payload'},{status:options.previewStatus});
       return Response.json({previews:[{generated_voice_id:'remix_preview_1',audio_base_64:options.invalidPreview?'not audio':Buffer.alloc(300,1).toString('base64'),media_type:'audio/mpeg'}],text:'The generated sample text.'});
     }
@@ -147,4 +148,11 @@ test('authenticated router blocks anonymous calls and sanitizes unexpected error
   const anon=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});assert.equal(anon.status,401);
   const denied=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json','x-fixture-user':'alice'},body:JSON.stringify(input)});
   assert.equal(denied.status,503);assert.equal(denied.headers.get('cache-control'),'no-store');assert.equal((await denied.text()).includes('fixture-secret'),false);assert.equal(f.calls.length,0);
+});
+
+test('remix explains the missing Voice Generation permission without forwarding provider details', async () => {
+  const result = await fixture({missingGeneration:true}).remix();
+  assert.equal(result.status, 'failed');
+  assert.match(result.message!, /Voice Generation permission/);
+  assert.doesNotMatch(JSON.stringify(result), /fixture-secret/);
 });
