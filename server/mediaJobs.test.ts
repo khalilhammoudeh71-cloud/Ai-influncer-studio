@@ -82,3 +82,12 @@ test('paid edits survive a heartbeat gap through the full function lifetime',()=
   assert.equal(isMediaJobStale(time,+time+330000,'edit'),true);
   assert.equal(isMediaJobStale(time,+time+90000,'video'),true);
 });
+
+test('avatar checkpoints stay private until replaced by the finished video', () => {
+  const row = {id:'avatar',kind:'avatar',request:'{}',createdAt:new Date(),updatedAt:new Date(),
+    result:JSON.stringify({avatarRender:{id:'private',reservation:{id:'reserved'}}})};
+  for (const status of ['running','queued','failed','canceled']) {
+    assert.equal(publicMediaJob({...row,status}).result,null);
+  }
+  assert.deepEqual(publicMediaJob({...row,status:'succeeded',result:'{"url":"video"}'}).result,{url:'video'});
+});

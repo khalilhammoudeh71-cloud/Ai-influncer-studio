@@ -1,3 +1,4 @@
+import { canRecheckJob, readSavedJob, waitForConnection } from './mediaJobRecovery';
 import {checkedImage,portraitPlan,personaPlan,type CheckMode} from './portraitCheck';
 import { authFetch, type PersonaMediaQualityReport, type PersonaMediaRequest, type PersonaMediaResult } from './imageService';
 import { compressForUpload } from '../utils/imageProcessing';
@@ -75,17 +76,23 @@ export async function createMediaJob(kind: MediaJobKind, personaClientId: string
 }
 
 export async function runMediaJob(jobId: string, useFallback = false): Promise<MediaJob> {
-  const response = await authFetch(`/api/media-jobs/${encodeURIComponent(jobId)}/run`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ useFallback }),
-  });
-  const data = await readJobResponse(response);
-  notifyMediaJobsChanged();
-  if (!response.ok || !data.job) {
-    const error = new Error(data.error || 'Media generation failed') as Error & { job?: MediaJob };
-    error.job = data.job;
-    throw error;
+  let data;
+  try {
+    const response = await authFetch(`/api/media-jobs/${encodeURIComponent(jobId)}/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ useFallback }),
+    });
+    data = await readJobResponse(response);
+    notifyMediaJobsChanged();
+    if (!response.ok || !data.job) {
+      const error = new Error(data.error || 'Media generation failed') as Error & { job?: MediaJob };
+      error.job = data.job;
+      throw Object.assign(error, {status:response.status});
+    }
+  } catch (error) {
+    if (!canRecheckJob(error)) throw error;
+    return waitForMediaJob(jobId);
   }
   if (data.job.status === 'succeeded') return data.job;
   return waitForMediaJob(jobId, data.job);
@@ -94,21 +101,22 @@ export async function runMediaJob(jobId: string, useFallback = false): Promise<M
 export async function getMediaJob(jobId: string): Promise<MediaJob> {
   const response = await authFetch(`/api/media-jobs/${encodeURIComponent(jobId)}`);
   const data = await readJobResponse(response);
-  if (!response.ok || !data.job) throw new Error(data.error || 'Could not load this media job');
+  if (!response.ok || !data.job) throw Object.assign(new Error(data.error || 'Could not load this media job'), {status:response.status});
   return data.job;
 }
 
 export async function waitForMediaJob(jobId: string, initialJob?: MediaJob, onProgress?: (job: MediaJob) => void): Promise<MediaJob> {
   const deadline = Date.now() + 45 * 60 * 1000;
-  let job = initialJob || await getMediaJob(jobId);
+  const read = () => readSavedJob(() => getMediaJob(jobId), deadline);
+  let job = initialJob || await read();
   while (job.status === 'queued' || job.status === 'running') {
     if (Date.now() >= deadline) {
       const error = new Error('This generation is still running in the background. You can close this page and check Jobs later.') as Error & { job?: MediaJob };
       error.job = job;
       throw error;
     }
-    await new Promise(resolve => setTimeout(resolve, 2500));
-    job = await getMediaJob(jobId);
+    await waitForConnection(2500);
+    job = await read();
     onProgress?.(job);
     notifyMediaJobsChanged();
   }
@@ -130,20 +138,7 @@ export async function cancelMediaJob(jobId: string): Promise<MediaJob> {
 
 export async function createAndRunMediaJob(kind: MediaJobKind, personaClientId: string | undefined, request: Record<string, unknown>): Promise<MediaJob> {
   const job = await createMediaJob(kind, personaClientId, request);
-  try {
-    return await runMediaJob(job.id);
-  } catch (error: any) {
-    // Recover a slow edit by checking its existing job. Never resubmit the edit.
-    if (kind==='edit' && !error?.job && (error?.name==='TimeoutError' || /timed? ?out/i.test(error?.message || ''))) {
-      return waitForMediaJob(job.id);
-    }
-    if (!error?.job && /failed \(5\d\d\)|network|fetch/i.test(error?.message || '')) {
-      const savedError = new Error('The provider connection was interrupted, but your job is saved. Open Jobs to check it or retry.') as Error & { job?: MediaJob };
-      savedError.job = job;
-      throw savedError;
-    }
-    throw error;
-  }
+  return runMediaJob(job.id);
 }
 
 export async function listMediaJobs(personaClientId?: string): Promise<MediaJob[]> {

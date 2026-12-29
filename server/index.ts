@@ -6312,6 +6312,7 @@ async function extractWavespeedVideoOutput(json: Record<string, unknown>,checkpo
         if(checkpoint&&Date.now()>deadline)throw new ContinueVideo();
         await new Promise(r => setTimeout(r, 3000));
         const pollRes = await fetch(pollUrl, {
+          ...(checkpoint ? {signal:AbortSignal.timeout(15000)} : {}),
           headers: { Authorization: `Bearer ${WAVESPEED_API_KEY}` },
         });
         const pollJson = await pollRes.json();
@@ -8660,6 +8661,11 @@ app.post('/api/heygen-create-avatar', meteredJson('heygen-create-avatar','avatar
 }));
 
 // ─── Talking Head ─────────────────────────────────────────────────────────────
+// Only a worker can supply a paid prediction. Never trust a client-provided ID.
+const AVATAR_RENDER = Symbol('avatarRender');
+type AvatarRender = {id:string; reservation:GenerationReservation; scene?:VerifiedScene};
+type AvatarWorker = {saved?:AvatarRender; save:(render:AvatarRender)=>Promise<void>};
+
 const talkingHeadHandler = async (req: any, res: any) => {
   let identityParticipants: MediaPersonaContext[] = [];
   try { identityParticipants = await bindSavedGenerationIdentity(req, 'avatar'); }
@@ -8712,9 +8718,11 @@ const talkingHeadHandler = async (req: any, res: any) => {
     return res.status(503).json({ error: 'Wavespeed not configured' });
   }
 
+  const worker: AvatarWorker | undefined = req[AVATAR_RENDER];
+  const saved = worker?.saved;
   let scene: VerifiedScene;
   try {
-    scene = await prepareAnimationScene(req,identityParticipants,'avatar');
+    scene = saved?.scene ?? await prepareAnimationScene(req,identityParticipants,'avatar');
     portraitImage = scene.sourceImage || portraitImage;
     video = scene.sourceVideo || video;
     // A saved provider avatar ID cannot prove which portrait will be animated.
@@ -8722,8 +8730,8 @@ const talkingHeadHandler = async (req: any, res: any) => {
     if (scene.verified && scene.sourceImage) heygenAvatarId = undefined;
   } catch(error) { return res.status(422).json({error:error instanceof Error ? error.message : 'The portrait could not be verified. Animation was not started.'}); }
 
-  let creditReservation: GenerationReservation | null = null;
-  try {
+  let creditReservation: GenerationReservation | null = saved?.reservation ?? null;
+  if (!saved) try {
     const authReq = req as AuthenticatedRequest;
     const avatarModelId = engine === 'heygen' ? model || `heygen:${heygenEngine}` : audioAvatarModel(model);
     const quote = await calculateGenerationQuote(avatarModelId, 'avatar', 1, { textLength: script?.length });
@@ -8753,6 +8761,24 @@ const talkingHeadHandler = async (req: any, res: any) => {
     await finalizeGenerationCredits(creditReservation, { ok: false, error });
     return res.status(status).json({ error });
   };
+
+  const finishWaveSpeed = async (json: Record<string, any>) => {
+    const id = json.data?.id;
+    if (worker && !saved && json.code === 200 && typeof id === 'string' && id && creditReservation) {
+      await worker.save({id, reservation:creditReservation, scene});
+    }
+    let videoUrl: string;
+    try {
+      videoUrl = await extractWavespeedVideoOutput(json, Boolean(worker && id));
+    } catch (error) {
+      if (error instanceof ContinueVideo) throw error;
+      if (worker && id && (error instanceof TypeError || error instanceof SyntaxError ||
+          (error instanceof Error && /TimeoutError|AbortError/.test(error.name)))) throw new ContinueVideo();
+      return sendAvatarFailure(500, error instanceof Error ? error.message : 'Avatar generation failed');
+    }
+    return sendAvatarSuccess({videoUrl, model:audioAvatarModel(model)});
+  };
+  if (saved) return finishWaveSpeed({code:200,data:{id:saved.id,status:'processing'}});
 
   let resolvedAudioUrl = audioUrl || '';
 
@@ -8832,8 +8858,7 @@ const talkingHeadHandler = async (req: any, res: any) => {
         body: JSON.stringify({ video: resolvedVideo, audio: resolvedAudioUrl }),
       });
       const json = await r.json() as Record<string, unknown>;
-      const videoUrl = await extractWavespeedVideoOutput(json);
-      return sendAvatarSuccess({ videoUrl, model: selectedModel });
+      return finishWaveSpeed(json);
     }
 
     if (selectedModel === 'kwaivgi/kling-lipsync/audio-to-video' || selectedModel === 'pixverse' || selectedModel === 'veed2') {
@@ -8845,8 +8870,7 @@ const talkingHeadHandler = async (req: any, res: any) => {
         body: JSON.stringify({ video: resolvedVideo, audio: resolvedAudioUrl }),
       });
       const json = await r.json() as Record<string, unknown>;
-      const videoUrl = await extractWavespeedVideoOutput(json);
-      return sendAvatarSuccess({ videoUrl, model: selectedModel });
+      return finishWaveSpeed(json);
     }
 
     if (selectedModel === 'wavespeed-ai/infinitetalk/video-to-video') {
@@ -8858,8 +8882,7 @@ const talkingHeadHandler = async (req: any, res: any) => {
         body: JSON.stringify({ video: resolvedVideo, audio: resolvedAudioUrl }),
       });
       const json = await r.json() as Record<string, unknown>;
-      const videoUrl = await extractWavespeedVideoOutput(json);
-      return sendAvatarSuccess({ videoUrl, model: selectedModel });
+      return finishWaveSpeed(json);
     }
 
     if (selectedModel === 'wavespeed-ai/multitalk') {
@@ -8871,8 +8894,7 @@ const talkingHeadHandler = async (req: any, res: any) => {
         body: JSON.stringify({ image: img, audio: resolvedAudioUrl }),
       });
       const json = await r.json() as Record<string, unknown>;
-      const videoUrl = await extractWavespeedVideoOutput(json);
-      return sendAvatarSuccess({ videoUrl, model: selectedModel });
+      return finishWaveSpeed(json);
     }
 
     if (!portraitImage) {
@@ -8885,8 +8907,7 @@ const talkingHeadHandler = async (req: any, res: any) => {
       body: JSON.stringify(buildAudioAvatarRequest(img, resolvedAudioUrl, model)),
     });
     const json = await r.json() as Record<string, unknown>;
-    const videoUrl = await extractWavespeedVideoOutput(json);
-    return sendAvatarSuccess({ videoUrl, model: selectedModel });
+    return finishWaveSpeed(json);
   } catch (err) {
     return sendAvatarFailure(500, err instanceof Error ? err.message : 'Talking head generation failed');
   }
@@ -8993,9 +9014,11 @@ async function executeMediaJob(jobId: string, userId: string, user: any, request
 
   // A lost heartbeat does not prove the paid provider request stopped.
   // Allow the full 300s function lifetime, then require a deliberate retry.
-  if (job.kind==='edit' && job.status==='running') {
+  const avatarRender: AvatarRender | undefined = job.kind === 'avatar'
+    ? parseMediaJobJson(job.result)?.avatarRender : undefined;
+  if (job.status==='running' && (job.kind==='edit' || (job.kind==='avatar' && !avatarRender?.id))) {
     await db.update(mediaJobs).set({status:'failed',stage:'Needs attention',progress:100,
-      error:'Edit interrupted. Check your results before retrying. A retry may use credits.',
+      error:job.kind==='avatar' ? 'Avatar submission interrupted. Check WaveSpeed before retrying. A retry may use credits.' : 'Edit interrupted. Check your results before retrying. A retry may use credits.',
       completedAt:new Date(),updatedAt:new Date()})
       .where(and(mediaJobAttemptWhere(jobId,userId,job.attempt,false),eq(mediaJobs.updatedAt,job.updatedAt)));
     return;
@@ -9033,7 +9056,7 @@ async function executeMediaJob(jobId: string, userId: string, user: any, request
   const [running] = await db.update(mediaJobs).set({
     status: 'running',
     error: null,
-    result: null,
+    result: avatarRender ? job.result : null,
     progress: 8,
     stage: 'Starting generation',
     cancelRequested: false,
@@ -9072,6 +9095,18 @@ async function executeMediaJob(jobId: string, userId: string, user: any, request
 
   try {
     const generationRequest = detachedMediaRequest(user || { id: userId, email: '' });
+    if (kind === 'avatar') {
+      const worker: AvatarWorker = {
+        saved: avatarRender,
+        async save(render) {
+          const [updated] = await db.update(mediaJobs).set({
+            result: JSON.stringify({avatarRender:render}), updatedAt:new Date(),
+          }).where(ownsAttempt()).returning({id:mediaJobs.id});
+          if (!updated) throw new MediaJobCanceledError();
+        },
+      };
+      Object.assign(generationRequest, {[AVATAR_RENDER]:worker});
+    }
     if (exactVoiceJob) Object.assign(generationRequest, { [EXACT_SPOKEN_IMAGE]: true });
     const generate = (request: Record<string, any>) => withGenerationContext({jobId,attempt:running.attempt,runId:job.agentRunId||undefined}, () => runJsonGenerationHandler(
       mediaJobHandler(kind, request),
@@ -9164,7 +9199,7 @@ async function executeMediaJob(jobId: string, userId: string, user: any, request
       return;
     }
 
-    if(filmJob&&error instanceof ContinueVideo){
+    if((filmJob || kind==='avatar') && error instanceof ContinueVideo){
       await db.update(mediaJobs).set({status:'queued',updatedAt:new Date()}).where(ownsAttempt());
       return;
     }
@@ -9438,6 +9473,10 @@ app.post('/api/media-jobs/:jobId/run', async (req: AuthenticatedRequest, res) =>
   if (job.status === 'canceled') return res.status(409).json({ error: 'This media job was canceled', job: publicMediaJob(job) });
   if (job.id.startsWith(SPOKEN_IMAGE_JOB_PREFIX) && job.attempt > 0 && job.status !== 'running') {
     return res.status(409).json({ error: 'Say a new image command to authorize another attempt.', job: publicMediaJob(job) });
+  }
+  if (job.kind === 'avatar' && (job.status === 'running' || job.status === 'queued')) {
+    scheduleMediaJobExecution(jobId, req.user.id, req.user);
+    return res.status(202).json({job:publicMediaJob(job)});
   }
   if (job.status === 'running' && !isMediaJobStale(job.updatedAt,Date.now(),job.kind)) {
     return res.status(202).json({ job: publicMediaJob(job) });
