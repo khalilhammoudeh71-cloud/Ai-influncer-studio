@@ -100,6 +100,7 @@ export function isLikelyPersonaEcho(candidate: string, personaSpeech: string): b
 
   const heard = normalizeVoiceWords(candidate);
   const spoken = normalizeVoiceWords(personaSpeech);
+  if (heard.length === 2) return (' ' + spoken.join(' ') + ' ').includes(' ' + heard.join(' ') + ' ');
   if (heard.length < 3 || spoken.length === 0) return false;
 
   const heardPhrase = heard.join(' ');

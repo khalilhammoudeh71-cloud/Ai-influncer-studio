@@ -1,12 +1,13 @@
 import {needsReusableCallAudio} from './callAudioPlayback';
-export function validateSpeechStream(response:Response,voiceId:string) {
+export function validateSpeechStream(response:Response,voiceId:string,model?:string) {
  if(!response.ok)throw new Error(`Selected voice unavailable (${response.status}). Your saved voice is unchanged.`);
  if(response.headers.get('x-voice-id')!==voiceId)throw new Error('Speech identity does not match the selected voice.');
+ if(model && response.headers.get('x-voice-model')!==model)throw new Error('Speech model does not match the selection.');
  if(!response.headers.get('content-type')?.startsWith('audio/'))throw new Error('Expected an audio stream.');
 }
 /** Start buffering immediately; the caller owns when this audio enters its playback queue. */
-export async function createStreamingSpeech(response:Response,voiceId:string,signal:AbortSignal):Promise<HTMLAudioElement> {
- validateSpeechStream(response,voiceId);signal.throwIfAborted();
+export async function createStreamingSpeech(response:Response,voiceId:string,signal:AbortSignal,model?:string):Promise<HTMLAudioElement> {
+ validateSpeechStream(response,voiceId,model);signal.throwIfAborted();
  const audio=new Audio();let url='';const reader=response.body?.getReader();
  if(!reader)throw new Error('Missing speech stream.');
  const cleanup=()=>{audio.pause();if(url)URL.revokeObjectURL(url);void reader.cancel().catch(()=>{});signal.removeEventListener('abort',cleanup);};

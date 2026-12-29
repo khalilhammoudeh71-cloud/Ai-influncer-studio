@@ -39,6 +39,7 @@ import { createHash } from 'node:crypto';
 import { activateAgentVoice } from './agentVoiceActivation';
 import { buildVoiceDelivery, DEFAULT_SPEECH_MODEL } from '../shared/voiceDelivery';
 import { veniceCatalog, speechPair, veniceSpeech } from './veniceSpeech';
+import { GrokVoiceError, grokVoiceKey, synthesizeGrokClone } from './grokNativeVoice';
 import { dispatchSelectedSpeech, SelectedSpeechError } from './selectedSpeech';
 import { renderReferenceSpeech } from './referenceSpeech';
 import { ModelVoiceClones } from './modelVoiceClones';
@@ -1878,6 +1879,12 @@ const handleGenerateSpeech = async (req: AuthenticatedRequest, res: Response) =>
     if (typeof body.text !== 'string' || !body.text.trim()) return res.status(400).json({ error: 'text is required' });
     const spokenRules = body.activePersona?.id && body.activePersona.id !== 'empty' ? await pronunciationRules(req.user.id, body.activePersona.id, body.preferences || body.activePersona) : [];
     body.text = applyPronunciations(body.text, spokenRules);
+    if (body.engine === 'grok-tts') {
+      const key = grokVoiceKey(req.user.id);
+      const audioUrl = await billCustomerOutput(req.user, async () => speechQuote(body.engine, body.text),
+        () => synthesizeGrokClone(key, body.voiceId, body.text, cancelled.signal), url => !!url);
+      return res.json({ audioUrl, voiceId: body.voiceId, engine: body.engine, model: body.engine });
+    }
     if (typeof body.engine==='string' && body.engine.startsWith('venice:')) {
       const pair=speechPair(body.engine,await veniceCatalog());
       const audioUrl=await billCustomerOutput(req.user,async()=>speechQuote(pair.model,body.text),
@@ -1913,7 +1920,7 @@ const handleGenerateSpeech = async (req: AuthenticatedRequest, res: Response) =>
         if (!key) throw new SelectedSpeechError('ElevenLabs is not configured.', 503);
         return audioData(await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}${body.stream === true ? '/stream' : ''}`, {
           method: 'POST', headers: { 'xi-api-key': key, 'Content-Type': 'application/json' },
-          signal: AbortSignal.any([cancelled.signal, AbortSignal.timeout(15000)]),
+          signal: AbortSignal.any([cancelled.signal, AbortSignal.timeout(body.stream === true ? 60000 : 15000)]),
           body: JSON.stringify({ text: delivery.text, model_id: speechModel, voice_settings: voiceSettings, ...(dictionaries.length?{pronunciation_dictionary_locators:dictionaries}:{}), ...(['ar', 'en'].includes(body.activePersona?.elevenLabsLanguageOverride) ? {language_code:body.activePersona.elevenLabsLanguageOverride} : {}) }),
         }));
       },
@@ -1940,7 +1947,7 @@ const handleGenerateSpeech = async (req: AuthenticatedRequest, res: Response) =>
   } catch (err) {
     if (cancelled.signal.aborted) return;
     if (res.headersSent) { res.destroy(err instanceof Error ? err : undefined); return; }
-    const status = err instanceof SelectedSpeechError ? err.status : err instanceof VoiceLifecycleError ? err.statusCode : 502;
+    const status = err instanceof SelectedSpeechError || err instanceof GrokVoiceError ? err.status : err instanceof VoiceLifecycleError ? err.statusCode : 502;
     return res.status(status).json({ error: err instanceof Error ? err.message : 'Selected voice synthesis failed.' });
   } finally {
     res.off('close', onClose);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createNativeVoiceRouter } from './nativeVoice';
-import { issueGrokVoiceToken, listGrokVoices } from './grokNativeVoice';
+import { issueGrokVoiceToken, listGrokVoices, synthesizeGrokClone } from './grokNativeVoice';
 
 test('lists all pages using the same key and returns only name and ID', async () => {
   const urls: URL[] = [];
@@ -66,4 +66,20 @@ test('list and session routes refuse unrelated Studio accounts before provider o
     } as Parameters<typeof handler>[1], () => { throw new Error('Unexpected next handler'); });
     assert.equal(status, 403);
   }
+});
+
+test('Studio requires the exact team clone before sending a complete reply to Grok TTS', async () => {
+  const signal = new AbortController().signal;
+  const text = 'First sentence. Final sentence.';
+  let posts = 0;
+  const request: typeof fetch = async (url, init) => {
+    if (String(url).includes('/custom-voices/')) return Response.json({voice_id:'owned'});
+    assert.equal(String(url),'https://api.x.ai/v1/tts');
+    assert.deepEqual(JSON.parse(String(init?.body)),{voice_id:'owned',text,language:'auto'});
+    posts++;
+    return new Response('mp3',{headers:{'Content-Type':'audio/mpeg'}});
+  };
+  await assert.rejects(synthesizeGrokClone('key','different',text,signal,request));
+  assert.match(await synthesizeGrokClone('key','owned',text,signal,request),/^data:audio\/mpeg;base64,/);
+  assert.equal(posts,1);
 });

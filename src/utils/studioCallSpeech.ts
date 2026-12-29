@@ -1,0 +1,42 @@
+import type { Persona } from '../types';
+import { resolvePersonaVoiceEngine } from './personaVoiceEngine';
+
+export type StudioVoice = {
+  persona: Persona & {callPreferences?: import('../../shared/voiceCallPreferences').CallPreferences};
+  voiceModel: string;
+  voiceId?: string;
+  voiceReference?: string;
+};
+
+export function bindStudioVoice(persona: Persona, engine: string, grokId: string, saved: Pick<StudioVoice,'voiceId'|'voiceReference'>): StudioVoice {
+  const voiceModel = resolvePersonaVoiceEngine(persona, engine);
+  return { persona: {...persona}, voiceModel, ...(voiceModel === 'grok-tts' ? {voiceId: grokId} : saved) };
+}
+
+export function usesWholeReply(model: string) {
+  return model.startsWith('eleven') || model === 'grok-tts';
+}
+
+export function finalStudioText(metadata: {done?: boolean; text?: string}, partial: string, wholeReply: boolean) {
+  if (wholeReply && !metadata.done) throw new Error('The reply stream was interrupted before completion.');
+  return metadata.text?.trim() || partial.trim();
+}
+
+export function studioSpeechRequest({persona, voiceModel, voiceId, voiceReference}: StudioVoice, text: string, emotion?: string) {
+  if (voiceModel === 'grok-tts') {
+    if (!voiceId) throw new Error('Choose a saved Grok clone first.');
+    return {engine: voiceModel, voiceId, text, activePersona: {id: persona.id}};
+  }
+  if (voiceModel.startsWith('venice:')) return {engine: voiceModel, text};
+  if (voiceModel.startsWith('eleven')) {
+    // An enrolled clone needs its ID and delivery preferences only, never the raw recording.
+    const {id, callPreferences, personalitySettings, personalityTraits, voiceStability, voiceLikeness,
+      voiceStyleExaggeration, voiceSpeakingSpeed, elevenLabsSpeakerBoost, elevenLabsLanguageOverride,
+      elevenLabsPronunciationDictionaries} = persona;
+    return {engine:'elevenlabs', voiceId, text, activePersona:{id, callPreferences, personalitySettings,
+      personalityTraits, voiceStability, voiceLikeness, voiceStyleExaggeration, voiceSpeakingSpeed,
+      elevenLabsSpeakerBoost, elevenLabsLanguageOverride, elevenLabsPronunciationDictionaries},
+      speechModel:voiceModel, stream:!!voiceId, emotion:'neutral'};
+  }
+  return {engine:voiceModel, voiceId, voiceReference, text, activePersona:persona, emotion};
+}

@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { Persona } from '../types';
+import { bindStudioVoice, finalStudioText, studioSpeechRequest, usesWholeReply } from './studioCallSpeech';
+import { shouldInterruptPersonaSpeech } from './voiceStability';
+import { validateSpeechStream } from './streamingSpeech';
+import { buildVoiceDelivery } from '../../shared/voiceDelivery';
+
+test('a saved ElevenLabs call holds the same settings and speaks the final reviewed text', () => {
+  const persona = {id:'speaker', voiceEngine:'elevenlabs', voiceStability:70, elevenLabsSpeechModel:'eleven_v3'} as Persona;
+  const binding = bindStudioVoice(persona,'persona_voice_auto','',{voiceId:'original', voiceReference:'recording'});
+  persona.voiceStability = 10;
+  assert.equal(usesWholeReply(binding.voiceModel), true);
+  const text = finalStudioText({done:true,text:'Congratulations! Here is the end.'},'Congratulations!',true);
+  const req = studioSpeechRequest(binding,text,'excited');
+  assert.equal(req.voiceId,'original');
+  assert.equal(req.speechModel,'eleven_v3');
+  assert.equal(req.text,'Congratulations! Here is the end.');
+  assert.equal(req.activePersona?.voiceStability,70);
+  assert.equal(JSON.stringify(req).includes('recording'),false);
+  assert.equal(req.emotion,'neutral');
+  assert.equal(buildVoiceDelivery(req.engine,req.speechModel,req.text,persona,undefined,req.emotion).text,text);
+  assert.throws(()=>finalStudioText({},'unfinished',true),/interrupted/);
+  assert.equal(finalStudioText({done:true},'final words',true),'final words');
+});
+
+test('Grok uses its own clone without sending the ElevenLabs identity or recording', () => {
+  const binding = bindStudioVoice({id:'speaker'} as Persona,'grok-tts','grok-id',{voiceId:'eleven-id',voiceReference:'recording'});
+  assert.equal(usesWholeReply(binding.voiceModel),true);
+  assert.deepEqual(studioSpeechRequest(binding,'Hello.'),{engine:'grok-tts',voiceId:'grok-id',text:'Hello.',activePersona:{id:'speaker'}});
+  assert.throws(()=>studioSpeechRequest({...binding,voiceId:''},'Hello.'));
+});
+
+test('short echoes do not interrupt speech but explicit commands do', () => {
+  const context = {source:'realtime' as const, personaIsSpeaking:true, responseIsPending:false, personaSpeech:'We can take a break and hold on.'};
+  assert.equal(shouldInterruptPersonaSpeech('a break',context),false);
+  assert.equal(shouldInterruptPersonaSpeech('hold on',context),true);
+  assert.equal(shouldInterruptPersonaSpeech('I need',context),true);
+});
+
+test('a substituted speech model cannot play', () => {
+  const response = new Response(null,{headers:{'x-voice-id':'clone','x-voice-model':'other','content-type':'audio/mpeg'}});
+  assert.throws(()=>validateSpeechStream(response,'clone','eleven_v3'),/model/);
+});

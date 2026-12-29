@@ -24,6 +24,8 @@ import { isPronunciationRequest } from '../../shared/pronunciation';
 import { NativeVoiceCall } from '../components/NativeVoiceCall';
 import { createStreamingSpeech } from '../utils/streamingSpeech';
 import { CallAudioPlayback, needsReusableCallAudio } from '../utils/callAudioPlayback';
+import { StudioGrokVoice, savedStudioGrokVoice } from '../components/StudioGrokVoice';
+import { bindStudioVoice, finalStudioText, studioSpeechRequest, usesWholeReply, type StudioVoice } from '../utils/studioCallSpeech';
 import { getSavedPersonaVoice } from '../utils/personaVoiceEngine';
 import { SpeechEnginePilot } from '../components/SpeechEnginePilot';
 import { recognitionLanguage } from '../../shared/personaLanguage';
@@ -445,12 +447,13 @@ function StudioSpeaker({persona,value,onChange,delivery}:{delivery:boolean;perso
         onChange={e=>onChange(e.target.value==='eleven'?'eleven_turbo_v2_5':e.target.value)}>
         <option value={AUTO_PERSONA_VOICE_ENGINE}>Saved voice · {speaker}</option>
         {!savedEleven && <option value="eleven" disabled={!persona.voiceId}>ElevenLabs · requires a saved voice</option>}
+        <option value="grok-tts">Grok · saved clone</option>
         <option value={venicePending}>Venice · presets only</option>
         <option value="fal_maya_stream" disabled={recognitionLanguage(persona).scribe!=='en'}>Maya · generated only (English)</option>
         <option value="cartesia-sonic">Cartesia · presets only</option>
       </select>
     </label>}
-    {venice ? <VeniceSpeech mode={delivery?'delivery':'voice'} value={value} onChange={onChange}/> : <>
+    {value === 'grok-tts' ? <p className="text-sm text-zinc-300">Your reply model writes the words. Grok reads them aloud with your clone.</p> : venice ? <VeniceSpeech mode={delivery?'delivery':'voice'} value={value} onChange={onChange}/> : <>
       {delivery && eleven && <label className="block text-sm text-zinc-300">Speech model · how it sounds
         <select className={voiceField} value={value} onChange={e=>onChange(e.target.value)}>
           {savedEleven && <option value={AUTO_PERSONA_VOICE_ENGINE}>Use saved delivery</option>}
@@ -564,6 +567,9 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     return savedEngine || AUTO_PERSONA_VOICE_ENGINE;
   });
 
+  const [, refreshStudioVoice] = useState(0);
+  const missingStudioVoice = (engine: string) => engine === venicePending ||
+    (engine === 'grok-tts' && !savedStudioGrokVoice(activePersona.id));
   const selectedVoiceEngineRef=useRef(selectedVoiceEngine);selectedVoiceEngineRef.current=selectedVoiceEngine;
   const voiceLlmModelRef=useRef(voiceLlmModel);voiceLlmModelRef.current=voiceLlmModel;
   const [voicePlaybackNotice, setVoicePlaybackNotice] = useState('');
@@ -2059,11 +2065,11 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   };
 
   // ── Play TTS Helper ─────────────────────────────────────
-  type FrozenVoiceRouting = {
-    persona: Persona;
-    voiceId?: string;
-    voiceReference?: string;
-    voiceModel: string;
+  type FrozenVoiceRouting = StudioVoice;
+  const pinnedVoice = useRef<StudioVoice | null>(null);
+  const studioVoice = (persona: Persona, engine: string) => {
+    if (pinnedVoice.current?.persona.id === persona.id) return pinnedVoice.current;
+    return bindStudioVoice(persona, engine, engine === 'grok-tts' ? savedStudioGrokVoice(persona.id) : '', getActivePersonaVoice(persona));
   };
 
   const playMayaSpeechStream = async (
@@ -2215,11 +2221,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     };
 
     try {
-      let currentVoice = voiceRouting || {
-        persona: speechPersona,
-        ...getActivePersonaVoice(speechPersona),
-        voiceModel: resolvePersonaVoiceEngine(speechPersona, selectedVoiceEngine),
-      };
+      const currentVoice = voiceRouting || studioVoice(speechPersona, selectedVoiceEngine);
       controller = new AbortController();
       activeCallAbortControllerRef.current = controller;
 
@@ -2248,13 +2250,13 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       if (isEleven && currentVoice.voiceId) {
         const response = await authFetch('/api/generate-speech', {
           method:'POST', headers:{'Content-Type':'application/json'}, signal:controller.signal,
-          body:JSON.stringify({engine:'elevenlabs',voiceId:currentVoice.voiceId,text,activePersona:speechPersona,speechModel:currentVoice.voiceModel,stream:true}),
+          body:JSON.stringify(studioSpeechRequest(currentVoice, text)),
         });
-        audio = await createStreamingSpeech(response,currentVoice.voiceId,controller.signal);
+        audio = await createStreamingSpeech(response,currentVoice.voiceId,controller.signal,currentVoice.voiceModel);
       } else {
         const response = await authFetch('/api/generate-speech', {
           method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,
-          body:JSON.stringify(currentVoice.voiceModel.startsWith(venicePending)?{engine:currentVoice.voiceModel,text}:{engine:currentVoice.voiceModel,voiceId:currentVoice.voiceId,voiceReference:currentVoice.voiceReference,text,activePersona:speechPersona}),
+          body:JSON.stringify(studioSpeechRequest(currentVoice, text)),
         });
         const data=await response.json();if(!response.ok)throw new Error(data.error || 'Selected voice unavailable.');
         if(data.voiceId && data.voiceId!==currentVoice.voiceId)throw new Error('The selected voice changed.');
@@ -2547,13 +2549,8 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       let streamingAudioPlayed = false;
       let terminalTtsError: string | undefined;
       let streamingPlayback = Promise.resolve();
-      const { voiceId: targetVoiceId, voiceReference: targetVoiceRef } = getActivePersonaVoice(activePersona);
-      const targetVoiceRouting: FrozenVoiceRouting = {
-        persona: activePersona,
-        voiceId: targetVoiceId,
-        voiceReference: targetVoiceRef,
-        voiceModel: resolvePersonaVoiceEngine(activePersona, selectedVoiceEngine),
-      };
+      const targetVoiceRouting = studioVoice(activePersona, selectedVoiceEngine);
+      const wholeReply = usesWholeReply(targetVoiceRouting.voiceModel);
 
       const reportTerminalTtsError = (message: string) => {
         if (terminalTtsError) return;
@@ -2565,17 +2562,15 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         toast.error(message, { id: 'persona-voice-unavailable', duration: 7000 });
       };
 
-      let turnEmotion: VoiceEmotion = 'neutral';
       const synthesizeSpeechSegment = async (segment: string, emotion: VoiceEmotion): Promise<HTMLAudioElement | undefined> => {
         if (terminalTtsError) return undefined;
         try {
           const isEleven = targetVoiceRouting.voiceModel.startsWith('eleven');
           const response = await authFetch('/api/generate-speech', {
             method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,
-            body:JSON.stringify(targetVoiceRouting.voiceModel.startsWith(venicePending)?{engine:targetVoiceRouting.voiceModel,text:segment}:{activePersona,text:segment,voiceId:targetVoiceRouting.voiceId,voiceReference:targetVoiceRouting.voiceReference,
-              engine:isEleven?'elevenlabs':targetVoiceRouting.voiceModel,speechModel:targetVoiceRouting.voiceModel,stream:isEleven,emotion}),
+            body:JSON.stringify(studioSpeechRequest(targetVoiceRouting, segment, emotion)),
           });
-          if(isEleven && targetVoiceRouting.voiceId) return await createStreamingSpeech(response,targetVoiceRouting.voiceId,controller.signal);
+          if(isEleven && targetVoiceRouting.voiceId) return await createStreamingSpeech(response,targetVoiceRouting.voiceId,controller.signal,targetVoiceRouting.voiceModel);
           const data=await response.json();
           if(!response.ok || !data.audioUrl)throw new Error(data.error || 'Selected voice unavailable.');
           if(data.voiceId && data.voiceId!==targetVoiceRouting.voiceId)throw new Error('The returned voice does not match the selection.');
@@ -2634,6 +2629,12 @@ export default function AssistantView({ personas, persona: propActivePersona, on
           audio.play().catch((error) => {if(error?.name==='NotAllowedError'){setVoicePlaybackNotice('Call audio is blocked. Tap Enable call audio to hear the persona.');playbackBlocked=true;}finish(false);});
         });
 
+        if (wholeReply) {
+          if (!playedToEnd && !playbackBlocked && !controller.signal.aborted && callTurnId === callTurnIdRef.current && isCallActiveRef.current) {
+            reportTerminalTtsError('Voice playback stopped. You can read the full reply in chat.');
+          }
+          return;
+        }
         // A temporary CDN/audio-element failure should not silently remove the
         // final phrase. Re-synthesize and replay that phrase once.
         if (!playedToEnd && !playbackStarted && !playbackBlocked && !terminalTtsError && playbackAttempt === 0 && !controller.signal.aborted && callTurnId === callTurnIdRef.current) {
@@ -2643,7 +2644,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
 
       const queueSpeechSegment = (segment: string) => {
         const cleanSegment = segment.replace(/\s+/g, ' ').trim();
-        if (!speakerOn || cleanSegment.length < 2) return;
+        if (!speakerOn || !cleanSegment || controller.signal.aborted || callTurnId !== callTurnIdRef.current) return;
         streamingSpeechQueued = true;
         if (targetVoiceRouting.voiceModel === 'fal_maya_stream') {
           streamingPlayback = streamingPlayback.then(async () => {
@@ -2667,9 +2668,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
           });
           return;
         }
-        const inferredEmotion = inferVoiceEmotion(cleanSegment);
-        if (inferredEmotion !== 'neutral') turnEmotion = inferredEmotion;
-        const emotion = targetVoiceRouting.voiceModel.startsWith('eleven') ? turnEmotion : inferredEmotion;
+        const emotion = wholeReply ? 'neutral' : inferVoiceEmotion(cleanSegment);
         const audioPromise = synthesizeSpeechSegment(cleanSegment, emotion);
         streamingPlayback = streamingPlayback.then(() => playPreparedSegment(cleanSegment, audioPromise, emotion));
       };
@@ -2680,7 +2679,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         if (finalSegment) queueSpeechSegment(finalSegment);
       };
 
-      // Start each complete, reviewed sentence promptly with the same frozen voice binding.
+      // Clones need the final text in one synthesis request to preserve prosody across sentences.
       const res = await authFetch('/api/agent/voice-chat-stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2705,7 +2704,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
           memories: voiceMemories,
           voiceLlmModel,
           voiceId: targetVoiceRouting.voiceId,
-          voiceReference: targetVoiceRouting.voiceReference,
+          voiceReference: wholeReply ? undefined : targetVoiceRouting.voiceReference,
           voiceModel: targetVoiceRouting.voiceModel,
           ttsModel: targetVoiceRouting.voiceModel,
         }),
@@ -2728,7 +2727,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
           }
           streamedReply += payload.text;
           speechBuffer += payload.text;
-          if (/[.!?]["'”’]?\s*$/.test(speechBuffer)) flushSpeechBuffer();
+          if (!wholeReply && /[.!?]["'”’]?\s*$/.test(speechBuffer)) flushSpeechBuffer();
           currentPersonaSpeechRef.current = streamedReply.toLowerCase().trim();
         }
         if (payload.done) {
@@ -2751,11 +2750,11 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       }
       eventBuffer += decoder.decode();
       drainSseData(eventBuffer, true).data.forEach(processVoiceStreamPayload);
-      flushSpeechBuffer();
+      if (!wholeReply) flushSpeechBuffer();
 
       const data = {
         ...streamMetadata,
-        text: streamMetadata.text || streamedReply,
+        text: finalStudioText(streamMetadata, streamedReply, wholeReply),
       };
       if (!data.text) throw new Error('The streaming voice response was empty');
       if (turnTiming.firstTextAt === undefined) {
@@ -2787,6 +2786,10 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       let reply = data.text || data.reply || "Mm—what's up?";
       if (isVoiceVideoIntent && (/^(?:generating|creating|rendering|loading|producing|processing|taking)\s+(?:image|photo|video|picture|visual|content|look|selfie)/i.test(reply) || /^take a look at this (?:image|photo|picture)/i.test(reply))) {
         reply = voiceMediaReply('start','video',text,updatedHistory);
+      }
+      if (wholeReply) {
+        currentPersonaSpeechRef.current = reply.toLowerCase().trim();
+        queueSpeechSegment(reply);
       }
       const personaMsg = { id: uid(), role: 'persona' as const, type: 'text' as const, content: reply };
       
@@ -2903,7 +2906,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         setCallTranscript(prev => [...prev, personaMsg]);
       }
       
-      if (data.audioUrl && isCallActiveRef.current) {
+      if (!wholeReply && data.audioUrl && isCallActiveRef.current) {
         currentPersonaSpeechRef.current = reply.toLowerCase().trim();
         setCallStatus('thinking');
         isAgentSpeakingRef.current = false;
@@ -2988,7 +2991,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
           currentPersonaSpeechRef.current = '';
           setCallStatus('listening');
           restartSpeechRecognition();
-        } else if (!streamingAudioPlayed) {
+        } else if (!streamingAudioPlayed && !wholeReply) {
           await playTTS(reply, () => {
             recordFirstAudioLatency();
             setCallStatus('speaking');
@@ -3285,6 +3288,10 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     }
     try{updateCallPreferences(normalizeCallPreferences(JSON.parse(accountLocalStorage.getItem(`voice-call-preferences_${activePersona.id}`)||'null')),false);}catch{}
     setShowSpeakerLockSetup(false);
+    const engine = selectedVoiceEngineRef.current;
+    if (missingStudioVoice(engine)) { setNativeCallRequest(n=>n+1); return; }
+    const binding = studioVoice(callPersonaRef.current, engine);
+    pinnedVoice.current = usesWholeReply(binding.voiceModel) ? binding : null;
     voiceSessionEpochRef.current++;voiceRecheckRef.current.reset();
     const greetingTurnId = ++callTurnIdRef.current;
     setIsCallActive(true);
@@ -3372,7 +3379,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   };
 
   const requestStartCall = () => {
-    if(selectedVoiceEngineRef.current===venicePending){
+    if(missingStudioVoice(selectedVoiceEngineRef.current)){
       setNativeCallRequest(n=>n+1);
       return;
     }
@@ -3400,6 +3407,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
 
   // End Call
   const handleEndCall = useCallback(() => {
+    pinnedVoice.current = null;
     callAudioPlaybackRef.current.stop();
     callTurnIdRef.current += 1;
     if (activeCallAbortControllerRef.current) {
@@ -4128,7 +4136,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               {isCallActive ? <ActiveCallButton status={callStatus} muted={isMuted}
                 onMute={()=>setIsMuted(!isMuted)} onInterrupt={interruptPersona} onEnd={handleEndCall}/>
                 : <NativeVoiceCall onChatCall={setDirectCall} voiceLibrary={personas} voiceSource={activePersona} hideTrigger showSpokenImageNotice personaName={activePersona.name}
-                onStudioCall={requestStartCall} studioPending={selectedVoiceEngine===venicePending}
+                onStudioCall={requestStartCall} studioPending={missingStudioVoice(selectedVoiceEngine)}
                 onClone={activePersona.id==='empty'?undefined:id=>nav.push({view:'create-persona',params:{personaId:activePersona.id,callClone:id}})}
                 studioSettings={tab=>tab==='replies'?<>
                   <p className="text-sm leading-5 text-zinc-300">Studio transcribes your speech. Your chat model writes the reply, then the selected voice reads it aloud.</p>
@@ -4136,6 +4144,8 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                     choices={PERSONA_LLM_OPTIONS.map(m=>({id:m.id,name:m.name+(m.id===DEFAULT_PERSONA_LLM_ID?' · default':'')}))}/>
                 </>:<>
                   <StudioSpeaker persona={callPersonaRef.current} delivery={tab==='delivery'} value={selectedVoiceEngine} onChange={handleVoiceEngineChange}/>
+                  {tab==='voice' && selectedVoiceEngine==='grok-tts' &&
+                    <StudioGrokVoice key={activePersona.id} personaId={activePersona.id} onChange={()=>refreshStudioVoice(n=>n+1)}/>}
                   {tab==='delivery' && <details className="rounded-xl border border-white/10 p-3 text-sm">
                     <summary className="cursor-pointer">Language & speech</summary>
                     <div className="mt-3 space-y-3">
@@ -4735,7 +4745,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
                 <div 
                   className="flex items-center gap-1.5 bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs font-semibold rounded-lg px-2 py-0.5 backdrop-blur-md transition-all shadow-sm max-w-[150px] truncate"
-                  title={selectedVoiceEngine.startsWith(venicePending) ? 'Venice preset voice' : selectedVoiceEngine === 'cartesia-sonic' ? 'Cartesia stock voice; not the saved persona clone' : selectedVoiceEngine === 'fal_maya_stream' ? 'Maya generated voice; not the saved persona clone' : `Using ${activePersona.name}'s saved voice`}
+                  title={selectedVoiceEngine === 'grok-tts' ? 'Grok saved clone' : selectedVoiceEngine.startsWith(venicePending) ? 'Venice preset voice' : selectedVoiceEngine === 'cartesia-sonic' ? 'Cartesia stock voice; not the saved persona clone' : selectedVoiceEngine === 'fal_maya_stream' ? 'Maya generated voice; not the saved persona clone' : `Using ${activePersona.name}'s saved voice`}
                 >
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
                   <span className="truncate">🎙️ {activePersona.name}</span>
@@ -4757,12 +4767,14 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                 </div>
                 <div className="relative min-w-0 flex-1 basis-48">
                   <select
+                    disabled={!!pinnedVoice.current}
                     value={selectedVoiceEngine}
                     onChange={e => handleVoiceEngineChange(e.target.value)}
                     className="w-full min-w-0 bg-[#1c1d22] hover:bg-[#222329] border border-white/[0.12] text-zinc-200 text-xs font-semibold rounded-lg px-2 py-0.5 outline-none cursor-pointer backdrop-blur-md transition-all"
                     title={isPro ? 'Select Voice Engine' : 'Choose what the voice should prioritize'}
                     aria-label="Voice engine"
                   >
+                    {selectedVoiceEngine === 'grok-tts' && <option value="grok-tts">Grok · saved clone</option>}
                     {parseVeniceSelection(selectedVoiceEngine) && <option value={selectedVoiceEngine}>Venice · {parseVeniceSelection(selectedVoiceEngine)?.voice}</option>}
                     {VOICE_CALL_ENGINES.map(eng => (
                       <option key={eng.id} value={eng.id} disabled={eng.id === 'fal_maya_stream' && recognitionLanguage(activePersona).scribe !== 'en'} className="bg-[#1c1d22] text-white">
