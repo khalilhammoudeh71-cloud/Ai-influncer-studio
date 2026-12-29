@@ -1,3 +1,4 @@
+import { callPortrait } from '../shared/callPortrait';
 import { mediaJobs, workspaceStates } from '../shared/schema';
 import { createHash } from 'node:crypto';
 import { resolveSpokenImageModel, spokenImageCommand } from '../shared/spokenImageCommand';
@@ -21,12 +22,14 @@ export function spokenImageQuoteWithinLimit(credits: number, limit: unknown) {
 type Model = { id: string; name: string; provider?: string; hasReferenceImage?: boolean; hasEditVariant?: boolean };
 
 export async function verifySpokenImageJob(input: {
-  requireReferences?: boolean; finalizedTurn: unknown; prompt: unknown; requestedModel: unknown;
+  portraitShortcut?: boolean; requireReferences?: boolean; finalizedTurn: unknown; prompt: unknown; requestedModel: unknown;
 }, deps: {
   catalog(): Promise<Model[]>;
   authorizeSpend(model: Model): Promise<void>;
 }) {
-  const original = spokenImageCommand(input.finalizedTurn);
+  const original = input.portraitShortcut
+    ? (typeof input.finalizedTurn === 'string' && callPortrait(input.finalizedTurn)) || {kind: 'none' as const}
+    : spokenImageCommand(input.finalizedTurn);
   if (original.kind === 'clarify' && original.reason === 'count') {
     throw new SpokenImageError(422, 'This voice shortcut creates one image per command. Use Image Studio for batches.');
   }

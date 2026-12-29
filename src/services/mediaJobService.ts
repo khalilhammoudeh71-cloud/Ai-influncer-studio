@@ -340,6 +340,7 @@ export async function talkingAvatarJob(personaClientId: string | undefined, requ
 }
 
 export async function startSpokenPersonaImage(input: {
+  portraitShortcut?: boolean;
   personaId?: string; surface: 'super-agent' | 'persona-chat'; conversationId?: string; finalizedTurn: string; prompt: string; requestedModel: string | null; confirmationId: string;
 }, signal: AbortSignal) {
   const response = await authFetch('/api/persona/spoken-image/confirm', {

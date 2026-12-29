@@ -1,3 +1,4 @@
+import { callPortrait } from '../../shared/callPortrait';
 import { CallCloneOptions } from '../components/CallCloneOptions';
 import { callLanguageCode } from '../../shared/voiceCallPreferences';
 const studioCloneKey=(id:string)=>'studio-eleven-clone_'+id;
@@ -907,6 +908,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   const voiceRecheckRef = useRef(new VoiceRecheck());
   const voiceSessionEpochRef = useRef(0);
   const [voiceImageDraft, setVoiceImageDraft] = useState<SpokenImageDraft | null>(null);
+  useEffect(() => { setVoiceImageDraft(null); }, [activePersona.id, !!directCall, isCallActive]);
   const acousticSpeechStartRef = useRef<number|null>(null);
   const activePersonaIdRef = useRef(activePersona.id);
   activePersonaIdRef.current = activePersona.id;
@@ -2334,6 +2336,85 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     }
   };
 
+  function reviewCallImage(rawTurn: string, command: ReturnType<typeof spokenImageCommand>,
+    callTurnId: number, hosted?: () => boolean, portraitShortcut = false) {
+    const owner = getActiveStorageUserId();
+    const callEpoch = voiceSessionEpochRef.current;
+    const sameAccount = () => !!owner && owner === getActiveStorageUserId();
+    const sameCall = () => sameAccount() && activePersonaIdRef.current === activePersona.id
+      && (hosted ? hosted() : isCallActiveRef.current && callEpoch === voiceSessionEpochRef.current);
+    const publish = (item: CallTranscriptItem, keep = true) => {
+      if (!sameAccount()) return;
+      if (!hosted && sameCall()) setCallTranscript(previous => {
+        const existing = previous.some(row => row.id === item.id);
+        return existing ? previous.map(row => row.id === item.id ? item : row) : [...previous, item];
+      });
+      if (!keep) return;
+      const record = { ...item, type: item.type === 'image' ? 'image' as const : 'text' as const, timestamp: new Date(), source: 'voice' as const };
+      if (activePersonaIdRef.current === activePersona.id) appendConversationMessages([record]);
+      else {
+        const history = mergeConversationUiRecords(loadHistory(activePersona.id) as ConversationRecord[], [record] as ConversationRecord[]) as ChatMessage[];
+        saveHistory(activePersona.id, history);
+        archiveConversationRecords(activePersona.id, [record] as ConversationRecord[]);
+      }
+    };
+    const announce = (id: string, content: string, speak = true) => {
+      publish({ id, role: 'persona', type: 'text', content });
+      if (!hosted && speak && sameCall() && callTurnId === callTurnIdRef.current) void playTTS(content);
+    };
+    if (!sameCall()) return;
+    setVoiceImageDraft(null);
+    if (command.kind !== 'image') {
+      announce(uid(), spokenImageClarification(command));
+      return;
+    }
+    const submit = (confirmationId: string) => {
+      setVoiceImageDraft(null);
+      const requestController = new AbortController();
+      if (!hosted) activeCallAbortControllerRef.current = requestController;
+      if (hosted) toast('Submitting portrait…', {id: confirmationId});
+      const checking = uid();
+      publish({ id: checking, role: 'persona', type: 'loading', content: 'Queueing your image…' }, false);
+      const removeChecking = () => {
+        if (hosted) toast.dismiss(confirmationId);
+        if (!hosted && sameCall()) setCallTranscript(previous => previous.filter(item => item.id !== checking));
+        if (activeCallAbortControllerRef.current === requestController) activeCallAbortControllerRef.current = null;
+      };
+      void startSpokenPersonaImage({
+        surface: 'persona-chat', portraitShortcut, personaId: activePersona.id, finalizedTurn: rawTurn, prompt: command.prompt,
+        requestedModel: command.requestedModel, confirmationId,
+      }, requestController.signal).then(async ({ job, modelName }) => {
+        removeChecking();
+        const statusId = `${job.id}:status`;
+        const accepted = spokenImageQueued(job, modelName);
+        if (job.status === 'queued' || job.status === 'running') announce(statusId, accepted);
+        let fallback = job.usedFallback;
+        try {
+          const done = await waitForMediaJob(job.id, job, next => {
+            if (next.usedFallback && !fallback && (next.status === 'queued' || next.status === 'running')) {
+              fallback = true;
+              announce(statusId, SPOKEN_IMAGE_FALLBACK_STATUS, false);
+            }
+          });
+          if (!done.result?.url) throw new Error('The image job did not return a result.');
+          const actual = done.result.model || modelName;
+          const photo=await checkedImage(done.result.url,personaPlan({persona:activePersona,prompt:command.prompt},done.result));
+          announce(statusId, spokenImageFinished(done, actual), false);
+          const imageId = `${job.id}:image`;
+          publish({ id: imageId, role: 'persona', type: 'image', content: photo,
+            prompt: command.prompt, modelId: done.modelId || undefined, modelName: actual, participants: done.result.participants });
+          if (!hosted && sameCall()) setActiveCallMedia({ type: 'image', url: photo, prompt: command.prompt, messageId: imageId });
+        } catch (error) {
+          announce(statusId, imageJobIssue(fallback ? 'Seedream 5.5' : modelName, error), false);
+        }
+      }).catch(error => {
+        removeChecking();
+        if (error?.name !== 'AbortError') announce(uid(), 'Image submission unconfirmed. ' + (error?.message || 'Check Jobs before retrying.'));
+      });
+    };
+    setVoiceImageDraft(createSpokenImageDraft(command.prompt, command.requestedModel, sameCall, submit));
+  }
+
   // Send message inside Live Call
   const handleSendCallMessage = async (
     overrideText?: string,
@@ -2439,7 +2520,9 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     }]);
     
     const rawTurn = voiceMeta?.rawTranscript || text;
-    const command = spokenImageCommand(rawTurn);
+    const parsed = spokenImageCommand(rawTurn);
+    const portrait = parsed.kind === 'none' ? callPortrait(rawTurn) : null;
+    const command = portrait ?? parsed;
     const oldMediaDraft = resolveVoiceMediaDraft(text, updatedHistory);
     const needsImageClarification = oldMediaDraft.type === 'image'
       && (oldMediaDraft.status === 'ready' || oldMediaDraft.status === 'waiting')
@@ -2449,78 +2532,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       voiceCallBusyRef.current = false;
       setCallStatus('listening');
       restartSpeechRecognition();
-      const owner = getActiveStorageUserId();
-      const callEpoch = voiceSessionEpochRef.current;
-      const sameAccount = () => !!owner && owner === getActiveStorageUserId();
-      const sameCall = () => sameAccount() && activePersonaIdRef.current === activePersona.id
-        && isCallActiveRef.current && callEpoch === voiceSessionEpochRef.current;
-      const publish = (item: CallTranscriptItem, keep = true) => {
-        if (!sameAccount()) return;
-        if (sameCall()) setCallTranscript(previous => {
-          const existing = previous.some(row => row.id === item.id);
-          return existing ? previous.map(row => row.id === item.id ? item : row) : [...previous, item];
-        });
-        if (!keep) return;
-        const record = { ...item, type: item.type === 'image' ? 'image' as const : 'text' as const, timestamp: new Date(), source: 'voice' as const };
-        if (activePersonaIdRef.current === activePersona.id) appendConversationMessages([record]);
-        else {
-          const history = mergeConversationUiRecords(loadHistory(activePersona.id) as ConversationRecord[], [record] as ConversationRecord[]) as ChatMessage[];
-          saveHistory(activePersona.id, history);
-          archiveConversationRecords(activePersona.id, [record] as ConversationRecord[]);
-        }
-      };
-      const announce = (id: string, content: string, speak = true) => {
-        publish({ id, role: 'persona', type: 'text', content });
-        if (speak && sameCall() && callTurnId === callTurnIdRef.current) void playTTS(content);
-      };
-      setVoiceImageDraft(null);
-      if (command.kind !== 'image') {
-        announce(uid(), spokenImageClarification(command));
-        return;
-      }
-      const submit = (confirmationId: string) => {
-        setVoiceImageDraft(null);
-        const requestController = new AbortController();
-        activeCallAbortControllerRef.current = requestController;
-        const checking = uid();
-        publish({ id: checking, role: 'persona', type: 'loading', content: 'Queueing your image…' }, false);
-        const removeChecking = () => {
-          if (sameCall()) setCallTranscript(previous => previous.filter(item => item.id !== checking));
-          if (activeCallAbortControllerRef.current === requestController) activeCallAbortControllerRef.current = null;
-        };
-        void startSpokenPersonaImage({
-          surface: 'persona-chat', personaId: activePersona.id, finalizedTurn: rawTurn, prompt: command.prompt,
-          requestedModel: command.requestedModel, confirmationId,
-        }, requestController.signal).then(async ({ job, modelName }) => {
-          removeChecking();
-          const statusId = `${job.id}:status`;
-          const accepted = spokenImageQueued(job, modelName);
-          if (job.status === 'queued' || job.status === 'running') announce(statusId, accepted);
-          let fallback = job.usedFallback;
-          try {
-            const done = await waitForMediaJob(job.id, job, next => {
-              if (next.usedFallback && !fallback && (next.status === 'queued' || next.status === 'running')) {
-                fallback = true;
-                announce(statusId, SPOKEN_IMAGE_FALLBACK_STATUS, false);
-              }
-            });
-            if (!done.result?.url) throw new Error('The image job did not return a result.');
-            const actual = done.result.model || modelName;
-            const photo=await checkedImage(done.result.url,personaPlan({persona:activePersona,prompt:command.prompt},done.result));
-            announce(statusId, spokenImageFinished(done, actual), false);
-            const imageId = `${job.id}:image`;
-            publish({ id: imageId, role: 'persona', type: 'image', content: photo,
-              prompt: command.prompt, modelId: done.modelId || undefined, modelName: actual, participants: done.result.participants });
-            if (sameCall()) setActiveCallMedia({ type: 'image', url: photo, prompt: command.prompt, messageId: imageId });
-          } catch (error) {
-            announce(statusId, imageJobIssue(fallback ? 'Seedream 5.5' : modelName, error), false);
-          }
-        }).catch(error => {
-          removeChecking();
-          if (error?.name !== 'AbortError') announce(uid(), 'Image submission unconfirmed. ' + (error?.message || 'Check Jobs before retrying.'));
-        });
-      };
-      setVoiceImageDraft(createSpokenImageDraft(command.prompt, command.requestedModel, sameCall, submit));
+      reviewCallImage(rawTurn, command, callTurnId, undefined, !!portrait);
       return;
     }
 
@@ -4146,7 +4158,10 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               {!directCall && <button type="button" aria-label="New conversation" title="New conversation · keep saved history" disabled={inVoiceChat || isGenerating} onClick={()=>void resetConversation(activePersona)} className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477] disabled:opacity-40"><Plus size={17}/></button>}
               {isCallActive ? <ActiveCallButton route="Studio" status={callStatus} muted={isMuted}
                 onMute={()=>setIsMuted(!isMuted)} onInterrupt={interruptPersona} onEnd={handleEndCall}/>
-                : <NativeVoiceCall onChatCall={setDirectCall} voiceLibrary={personas} voiceSource={activePersona} hideTrigger showSpokenImageNotice personaName={activePersona.name}
+                : <NativeVoiceCall onPortrait={(turn, current) => {
+                    const portrait = callPortrait(turn);
+                    if (portrait) reviewCallImage(turn, portrait, callTurnIdRef.current, current, true);
+                  }} onChatCall={setDirectCall} voiceLibrary={personas} voiceSource={activePersona} hideTrigger showSpokenImageNotice personaName={activePersona.name}
                 onStudioCall={requestStartCall} onStudioTurbo={()=>handleVoiceEngineChange('eleven_turbo_v2_5')} studioPending={missingStudioVoice(selectedVoiceEngine)}
                 onClone={activePersona.id==='empty'?undefined:id=>nav.push({view:'create-persona',params:{personaId:activePersona.id,callClone:id}})}
                 studioSettings={tab=>tab==='replies'?<>
@@ -4189,10 +4204,9 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
           </div>
         </header>
 
-        {isCallActive && voiceImageDraft && !showCallDetails && (
-          <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-2 text-sm text-zinc-200">
-            <span>Image awaiting review · {voiceImageDraft.model || 'Automatic model'} · Nothing submitted</span>
-            <button type="button" className="rounded-lg px-3 py-2 text-[#e7c477] hover:bg-white/10" onClick={() => setShowCallDetails(true)}>Review request</button>
+        {inVoiceChat && voiceImageDraft && !showCallDetails && (
+          <div className="flex max-h-[35vh] shrink-0 justify-center overflow-auto border-b border-white/10 bg-[#18191d] p-2">
+            <SpokenImageCallHelp draft={voiceImageDraft} dismiss={() => setVoiceImageDraft(null)} />
           </div>
         )}
         {isCallActive && transcriptionNotice && <p role="status" className="px-4 py-1 text-xs text-amber-200">{transcriptionNotice}</p>}

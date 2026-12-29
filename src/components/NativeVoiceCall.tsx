@@ -1,3 +1,4 @@
+import { callPortrait } from '../../shared/callPortrait';
 import { hostedImageNotice } from '../utils/spokenImageStatus';
 import { HostedReplySelect } from './HostedReplySelect';
 import { GrokListeningControls, LiveGrokSettings } from './LiveGrokSettings';
@@ -31,9 +32,9 @@ import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage } from '../utils/accountStorage';
 import { summarizeVoiceMetrics } from '../utils/voiceCallMetrics';
 
-type Props = { onChatCall?:(call:ChatCall|null)=>void; voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; onStudioTurbo?:()=>void; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string; timestamp?:Date|string|number }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
+type Props = { onPortrait?:(turn:string, current:()=>boolean)=>void; onChatCall?:(call:ChatCall|null)=>void; voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; onStudioTurbo?:()=>void; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string; timestamp?:Date|string|number }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
 type VoiceOptions = { verifiedClone?: boolean; voice: string; voiceName: string; voiceAccent?: string; personaName?: string; model?: string; eviVersion?: string };
-export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, personaName, studioPending, onStudioTurbo, studioSettings, onClone, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
+export function NativeVoiceCall({ onPortrait, onChatCall, voiceLibrary, voiceSource, personaName, studioPending, onStudioTurbo, studioSettings, onClone, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
   const [open, setOpen] = useState(false), [status, setStatus] = useState('idle'), [error, setError] = useState(''), [muted, setMuted] = useState(false);
   const [tab,setTab]=useState<CallTab>('replies');
   const [enrollQwen,setEnrollQwen]=useState(false);
@@ -252,6 +253,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
     }
     const selectedVoice = provider === 'openai' ? voice : provider === 'gemini' ? geminiVoice : provider === 'qwen' ? qwenVoice : provider === 'grok' ? grokVoice : options?.voice;
     let session: OpenAINativeCall | HumeNativeCall | ElevenLabsCall | GeminiNativeCall | QwenNativeCall | GrokNativeCall;
+    const portraitTurns = new Set<string>();
     const callbacks: NativeCallCallbacks = {
       grokDelivery: preferences.grokDelivery,
       grokInput: { grokMicSensitivity: preferences.grokMicSensitivity, grokPauseMs: preferences.grokPauseMs },
@@ -265,8 +267,15 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
           ? context.history.map(item => item.id === message.id ? message : item)
           : [...context.history, message];
         if (session instanceof ElevenLabsCall && showSpokenImageNotice) {
-          const notice = hostedImageNotice(message.role, message.content, replyModel);
-          if (notice) toast(notice, {id: 'hosted-image-notice', duration: 8500});
+          if (message.role === 'user' && onPortrait && callPortrait(message.content)) {
+            if (!portraitTurns.has(message.id)) {
+              portraitTurns.add(message.id);
+              onPortrait(message.content, () => call.current === session && props.current.personaId === context.personaId);
+            }
+          } else {
+            const notice = hostedImageNotice(message.role, message.content, replyModel);
+            if (notice) toast(notice, {id: 'hosted-image-notice', duration: 8500});
+          }
         }
         context.onMessage(message);
       } },
@@ -515,7 +524,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
           setReplyModel(id); rememberSetting(replyKey,id);
         }}/>}
         <p className="text-sm leading-5 text-zinc-300">
-          {provider === 'elevenlabs' ? 'Scribe transcribes your speech. Your selected reply model writes the response. ElevenLabs reads it in the selected voice. Hosted calls cannot submit images.'
+          {provider === 'elevenlabs' ? 'Scribe transcribes your speech. Your selected reply model writes the response. ElevenLabs reads it in the selected voice.' + (onPortrait ? ' Say “Send me a selfie” to review a portrait in chat.' : '')
             : provider === 'hume' ? 'Hume EVI processes your voice with ' + (options?.model || 'its supporting language model') + '.'
             : 'Speech to speech · ' + providerName + ' listens and answers directly. A transcript can still appear.'}
         </p>
@@ -637,7 +646,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
         </details>}
         </div>
         {!checking && <footer className="shrink-0 space-y-3 border-t border-white/10 pt-3">
-        {!active && !walletCalls && !studio && (!tabbed||tab==='replies') && <p className="text-xs leading-5 text-zinc-400">{providerName} receives mic audio. Transcripts appear here. {showSpokenImageNotice ? 'Images, Speaker Lock and speech checks require Studio.' : 'Studio speech checks are off.'}</p>}
+        {!active && !walletCalls && !studio && (!tabbed||tab==='replies') && <p className="text-xs leading-5 text-zinc-400">{providerName} receives mic audio. Transcripts appear here. {showSpokenImageNotice ? provider === 'elevenlabs' && onPortrait ? 'Portraits require confirmation. Speaker Lock and speech checks require Studio.' : 'Images, Speaker Lock and speech checks require Studio.' : 'Studio speech checks are off.'}</p>}
         {!active && !walletCalls && !studio && pushToTalkAvailable && <label className="flex items-center gap-2 text-sm text-zinc-300">
           <input type="checkbox" checked={pushToTalk} onChange={event => setPushToTalk(event.target.checked)} /> Push to talk
         </label>}

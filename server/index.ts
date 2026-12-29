@@ -9328,7 +9328,7 @@ app.post('/api/persona/spoken-image/confirm', async (req: AuthenticatedRequest, 
     const [receipt] = await db.select({ key: workspaceStates.stateKey }).from(workspaceStates)
       .where(and(eq(workspaceStates.userId, req.user.id), eq(workspaceStates.stateKey, stateKey)));
     if (receipt) return res.status(409).json({ error: 'That confirmation already has an image job.' });
-    const verified = await verifySpokenImageJob({ requireReferences: Boolean(persona), finalizedTurn, prompt, requestedModel }, {
+    const verified = await verifySpokenImageJob({ portraitShortcut: !isAgent && Boolean(persona) && req.body.portraitShortcut === true, requireReferences: Boolean(persona), finalizedTurn, prompt, requestedModel }, {
       catalog: spokenImageCatalog,
       authorizeSpend: async model => {
         const quote = await calculateGenerationQuote(model.id, 'image', 1);

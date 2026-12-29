@@ -29,7 +29,7 @@ export function hostedImageNotice(role: string, text: string, replyModel: string
     .replace(/^(?:(?:before that|yeah|ok(?:ay)?|hey|uh+|um+|please)[,.!]* )+/i, '')
     .replace(/^(?:i (?:want|need) you to|(?:can|could|would|will) you) (?:please )?/i, '');
   if (!/^(?:send|give|show|generate|create|make|render|take) (?:me )?(?:(?:an?|one|the|your|another|same|new|profile|current) ){0,4}(?:image|photo|picture|selfie)s?\b/i.test(request)) return null;
-  return `ElevenLabs hosted call · Reply model: ${replyModel}. This call supports conversation only. No image request was sent.`;
+  return `ElevenLabs hosted call · Reply model: ${replyModel}. No image request was sent. For a portrait, say “Send me a selfie.”`;
 }
 
 export function imageJobIssue(model: string, error: unknown) {
