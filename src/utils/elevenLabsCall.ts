@@ -13,6 +13,8 @@ export class ElevenLabsCall {
   private timeout: ReturnType<typeof setTimeout> | undefined;
   private transcript: CallTranscript;
   private replyMuted = false;
+  private output?: { context: AudioContext; gain: GainNode; analyser: AnalyserNode; player: HTMLAudioElement; samples: Uint8Array<ArrayBuffer> };
+  private restoring = false;
   private mode = 'listening';
   private connected = false;
   private waiting = false;
@@ -50,7 +52,7 @@ export class ElevenLabsCall {
         onModeChange: ({ mode }) => {
           if (this.closed) return;
           const previous = this.mode; this.mode = mode;
-          if (mode === 'listening' && this.replyMuted) { this.replyMuted = false; this.session?.setVolume({ volume: 1 }); }
+          if (mode === 'listening' && this.replyMuted) { this.replyMuted = false; this.setLevel(1); }
           if (mode === 'listening' && previous === 'speaking') { this.waiting = false; this.transcript.finish(); }
           if (mode === 'speaking' && this.transcriptAt !== undefined && !this.modeMeasured) { this.modeMeasured = true; this.metric(`${this.inputKind}_to_speaking`, 'provider-event', performance.now() - this.transcriptAt); }
           this.callbacks.state(this.waiting && mode === 'listening' ? 'thinking' : mode);
@@ -112,30 +114,77 @@ export class ElevenLabsCall {
     this.transcript.receive(key, 'user', text); this.callbacks.state('thinking'); this.metric('text_sent', 'client-control');
     return true;
   }
-  // The web SDK attaches remote WebRTC tracks as hidden audio children of body.
-  // Run play() directly in the user's click so it has browser playback permission.
+  private setLevel(level: number) {
+    if (this.output) this.output.gain.gain.value = level;
+    this.session?.setVolume({volume: level});
+  }
+
+  hasVoiceSignal() {
+    if (this.closed || this.replyMuted) return false;
+    if (!this.output) return (this.session?.getOutputVolume?.() ?? 0) > 0.01;
+    const {context, analyser, samples} = this.output;
+    if (context.state !== 'running') return false;
+    analyser.getByteTimeDomainData(samples);
+    return samples.some(value => Math.abs(value - 128) > 1);
+  }
+
+  private closeOutput() {
+    const output = this.output;
+    this.output = undefined;
+    if (!output) return;
+    output.gain.disconnect();
+    void output.context.close().catch(() => {});
+  }
+
+  // ElevenLabs attaches remote tracks as hidden audio children of body.
+  // Switch only on a user gesture. Leave the original stream attached for WebRTC.
   async restoreAudio() {
-    const session = this.session;
-    if (this.closed || !session || !this.connected) return 'ended';
+    if (this.closed || !this.session || !this.connected) return 'ended';
+    if (this.restoring) return 'busy';
     const players = Array.from(document.querySelectorAll<HTMLAudioElement>('body > audio')).filter(audio =>
       !this.existingAudio.has(audio) && audio.style.display === 'none' &&
       audio.srcObject instanceof MediaStream && audio.srcObject.getAudioTracks().some(track => track.readyState === 'live'));
     if (players.length !== 1) return 'missing';
     const player = players[0];
-    this.replyMuted = false;
-    session.setVolume({volume: 1});
-    player.muted = false;
+    this.restoring = true;
+    let pending: AudioContext | undefined;
     try {
+      this.replyMuted = false;
+      this.setLevel(1);
+      if (!this.output && typeof AudioContext !== 'undefined') {
+        const context = pending = new AudioContext({latencyHint:'interactive'});
+        const gain = context.createGain();
+        const analyser = context.createAnalyser();
+        analyser.fftSize = 1024;
+        const stream = player.srcObject as MediaStream;
+        context.createMediaStreamSource(stream).connect(gain).connect(analyser);
+        await Promise.race([context.resume(), new Promise<void>(resolve => setTimeout(resolve, 1500))]);
+        if (this.closed) return 'ended';
+        if (context.state === 'running' && player.srcObject === stream && player.isConnected) {
+          gain.gain.value = this.replyMuted ? 0 : 1;
+          analyser.connect(context.destination);
+          player.muted = true;
+          this.output = {context, gain, analyser, player, samples: new Uint8Array(analyser.fftSize)};
+          pending = undefined;
+          return 'alternate';
+        }
+      }
+      // A second tap returns to the SDK player.
+      player.muted = false;
+      this.closeOutput();
       if (!player.paused) player.pause();
       await player.play();
       return this.closed ? 'ended' : 'playing';
     } catch (error) {
       if (this.closed) return 'ended';
       return error instanceof Error && error.name === 'NotAllowedError' ? 'blocked' : 'failed';
+    } finally {
+      void pending?.close().catch(() => {});
+      this.restoring = false;
     }
   }
   // The SDK handles spoken interruptions. This control silences the current reply locally.
-  interrupt() { if (!this.closed) { const at = performance.now(); this.replyMuted = true; this.session?.setVolume({ volume: 0 }); this.transcript.interrupt(); this.metric('playback_muted', 'client-control', performance.now() - at); } }
+  interrupt() { if (!this.closed) { const at = performance.now(); this.replyMuted = true; this.setLevel(0); this.transcript.interrupt(); this.metric('playback_muted', 'client-control', performance.now() - at); } }
   private release(session: Session) {
     if (this.released.has(session)) return;
     this.released.add(session);
@@ -148,6 +197,7 @@ export class ElevenLabsCall {
     if (this.closed) return;
     this.transcript.interrupt();
     this.closed = true;
+    this.closeOutput();
     this.controller.abort(); clearTimeout(this.timeout); clearInterval(this.meter);
     if (this.session) this.release(this.session);
     this.session = undefined;

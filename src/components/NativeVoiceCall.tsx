@@ -300,13 +300,21 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
   }
   const active = status !== 'idle';
   const inline = Boolean(onChatCall && active);
+  const [voiceSignal, setVoiceSignal] = useState(false);
+  useEffect(() => {
+    const session = call.current;
+    if (!inline || !(session instanceof ElevenLabsCall)) return;
+    const timer = window.setInterval(() => setVoiceSignal(session.hasVoiceSignal()), 150);
+    return () => { clearInterval(timer); setVoiceSignal(false); };
+  }, [inline, provider]);
   async function restoreCallAudio() {
     const session = call.current;
     if (!(session instanceof ElevenLabsCall)) return;
     const result = await session.restoreAudio().catch(() => 'failed' as const);
-    if (session !== call.current || result === 'ended') return;
+    if (session !== call.current || result === 'ended' || result === 'busy') return;
     const notices = {
-      playing: 'Playback restarted. If still silent, check the tab and output device.',
+      alternate: 'Switched to Web Audio. Green means a voice signal is arriving. Tap again for standard playback.',
+      playing: 'Standard playback restored. Green means a voice signal is arriving.',
       blocked: 'The browser blocked audio. Allow sound for this site and retry.',
       missing: 'Could not identify a live call audio stream. Reconnect the call.',
       failed: 'Could not restart playback. Check the output device and reconnect.',
@@ -314,8 +322,8 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
     toast(notices[result], {id: 'hosted-call-output'});
   }
   const audioButton = status !== 'connecting' && call.current instanceof ElevenLabsCall &&
-    <button type="button" title="Restart call audio" aria-label="Restart call audio" onClick={restoreCallAudio}
-      className="inline-flex size-11 items-center justify-center rounded-xl hover:bg-white/10"><Volume2 size={17}/></button>;
+    <button type="button" title={voiceSignal ? 'Voice signal detected · Switch audio playback' : 'No sound? Switch audio playback'} aria-label="Switch audio playback" onClick={restoreCallAudio}
+      className="inline-flex size-11 items-center justify-center rounded-xl hover:bg-white/10"><Volume2 size={17} className={voiceSignal ? 'text-emerald-400' : undefined}/></button>;
   useEffect(()=>{
     if (!inline || !onChatCall) return;
     onChatCall({
