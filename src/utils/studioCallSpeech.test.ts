@@ -63,7 +63,8 @@ test('Studio conversational v3 separates pitch-preserving playback from consiste
   for(const words of ['[strong British accent] [quickly] Hello.','[whisper] Hello.','Hello, نور.']){
     const req=studioSpeechRequest({persona,voiceId:'sample',voiceModel:model},words);
     const out=buildVoiceDelivery(req.engine,model,req.text,req.activePersona,undefined,'neutral');
-    assert.equal(out.text,'[strong american accent] '+(words.includes('نور')?'Hello, نور.':'Hello.'));
+    assert.deepEqual(out.generation,{seed:83941,language_code:'en'});
+    assert.equal(out.text,'[General American accent] '+(words.includes('نور')?'Hello, نور.':'Hello.'));
     assert.equal(out.settings.stability,1);
     assert.equal(out.settings.style,0);
   }

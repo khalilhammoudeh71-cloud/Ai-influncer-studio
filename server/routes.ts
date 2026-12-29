@@ -1926,7 +1926,12 @@ const handleGenerateSpeech = async (req: AuthenticatedRequest, res: Response) =>
         return audioData(await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}${body.stream === true ? '/stream' : ''}`, {
           method: 'POST', headers: { 'xi-api-key': key, 'Content-Type': 'application/json' },
           signal: AbortSignal.any([cancelled.signal, AbortSignal.timeout(body.stream === true ? 60000 : 15000)]),
-          body: JSON.stringify({ text: delivery.text, model_id: speechModel, voice_settings: voiceSettings, ...(dictionaries.length?{pronunciation_dictionary_locators:dictionaries}:{}), ...(['ar', 'en'].includes(body.activePersona?.elevenLabsLanguageOverride) ? {language_code:body.activePersona.elevenLabsLanguageOverride} : {}) }),
+          body: JSON.stringify({
+            text: delivery.text, model_id: speechModel, voice_settings: voiceSettings,
+            ...(dictionaries.length?{pronunciation_dictionary_locators:dictionaries}:{}),
+            ...(['ar', 'en'].includes(body.activePersona?.elevenLabsLanguageOverride) ? {language_code:body.activePersona.elevenLabsLanguageOverride} : {}),
+            ...delivery.generation,
+          }),
         }));
       },
       openai: async voiceId => {

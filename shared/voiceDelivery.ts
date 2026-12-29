@@ -34,6 +34,9 @@ export function buildVoiceDelivery(provider:string,model:string,text:string,pers
   speed:clamp(finite(overrides?.speed,finite(persona.voiceSpeakingSpeed,1))+speedOffset+offsets[0],.7,1.2),use_speaker_boost:persona.elevenLabsSpeakerBoost !== false,
  };
  const unsupported:string[]=[];
+ const americanCall=provider==='elevenlabs' && model==='eleven_v3_conversational' &&
+  persona.studioConversation===true && persona.callPreferences?.mode==='english' &&
+  persona.callPreferences.englishAccent==='american' && !persona.callPreferences.allowLanguageSwitching;
  if(provider==='elevenlabs'&&model.startsWith('eleven_v3')) {
   const steady=model==='eleven_v3_conversational' && persona.studioConversation===true;
   if(steady){
@@ -49,7 +52,7 @@ export function buildVoiceDelivery(provider:string,model:string,text:string,pers
   const language = normalizeLanguage(persona);
   const accents = {'jordanian-syrian':'Jordanian Syrian',jordanian:'Jordanian',syrian:'Syrian',lebanese:'Lebanese',palestinian:'Palestinian',egyptian:'Egyptian',gulf:'Saudi',msa:''};
   const fixedEnglish=steady && persona.callPreferences?.mode==='english' && !persona.callPreferences.allowLanguageSwitching;
-  const accent = !fixedEnglish && /[\u0600-\u06ff]/.test(text) && accents[language.dialect]
+  const accent = americanCall ? '[General American accent]' : !fixedEnglish && /[\u0600-\u06ff]/.test(text) && accents[language.dialect]
     ? `[strong ${accents[language.dialect]} accent]` : persona.callPreferences?.englishAccent&&persona.callPreferences.englishAccent!=='natural'?`[strong ${persona.callPreferences.englishAccent} accent]`:'';
   text=[accent,tag,pacing,text].filter(Boolean).join(' ');
  }
@@ -58,5 +61,6 @@ export function buildVoiceDelivery(provider:string,model:string,text:string,pers
   for(const key of Object.keys(settings)) if(!supported.includes(key)) { delete settings[key]; if(key !== 'use_speaker_boost') unsupported.push(key); }
  }
  // Other providers receive only fields supported by their adapter. No cross-provider emotion tags.
- return {text,settings:settings as {stability:number;similarity_boost:number;style:number;speed?:number;use_speaker_boost:boolean},emotion:mood,unsupported};
+ // A seed is a best-effort repeatability hint, not a guarantee across different texts.
+ return {text, ...(americanCall ? {generation:{seed:83941,language_code:'en'}} : {}),settings:settings as {stability:number;similarity_boost:number;style:number;speed?:number;use_speaker_boost:boolean},emotion:mood,unsupported};
 }

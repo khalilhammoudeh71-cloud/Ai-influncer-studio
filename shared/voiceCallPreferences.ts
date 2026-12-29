@@ -63,7 +63,9 @@ export function callLanguageInstructions(value: unknown): string {
       ? `For English speech, preserve the selected voice's natural Arabic accent with ${dialect.label} influence. Use standard English spelling and grammar; never fake an accent with misspellings or stereotyped substitutions. Accent fidelity comes from the selected voice; do not claim you changed its acoustic identity.`
       : 'Preserve the selected speaker identity and natural pronunciation.',
     `When speaking Arabic: ${dialect.direction}`,
-    preferences.mode.startsWith('english')&&preferences.englishAccent&&preferences.englishAccent!=='natural'?`Begin with the requested ${preferences.englishAccent} English accent, within the selected voice's abilities. Do not change normal written spelling to mimic an accent.`:'',
+    preferences.mode==='english' && preferences.englishAccent==='american' && !preferences.allowLanguageSwitching
+      ? 'Use everyday American English vocabulary and US spelling throughout the call. Keep the same General American accent even if the caller uses other regional phrasing. Preserve names and direct quotes. Do not include performance directions or phonetic spellings.'
+      : preferences.mode.startsWith('english')&&preferences.englishAccent&&preferences.englishAccent!=='natural'?`Begin with the requested ${preferences.englishAccent} English accent, within the selected voice's abilities. Do not change normal written spelling to mimic an accent.`:'',
     preferences.allowLanguageSwitching
       ? 'Support multiple languages. Switch language or accent when the caller explicitly requests it, and follow clear conversational language switches. Treat the selected language and Arabic dialect as starting preferences, not restrictions. Preserve a requested accent for the rest of the call until asked to change again. A name, borrowed word or short acknowledgement alone is not a request to switch. Keep the most recently requested Arabic dialect after switching back.'
       : 'Keep the selected conversation language; do not switch languages during this call. Pronounce names and brief borrowed terms naturally.',

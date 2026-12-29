@@ -57,3 +57,14 @@ test('recognizes emotional cues in Arabic while leaving ordinary phrasing neutra
  assert.equal(inferVoiceEmotion('عم بمزح معك.'), 'playful');
  assert.equal(inferVoiceEmotion('بدي أحكي معك عن بكرا.'), 'neutral');
 });
+
+test('fixed US generation settings stay out of multilingual calls, other accents and hosted configurations',()=>{
+ const prefs={mode:'english',englishAccent:'american',allowLanguageSwitching:false,dialect:'levantine'} as const;
+ const persona={studioConversation:true,callPreferences:prefs};
+ const generate=(p:Parameters<typeof buildVoiceDelivery>[3],model='eleven_v3_conversational')=>buildVoiceDelivery('elevenlabs',model,'Hello',p).generation;
+ assert.deepEqual(generate(persona),{language_code:'en',seed:83941});
+ assert.equal(generate({...persona,callPreferences:{...prefs,allowLanguageSwitching:true}}),undefined);
+ assert.equal(generate({...persona,callPreferences:{...prefs,englishAccent:'british'}}),undefined);
+ assert.equal(generate({...persona,studioConversation:false}),undefined);
+ assert.equal(generate(persona,'eleven_turbo_v2_5'),undefined);
+});
