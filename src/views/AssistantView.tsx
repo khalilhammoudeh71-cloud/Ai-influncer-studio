@@ -1,3 +1,4 @@
+import {ActiveCallBar, type ChatCall} from '../components/ActiveCallBar';
 import { VeniceSpeech } from '../components/VeniceSpeech';
 import { parseVeniceSelection } from '../../shared/veniceSpeech';
 import {checkedImage,personaPlan} from '../services/portraitCheck';
@@ -602,6 +603,9 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   const [replyInput, setReplyInput] = useState('');
   const [generatedReplies, setGeneratedReplies] = useState<string[]>([]);
   const [showEngineSettings, setShowEngineSettings] = useState(false);
+  const chatBar = useRef<HTMLDivElement>(null);
+  const [directCall,setDirectCall] = useState<ChatCall|null>(null);
+  const [showCallDetails,setShowCallDetails] = useState(false);
   const [nativeCallRequest,setNativeCallRequest]=useState(0);
   const engineDialogRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -3404,6 +3408,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       activeCallAbortControllerRef.current = null;
     }
     setVoiceImageDraft(null);
+    setShowCallDetails(false);
     setIsCallActive(false);
     setActiveCallMedia(null);
     isCallActiveRef.current = false;
@@ -3754,7 +3759,18 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     toast.success('Conversation cleared');
   };
 
+  const inVoiceChat = isCallActive || !!directCall;
+  const sendDisabled = directCall ? !directCall.canType || !directCall.ready || !input.trim()
+    : isCallActive ? !callInput.trim() || callStatus==='connecting'
+    : (!input.trim() && !chatAttachment) || isGenerating;
   async function handleSend() {
+    if (sendDisabled) return;
+    if (directCall) {
+      if (directCall.send(input)) setInput('');
+      else toast.error('Could not send yet. Your draft is still here.');
+      return;
+    }
+    if (isCallActive) return handleSendCallMessage();
     const text = input.trim();
     if ((!text && !chatAttachment) || isGenerating) return;
     const effectiveText = text || (chatAttachment ? `[Shared ${chatAttachment.type}: ${chatAttachment.name}]` : '');
@@ -4109,8 +4125,8 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
             <div className="flex shrink-0 items-center gap-1.5">
 
               <button type="button" aria-label="Chat settings" title="Chat settings" onClick={()=>{setShowEngineSettings(true);}} className="flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-medium text-zinc-200 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477]"><SlidersHorizontal size={17}/><span className="hidden sm:inline">Chat settings</span></button>
-              <button type="button" aria-label="New conversation" title="New conversation · keep saved history" disabled={isCallActive || isGenerating} onClick={()=>void resetConversation(activePersona)} className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477] disabled:opacity-40"><Plus size={17}/></button>
-              <NativeVoiceCall voiceLibrary={personas} voiceSource={activePersona} hideTrigger showSpokenImageNotice personaName={activePersona.name}
+              <button type="button" aria-label="New conversation" title="New conversation · keep saved history" disabled={inVoiceChat || isGenerating} onClick={()=>void resetConversation(activePersona)} className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#E7C477] disabled:opacity-40"><Plus size={17}/></button>
+              <NativeVoiceCall chatBar={chatBar} onChatCall={setDirectCall} voiceLibrary={personas} voiceSource={activePersona} hideTrigger showSpokenImageNotice personaName={activePersona.name}
                 onStudioCall={requestStartCall} studioPending={selectedVoiceEngine===venicePending}
                 onClone={activePersona.id==='empty'?undefined:id=>nav.push({view:'create-persona',params:{personaId:activePersona.id,callClone:id}})}
                 studioSettings={tab=>tab==='replies'?<>
@@ -4135,7 +4151,12 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
           </div>
         </header>
 
-        {activeSegment === 'chat' ? (
+        <div ref={chatBar} className="shrink-0" />
+        {isCallActive && <ActiveCallBar status={callStatus} muted={isMuted}
+          onMute={()=>setIsMuted(!isMuted)} onInterrupt={interruptPersona}
+          onEnd={handleEndCall} onDetails={()=>setShowCallDetails(true)}/>}
+        {isCallActive && transcriptionNotice && <p role="status" className="px-4 py-1 text-xs text-amber-200">{transcriptionNotice}</p>}
+        {activeSegment === 'chat' || inVoiceChat ? (
           <>
             <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4 min-h-0 bg-[#131417]">
               {messages.map((msg, i) => (
@@ -4190,6 +4211,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                 <input type="file" ref={fileInputRef} onChange={handleChatFileSelected} className="hidden" accept="image/*,video/*,.pdf,.txt" />
                 <button
                   type="button"
+                  disabled={!!directCall}
                   onClick={() => fileInputRef.current?.click()}
                   title="Attach photo/reference"
                   className={cn(
@@ -4204,11 +4226,13 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
 
                 <textarea
                   ref={inputRef}
-                  value={input}
-                  onChange={e => setInput(e.target.value)}
-                  onPaste={handleChatPaste}
+                  value={isCallActive ? callInput : input}
+                  disabled={directCall?.canType===false}
+                  maxLength={directCall ? 4000 : undefined}
+                  onChange={e => isCallActive ? setCallInput(e.target.value) : setInput(e.target.value)}
+                  onPaste={directCall ? undefined : handleChatPaste}
                   onKeyDown={handleKeyDown}
-                  placeholder={`Message ${activePersona.name}…`}
+                  placeholder={directCall?.canType===false ? 'Voice only during this call' : inVoiceChat ? 'Type in this call…' : `Message ${activePersona.name}…`}
                   rows={1}
                   className="w-full bg-transparent text-sm text-zinc-100 placeholder-zinc-500 outline-none resize-none leading-relaxed px-1 py-1"
                   style={{ maxHeight: '120px' }}
@@ -4217,10 +4241,10 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                 <motion.button
                   whileTap={{ scale: 0.9 }}
                   onClick={handleSend}
-                  disabled={(!input.trim() && !chatAttachment) || isGenerating}
+                  disabled={sendDisabled}
                   className={cn(
                     'w-8 h-8 rounded-xl flex items-center justify-center transition-all flex-shrink-0',
-                    (input.trim() || chatAttachment) && !isGenerating
+                    !sendDisabled
                       ? 'bg-white text-zinc-950 font-semibold shadow-md hover:bg-zinc-200 cursor-pointer'
                       : 'bg-white/[0.05] text-zinc-600 border border-white/[0.05] cursor-not-allowed'
                   )}
@@ -4676,14 +4700,14 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
 
       {/* Voice Call Simulator Overlay */}
       <AnimatePresence>
-        {isCallActive && (
+        {isCallActive && showCallDetails && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-2 z-[80] bg-[#121316]/98 backdrop-blur-2xl flex flex-col p-2.5 sm:p-3 overflow-hidden rounded-2xl sm:rounded-3xl border border-white/[0.12] shadow-2xl"
           >
-            {/* Header */}
+            <button type="button" className="self-start min-h-11 px-3 text-sm text-[#E7C477]" onClick={()=>setShowCallDetails(false)}>← Back to chat</button>
             <div className="flex flex-wrap items-center justify-between gap-2 flex-shrink-0 mb-1">
               <div className="flex min-w-0 items-center gap-2">
                 {activePersona?.avatar || activePersona?.referenceImage ? (

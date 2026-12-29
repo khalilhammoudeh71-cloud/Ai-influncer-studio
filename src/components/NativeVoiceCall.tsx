@@ -1,3 +1,4 @@
+import {ActiveCallBar, type ChatCall} from './ActiveCallBar';
 import {CallSettingsTabs,CloneOptions,tabQuestion,type CallTab} from './CallSettingsTabs';
 import {WalletCalls,CallPrice} from '../components/WalletCallContext';
 import { CallCloneOptions } from './CallCloneOptions';
@@ -25,9 +26,9 @@ import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage } from '../utils/accountStorage';
 import { summarizeVoiceMetrics } from '../utils/voiceCallMetrics';
 
-type Props = { voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
+type Props = { chatBar?:React.RefObject<HTMLDivElement|null>; onChatCall?:(call:ChatCall|null)=>void; voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
 type VoiceOptions = { verifiedClone?: boolean; voice: string; voiceName: string; voiceAccent?: string; personaName?: string; model?: string; eviVersion?: string };
-export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studioPending, studioSettings, onClone, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
+export function NativeVoiceCall({ chatBar, onChatCall, voiceLibrary, voiceSource, personaName, studioPending, studioSettings, onClone, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
   const [open, setOpen] = useState(false), [status, setStatus] = useState('idle'), [error, setError] = useState(''), [muted, setMuted] = useState(false);
   const [tab,setTab]=useState<CallTab>('replies');
   const [enrollQwen,setEnrollQwen]=useState(false);
@@ -162,6 +163,7 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
   }, [stop]);
   useEffect(() => {
     if (!open) return;
+    if (chatBar && status !== 'idle') return;
     const before = document.activeElement as HTMLElement;
     endButton.current?.focus({preventScroll:true});
     const key = (event: KeyboardEvent) => {
@@ -176,7 +178,7 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
     };
     window.addEventListener('keydown', key);
     return () => { window.removeEventListener('keydown', key); if (before?.isConnected) before.focus(); };
-  }, [open, stop]);
+  }, [open, stop, chatBar, status !== 'idle']);
   useEffect(() => {
     if (!open || studio || provider === 'openai' || provider === 'gemini' || provider === 'qwen' || provider === 'grok') { setLoading(false); return; }
     const controller = new AbortController(); setError(''); setLoading(true); setOptions(null);
@@ -279,6 +281,18 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
     }
   }
   const active = status !== 'idle';
+  const inline = Boolean(chatBar && active);
+  useEffect(()=>{
+    if (!inline || !onChatCall) return;
+    onChatCall({
+      canType:provider!=='qwen', ready:status==='listening',
+      send(text) {
+        try { return Boolean(call.current?.sendText(text)); }
+        catch { return false; }
+      },
+    });
+    return ()=>onChatCall(null);
+  },[inline,provider,status,onChatCall]);
   const humeArabicUnavailable = provider === 'hume' && !!options && options.eviVersion !== '4-mini' && (preferences.mode !== 'english' || preferences.allowLanguageSwitching);
   const providerName = { elevenlabs: 'ElevenLabs', openai: 'OpenAI', gemini: 'Gemini', hume: 'Hume', qwen: 'Qwen Omni', grok: 'Grok' }[provider];
   const ready = allowsCall(locked, provider, options?.verifiedClone) && !(provider === 'elevenlabs' && cloneId && (!options?.verifiedClone || options.voice !== cloneId)) && (provider !== 'gemini' || catalog.includes(geminiVoice)) && !loading && !humeArabicUnavailable && (provider === 'openai' || provider === 'gemini' || (provider === 'qwen' ? !!qwenVoice : provider === 'grok' ? !!grokVoice : !!options));
@@ -334,6 +348,38 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
     if (ready && !error && !call.current) void start();
   }, [checking, providerStorageKey, open, disabled, active, studio, loading, provider, catalogState, ready, error]);
 
+  const holdButton = <button
+              type="button"
+              disabled={status === 'connecting'}
+              aria-pressed={!muted}
+              onPointerDown={event => {
+                if (event.button !== 0) return;
+                event.currentTarget.setPointerCapture(event.pointerId);
+                setTalkHeld(true);
+              }}
+              onPointerUp={() => setTalkHeld(false)}
+              onPointerCancel={() => setTalkHeld(false)}
+              onLostPointerCapture={() => setTalkHeld(false)}
+              onBlur={() => setTalkHeld(false)}
+              onKeyDown={event => {
+                if (event.key !== ' ' && event.key !== 'Enter') return;
+                event.preventDefault();
+                if (!event.repeat) setTalkHeld(true);
+              }}
+              onKeyUp={event => {
+                if (event.key !== ' ' && event.key !== 'Enter') return;
+                event.preventDefault();
+                setTalkHeld(false);
+              }}
+              className="min-h-11 shrink-0 touch-none select-none rounded-xl bg-zinc-800 px-2 py-2 text-xs disabled:opacity-40"
+            >{muted ? 'Hold to talk' : 'Release to mute'}</button>;
+  if (inline && chatBar?.current) return createPortal(<>
+    <ActiveCallBar status={status} muted={muted}
+      onMute={()=>{call.current?.mute(!muted);setMuted(!muted);}}
+      onInterrupt={()=>call.current?.interrupt()} holdButton={holdToSpeak ? holdButton : null}
+      onEnd={()=>{stop();setOpen(false);}}/>
+    {error && <p role="alert" className="px-3 py-1 text-sm text-rose-300">{error}</p>}
+  </>,chatBar.current);
   const timingSummary = summarizeVoiceMetrics(metrics);
   const fieldClass = 'mt-2 w-full rounded-xl border border-white/15 bg-zinc-800 px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#E7C477] disabled:opacity-50';
   return <>
@@ -536,31 +582,7 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
           {!active ? <button type="button" disabled={disabled || (studio && studioPending) || (walletCalls ? !studio || !walletCalls.replyCredits : !studio && !ready)} onClick={() => {
             if(studio){setOpen(false);onStudioCall?.();}else void start();
           }} className="flex-1 rounded-xl bg-[#E7C477] text-[#19160f] hover:brightness-105 px-4 py-3 text-sm font-semibold disabled:opacity-40">{attempted && error ? 'Retry connection' : 'Start call'}</button> : <>
-            {holdToSpeak ? <button
-              type="button"
-              disabled={status === 'connecting'}
-              aria-pressed={!muted}
-              onPointerDown={event => {
-                if (event.button !== 0) return;
-                event.currentTarget.setPointerCapture(event.pointerId);
-                setTalkHeld(true);
-              }}
-              onPointerUp={() => setTalkHeld(false)}
-              onPointerCancel={() => setTalkHeld(false)}
-              onLostPointerCapture={() => setTalkHeld(false)}
-              onBlur={() => setTalkHeld(false)}
-              onKeyDown={event => {
-                if (event.key !== ' ' && event.key !== 'Enter') return;
-                event.preventDefault();
-                if (!event.repeat) setTalkHeld(true);
-              }}
-              onKeyUp={event => {
-                if (event.key !== ' ' && event.key !== 'Enter') return;
-                event.preventDefault();
-                setTalkHeld(false);
-              }}
-              className="flex-1 touch-none select-none rounded-xl bg-zinc-800 px-4 py-3 text-sm disabled:opacity-40"
-            >{muted ? 'Hold to talk' : 'Release to mute'}</button> : <button type="button" disabled={status === 'connecting'} onClick={() => { call.current?.mute(!muted); setMuted(!muted); }} className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-zinc-800 px-4 py-3 text-sm disabled:opacity-40">{muted ? <Mic size={16} /> : <MicOff size={16} />}{muted ? 'Unmute' : 'Mute'}</button>}
+            {holdToSpeak ? holdButton : <button type="button" disabled={status === 'connecting'} onClick={() => { call.current?.mute(!muted); setMuted(!muted); }} className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-zinc-800 px-4 py-3 text-sm disabled:opacity-40">{muted ? <Mic size={16} /> : <MicOff size={16} />}{muted ? 'Unmute' : 'Mute'}</button>}
             <button type="button" disabled={status !== 'speaking'} onClick={() => call.current?.interrupt()} className="flex-1 rounded-xl bg-zinc-800 px-4 py-3 text-sm disabled:opacity-40">{provider === 'elevenlabs' ? 'Mute reply' : 'Stop speaking'}</button>
           </>}
         </div>
