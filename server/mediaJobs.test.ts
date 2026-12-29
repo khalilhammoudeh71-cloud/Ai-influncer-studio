@@ -91,3 +91,13 @@ test('avatar checkpoints stay private until replaced by the finished video', () 
   }
   assert.deepEqual(publicMediaJob({...row,status:'succeeded',result:'{"url":"video"}'}).result,{url:'video'});
 });
+
+test('a flagged avatar has a review preview only, with no published result or billing details',()=>{
+  const row={id:'x',kind:'avatar',status:'failed',request:'{}',createdAt:new Date(),updatedAt:new Date(),
+    result:JSON.stringify({avatarRender:{id:'hidden',reservation:{id:'private'},reviewUrl:'https://example.com/clip.mp4'}})};
+  const job=publicMediaJob(row);
+  assert.equal(job.result,null);
+  assert.equal(job.avatarReview?.url,'https://example.com/clip.mp4');
+  assert.doesNotMatch(JSON.stringify(job),/private|hidden/);
+  assert.equal(publicMediaJob({...row,status:'running'}).avatarReview,undefined);
+});

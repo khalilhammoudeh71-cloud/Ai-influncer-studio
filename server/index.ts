@@ -8688,7 +8688,7 @@ app.post('/api/heygen-create-avatar', meteredJson('heygen-create-avatar','avatar
 // ─── Talking Head ─────────────────────────────────────────────────────────────
 // Only a worker can supply a paid prediction. Never trust a client-provided ID.
 const AVATAR_RENDER = Symbol('avatarRender');
-type AvatarRender = {id:string; reservation:GenerationReservation; scene?:VerifiedScene};
+type AvatarRender = {id:string; reservation:GenerationReservation; scene?:VerifiedScene; reviewUrl?:string};
 type AvatarWorker = {saved?:AvatarRender; save:(render:AvatarRender)=>Promise<void>};
 
 const talkingHeadHandler = async (req: any, res: any) => {
@@ -8800,6 +8800,9 @@ const talkingHeadHandler = async (req: any, res: any) => {
       if (worker && id && (error instanceof TypeError || error instanceof SyntaxError ||
           (error instanceof Error && /TimeoutError|AbortError/.test(error.name)))) throw new ContinueVideo();
       return sendAvatarFailure(500, error instanceof Error ? error.message : 'Avatar generation failed');
+    }
+    if (worker && id && creditReservation) {
+      await worker.save({id, reservation:creditReservation, scene, reviewUrl:videoUrl});
     }
     return sendAvatarSuccess({videoUrl, model:audioAvatarModel(model)});
   };

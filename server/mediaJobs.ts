@@ -76,7 +76,9 @@ export function fallbackModelForJob(kind: MediaJobKind, currentModelId?: string 
 
 export function publicMediaJob(record: MediaJobRecordLike, now = Date.now()) {
   const request = parseMediaJobJson(record.request) || {};
-  const result = record.kind === 'avatar' && record.status !== 'succeeded' ? null : parseMediaJobJson(record.result);
+  const stored = parseMediaJobJson(record.result);
+  const result = record.kind === 'avatar' && record.status !== 'succeeded' ? null : stored;
+  const review = record.kind === 'avatar' && record.status === 'failed' ? stored?.avatarRender : undefined;
   // A duplicated base64 image can exceed the serverless response limit.
   if (result?.url && result.imageUrl === result.url) delete result.imageUrl;
   const stale = record.status === 'running' && isMediaJobStale(record.updatedAt, now, record.kind);
@@ -86,6 +88,8 @@ export function publicMediaJob(record: MediaJobRecordLike, now = Date.now()) {
     kind: record.kind,
     status: record.status,
     summary: summarizeMediaJobRequest(request),
+    ...(typeof review?.reviewUrl === 'string' && review.reviewUrl.startsWith('https://')
+      ? {avatarReview:{url:review.reviewUrl,portrait:review.scene?.sourceImage}} : {}),
     result,
     error: record.error || null,
     modelId: record.modelId || null,

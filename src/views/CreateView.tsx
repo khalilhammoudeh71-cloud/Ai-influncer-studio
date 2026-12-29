@@ -668,7 +668,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   const avatarImageUploadRef = useRef<HTMLInputElement | null>(null);
 
   // Separate result state for talking avatar to keep it independent of standard video tab
-  const [talkingAvatarResult, setTalkingAvatarResult] = useState<{ videoUrl: string; model: string; sceneImageUrl?: string; sceneVerified?: boolean } | null>(null);
+  const [talkingAvatarResult, setTalkingAvatarResult] = useState<{ videoUrl: string; model: string; sceneImageUrl?: string; sceneVerified?: boolean; reviewWarning?:string } | null>(null);
   const [isWebcamCreatorOpen, setIsWebcamCreatorOpen] = useState(false);
   const handleWebcamCreatorComplete = async (avatarId: string, voiceId?: string, portraitBase64?: string) => {
     if (portraitBase64) {
@@ -783,6 +783,14 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     }
   };
 
+  const showAvatarReview = (job?: import('../services/mediaJobService').MediaJob) => {
+    if (!job?.avatarReview) return false;
+    if (job.avatarReview.portrait) setPortraitChoice(job.avatarReview.portrait);
+    setTalkingAvatarResult({videoUrl:job.avatarReview.url,model:job.modelId || '',
+      reviewWarning:job.error || 'Face consistency could not be verified.'});
+    return true;
+  };
+
   const handleGenerateTalkingAvatar = async () => {
     if (isGenerating) return;
 
@@ -862,6 +870,10 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         setTalkingAvatarResult(result);
       }
     } catch (err) {
+      if (revision === avatarRevision.current && showAvatarReview((err as any)?.job)) {
+        toast.dismiss(t);
+        return;
+      }
       console.error(err);
       toast.error(err instanceof Error ? err.message : 'Generation failed', { id: t });
       setGlobalError(err instanceof Error ? err.message : 'Generation failed');
@@ -921,7 +933,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
       const jobs = await listMediaJobs(activePersona.id);
       const latest = jobs.find(job => job.kind === 'avatar' && job.personaClientId === activePersona.id);
       if (!current() || !latest || Date.now() - Date.parse(latest.createdAt) > 86400000) return;
-      if (latest.status === 'failed' || latest.status === 'canceled') return;
+      if (showAvatarReview(latest) || latest.status === 'failed' || latest.status === 'canceled') return;
       if (latest.status !== 'succeeded') setRecoveringAvatar(true);
       const job = await waitForMediaJob(latest.id, latest);
       if (!current() || !job.result?.url) return;
@@ -930,7 +942,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
       setTalkingAvatarResult({videoUrl:url, model:model || '',sceneImageUrl,sceneVerified});
     };
     void restore().catch(error => {
-      if (current() && error?.job) setGlobalError(error.message);
+      if (current() && error?.job && !showAvatarReview(error.job)) setGlobalError(error.message);
     }).finally(() => { if (!disposed) setRecoveringAvatar(false); });
     return () => { disposed = true; setRecoveringAvatar(false); };
   }, [activePersona.id, mode]);
@@ -2973,7 +2985,11 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         </div>
 
         <section className={panel} aria-labelledby="avatar-preview-heading">
-          <h2 id="avatar-preview-heading" className="text-base font-semibold">{talkingAvatarResult ? 'Your video' : recoveringAvatar ? 'Saved video' : needsVideo ? 'Source video' : 'Selected photo'}</h2>
+          <h2 id="avatar-preview-heading" className="text-base font-semibold">{talkingAvatarResult?.reviewWarning ? 'Review video' : talkingAvatarResult ? 'Your video' : recoveringAvatar ? 'Saved video' : needsVideo ? 'Source video' : 'Selected photo'}</h2>
+          {talkingAvatarResult?.reviewWarning && <div role="status" className="rounded-xl bg-amber-400/10 p-3 text-sm text-amber-200">
+            <p>{talkingAvatarResult.reviewWarning}</p>
+            <p className="mt-2">Preview only. This clip hasn’t been added to your Library. Generating another video costs credits.</p>
+          </div>}
           <div className="flex min-h-48 items-center justify-center overflow-hidden rounded-xl bg-black/30">
             {recoveringAvatar ? <p role="status">Checking your existing render…</p> : isGenerating ? <p role="status" className="flex items-center gap-2 p-4"><Loader2 size={18} className="animate-spin" /> Generating video…</p>
               : talkingAvatarResult?.videoUrl ? <video src={talkingAvatarResult.videoUrl} className="max-h-[60dvh] w-full" controls playsInline />
@@ -2981,7 +2997,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
               : !needsVideo && portrait ? <img src={portrait} alt="Selected avatar portrait" className="max-h-[55dvh] w-full object-contain" />
               : <p className="p-4 text-sm text-[var(--text-secondary)]">Your avatar preview will appear here.</p>}
           </div>
-          {talkingAvatarResult && (
+          {talkingAvatarResult && !talkingAvatarResult.reviewWarning && (
             <div className="flex flex-wrap gap-2">
               <button type="button" className={action} onClick={() => downloadFile(talkingAvatarResult.videoUrl, 'mp4')}>Download</button>
               <button type="button" className={action} onClick={async () => {

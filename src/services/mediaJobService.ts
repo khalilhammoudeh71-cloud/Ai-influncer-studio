@@ -35,6 +35,7 @@ export interface MediaJob {
   status: MediaJobStatus;
   summary: string;
   result: MediaJobResult | null;
+  avatarReview?: {url:string;portrait?:string};
   error: string | null;
   modelId: string | null;
   fallbackModelId: string | null;
