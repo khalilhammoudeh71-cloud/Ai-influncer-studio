@@ -16,6 +16,7 @@ export function callPortrait(turn: string) {
   const phrase = turn.trim().toLowerCase().replace(/\s+/g, ' ')
     .replace(/^(?:(?:before that|yeah|yes|ok(?:ay)?|hey|uh+|um+|please)[,.!]* )+/u, '')
     .replace(/^(?:i (?:want|need) you to|(?:can|could|would|will) you) (?:please )?/u, '')
+    .replace(/\b(selfie|portrait) of (?:yourself|you)\b/u, '$1')
     .replace(/(?:,? please)?[.!?]*$/u, '');
   const match = /^(?:send|give|show|generate|create|make|render|take|snap)(?: me)? (?:an? |one |your |the )?(selfie|portrait|profile picture|profile photo|(?:image|picture|photo) of (?:you|yourself))(?: ((?!using ).+?))?(?: using (seedream 5\.5|gpt image 2\.6 flare))?$/u.exec(phrase);
   if (!match) return null;

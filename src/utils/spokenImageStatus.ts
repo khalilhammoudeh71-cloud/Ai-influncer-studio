@@ -1,3 +1,4 @@
+import { callPortrait } from '../../shared/callPortrait';
 import type { SpokenImageCommand } from '../../shared/spokenImageCommand';
 import type { MediaJob } from '../services/mediaJobService';
 
@@ -24,7 +25,7 @@ export function spokenImageClarification(command: Exclude<SpokenImageCommand, { 
 
 // This signal only explains routing. It must never authorize a job.
 export function hostedImageNotice(role: string, text: string, replyModel: string) {
-  if (role !== 'user') return null;
+  if (role !== 'user' || callPortrait(text)) return null;
   const request = text.trim().replace(/\s+/g, ' ')
     .replace(/^(?:(?:before that|yeah|ok(?:ay)?|hey|uh+|um+|please)[,.!]* )+/i, '')
     .replace(/^(?:i (?:want|need) you to|(?:can|could|would|will) you) (?:please )?/i, '');

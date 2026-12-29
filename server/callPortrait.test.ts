@@ -38,3 +38,13 @@ test('common spoken portrait requests work without silently dropping extra instr
     assert.equal(callPortrait(phrase),null,phrase);
   }
 });
+
+test('selfie of you and of yourself retain the scene and requested model', () => {
+  const plain = callPortrait('Send me a selfie');
+  assert.ok(plain);
+  assert.deepEqual(callPortrait('Can you send me a selfie of you?'), plain);
+  const beach = callPortrait('Could you send me a selfie of yourself at the beach using Seedream 5.5?');
+  assert.match(beach?.prompt ?? '', /beach/);
+  assert.equal(beach?.requestedModel, 'Seedream 5.5');
+  assert.equal(callPortrait('Can you send me a selfie of you and post it?'), null);
+});
