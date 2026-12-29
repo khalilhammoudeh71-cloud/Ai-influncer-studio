@@ -81,6 +81,7 @@ export function CallCloneOptions({model, language, source, selected, personas=[]
           label:name+(id===source.voiceId?' (persona)':isGrok||(counts.get(name)||0)>1?' · …'+id.slice(-4):''),
         })),
       ]}/>
+    {!isGrok && <button type="button" className="min-h-10 text-sm text-[#E7C477] underline" onClick={()=>{setStatus('Loading saved voices…');refresh(n=>n+1);}}>Refresh ElevenLabs voices</button>}
     {isGrok && <button type="button" onClick={()=>refresh(n=>n+1)} className="min-h-10 text-sm text-[#E7C477] underline">Refresh Grok voices</button>}
     {status && <p role="status" className="text-xs text-zinc-400">{status}</p>}
     {missing.map(name=><p key={name} className="text-xs text-zinc-400">{name} library unavailable</p>)}

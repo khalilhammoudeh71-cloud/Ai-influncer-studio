@@ -1,3 +1,5 @@
+import { conversationalAi } from '@elevenlabs/elevenlabs-js/serialization/index.js';
+import { defaultReply, hostedReplies, promptModel } from './hostedReplies';
 import { isCloneCategory } from '../shared/cloneCategory';
 import { callContinuity } from '../shared/callContinuity';
 import { createHash } from 'node:crypto';
@@ -16,7 +18,7 @@ export class ElevenLabsCallError extends Error {
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const literal = (value: string) => value.replace(/\{\{/g, '{ {').replace(/\}\}/g, '} }');
 
-export function buildElevenLabsCallConfig(owner: string, persona: any, input: unknown, continuing = false, model: unknown = undefined, pronunciations: PronunciationRule[] = [], dictionary?: {pronunciationDictionaryId:string;versionId:string}, dialectGuidance='') {
+export function buildElevenLabsCallConfig(owner: string, persona: any, input: unknown, continuing = false, model: unknown = undefined, pronunciations: PronunciationRule[] = [], dictionary?: {pronunciationDictionaryId:string;versionId:string}, dialectGuidance='', replyModel=defaultReply) {
   const preferences = normalizeCallPreferences(input);
   const language = callLanguageCode(preferences);
   const speechModel = hostedElevenLabsModel(model, language).id;
@@ -44,7 +46,7 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
       disableFirstMessageInterruptions: false,
       dynamicVariables: { dynamic_variable_placeholders: { call_context: '{}' } },
       prompt: {
-        prompt, llm: 'gemini-3.8-flash' as const, temperature: .6, maxTokens: 700,
+        prompt, ...promptModel(replyModel), temperature: .6, maxTokens: 700,
         builtInTools: {
           endCall: { name: 'end_call', params: { systemToolType: 'end_call' as const } },
           ...(preferences.allowLanguageSwitching ? { languageDetection: { name: 'language_detection', params: { systemToolType: 'language_detection' as const } } } : {}),
@@ -71,7 +73,16 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
   return { name: `Studio voice ${fingerprint}`, tags: ['studio-voice-calls-v1'], conversationConfig, platformSettings } satisfies AgentConfig;
 }
 
+// The SDK's create method rejects live catalog IDs released after the SDK.
+// Use its wire format with the server-validated catalog as the model allowlist.
+export function hostedAgentBody(config:ReturnType<typeof buildElevenLabsCallConfig>) {
+  return conversationalAi.BodyCreateAgentV1ConvaiAgentsCreatePost.jsonOrThrow(config,{
+    unrecognizedObjectKeys:'strip',allowUnrecognizedEnumValues:true,
+  });
+}
+
 type Dependencies = {
+  replies?: typeof hostedReplies;
   readPersonas(owner: string): Promise<any[]>;
   authorizeVoice(persona: any): Promise<void>;
   verifyVoice(id: string): Promise<{ category?: string; name?: string; labels?: Record<string, string> }>;
@@ -103,15 +114,19 @@ export async function prepareElevenLabsCall(owner: string, input: any, deps: Dep
   const persona = await authorizedElevenLabsPersona(owner, input?.personaId, deps, input?.cloneId);
   const preferences = normalizeCallPreferences(input?.preferences);
   let model;try{model=elevenLabsCallModel(input?.speechModel);}catch{throw new ElevenLabsCallError('Choose v3 Conversational, Flash 2.5, or Turbo 2.5.');}
+  const replyModel=input?.replyModel ?? defaultReply;
+  if (replyModel !== defaultReply && (typeof replyModel !== 'string' || !(await (deps.replies || hostedReplies)()).some(item=>item.id===replyModel))) {
+    throw new ElevenLabsCallError('This hosted reply model is unavailable. Choose another model in Replies.');
+  }
   const rules=await deps.pronunciations?.(owner,persona.id,preferences.allowLanguageSwitching?undefined:preferences)||[];
   const dictionary=rules.length?await deps.dictionary?.(owner,persona.id,rules):undefined;
   const voice = await deps.verifyVoice(persona.voiceId);
   if ((input?.cloneId !== undefined || input?.cloneOnly) && !isCloneCategory(voice.category)) throw new ElevenLabsCallError('Choose a verified ElevenLabs clone.');
-  const agentId = await deps.ensureAgent(buildElevenLabsCallConfig(owner, persona, preferences, nativeHistory(input?.history).length > 0,model,rules,dictionary,await deps.dialectContext?.(owner)||''));
+  const agentId = await deps.ensureAgent(buildElevenLabsCallConfig(owner, persona, preferences, nativeHistory(input?.history).length > 0,model,rules,dictionary,await deps.dialectContext?.(owner)||'',replyModel));
   const token = await deps.token(agentId);
   const memories = Array.isArray(input?.memories) ? input.memories.filter((item: unknown) => typeof item === 'string').slice(0, 12).map((item: string) => item.slice(0, 800)) : [];
   const effective = hostedElevenLabsModel(model, callLanguageCode(preferences));
-  return { token, provider: 'elevenlabs' as const, model: effective.id, modelName: effective.name, voice: persona.voiceId,
+  return { token, replyModel, provider: 'elevenlabs' as const, model: effective.id, modelName: effective.name, voice: persona.voiceId,
     voiceName: voice.name || persona.voiceName || persona.name, voiceAccent: voice.labels?.accent || '', personaName: persona.name,
     preferences, dynamicVariables: { call_context: JSON.stringify({ history: nativeHistory(input?.history), memories, continuity: callContinuity(input?.history) }) }, userId: hash(owner) };
 }
@@ -156,13 +171,24 @@ export function elevenLabsCallDependencies(readPersonas: Dependencies['readPerso
           const agent = await api.conversationalAi.agents.get(match.agentId, {}, { timeoutInSeconds: 15, maxRetries: 0 });
           if (agent.platformSettings?.auth?.enableAuth !== true || agent.conversationConfig.tts?.voiceId !== config.conversationConfig.tts.voiceId
             || agent.conversationConfig.tts?.modelId !== config.conversationConfig.tts.modelId
+            || agent.conversationConfig.agent?.prompt?.llm !== config.conversationConfig.agent.prompt.llm
             || agent.conversationConfig.agent?.prompt?.prompt !== config.conversationConfig.agent.prompt.prompt
             || agent.platformSettings?.overrides?.conversationConfigOverride?.tts?.voiceId === true) {
             throw new ElevenLabsCallError('This hosted call configuration was changed. Restore its voice and authentication settings before calling.', 503);
           }
           id = agent.agentId;
         } else {
-          id = (await api.conversationalAi.agents.create(config, { timeoutInSeconds: 20, maxRetries: 0 })).agentId;
+          const response=await fetch('https://api.elevenlabs.io/v1/convai/agents/create',{
+            method:'POST',headers:{'Content-Type':'application/json','xi-api-key':process.env.ELEVENLABS_API_KEY!},
+            body:JSON.stringify(hostedAgentBody(config)),signal:AbortSignal.timeout(20000),
+          });
+          if (!response.ok) {
+            if ([400,422].includes(response.status)) throw new ElevenLabsCallError('ElevenLabs rejected this call configuration. Try another reply model or delivery setting.',422);
+            throw Object.assign(new Error('Agent creation failed'),{statusCode:response.status});
+          }
+          const result=await response.json();
+          if (!result.agent_id || typeof result.agent_id!=='string') throw new ElevenLabsCallError('Missing hosted agent ID.',502);
+          id=result.agent_id;
         }
         for (const [key, value] of cached) if (value.expires < Date.now()) cached.delete(key);
         if (cached.size >= 200) cached.delete(cached.keys().next().value!);

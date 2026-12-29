@@ -42,3 +42,15 @@ test('a substituted speech model cannot play', () => {
   const response = new Response(null,{headers:{'x-voice-id':'clone','x-voice-model':'other','content-type':'audio/mpeg'}});
   assert.throws(()=>validateSpeechStream(response,'clone','eleven_v3'),/model/);
 });
+
+test('Studio clone override follows ElevenLabs delivery and leaves other sources and persona intact',()=>{
+  const persona={id:'p',voiceEngine:'elevenlabs',voiceId:'original',elevenLabsSpeechModel:'eleven_v3'} as Persona;
+  for(const engine of ['persona_voice_auto','eleven_turbo_v2_5']){
+    const binding=bindStudioVoice(persona,engine,'',{voiceId:'original',voiceReference:'sample'},'other');
+    assert.equal(studioSpeechRequest(binding,'Hello').voiceId,'other');
+    assert.equal(binding.voiceReference,undefined);
+    assert.equal(persona.voiceId,'original');
+    assert.equal(bindStudioVoice(persona,engine,'',{voiceId:'original'},'').voiceId,'original');
+  }
+  assert.equal(bindStudioVoice(persona,'grok-tts','grok',{},'other').voiceId,'grok');
+});

@@ -8,8 +8,9 @@ export type StudioVoice = {
   voiceReference?: string;
 };
 
-export function bindStudioVoice(persona: Persona, engine: string, grokId: string, saved: Pick<StudioVoice,'voiceId'|'voiceReference'>): StudioVoice {
+export function bindStudioVoice(persona: Persona, engine: string, grokId: string, saved: Pick<StudioVoice,'voiceId'|'voiceReference'>, elevenClone?:string): StudioVoice {
   const voiceModel = resolvePersonaVoiceEngine(persona, engine);
+  if (elevenClone && voiceModel.startsWith('eleven')) return {persona:{...persona}, voiceModel, voiceId:elevenClone};
   return { persona: {...persona}, voiceModel, ...(voiceModel === 'grok-tts' ? {voiceId: grokId} : saved) };
 }
 

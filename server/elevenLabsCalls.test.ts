@@ -159,3 +159,37 @@ test('English hosted calls retain the clone and use supported delivery settings'
   assert.equal(tts('eleven_flash_v2_5').modelId,'eleven_flash_v2');
   assert.equal('speed' in tts('eleven_v3_conversational'),false);
 });
+
+test('hosted replies use the catalog model independently of voice and delivery',async()=>{
+  const deps={
+    readPersonas:async()=>[persona], authorizeVoice:async()=>{}, verifyVoice:async()=>({category:'cloned'}),
+    replies:async()=>[{id:'gpt-5.4',group:'OpenAI'}], token:async()=> 'token',
+    ensureAgent:async(config:ReturnType<typeof buildElevenLabsCallConfig>)=>{
+      assert.equal(config.conversationConfig.agent.prompt.llm,'gpt-5.4');
+      assert.equal(config.conversationConfig.tts.voiceId,persona.voiceId);
+      assert.equal(config.conversationConfig.tts.modelId,'eleven_v3_conversational');
+      return 'agent';
+    }
+  };
+  const input={personaId:persona.id,replyModel:'gpt-5.4',speechModel:'eleven_v3_conversational'};
+  assert.equal((await prepareElevenLabsCall('owner',input,deps)).replyModel,input.replyModel);
+  for(const replyModel of ['custom-llm','not-listed',{url:'https://example.org'}]){
+    await assert.rejects(prepareElevenLabsCall('owner',{...input,replyModel},deps),/reply model is unavailable/);
+  }
+});
+
+test('catalog omits deprecated, unconfigured and restricted entries, keeping snapshots',async()=>{
+  const {availableReplies}=await import('./hostedReplies');
+  const entries=[{llm:'custom-llm'},{llm:'deprecated',deprecationInfo:{isDeprecated:true}},
+    {llm:'disabled',isApprovedForWorkspace:false},{llm:'gpt-5.4'},{llm:'version',isCheckpoint:true}];
+  assert.deepEqual(availableReplies(entries).map(item=>item.id),['gpt-5.4','version']);
+});
+
+test('new provider model IDs survive agent serialization with authentication and voice intact',async()=>{
+  const {hostedAgentBody}=await import('./elevenLabsCalls');
+  const config=buildElevenLabsCallConfig('owner',persona,{},false,undefined,[],undefined,'','future-model-id');
+  const body=hostedAgentBody(config);
+  assert.equal(body.conversation_config?.agent?.prompt?.llm,'future-model-id');
+  assert.equal(body.conversation_config?.tts?.voice_id,persona.voiceId);
+  assert.equal(body.platform_settings?.auth?.enable_auth,true);
+});

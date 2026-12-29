@@ -1,3 +1,7 @@
+import { CallCloneOptions } from '../components/CallCloneOptions';
+import { callLanguageCode } from '../../shared/voiceCallPreferences';
+const studioCloneKey=(id:string)=>'studio-eleven-clone_'+id;
+const studioClone=(id:string)=>accountLocalStorage.getItem(studioCloneKey(id)) || '';
 import {ActiveCallButton, type ChatCall} from '../components/ActiveCallButton';
 import { VeniceSpeech } from '../components/VeniceSpeech';
 import { parseVeniceSelection } from '../../shared/veniceSpeech';
@@ -445,8 +449,8 @@ function StudioSpeaker({persona,value,onChange,delivery}:{delivery:boolean;perso
     {!delivery && <label className="block text-sm text-zinc-300">Voice source
       <select className={voiceField} value={venice?venicePending:value.startsWith('eleven')?(savedEleven?AUTO_PERSONA_VOICE_ENGINE:'eleven'):value}
         onChange={e=>onChange(e.target.value==='eleven'?'eleven_turbo_v2_5':e.target.value)}>
-        <option value={AUTO_PERSONA_VOICE_ENGINE}>{savedEleven ? 'ElevenLabs · ' : ''}Saved voice · {speaker}</option>
-        {!savedEleven && <option value="eleven" disabled={!persona.voiceId}>ElevenLabs · requires a saved voice</option>}
+        <option value={AUTO_PERSONA_VOICE_ENGINE}>{savedEleven ? 'ElevenLabs · saved voices' : 'Saved voice · '+speaker}</option>
+        {!savedEleven && <option value="eleven">ElevenLabs · saved voices</option>}
         <option value="grok-tts">Grok · saved clone</option>
         <option value={venicePending}>Venice · presets only</option>
         <option value="fal_maya_stream" disabled={recognitionLanguage(persona).scribe!=='en'}>Maya · generated only (English)</option>
@@ -467,6 +471,7 @@ function StudioSpeaker({persona,value,onChange,delivery}:{delivery:boolean;perso
 
 function describeCallVoice(persona: Persona, selected: string) {
   const engine = resolvePersonaVoiceEngine(persona, selected);
+  if (engine.startsWith('eleven') && studioClone(persona.id)) return 'ElevenLabs clone · …'+studioClone(persona.id).slice(-4)+' · '+engine;
   if (engine === 'voice_selection_required') return 'Set a voice in the persona editor or choose a generated voice.';
   if (engine === 'fal_maya_stream') return 'Maya streams English speech from a description of the persona. It does not use your clone.';
   if (engine === 'cartesia-sonic') return 'Cartesia uses a stock voice instead of the saved clone.';
@@ -568,7 +573,10 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   });
 
   const [, refreshStudioVoice] = useState(0);
+  const studioModel=resolvePersonaVoiceEngine(activePersona,selectedVoiceEngine);
+  const selectedStudioClone=studioClone(activePersona.id);
   const missingStudioVoice = (engine: string) => engine === venicePending ||
+    (engine.startsWith('eleven') && !studioClone(activePersona.id) && !resolvePersonaVoiceEngine(activePersona,AUTO_PERSONA_VOICE_ENGINE).startsWith('eleven')) ||
     (engine === 'grok-tts' && !savedStudioGrokVoice(activePersona.id));
   const selectedVoiceEngineRef=useRef(selectedVoiceEngine);selectedVoiceEngineRef.current=selectedVoiceEngine;
   const voiceLlmModelRef=useRef(voiceLlmModel);voiceLlmModelRef.current=voiceLlmModel;
@@ -2069,7 +2077,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   const pinnedVoice = useRef<StudioVoice | null>(null);
   const studioVoice = (persona: Persona, engine: string) => {
     if (pinnedVoice.current?.persona.id === persona.id) return pinnedVoice.current;
-    return bindStudioVoice(persona, engine, engine === 'grok-tts' ? savedStudioGrokVoice(persona.id) : '', getActivePersonaVoice(persona));
+    return bindStudioVoice(persona, engine, engine === 'grok-tts' ? savedStudioGrokVoice(persona.id) : '', getActivePersonaVoice(persona), studioClone(persona.id));
   };
 
   const playMayaSpeechStream = async (
@@ -4144,6 +4152,16 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                     choices={PERSONA_LLM_OPTIONS.map(m=>({id:m.id,name:m.name+(m.id===DEFAULT_PERSONA_LLM_ID?' · default':'')}))}/>
                 </>:<>
                   <StudioSpeaker persona={callPersonaRef.current} delivery={tab==='delivery'} value={selectedVoiceEngine} onChange={handleVoiceEngineChange}/>
+                  {tab==='voice' && studioModel.startsWith('eleven') &&
+                    <CallCloneOptions key={activePersona.id} source={activePersona} personas={personas}
+                      language={callLanguageCode(callPreferences)} model={studioModel} provider="elevenlabs" grok=""
+                      selected={selectedStudioClone} value={selectedStudioClone?'clone:'+selectedStudioClone:'elevenlabs'}
+                      onSelect={value=>{
+                        try {
+                          accountLocalStorage.setItem(studioCloneKey(activePersona.id),value.startsWith('clone:')?value.slice(6):'');
+                          refreshStudioVoice(n=>n+1);
+                        } catch { toast.error('Unable to save this voice selection.'); }
+                      }}/>}
                   {tab==='voice' && selectedVoiceEngine==='grok-tts' &&
                     <StudioGrokVoice key={activePersona.id} personaId={activePersona.id} onChange={()=>refreshStudioVoice(n=>n+1)}/>}
                   {tab==='delivery' && <details className="rounded-xl border border-white/10 p-3 text-sm">

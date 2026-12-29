@@ -1,3 +1,4 @@
+import { HostedReplySelect } from './HostedReplySelect';
 import { GrokListeningControls, LiveGrokSettings } from './LiveGrokSettings';
 import { GrokDeliveryControls } from './GrokDeliveryControls';
 import {ActiveCallButton, type ChatCall} from './ActiveCallButton';
@@ -51,6 +52,8 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
   const [qwenVoice, setQwenVoice] = useState<QwenVoiceBinding | null>(null);
   useEffect(() => setQwenVoice(readQwenVoice(personaId)), [personaId, openRequest]);
   const [provider, setProvider] = useState<NativeProvider>('elevenlabs');
+  const replyKey='hosted-reply_'+(personaId || 'super-agent');
+  const [replyModel,setReplyModel]=useState('gemini-3.8-flash');
   const cloneKey = 'call-eleven-clone_' + personaId;
   const [cloneId,setCloneId] = useState('');
   const lockKey = personaId && !superAgent ? cloneOnlyKey(personaId) : '';
@@ -142,6 +145,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
     const savedProvider = accountLocalStorage.getItem(providerStorageKey) ||
       accountLocalStorage.getItem(`native-call-provider_${personaId || 'super-agent'}`);
     const requireClone = personaId && !superAgent && accountLocalStorage.getItem(cloneOnlyKey(personaId)) === '1';
+    setReplyModel(accountLocalStorage.getItem(replyKey) || 'gemini-3.8-flash');
     setCloneId(!superAgent && personaId ? accountLocalStorage.getItem(cloneKey) || '' : '');
     setProvider(requireClone && savedProvider !== 'grok' && savedProvider !== 'elevenlabs' ? 'qwen' : savedProvider === 'hume' || savedProvider === 'openai' || savedProvider === 'gemini' || savedProvider === 'grok' || (savedProvider === 'qwen' && personaId && !superAgent) ? savedProvider : 'elevenlabs');
     setStudioSelected(!superAgent && !requireClone && accountLocalStorage.getItem(routeKey) !== 'direct');
@@ -277,7 +281,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
     try { await session.start(async (signal, sdp?: string) => {
       const setupAt = performance.now();
       const response = await fetch(`/api/native-voice/${provider}/session`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...await getAuthHeaders() },
-        body: JSON.stringify({ personaId: context.personaId, history: context.history.map(({id, role, content, timestamp}) => ({id, role, content, timestamp})), memories: context.memories, voice: selectedVoice, ...(provider === 'elevenlabs' ? {cloneOnly: locked, cloneId: cloneId || undefined} : {}), preferences: provider==="openai" ? {...preferences,quickOpenAI:!holdToSpeak && preferences.quickOpenAI!==false} : preferences, speechModel, ...(sdp ? { sdp } : {}), ...(provider === 'openai' && openaiModel ? { realtimeModel: openaiModel } : {}) }), signal });
+        body: JSON.stringify({ personaId: context.personaId, history: context.history.map(({id, role, content, timestamp}) => ({id, role, content, timestamp})), memories: context.memories, voice: selectedVoice, ...(provider === 'elevenlabs' ? {replyModel, cloneOnly: locked, cloneId: cloneId || undefined} : {}), preferences: provider==="openai" ? {...preferences,quickOpenAI:!holdToSpeak && preferences.quickOpenAI!==false} : preferences, speechModel, ...(sdp ? { sdp } : {}), ...(provider === 'openai' && openaiModel ? { realtimeModel: openaiModel } : {}) }), signal });
       const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Call setup failed.');
       if (!signal.aborted && call.current === session) {
         setLabel(`${data.personaName} · ${data.voiceName || data.voice}${data.modelName?' · '+data.modelName:''}`);
@@ -420,7 +424,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
             onChange={e=>chooseProvider(e.target.value)}>
             <optgroup label="Speech → text → spoken reply">
               {!locked && <option value="studio">Studio · clones or presets</option>}
-              <option value="saved-elevenlabs">ElevenLabs hosted call · Gemini replies</option>
+              <option value="saved-elevenlabs">ElevenLabs hosted call</option>
             </optgroup>
             <optgroup label="Speech to speech">
               <option value="qwen">Qwen Omni · clone a voice</option>
@@ -434,7 +438,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
           </select>
         </label>}
         {tabbed && <p className="text-xs leading-5 text-[#E7C477]">{studio?'Studio · Speech → text → spoken reply · Clones or presets':
-          provider==='elevenlabs'?'ElevenLabs hosted call · Gemini replies':
+          provider==='elevenlabs'?'ElevenLabs hosted call':
           provider==='hume'?'Hume EVI · Configured voice · No cloning here':
           providerName+' · Speech to speech · '+(provider==='qwen'?'Clone a voice':provider==='grok'?'Existing Grok clone':'Presets only')}</p>}
         {tabbed && tab==='voice' && onClone && <CloneOptions direct={!studio} allowQwen={!walletCalls} choose={id=>{
@@ -477,8 +481,11 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
         </label>}
         {studio ? studioSettings?.(tab) : walletCalls ? null : <>
         {(!tabbed||tab==='replies') && <>
+        {provider==='elevenlabs' && <HostedReplySelect className={fieldClass} value={replyModel} onChange={id=>{
+          setReplyModel(id); rememberSetting(replyKey,id);
+        }}/>}
         <p className="text-sm leading-5 text-zinc-300">
-          {provider === 'elevenlabs' ? 'Scribe transcribes your speech. Gemini 3.8 Flash writes the reply. ElevenLabs reads it in the selected voice.'
+          {provider === 'elevenlabs' ? 'Scribe transcribes your speech. Your selected reply model writes the response. ElevenLabs reads it in the selected voice.'
             : provider === 'hume' ? 'Hume EVI processes your voice with ' + (options?.model || 'its supporting language model') + '.'
             : 'Speech to speech · ' + providerName + ' listens and answers directly. A transcript can still appear.'}
         </p>

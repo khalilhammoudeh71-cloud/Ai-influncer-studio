@@ -1,3 +1,4 @@
+import { hostedReplies } from './hostedReplies';
 import {meteredJson} from './meteredJson';
 import { isCloneCategory } from '../shared/cloneCategory';
 import { callContinuity } from '../shared/callContinuity';
@@ -93,6 +94,10 @@ export function createNativeVoiceRouter(deps: { readCallPersona?(userId:string, 
       : status === 429 ? 'ElevenLabs is busy or your account limit was reached. Please try again shortly.'
       : 'ElevenLabs could not prepare this call. Check the saved voice and provider account, then retry.'});
   }
+  router.get('/elevenlabs/replies', async (_req,res)=>{
+    try { res.setHeader('Cache-Control','no-store'); res.json({models:await hostedReplies()}); }
+    catch(error) { elevenLabsError(error,res); }
+  });
   router.get('/elevenlabs/options', async(req: AuthenticatedRequest,res)=>{
     try {
       const persona = await authorizedElevenLabsPersona(req.user.id, req.query.personaId, callDependencies(req), req.query.cloneId);
