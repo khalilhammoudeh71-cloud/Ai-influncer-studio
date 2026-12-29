@@ -3274,6 +3274,7 @@ export async function inspectGeneratedImageQuality(
     return unavailableMediaQualityReport(expectedNames, 'Visual quality checking is not configured.', attempt);
   }
 
+  let removeReviewFile: (()=>Promise<unknown>) | undefined;
   try {
     const referenceImages = participants.map(getPersonaPrimaryReference);
     if (referenceImages.some(reference => !reference)) {
@@ -3300,13 +3301,26 @@ export async function inspectGeneratedImageQuality(
       ].join('\n'),
     }];
     parts.push({ text: 'GENERATED OUTPUT:' });
-    parts.push(video ? await videoIdentityInput(imageUrl) : await mediaQualityInlineImage(imageUrl));
+    const ai = getGeminiDirectClient();
+    parts.push(video ? await videoIdentityInput(imageUrl, fetch, async file => {
+      let uploaded = await ai.files.upload({file,config:{mimeType:file.type,httpOptions:{timeout:45000}}});
+      const name = uploaded.name;
+      if (!name) throw new Error('Video review upload failed.');
+      removeReviewFile = () => ai.files.delete({name});
+      const deadline = Date.now()+60000;
+      while (uploaded.state === 'PROCESSING' && Date.now()<deadline) {
+        await new Promise(resolve=>setTimeout(resolve,2000));
+        uploaded = await ai.files.get({name,config:{httpOptions:{timeout:10000}}});
+      }
+      if (uploaded.state !== 'ACTIVE' || !uploaded.uri) throw new Error('Video review file is not ready.');
+      return {fileData:{fileUri:uploaded.uri,mimeType:file.type},videoMetadata:{fps:2}};
+    }) : await mediaQualityInlineImage(imageUrl));
     for (let index = 0; index < participants.length; index += 1) {
       parts.push({ text: `SAVED REFERENCE FOR ${expectedNames[index]}:` });
       parts.push(await mediaQualityInlineImage(referenceImages[index]!));
     }
 
-    const ai = getGeminiDirectClient();
+
     const result = await ai.models.generateContent({
       model: getStudioFlashModel(),
       contents: [{ role: 'user', parts }],
@@ -3324,6 +3338,8 @@ export async function inspectGeneratedImageQuality(
     const reason = error instanceof Error ? error.message : 'Visual inspection failed';
     console.warn('[media-quality] Inspection unavailable:', reason);
     return unavailableMediaQualityReport(expectedNames, `Visual quality checking was unavailable: ${reason}`, attempt);
+  } finally {
+    await removeReviewFile?.().catch(()=>console.warn('[media-quality] Temporary video cleanup failed'));
   }
 }
 
@@ -5291,7 +5307,16 @@ async function bindSavedGenerationIdentity(req: any, kind: 'image' | 'video' | '
   const participants = await Promise.all(expected.map(p => hydratePersonaReferences(p, req.user.id, undefined, {prompt,kind})));
   const persona = participants.find(p => p.id === id)!;
   if (kind === 'video' && req.body.sourceImage && !excludeVaultReferences(expected,[req.body.sourceImage],req.user.id).length) delete req.body.sourceImage;
-  if (kind === 'avatar' && req.body.portraitImage && !excludeVaultReferences(expected,[req.body.portraitImage],req.user.id).length) delete req.body.portraitImage;
+  // The portrait is the animation input even when it is also a vault reference.
+  // Refresh private URLs under this user and still run the scene identity check.
+  if (kind === 'avatar' && req.body.portraitImage) {
+    const source = req.body.portraitImage;
+    if (typeof source !== 'string') throw new Error('Choose a valid portrait.');
+    if (source.startsWith('supabase-media://') || source.includes('/storage/v1/object/sign/workspace-media/')) {
+      const owned = normalizePersonaMediaReference(source, req.user.id) as string;
+      req.body.portraitImage = await resolveOwnedImageReference(owned, req.user.id);
+    }
+  }
   req.body.additionalImages = excludeVaultReferences(expected, req.body.additionalImages || [], req.user.id);
   req.body = bindPersonaIdentity(req.body, persona, kind);
   if (kind === 'image') {
@@ -9486,7 +9511,8 @@ app.post('/api/media-jobs/:jobId/run', async (req: AuthenticatedRequest, res) =>
   const [queued] = await db.update(mediaJobs).set({
     status: 'queued',
     error: null,
-    result: null,
+    // A completed paid render can fail review. Retry inspection on that same prediction.
+    result: job.kind === 'avatar' && parseMediaJobJson(job.result)?.avatarRender?.id ? job.result : null,
     progress: 0,
     stage: useFallback ? 'Queued with fallback model' : 'Queued',
     cancelRequested: false,

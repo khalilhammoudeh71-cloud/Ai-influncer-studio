@@ -11,3 +11,10 @@ test('inspection refuses oversized and non-video responses',async()=>{
  await assert.rejects(videoIdentityInput('https://fal.media/result.mp4',async()=>new Response('x',{headers:{'content-length':'20000000','content-type':'video/mp4'}})),/large/);
  await assert.rejects(videoIdentityInput('https://fal.media/result.mp4',async()=>new Response('x',{headers:{'content-type':'text/html'}})),/video/);
 });
+
+test('large videos use the review file path with a separate hard limit',async()=>{
+ const request=async()=>new Response(new Uint8Array(15000001),{headers:{'content-type':'video/mp4'}});
+ const size=await videoIdentityInput('https://fal.media/result.mp4',request,async file=>file.size);
+ assert.equal(size,15000001);
+ await assert.rejects(videoIdentityInput('https://fal.media/result.mp4',async()=>new Response('x',{headers:{'content-length':'100000001','content-type':'video/mp4'}}),async()=>assert.fail()),/large/);
+});

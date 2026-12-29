@@ -1,3 +1,4 @@
+import { currentPortrait } from '../utils/avatarPortrait';
 import {SYNC_LIPSYNC, INFINITE_HD, INFINITE_SD} from '../../shared/avatarModels';
 import { ANONYMOUS_PERSONA } from '../utils/anonymousPersona';
 import {Continuity} from '../components/Continuity';
@@ -798,7 +799,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         return;
       }
     } else {
-      portraitImage = selectedAvatarSource || activePersona.avatar || '';
+      portraitImage = selectedAvatarSource;
       if (!portraitImage && !(activePersona as any).heygenAvatarId && selectedLipSyncModel === 'heygen') {
         toast.error('Please select a portrait or record a webcam avatar first.');
         return;
@@ -812,6 +813,8 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     setIsGenerating(true);
     setGlobalError(null);
 
+    const revision = ++avatarRevision.current;
+    setTalkingAvatarResult(null);
     const t = toast.loading('Initializing Talking Avatar pipeline...');
     try {
       let audioUrl = '';
@@ -842,7 +845,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
       toast.loading('Animating avatar face (this may take a minute)...', { id: t });
       const result = await generateTalkingHead({
         personaId: activePersona.id === 'empty' ? undefined : activePersona.id,
-        portraitImage: isVideoInput ? undefined : ((activePersona as any).heygenAvatarId && selectedLipSyncModel === 'heygen' ? undefined : portraitImage),
+        portraitImage: isVideoInput ? undefined : portraitImage || undefined,
         video: isVideoInput ? videoReference : undefined,
         model: selectedLipSyncModel,
         audioUrl,
@@ -851,11 +854,11 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         engine: selectedLipSyncModel === SYNC_LIPSYNC ? 'fal' : selectedLipSyncModel === 'heygen' ? 'heygen' : 'wavespeed',
         heygenEngine: talkingHeygenEngine,
         heygenApiKey,
-        heygenAvatarId: selectedLipSyncModel === 'heygen' ? ((activePersona as any).heygenAvatarId || undefined) : undefined,
+        heygenAvatarId: !portraitImage && selectedLipSyncModel === 'heygen' ? ((activePersona as any).heygenAvatarId || undefined) : undefined,
       });
 
       toast.success('Talking Avatar ready!', { id: t });
-      if (result.videoUrl) {
+      if (result.videoUrl && revision === avatarRevision.current) {
         setTalkingAvatarResult(result);
       }
     } catch (err) {
@@ -866,7 +869,14 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
       setIsGenerating(false);
     }
   };
-  const [selectedAvatarSource, setSelectedAvatarSource] = useState('');
+  const [portraitChoice, setPortraitChoice] = useState('');
+  const [recoveringAvatar, setRecoveringAvatar] = useState(false);
+  const avatarRevision = useRef(0);
+  const setSelectedAvatarSource = (image:string) => {
+    avatarRevision.current++;
+    setPortraitChoice(image);
+    setTalkingAvatarResult(null);
+  };
   const [selectedLipSyncModel, setSelectedLipSyncModel] = useState<string>(INFINITE_HD);
   const [uploadedAvatarVideoName, setUploadedAvatarVideoName] = useState<string | null>(null);
   const [selectedAvatarVideoSource, setSelectedAvatarVideoSource] = useState<string>('');
@@ -891,13 +901,39 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     return Array.from(new Set(images)).filter(Boolean);
   }, [uploadedAvatarImage, activePersona.avatar, activePersona.referenceImage, activePersona.visualLibrary]);
 
+  const selectedAvatarSource = currentPortrait(availableImages, portraitChoice);
   useEffect(() => {
-    if (availableImages.length > 0) {
-      setSelectedAvatarSource(availableImages[0]);
-    } else {
-      setSelectedAvatarSource('');
-    }
-  }, [activePersona.id, availableImages]);
+    avatarRevision.current++;
+    setPortraitChoice('');
+    setTalkingAvatarResult(null);
+    setUploadedAvatarImage(null);
+    setSelectedAvatarVideoSource('');
+    setUploadedAvatarVideoName(null);
+  }, [activePersona.id]);
+
+  useEffect(() => {
+    if (mode !== 'talking-avatar' || !activePersona.id || activePersona.id === 'empty') return;
+    let disposed = false;
+    const revision = avatarRevision.current;
+    const current = () => !disposed && avatarRevision.current === revision;
+    const restore = async () => {
+      const {listMediaJobs, waitForMediaJob} = await import('../services/mediaJobService');
+      const jobs = await listMediaJobs(activePersona.id);
+      const latest = jobs.find(job => job.kind === 'avatar' && job.personaClientId === activePersona.id);
+      if (!current() || !latest || Date.now() - Date.parse(latest.createdAt) > 86400000) return;
+      if (latest.status === 'failed' || latest.status === 'canceled') return;
+      if (latest.status !== 'succeeded') setRecoveringAvatar(true);
+      const job = await waitForMediaJob(latest.id, latest);
+      if (!current() || !job.result?.url) return;
+      const {url,model,sceneImageUrl,sceneVerified} = job.result;
+      if (sceneImageUrl) setPortraitChoice(sceneImageUrl);
+      setTalkingAvatarResult({videoUrl:url, model:model || '',sceneImageUrl,sceneVerified});
+    };
+    void restore().catch(error => {
+      if (current() && error?.job) setGlobalError(error.message);
+    }).finally(() => { if (!disposed) setRecoveringAvatar(false); });
+    return () => { disposed = true; setRecoveringAvatar(false); };
+  }, [activePersona.id, mode]);
 
   useEffect(() => {
     if (!initialBrief) return;
@@ -2793,7 +2829,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   const renderTalkingAvatarMode = () => {
     const model = LIPSYNC_MODELS.find(item => item.id === selectedLipSyncModel);
     const needsVideo = model?.inputType === 'video';
-    const portrait = selectedAvatarSource || activePersona.avatar;
+    const portrait = selectedAvatarSource;
     const savedAvatar = selectedLipSyncModel === 'heygen' && activePersona.heygenAvatarId;
     const audioMode = selectedAvatarVoice === 'custom-upload';
     const missingSource = needsVideo ? !selectedAvatarVideoSource : !portrait && !savedAvatar;
@@ -2825,6 +2861,8 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
               if (!file) return;
               try {
                 const source = await readVideoUpload(file);
+                avatarRevision.current++;
+                setTalkingAvatarResult(null);
                 setSelectedAvatarVideoSource(source);
                 setUploadedAvatarVideoName(file.name);
               } catch (error) {
@@ -2836,7 +2874,9 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
               event.currentTarget.value = '';
               if (!file) return;
               try {
-                setUploadedAvatarImage(await processImageFile(file));
+                const image = await processImageFile(file);
+                setUploadedAvatarImage(image);
+                setSelectedAvatarSource(image);
               } catch {
                 toast.error('Could not open this photo.');
               }
@@ -2847,7 +2887,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
                 {availableImages.map((image, index) => (
                   <button key={index} type="button" aria-label={`Use persona photo ${index + 1}`} aria-pressed={portrait === image}
                     className={`h-12 w-12 shrink-0 overflow-hidden rounded-lg border-2 ${portrait === image ? 'border-[#E7C477]' : 'border-transparent'}`}
-                    onClick={() => setSelectedAvatarSource(image)}>
+                    disabled={isGenerating || recoveringAvatar} onClick={() => setSelectedAvatarSource(image)}>
                     <img src={image} alt="" className="h-full w-full object-cover" />
                   </button>
                 ))}
@@ -2923,9 +2963,9 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
             </CompanyModelSelect>
           </details>
           <button type="button" className="btn-gold-primary flex min-h-12 w-full items-center justify-center gap-2 px-4 disabled:opacity-50"
-            onClick={handleGenerateTalkingAvatar} disabled={isGenerating || missingSource || missingSpeech}>
+            onClick={handleGenerateTalkingAvatar} disabled={isGenerating || recoveringAvatar || missingSource || missingSpeech}>
             {isGenerating ? <Loader2 size={17} className="animate-spin" /> : <Sparkles size={17} />}
-            {isGenerating ? 'Generating video…' : 'Generate video'}
+            {recoveringAvatar ? 'Checking saved video…' : isGenerating ? 'Generating video…' : 'Generate video'}
           </button>
           {!isGenerating && (missingSource || missingSpeech) && <p className="text-sm text-[var(--text-secondary)]">
             {missingSource ? (needsVideo ? 'Add a source video to continue.' : 'Choose a persona photo or upload one to continue.') : 'Write a script or upload audio to continue.'}
@@ -2933,9 +2973,9 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         </div>
 
         <section className={panel} aria-labelledby="avatar-preview-heading">
-          <h2 id="avatar-preview-heading" className="text-base font-semibold">{talkingAvatarResult ? 'Your video' : 'Preview'}</h2>
+          <h2 id="avatar-preview-heading" className="text-base font-semibold">{talkingAvatarResult ? 'Your video' : recoveringAvatar ? 'Saved video' : needsVideo ? 'Source video' : 'Selected photo'}</h2>
           <div className="flex min-h-48 items-center justify-center overflow-hidden rounded-xl bg-black/30">
-            {isGenerating ? <p role="status" className="flex items-center gap-2 p-4"><Loader2 size={18} className="animate-spin" /> Generating video…</p>
+            {recoveringAvatar ? <p role="status">Checking your existing render…</p> : isGenerating ? <p role="status" className="flex items-center gap-2 p-4"><Loader2 size={18} className="animate-spin" /> Generating video…</p>
               : talkingAvatarResult?.videoUrl ? <video src={talkingAvatarResult.videoUrl} className="max-h-[60dvh] w-full" controls playsInline />
               : needsVideo && selectedAvatarVideoSource ? <video src={selectedAvatarVideoSource} className="max-h-[60dvh] w-full" controls playsInline />
               : !needsVideo && portrait ? <img src={portrait} alt="Selected avatar portrait" className="max-h-[55dvh] w-full object-contain" />

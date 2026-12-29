@@ -1,6 +1,7 @@
-const MAX_VIDEO_BYTES = 15_000_000;
+const INLINE_LIMIT = 15_000_000;
 const trusted = ['wavespeed.ai','fal.media','replicate.delivery','runware.ai','storage.googleapis.com','heygen.ai','heygen.com','higgsfield.ai','cloudfront.net','amazonaws.com'];
-export async function videoIdentityInput(input:string, request:typeof fetch=fetch) {
+export async function videoIdentityInput<T = never>(input:string, request:typeof fetch=fetch, largeFile?:(file:Blob)=>Promise<T>) {
+ const MAX_VIDEO_BYTES = largeFile ? 100_000_000 : INLINE_LIMIT;
  const url=new URL(input);
  const allowed=trusted.some(host=>url.hostname===host || url.hostname.endsWith('.'+host)) || (url.hostname.endsWith('.supabase.co') && url.pathname.startsWith('/storage/v1/object/'));
  if(url.protocol!=='https:' || url.username || url.password || url.port || !allowed)throw new Error('Video identity review cannot fetch this host.');
@@ -13,5 +14,6 @@ export async function videoIdentityInput(input:string, request:typeof fetch=fetc
  try {while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>MAX_VIDEO_BYTES)throw new Error('Video is too large for identity review.');chunks.push(value);}}
  finally {await reader.cancel().catch(()=>{});reader.releaseLock();}
  if(!size)throw new Error('Video is empty.');
+ if (size > INLINE_LIMIT && largeFile) return largeFile(new Blob([Buffer.concat(chunks)],{type:mimeType}));
  return {inlineData:{mimeType,data:Buffer.concat(chunks).toString('base64')},videoMetadata:{fps:2}};
 }
