@@ -442,6 +442,8 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
           setOpen(false);onClone(id);
         }}/>}
         {tabbed && voiceSource && tab==='voice' && !studio && !walletCalls && (provider==='elevenlabs'||provider==='grok') && <CallCloneOptions key={personaId+':'+provider} source={voiceSource} personas={voiceLibrary}
+          language={callLanguageCode(preferences)}
+          model={provider==='grok'?'grok-tts':hostedElevenLabsModel(speechModel,callLanguageCode(preferences)).id}
           grok={grokVoice} selected={cloneId} provider={provider}
           value={provider==='grok' && grokVoice ? 'grok:'+grokVoice : provider==='elevenlabs' && cloneId ? 'clone:'+cloneId : provider}
           onSelect={chooseProvider}/>}

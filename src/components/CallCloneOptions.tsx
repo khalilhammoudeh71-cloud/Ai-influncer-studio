@@ -9,12 +9,15 @@ import { savedCloneLabel } from '../utils/savedCloneLabel';
 import { grokVoiceId, grokVoiceStorageKey } from '../../shared/grokVoice';
 import { accountLocalStorage } from '../utils/accountStorage';
 
+import { CallVoiceSamples } from './CallVoiceSamples';
+
 type Props = {
+  model:string; language:string;
   source:Persona; selected:string; personas?:Persona[]; grok:string;
   provider:"grok"|"elevenlabs"; value:string; onSelect:(id:string)=>void;
 };
 
-export function CallCloneOptions({source, selected, personas=[], grok, provider, value, onSelect}:Props) {
+export function CallCloneOptions({model, language, source, selected, personas=[], grok, provider, value, onSelect}:Props) {
   const [revision,refresh]=useState(0);
   const [team,setTeam]=useState<Array<{id:string;name:string}>>([]);
   const [missing,setMissing]=useState<string[]>([]);
@@ -69,15 +72,15 @@ export function CallCloneOptions({source, selected, personas=[], grok, provider,
   const isGrok=provider==='grok';
   const choices=isGrok?grokNames:eleven;
   return <div className="space-y-2">
-    <label className="block text-sm text-zinc-300">{isGrok?'Saved Grok clone':'ElevenLabs voice'}
-      <select className="mt-2 block min-h-11 w-full min-w-0 rounded-xl border border-white/15 bg-zinc-800 px-3 text-base text-white sm:text-sm"
-        disabled={isGrok && !choices.size} value={value} onChange={e=>onSelect(e.target.value)}>
-        {isGrok?<option value="grok" disabled>Choose an existing clone</option>:<option value="elevenlabs">Use persona voice</option>}
-        {Array.from(choices,([id,name])=><option key={id} value={(isGrok?'grok:':'clone:')+id}>
-          {name}{id===source.voiceId?' (persona)':isGrok||(counts.get(name)||0)>1?' · …'+id.slice(-4):''}
-        </option>)}
-      </select>
-    </label>
+    <CallVoiceSamples key={JSON.stringify([source.id,model,language])} personaId={source.id}
+      model={model} language={language} value={value} onSelect={onSelect}
+      choices={[
+        ...isGrok ? [] : [{value:'elevenlabs', label:'Use persona voice', voiceId:source.voiceId && eleven.has(source.voiceId) ? source.voiceId : undefined}],
+        ...Array.from(choices, ([id,name]) => ({
+          value:(isGrok?'grok:':'clone:')+id, voiceId:id,
+          label:name+(id===source.voiceId?' (persona)':isGrok||(counts.get(name)||0)>1?' · …'+id.slice(-4):''),
+        })),
+      ]}/>
     {isGrok && <button type="button" onClick={()=>refresh(n=>n+1)} className="min-h-10 text-sm text-[#E7C477] underline">Refresh Grok voices</button>}
     {status && <p role="status" className="text-xs text-zinc-400">{status}</p>}
     {missing.map(name=><p key={name} className="text-xs text-zinc-400">{name} library unavailable</p>)}
