@@ -135,7 +135,7 @@ import {
   ensureHiggsfieldMediaUrl,
   runHiggsfieldGeneration,
 } from './higgsfieldProvider';
-import { and, desc, eq, lt, ne, or } from 'drizzle-orm';
+import { and, desc, eq, lt, ne, or, getTableColumns, sql } from 'drizzle-orm';
 import {
   fallbackModelForJob,
   isMediaJobStale, EDIT_STALE_MS, MEDIA_JOB_STALE_AFTER_MS,
@@ -9401,12 +9401,20 @@ app.get('/api/media-jobs', async (req: AuthenticatedRequest, res) => {
     const where = personaId
       ? and(ownership, eq(mediaJobs.personaClientId, personaId))
       : ownership;
-    const rows = await db.select().from(mediaJobs).where(where).orderBy(desc(mediaJobs.createdAt)).limit(100);
+    // Polling must never transfer embedded images and videos for a hundred jobs.
+    // Fetch large payloads through the owner-scoped single-job endpoint on demand.
+    const notices = req.query.view === 'notices';
+    const rows = await db.select({
+      ...getTableColumns(mediaJobs),
+      request: notices ? sql`'{}'::text` : sql`case when octet_length(${mediaJobs.request}) <= 16384 then ${mediaJobs.request} else '{}' end`,
+      result: notices ? sql`null::text` : sql`case when octet_length(${mediaJobs.result}) <= 16384 then ${mediaJobs.result} end`,
+      deferred: sql`coalesce(octet_length(${mediaJobs.result}) > 16384, false)`,
+    }).from(mediaJobs).where(where).orderBy(desc(mediaJobs.createdAt)).limit(100);
     rows
       .filter((row: any) => row.status === 'queued' || (row.status === 'running' && isMediaJobStale(row.updatedAt,Date.now(),row.kind)))
       .slice(0, 3)
       .forEach((row: any) => scheduleMediaJobExecution(row.id, req.user.id, req.user, Boolean(row.usedFallback)));
-    return res.json({ jobs: rows.map((row: any) => publicMediaJob(row)) });
+    return res.json({ jobs: rows.map((row: any) => ({...publicMediaJob(row), ...(row.deferred ? {resultDeferred:true} : {})})) });
   } catch (error) {
     console.error('[media-jobs] Could not list jobs:', error);
     return res.status(500).json({ error: 'Could not load media jobs' });

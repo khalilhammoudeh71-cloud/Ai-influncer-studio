@@ -932,10 +932,12 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     const revision = avatarRevision.current;
     const current = () => !disposed && avatarRevision.current === revision;
     const restore = async () => {
-      const {listMediaJobs, waitForMediaJob} = await import('../services/mediaJobService');
+      const {listMediaJobs, getMediaJob, waitForMediaJob} = await import('../services/mediaJobService');
       const jobs = await listMediaJobs(activePersona.id);
-      const latest = jobs.find(job => job.kind === 'avatar' && job.personaClientId === activePersona.id);
+      let latest = jobs.find(job => job.kind === 'avatar' && job.personaClientId === activePersona.id);
       if (!current() || !latest || Date.now() - Date.parse(latest.createdAt) > 86400000) return;
+      if (latest.resultDeferred) latest = await getMediaJob(latest.id);
+      if (!current()) return;
       if (showAvatarReview(latest) || latest.status === 'failed' || latest.status === 'canceled') return;
       if (latest.status !== 'succeeded') setRecoveringAvatar(true);
       const job = await waitForMediaJob(latest.id, latest);

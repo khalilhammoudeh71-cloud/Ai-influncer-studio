@@ -26,6 +26,7 @@ import {
   cancelMediaJob,
   deleteMediaJob,
   listMediaJobs,
+  getMediaJob,
   runMediaJob,
   type MediaJob,
   type MediaJobKind,
@@ -77,7 +78,7 @@ export default function MediaJobCenter({ isOpen, onClose, onOpenResult, onJobCom
   const saveToLibrary = async (job: MediaJob) => {
     if (!onSaveToLibrary) return;
     setActiveJobId(job.id);
-    try { await onSaveToLibrary(job); setSavedJobIds(ids=>[...ids,job.id]); toast.success('Saved to the persona’s library'); }
+    try { await onSaveToLibrary(job.resultDeferred ? await getMediaJob(job.id) : job); setSavedJobIds(ids=>[...ids,job.id]); toast.success('Saved to the persona’s library'); }
     catch(error) { toast.error(error instanceof Error?error.message:'Could not save to the library'); }
     finally { setActiveJobId(null); }
   };
@@ -87,7 +88,7 @@ export default function MediaJobCenter({ isOpen, onClose, onOpenResult, onJobCom
     const check=async()=>{
       if(document.hidden)return;
       try{
-        const edits=(await listMediaJobs()).filter(job=>job.id.startsWith('film-'));
+        const edits=(await listMediaJobs(undefined, 'notices')).filter(job=>job.id.startsWith('film-'));
         if(stopped)return;
         for(const job of edits){
           if(!['failed','succeeded'].includes(job.status))continue;
@@ -323,15 +324,21 @@ export default function MediaJobCenter({ isOpen, onClose, onOpenResult, onJobCom
                     {failed && <p className="mt-3 text-xs text-zinc-400">Retry starts a new provider request and may incur a new charge.</p>}
                     {working && <p className="mt-3 text-xs text-zinc-400">Cancel requests a stop; provider work may already have started.</p>}
                     <div className="flex items-center justify-end gap-2 mt-3">
-                      {complete && job.result?.url && job.personaClientId && onSaveToLibrary && (
+                      {complete && (job.result?.url || job.resultDeferred) && job.personaClientId && onSaveToLibrary && (
                         <button onClick={()=>void saveToLibrary(job)} disabled={activeJobId===job.id||savedJobIds.includes(job.id)}
                           className="px-3 py-2 rounded-xl border border-[#E7C477]/30 text-[#F2D58D] text-xs font-bold disabled:opacity-50">
                           {activeJobId===job.id?'Saving…':savedJobIds.includes(job.id)?'Saved to Library':'Save to Library'}
                         </button>
                       )}
-                      {complete && job.result?.url && (
+                      {complete && (job.result?.url || job.resultDeferred) && (
                         <button
-                          onClick={() => onOpenResult?.(job)}
+                          disabled={activeJobId===job.id}
+                          onClick={async () => {
+                            setActiveJobId(job.id);
+                            try { onOpenResult?.(job.resultDeferred ? await getMediaJob(job.id) : job); }
+                            catch { toast.error('Could not load the saved result. Try opening it again.'); }
+                            finally { setActiveJobId(null); }
+                          }}
                           className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#E7C477] hover:bg-[#F2D58D] text-zinc-950 text-xs font-bold cursor-pointer"
                         >
                           <Maximize2 size={13} /> Open result

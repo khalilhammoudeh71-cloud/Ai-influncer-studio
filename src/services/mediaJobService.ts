@@ -29,6 +29,7 @@ export interface MediaJobResult {
 }
 
 export interface MediaJob {
+  resultDeferred?: boolean;
   id: string;
   personaClientId: string | null;
   kind: MediaJobKind;
@@ -142,8 +143,8 @@ export async function createAndRunMediaJob(kind: MediaJobKind, personaClientId: 
   return runMediaJob(job.id);
 }
 
-export async function listMediaJobs(personaClientId?: string): Promise<MediaJob[]> {
-  const suffix = personaClientId ? `?personaId=${encodeURIComponent(personaClientId)}` : '';
+export async function listMediaJobs(personaClientId?: string, view?: 'notices'): Promise<MediaJob[]> {
+  const suffix = view === 'notices' ? '?view=notices' : personaClientId ? `?personaId=${encodeURIComponent(personaClientId)}` : '';
   const response = await authFetch(`/api/media-jobs${suffix}`);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || 'Could not load media jobs');

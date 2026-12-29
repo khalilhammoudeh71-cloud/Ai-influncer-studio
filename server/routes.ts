@@ -40,6 +40,7 @@ import { activateAgentVoice } from './agentVoiceActivation';
 import { buildVoiceDelivery, DEFAULT_SPEECH_MODEL } from '../shared/voiceDelivery';
 import { veniceCatalog, speechPair, veniceSpeech } from './veniceSpeech';
 import { GrokVoiceError, grokVoiceKey, synthesizeGrokClone } from './grokNativeVoice';
+import { speechPreflight, databaseTimeout } from './speechPreflight';
 import { dispatchSelectedSpeech, SelectedSpeechError } from './selectedSpeech';
 import { renderReferenceSpeech } from './referenceSpeech';
 import { ModelVoiceClones } from './modelVoiceClones';
@@ -626,8 +627,9 @@ router.put('/workspace-state/:stateKey', async (req: AuthenticatedRequest, res: 
     if (!row) return res.status(409).json({error:'Workspace sync conflict: an older save was rejected. Your local conversation is retained.'});
     res.json(workspaceStateToClient(row));
   } catch (err) {
-    console.error('[API] PUT /workspace-state error:', err);
-    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to save workspace state' });
+    const timeout = databaseTimeout(err);
+    console.error('[API] Workspace save failed', { timeout });
+    res.status(timeout ? 503 : 500).json({ error: 'Failed to save workspace state' });
   }
 });
 
@@ -1877,7 +1879,7 @@ const handleGenerateSpeech = async (req: AuthenticatedRequest, res: Response) =>
     const canonical=voiceCloningModel(originalBody.engine);
     const body = {...originalBody,...(canonical?{engine:canonical.id}:{}),...(originalBody.engine==='elevenlabs-v3'?{speechModel:'eleven_v3'}:{})};
     if (typeof body.text !== 'string' || !body.text.trim()) return res.status(400).json({ error: 'text is required' });
-    const spokenRules = body.activePersona?.id && body.activePersona.id !== 'empty' ? await pronunciationRules(req.user.id, body.activePersona.id, body.preferences || body.activePersona) : [];
+    const spokenRules = body.activePersona?.id && body.activePersona.id !== 'empty' ? await speechPreflight(() => pronunciationRules(req.user.id, body.activePersona.id, body.preferences || body.activePersona), cancelled.signal) : [];
     body.text = applyPronunciations(body.text, spokenRules);
     if (body.engine === 'grok-tts') {
       const key = grokVoiceKey(req.user.id);
@@ -1914,8 +1916,11 @@ const handleGenerateSpeech = async (req: AuthenticatedRequest, res: Response) =>
     let streamed=false;
     const result = await billCustomerOutput(req.user,async()=>speechQuote(String(speechModel),body.text),()=>dispatchSelectedSpeech({...body, voiceReference: body.voiceReference || body.activePersona?.voiceSampleUrl}, {
       elevenlabs: async voiceId => {
-        await assertVoiceAccess(req, voiceId);
-        const dictionaries=await speechDictionaries(req,body.activePersona);
+        const dictionaries = await speechPreflight(async () => {
+          await assertVoiceAccess(req, voiceId);
+          return speechDictionaries(req, body.activePersona);
+        }, cancelled.signal);
+        cancelled.signal.throwIfAborted();
         const key = process.env.ELEVENLABS_API_KEY || process.env.Elevenlabs_api_key;
         if (!key) throw new SelectedSpeechError('ElevenLabs is not configured.', 503);
         return audioData(await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}${body.stream === true ? '/stream' : ''}`, {
@@ -1948,7 +1953,9 @@ const handleGenerateSpeech = async (req: AuthenticatedRequest, res: Response) =>
     if (cancelled.signal.aborted) return;
     if (res.headersSent) { res.destroy(err instanceof Error ? err : undefined); return; }
     const status = err instanceof SelectedSpeechError || err instanceof GrokVoiceError ? err.status : err instanceof VoiceLifecycleError ? err.statusCode : 502;
-    return res.status(status).json({ error: err instanceof Error ? err.message : 'Selected voice synthesis failed.' });
+    if (status >= 500) console.warn('[speech] Failed', {status, timeout:databaseTimeout(err), providerError:err instanceof SelectedSpeechError});
+    if (databaseTimeout(err)) return res.status(503).json({error:'Studio could not reach storage. Please try again.'});
+    return res.status(status).json({ error: err instanceof SelectedSpeechError || err instanceof VoiceLifecycleError || err instanceof GrokVoiceError ? err.message : 'Selected voice synthesis failed.' });
   } finally {
     res.off('close', onClose);
   }

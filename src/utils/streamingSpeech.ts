@@ -7,6 +7,10 @@ export function validateSpeechStream(response:Response,voiceId:string,model?:str
 }
 /** Start buffering immediately; the caller owns when this audio enters its playback queue. */
 export async function createStreamingSpeech(response:Response,voiceId:string,signal:AbortSignal,model?:string):Promise<HTMLAudioElement> {
+ if(!response.ok && response.status===503) {
+   const data=await response.json().catch(()=>null);
+   if(typeof data?.error==='string' && data.error.startsWith('Studio ') && data.error.length<180)throw new Error(data.error);
+ }
  validateSpeechStream(response,voiceId,model);signal.throwIfAborted();
  const audio=new Audio();let url='';const reader=response.body?.getReader();
  if(!reader)throw new Error('Missing speech stream.');
