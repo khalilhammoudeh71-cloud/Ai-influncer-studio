@@ -148,3 +148,17 @@ test('full slots keep the recording retryable and do not block existing clones',
   assert.equal((await service.clone(input)).voiceId, ready.voiceId);
   assert.equal(requests.filter(url => url.endsWith('/voices/add')).length, 1);
 });
+
+test('saving uses the selected Eleven v3 delivery and normalizes older speed values', async () => {
+  const {voiceSaveCheck} = await import('./personaVoiceSave');
+  for (const speed of [0.5, 1, 1.5]) {
+    const check = voiceSaveCheck({elevenLabsSpeechModel:'eleven_v3', elevenLabsLanguageOverride:'en', voiceSpeakingSpeed:speed, voiceStability:75});
+    assert.equal(check.model,'eleven_v3');
+    assert.equal(check.language,'en');
+    assert.equal(check.settings.stability,1);
+    assert.equal('speed' in check.settings,false);
+    if (speed !== 1) assert.ok(check.text.includes(speed < 1 ? '[slowly]' : '[quickly]'));
+    const legacy = voiceSaveCheck({voiceSpeakingSpeed:speed});
+    assert.equal(legacy.settings.speed,Math.min(1.2,Math.max(0.7,speed)));
+  }
+});

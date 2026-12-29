@@ -1298,6 +1298,9 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
   const originalVoiceSamples = useRef(new Map<string, { name: string; base64: string }>());
   const voiceSampleCaps = useRef(new Map<string, number>());
   const cloneReadinessInput = { model:cloneChoice, sampleCount:audioSampleList.length, authorized:speakerAuthorized, transcript:voiceReferenceText, saving:isSaving, rendering:isCloning, result:cloneResult };
+  const elevenSpeed = cloneChoice.id === 'elevenlabs';
+  const v3Pace = elevenSpeed && elevenLabsSpeechModel === 'eleven_v3';
+  const displaySpeed = elevenSpeed ? Math.max(0.7, Math.min(1.2, voiceSpeakingSpeed)) : voiceSpeakingSpeed;
   const retryClone = cloneResult?.status === 'failed';
   const renderRequirements = cloneRequirements({...cloneReadinessInput, retryRejected: retryClone});
   const voiceRequirements = voiceActionRequirements({ saving:isSaving, rendering:isCloning, hasVoice:Boolean(selectedVoiceId || readySamples.current.samples.length), draftChanged:draftSamplesChanged, name });
@@ -2283,18 +2286,19 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
                   {voiceTuning(cloneChoice.id).speed && <div className="space-y-1.5 bg-[#08080A] p-3 rounded-xl border border-white/10">
                     <div className="flex items-center justify-between text-xs font-bold">
                       <span className="text-slate-300">Speaking Speed</span>
-                      <span className="text-[#D9BA72]">{voiceSpeakingSpeed.toFixed(2)}x</span>
+                      <span className="text-[#D9BA72]">{v3Pace ? (displaySpeed < 0.97 ? 'Slow' : displaySpeed > 1.03 ? 'Fast' : 'Natural') : displaySpeed.toFixed(2) + '×'}</span>
                     </div>
                     <input
                       type="range"
-                      min="0.50"
-                      max="1.50"
-                      step="0.05"
-                      value={voiceSpeakingSpeed}
-                      onChange={e => setVoiceSpeakingSpeed(Number(e.target.value))}
+                      aria-label="Speaking speed"
+                      min={v3Pace ? 0 : elevenSpeed ? 0.7 : 0.5}
+                      max={v3Pace ? 2 : elevenSpeed ? 1.2 : 1.5}
+                      step={v3Pace ? 1 : 0.05}
+                      value={v3Pace ? (displaySpeed < 0.97 ? 0 : displaySpeed > 1.03 ? 2 : 1) : displaySpeed}
+                      onChange={e => setVoiceSpeakingSpeed(v3Pace ? [0.9, 1, 1.1][Number(e.target.value)] : Number(e.target.value))}
                       className="w-full accent-[#E7C477] cursor-pointer h-1.5 bg-[#1C1C20] rounded-lg"
                     />
-                    <p className="text-[10px] text-slate-500">Pace during TTS speech generation</p>
+                    <p className="text-[10px] text-slate-500">{v3Pace ? 'Eleven v3 uses spoken pacing directions.' : 'Pace during TTS speech generation'}</p>
                   </div>}
                 </div>
               </div>}

@@ -47,7 +47,7 @@ import { voiceCloningModel } from '../shared/voiceCloningModels';
 import { buildCreatorPhotoContext } from '../shared/creatorPhotoContext';
 import { buildPersonaAuthoredDirections } from '../shared/personaDialogueProfile';
 import { mergeVoiceDraft } from '../shared/personaVoiceLifecycle';
-import { prepareVoiceSave } from './personaVoiceSave';
+import { prepareVoiceSave, voiceSaveCheck } from './personaVoiceSave';
 import { rememberPersonaVoices, removeRememberedVoice } from './personaVoiceLibrary';
 import { savedModelClones, personaVoices, ensureLegacyVoiceAccess, accessiblePrivateVoiceIds, readVoiceState, writeVoiceState } from './personaVoiceStore';
 import { VoiceLifecycleError, voiceAccount, voiceReadiness, VOICE_MODEL } from './personaVoiceLifecycle';
@@ -673,10 +673,8 @@ async function verifyPersonaVoice(req: AuthenticatedRequest, voice: Record<strin
   if (!isElevenLabsVoiceEngine(voice.voiceEngine) && voice.voiceEngine !== 'elevenlabs') return;
   if (!isDirectElevenLabsVoiceId(voice.voiceId)) return; // Legacy preset identifiers keep their existing routing.
   await assertVoiceAccess(req, voice.voiceId);
-  await personaVoices.preview(elevenKey(), voice.voiceId, 'Hello. This is a short check of my voice.', {
-    stability: (voice.voiceStability ?? 75) / 100, similarity_boost: (voice.voiceLikeness ?? 85) / 100,
-    style: (voice.voiceStyleExaggeration ?? 20) / 100, speed: voice.voiceSpeakingSpeed ?? 1,
-  });
+  const check = voiceSaveCheck(voice);
+  await personaVoices.preview(elevenKey(), voice.voiceId, check.text, check.settings, check.model, check.language);
 }
 async function savePersonaVoiceMetadata(req: AuthenticatedRequest, row: any, body: any, tx: any, previous?: any) {
   const { voiceId, voiceEngine, voiceSampleUrl, audioSamples, ...settings } = mergeVoiceDraft({}, body);
