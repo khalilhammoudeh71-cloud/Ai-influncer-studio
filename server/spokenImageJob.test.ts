@@ -134,3 +134,19 @@ test('spoken output counts are clarified instead of billed as a single image', a
   assert.equal(spokenImageCommand('Generate one image of three birds by the sea').kind, 'image');
   assert.equal(spokenImageCommand('Generate 1 image of the sea').kind, 'image');
 });
+
+test('polite requests retain the reference and separate the final model', async () => {
+  const prompt = 'yourself using your profile image as a reference, wearing a blue jacket';
+  for (const prefix of ['Can you send me an image', 'Could you please make a picture', 'Generate an image']) {
+    const turn = prefix + ' of ' + prompt + ' using Seedream 5.5' + (prefix === 'Generate an image' ? '.' : '?');
+    const job = await verifySpokenImageJob(request(turn), dependencies());
+    assert.equal(job.prompt, prompt);
+    assert.equal(job.model.id, fallback.id);
+  }
+  assert.equal(request('Send me a photo of ' + prompt).requestedModel, null);
+  assert.equal(request('Can you send me an image of you, the same profile image that you have, in a red jacket?').prompt, 'you, the same profile image that you have, in a red jacket');
+  assert.deepEqual(spokenImageCommand('Could you send me two photos of the sea?'), { kind: 'clarify', reason: 'count' });
+  for (const line of ['Can you send me an image?', 'Could you make an image of?', 'Can you explain how to generate an image?', 'Can you generate an image of a park and then post it?']) {
+    assert.notEqual(spokenImageCommand(line).kind, 'image');
+  }
+});

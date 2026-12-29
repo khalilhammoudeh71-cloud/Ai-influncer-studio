@@ -12,7 +12,7 @@ import {WalletCalls,CallPrice} from '../components/WalletCallContext';
 import { cloneOnlyKey } from '../utils/cloneOnly';
 import { createSpokenImageDraft, SpokenImageCallHelp, type SpokenImageDraft } from '../components/SpokenImageCallHelp';
 import { inferVoiceEmotion, type VoiceEmotion } from '../../shared/voiceDelivery';
-import { spokenImageQueued, spokenImageFinished, SPOKEN_IMAGE_EXAMPLE, SPOKEN_IMAGE_BATCH, SPOKEN_IMAGE_FALLBACK_STATUS } from '../utils/spokenImageStatus';
+import { spokenImageQueued, spokenImageFinished, spokenImageClarification, SPOKEN_IMAGE_FALLBACK_STATUS } from '../utils/spokenImageStatus';
 import { spokenImageCommand } from '../../shared/spokenImageCommand';
 import CompanyModelSelect from '../components/CompanyModelSelect';
 import { enforceGreetingLanguage } from '../../shared/personaGreeting';
@@ -2475,7 +2475,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       };
       setVoiceImageDraft(null);
       if (command.kind !== 'image') {
-        announce(uid(), command.kind === 'clarify' && command.reason === 'count' ? SPOKEN_IMAGE_BATCH : SPOKEN_IMAGE_EXAMPLE);
+        announce(uid(), spokenImageClarification(command));
         return;
       }
       const submit = (confirmationId: string) => {

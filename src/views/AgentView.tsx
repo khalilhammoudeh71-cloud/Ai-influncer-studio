@@ -7,7 +7,7 @@ import { VoiceAudioBuffer, wavDataUrl } from '../utils/voiceAudioCapture';
 import { StudioVoiceTurns } from '../utils/studioVoiceTurns';
 import { createSpokenImageDraft, SpokenImageCallHelp, type SpokenImageDraft } from '../components/SpokenImageCallHelp';
 import { spokenImageCommand } from '../../shared/spokenImageCommand';
-import { spokenImageQueued, spokenImageFinished, SPOKEN_IMAGE_EXAMPLE, SPOKEN_IMAGE_BATCH, SPOKEN_IMAGE_FALLBACK_STATUS } from '../utils/spokenImageStatus';
+import { spokenImageQueued, spokenImageFinished, spokenImageClarification, SPOKEN_IMAGE_FALLBACK_STATUS } from '../utils/spokenImageStatus';
 import './AgentComposer.css';
 import { AgentTaskResult } from '../components/AgentTaskResult';
 import { isTaskDocument, type GeneralTaskResult } from '../../shared/agentGeneralTask';
@@ -1356,7 +1356,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     setMessages(previous => [...previous.slice(-99), { id: `${id}:user`, role: 'user', content: spokenText }]);
     setInputText('');
     const notice = (content: string) => write({ id, role: 'model', content, spokenImage: {} });
-    if (command.kind !== 'image') { notice(command.kind === 'clarify' && command.reason === 'count' ? SPOKEN_IMAGE_BATCH : SPOKEN_IMAGE_EXAMPLE); return; }
+    if (command.kind !== 'image') { notice(spokenImageClarification(command)); return; }
     if (!confirmationId) return;
 
     const controller = new AbortController();

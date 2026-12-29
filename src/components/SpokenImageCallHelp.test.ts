@@ -1,3 +1,5 @@
+import { spokenImageCommand } from '../../shared/spokenImageCommand';
+import { spokenImageClarification } from '../utils/spokenImageStatus';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSpokenImageDraft } from './SpokenImageCallHelp';
@@ -19,4 +21,10 @@ test('a draft whose call or account changed cannot submit', () => {
     assert.fail('A stale draft must not send an image request');
   });
   draft.confirm();
+});
+
+test('unsupported requests get a specific explanation instead of a retry loop', () => {
+  const command = spokenImageCommand('Can you send me a nude photo?');
+  assert.equal(command.kind, 'clarify');
+  assert.match(spokenImageClarification(command), /can’t create/);
 });
