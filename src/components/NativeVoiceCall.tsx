@@ -17,7 +17,8 @@ import { ELEVENLABS_CALL_MODELS, hostedElevenLabsModel, elevenLabsCallModel } fr
 import { PronunciationSettings } from './PronunciationSettings';
 import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ChevronDown, Phone, Mic, MicOff, PhoneOff } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { X, ChevronDown, Phone, Mic, MicOff, PhoneOff, Volume2 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { HumeNativeCall } from '../utils/humeNativeCall';
 import { GeminiNativeCall } from '../utils/geminiNativeCall';
@@ -294,6 +295,22 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
   }
   const active = status !== 'idle';
   const inline = Boolean(onChatCall && active);
+  async function restoreCallAudio() {
+    const session = call.current;
+    if (!(session instanceof ElevenLabsCall)) return;
+    const result = await session.restoreAudio().catch(() => 'failed' as const);
+    if (session !== call.current || result === 'ended') return;
+    const notices = {
+      playing: 'Playback restarted. If still silent, check the tab and output device.',
+      blocked: 'The browser blocked audio. Allow sound for this site and retry.',
+      missing: 'Could not identify a live call audio stream. Reconnect the call.',
+      failed: 'Could not restart playback. Check the output device and reconnect.',
+    };
+    toast(notices[result], {id: 'hosted-call-output'});
+  }
+  const audioButton = status !== 'connecting' && call.current instanceof ElevenLabsCall &&
+    <button type="button" title="Restart call audio" aria-label="Restart call audio" onClick={restoreCallAudio}
+      className="inline-flex size-11 items-center justify-center rounded-xl hover:bg-white/10"><Volume2 size={17}/></button>;
   useEffect(()=>{
     if (!inline || !onChatCall) return;
     onChatCall({
@@ -389,8 +406,8 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
               className="min-h-11 shrink-0 touch-none select-none rounded-xl bg-zinc-800 px-2 py-2 text-xs disabled:opacity-40"
             >{muted ? 'Hold to talk' : 'Release to mute'}</button>;
   if (inline || (onChatCall && checking)) return <ActiveCallButton route={providerName} status={checking ? 'connecting' : status} muted={muted}
-    settings={status !== 'connecting' && call.current instanceof GrokNativeCall &&
-      <LiveGrokSettings session={call.current} preferences={preferences} holdToSpeak={holdToSpeak} save={updatePreferences}/>}
+    settings={audioButton || (status !== 'connecting' && call.current instanceof GrokNativeCall &&
+      <LiveGrokSettings session={call.current} preferences={preferences} holdToSpeak={holdToSpeak} save={updatePreferences}/>)}
     onMute={()=>{call.current?.mute(!muted);setMuted(!muted);}}
     onInterrupt={()=>call.current?.interrupt()} holdButton={holdToSpeak ? holdButton : null}
     onEnd={()=>{stop();setOpen(false);}}/>;

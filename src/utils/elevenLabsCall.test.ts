@@ -65,3 +65,32 @@ test('transcripts correct in place; ended calls reject late events and tools', a
   await options.clientTools.ask_studio({ request: 'late' });
   assert.equal(messages.length, 2); assert.equal(ends, 1); assert.equal(tools, 0);
 });
+
+test('restart targets only new call audio and reports blocked or missing playback', async t => {
+  permission(t, async () => ({ getTracks: () => [] }));
+  class Stream { getAudioTracks() { return [{readyState:'live'}]; } }
+  let starts = 0, volume = 0, blocked = true;
+  const player = {style:{display:'none'},srcObject:new Stream(),muted:true,paused:true,
+    play:async()=>{ starts++; if(blocked) throw new DOMException('Denied','NotAllowedError'); }};
+  const players = [{...player,play:async()=>{assert.fail('unrelated audio')}} as typeof player];
+  for (const [key,value] of Object.entries({document:{querySelectorAll:()=>players},MediaStream:Stream})) {
+    const before=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>before ? Object.defineProperty(globalThis,key,before) : Reflect.deleteProperty(globalThis,key));
+  }
+  const call = new ElevenLabsCall(callbacks(),async options=>{
+    options.onConnect?.({conversationId:'fixture'});
+    return {setVolume: v=>{volume=v.volume;},setMicMuted(){},endSession:async()=>{}};
+  });
+  await call.start(async()=>({token:'fixture'}));
+  assert.equal(await call.restoreAudio(),'missing');
+  players.push(player);
+  assert.equal(await call.restoreAudio(),'blocked');
+  blocked=false;
+  assert.equal(await call.restoreAudio(),'playing');
+  assert.equal(player.muted,false);
+  assert.equal(volume,1);
+  call.end();
+  assert.equal(await call.restoreAudio(),'ended');
+  assert.equal(starts,2);
+});

@@ -6,6 +6,7 @@ type Session = { endSession(): Promise<void>; setMicMuted(value: boolean): void;
 type Connect = (options: PartialOptions) => Promise<Session>;
 export class ElevenLabsCall {
   private closed = false;
+  private existingAudio = new Set<HTMLAudioElement>();
   private controller = new AbortController();
   private session: Session | undefined;
   private released = new WeakSet<Session>();
@@ -40,6 +41,7 @@ export class ElevenLabsCall {
       this.timeout = setTimeout(() => this.fail('Call setup timed out. Try connecting again.'), 65000);
       const data = await authenticate(this.controller.signal);
       if (this.closed) return;
+      if (typeof document !== 'undefined') this.existingAudio = new Set(document.querySelectorAll('audio'));
       const session = await this.connect({
         conversationToken: data.token, connectionType: 'webrtc', textOnly: false,
         dynamicVariables: data.dynamicVariables, userId: data.userId,
@@ -109,6 +111,28 @@ export class ElevenLabsCall {
     this.waiting = true; this.transcriptAt = performance.now(); this.measured = false; this.modeMeasured = false;
     this.transcript.receive(key, 'user', text); this.callbacks.state('thinking'); this.metric('text_sent', 'client-control');
     return true;
+  }
+  // The web SDK attaches remote WebRTC tracks as hidden audio children of body.
+  // Run play() directly in the user's click so it has browser playback permission.
+  async restoreAudio() {
+    const session = this.session;
+    if (this.closed || !session || !this.connected) return 'ended';
+    const players = Array.from(document.querySelectorAll<HTMLAudioElement>('body > audio')).filter(audio =>
+      !this.existingAudio.has(audio) && audio.style.display === 'none' &&
+      audio.srcObject instanceof MediaStream && audio.srcObject.getAudioTracks().some(track => track.readyState === 'live'));
+    if (players.length !== 1) return 'missing';
+    const player = players[0];
+    this.replyMuted = false;
+    session.setVolume({volume: 1});
+    player.muted = false;
+    try {
+      if (!player.paused) player.pause();
+      await player.play();
+      return this.closed ? 'ended' : 'playing';
+    } catch (error) {
+      if (this.closed) return 'ended';
+      return error instanceof Error && error.name === 'NotAllowedError' ? 'blocked' : 'failed';
+    }
   }
   // The SDK handles spoken interruptions. This control silences the current reply locally.
   interrupt() { if (!this.closed) { const at = performance.now(); this.replyMuted = true; this.session?.setVolume({ volume: 0 }); this.transcript.interrupt(); this.metric('playback_muted', 'client-control', performance.now() - at); } }
