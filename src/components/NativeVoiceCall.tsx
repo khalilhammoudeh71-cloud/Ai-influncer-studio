@@ -326,6 +326,9 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
       setProvider(value as NativeProvider);
       rememberSetting(providerStorageKey,value);
     }
+    // Reselecting a clone can leave the provider and clone ID unchanged.
+    // Always renew the check when clearing the verified options.
+    if (value === 'elevenlabs' || value === 'hume') setOptionsRevision(n=>n+1);
     setOptions(null); setError(''); setLabel(''); setAttempted(false); setLiveText('');
   }
 
@@ -381,7 +384,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
               }}
               className="min-h-11 shrink-0 touch-none select-none rounded-xl bg-zinc-800 px-2 py-2 text-xs disabled:opacity-40"
             >{muted ? 'Hold to talk' : 'Release to mute'}</button>;
-  if (inline || (onChatCall && checking)) return <ActiveCallButton status={checking ? 'connecting' : status} muted={muted}
+  if (inline || (onChatCall && checking)) return <ActiveCallButton route={providerName} status={checking ? 'connecting' : status} muted={muted}
     settings={status !== 'connecting' && call.current instanceof GrokNativeCall &&
       <LiveGrokSettings session={call.current} preferences={preferences} holdToSpeak={holdToSpeak} save={updatePreferences}/>}
     onMute={()=>{call.current?.mute(!muted);setMuted(!muted);}}
@@ -505,13 +508,13 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
         {provider==='elevenlabs' ?
           <><label className="block text-sm text-zinc-300">Speech model · how the voice sounds<select aria-label="ElevenLabs speech model" value={speechModel} onChange={event=>{setSpeechModel(event.target.value);rememberSetting(`native-speech-model_${personaId||'super-agent'}`,event.target.value);}} className={fieldClass}>{ELEVENLABS_CALL_MODELS.map(m=><option key={m.id} value={m.id}>{hostedElevenLabsModel(m.id,callLanguageCode(preferences)).name} · {m.id.includes('flash')?'Speed':m.id.includes('turbo')?'Balanced':'Expression'}</option>)}</select></label>
           {callLanguageCode(preferences)==='en' && <div className="space-y-1 text-sm text-zinc-300">
-            <p>English hosted calls use Turbo 2 or Flash 2. For version 2.5, choose Studio in Replies.</p>
+            <p>English hosted calls support v3 Conversational, Turbo 2 and Flash 2. Switching to Studio changes who writes the replies.</p>
             {onStudioTurbo && !locked && options?.voice === voiceSource?.voiceId && !!voiceSource?.voiceId &&
               <button type="button" className="min-h-11 text-[#E7C477] underline" onClick={()=>{
                 chooseProvider('studio');
                 onStudioTurbo();
                 setTab('delivery');
-              }}>Use this voice with Turbo 2.5 in Studio</button>}
+              }}>Switch replies to Studio and use Turbo 2.5</button>}
           </div>}</>
           : tabbed && <p className="text-sm text-zinc-300">{providerName} handles speech delivery. Adjust the language and available speaking controls below.</p>}
         {humeArabicUnavailable && <p role="alert" className="text-sm text-amber-300">Arabic requires Hume EVI 4-mini. Choose another provider, or use English with switching off.</p>}
@@ -602,7 +605,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
         <div className="flex flex-wrap gap-3">
           {!active ? <button type="button" disabled={disabled || (studio && studioPending) || (walletCalls ? !studio || !walletCalls.replyCredits : !studio && !ready)} onClick={() => {
             if(studio){setOpen(false);onStudioCall?.();}else void start();
-          }} className="flex-1 rounded-xl bg-[#E7C477] text-[#19160f] hover:brightness-105 px-4 py-3 text-sm font-semibold disabled:opacity-40">{attempted && error ? 'Retry connection' : 'Start call'}</button> : <>
+          }} className="flex-1 rounded-xl bg-[#E7C477] text-[#19160f] hover:brightness-105 px-4 py-3 text-sm font-semibold disabled:opacity-40">{attempted && error ? 'Retry connection' : tabbed && (studio || provider === 'elevenlabs') ? (studio ? 'Start Studio call' : 'Start ElevenLabs hosted call') : 'Start call'}</button> : <>
             {holdToSpeak ? holdButton : <button type="button" disabled={status === 'connecting'} onClick={() => { call.current?.mute(!muted); setMuted(!muted); }} className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-zinc-800 px-4 py-3 text-sm disabled:opacity-40">{muted ? <Mic size={16} /> : <MicOff size={16} />}{muted ? 'Unmute' : 'Mute'}</button>}
             <button type="button" disabled={status !== 'speaking'} onClick={() => call.current?.interrupt()} className="flex-1 rounded-xl bg-zinc-800 px-4 py-3 text-sm disabled:opacity-40">{provider === 'elevenlabs' ? 'Mute reply' : 'Stop speaking'}</button>
           </>}

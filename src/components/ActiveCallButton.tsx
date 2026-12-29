@@ -4,11 +4,11 @@ import { Mic, MicOff, PhoneOff, Square } from 'lucide-react';
 export type ChatCall = { canType:boolean; ready:boolean; send:(text:string)=>boolean };
 
 type Props = {
-  settings?:ReactNode; status:string; muted:boolean; onMute:()=>void; onEnd:()=>void;
+  route?:string; settings?:ReactNode; status:string; muted:boolean; onMute:()=>void; onEnd:()=>void;
   onInterrupt:()=>void; holdButton?:ReactNode;
 };
 
-export function ActiveCallButton({settings, status, muted, onMute, onEnd, onInterrupt, holdButton}:Props) {
+export function ActiveCallButton({route, settings, status, muted, onMute, onEnd, onInterrupt, holdButton}:Props) {
   const connecting = status === 'connecting';
   const action = connecting ? 'Cancel call' : 'End call';
   const mic = muted ? 'Unmute' : 'Mute';
@@ -22,7 +22,10 @@ export function ActiveCallButton({settings, status, muted, onMute, onEnd, onInte
     <button type="button" aria-label={action} title={action} onClick={onEnd}
       className={`flex min-h-11 items-center gap-1.5 rounded-r-xl px-2 text-xs font-semibold text-zinc-950 hover:bg-red-500 hover:text-white sm:px-3 sm:text-sm ${connecting ? 'bg-amber-300' : 'bg-emerald-400'}`}>
       <PhoneOff size={16} aria-hidden/>
-      <span role="status">{connecting ? 'Connecting…' : 'On call'}</span>
+      <span role="status" className="flex flex-col items-start leading-tight">
+        {route && <span className="text-[10px] font-medium">{route}</span>}
+        <span>{connecting ? 'Connecting…' : 'On call'}</span>
+      </span>
     </button>
   </div>;
 }
