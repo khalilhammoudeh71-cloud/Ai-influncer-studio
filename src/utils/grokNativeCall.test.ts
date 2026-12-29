@@ -1,3 +1,4 @@
+import { conversationalDelivery, grokDeliveryInstructions } from '../../shared/grokDelivery';
 import { normalizeCallPreferences } from '../../shared/voiceCallPreferences';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -47,7 +48,7 @@ test('sets up the selected clone, handles barge-in and releases call audio', asy
     Object.defineProperty(globalThis, name, { configurable: true, value });
     t.after(() => { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); });
   }
-  const call = new GrokNativeCall({ grokInput: normalizeCallPreferences({grokMicSensitivity:'high', grokPauseMs:850}), state: value => states.push(value), error: value => errors.push(value), message(m) { if (m.role === "model") messages.push(m.content); }, metric() {}, tool: async () => ({}) });
+  const call = new GrokNativeCall({ grokDelivery: conversationalDelivery, grokInput: normalizeCallPreferences({grokMicSensitivity:'high', grokPauseMs:850}), state: value => states.push(value), error: value => errors.push(value), message(m) { if (m.role === "model") messages.push(m.content); }, metric() {}, tool: async () => ({}) });
   call.mute(true);
   await call.start(async () => ({ token: 'ephemeral-fixture', voice: 'rawan123', instructions: 'Use Rawan’s persona.', history: [], tools: [] }));
   const socket = Socket.instance;
@@ -60,7 +61,9 @@ test('sets up the selected clone, handles barge-in and releases call audio', asy
   assert.equal((constraints?.audio as MediaTrackConstraints).autoGainControl, true);
   assert.deepEqual(sent[0].session.turn_detection, {type:'server_vad', threshold:0.7, silence_duration_ms:850});
   assert.equal(sent[0].session.voice, 'rawan123');
-  assert.equal(sent[0].session.instructions, 'Use Rawan’s persona.');
+  assert.equal(sent[0].session.instructions, 'Use Rawan’s persona.' + grokDeliveryInstructions(conversationalDelivery));
+  assert.equal(sent[0].session.audio.output.speed, 1.1);
+  assert.deepEqual(sent[0].session.reasoning, {effort:'high'});
   assert.equal(call.sendText('Too early'), false);
   socket.emit({ type: 'session.updated', session: { voice: 'rawan123' } });
   assert.equal(call.sendText('Hello'), true);
@@ -115,4 +118,13 @@ test('invalid Grok listening settings leave provider defaults intact', () => {
   assert.equal(preferences.grokMicSensitivity, undefined);
   assert.equal(preferences.grokPauseMs, undefined);
   assert.ok(!preferences.nearMic);
+});
+
+test('Grok delivery preserves explicit zero, filters invalid values and leaves presets alone by default', () => {
+  const prefs = normalizeCallPreferences({grokDelivery:{emotion:0, speed:2, expression:105, warmth:'bad', reasoning:'none'}});
+  assert.deepEqual(prefs.grokDelivery, {emotion:0, reasoning:'none'});
+  assert.match(grokDeliveryInstructions(prefs.grokDelivery), /Emotional intensity 0\/100/);
+  assert.equal(grokDeliveryInstructions(), '');
+  assert.equal(grokDeliveryInstructions({speed:1.15}), '');
+  assert.deepEqual(normalizeCallPreferences({grokDelivery:conversationalDelivery}).grokDelivery, conversationalDelivery);
 });

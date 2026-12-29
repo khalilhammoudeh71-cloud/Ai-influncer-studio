@@ -1,3 +1,4 @@
+import { grokDeliveryInstructions } from '../../shared/grokDelivery';
 import { GROK_MIC_THRESHOLDS } from '../../shared/voiceCallPreferences';
 import { nearMic, muteInput } from './nearMic';
 import { GROK_PCM_RATE, GROK_REALTIME_URL } from '../../shared/grokVoice';
@@ -87,15 +88,17 @@ export class GrokNativeCall {
         this.send({ type: 'input_audio_buffer.append', audio });
       };
       socket.onopen = () => {
+        const delivery = this.callbacks.grokDelivery;
         const format = { type: 'audio/pcm', rate: context.sampleRate };
         this.send({ type: 'session.update', session: {
-          voice: session.voice, instructions: session.instructions, tools: session.tools,
+          voice: session.voice, instructions: session.instructions + grokDeliveryInstructions(delivery), tools: session.tools,
+          ...(delivery?.reasoning ? {reasoning: {effort: delivery.reasoning}} : {}),
           turn_detection: {
             type: 'server_vad',
             threshold: GROK_MIC_THRESHOLDS[this.callbacks.grokInput?.grokMicSensitivity ?? 'normal'],
             silence_duration_ms: this.callbacks.grokInput?.grokPauseMs ?? 500,
           },
-          audio: { input: { format, transcription: { model: 'grok-transcribe' } }, output: { format } },
+          audio: { input: { format, transcription: { model: 'grok-transcribe' } }, output: { format, ...(delivery?.speed ? {speed: delivery.speed} : {}) } },
         } });
       };
       socket.onmessage = ({ data }) => {

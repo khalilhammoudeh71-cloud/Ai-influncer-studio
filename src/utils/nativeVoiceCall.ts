@@ -4,6 +4,7 @@ import { CallTranscript } from './callTranscript';
 export type VoiceMetric = { event: string; at: number; ms?: number; source: 'provider-event'|'browser-render'|'client-control' };
 export interface NativeCallCallbacks {
   nearMic?: boolean;
+  grokDelivery?: import('../../shared/grokDelivery').GrokDelivery;
   grokInput?: Pick<import('../../shared/voiceCallPreferences').CallPreferences, 'grokMicSensitivity' | 'grokPauseMs'>;
   state(value: string): void;
   message(value: NativeMessage): void;

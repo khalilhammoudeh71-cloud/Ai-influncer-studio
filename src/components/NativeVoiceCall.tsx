@@ -1,3 +1,4 @@
+import { GrokDeliveryControls } from './GrokDeliveryControls';
 import {ActiveCallButton, type ChatCall} from './ActiveCallButton';
 import {CallSettingsTabs,CloneOptions,tabQuestion,type CallTab} from './CallSettingsTabs';
 import {WalletCalls,CallPrice} from '../components/WalletCallContext';
@@ -124,7 +125,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
     setStudioSelected(!!onStudioCall && accountLocalStorage.getItem(routeKey) !== 'direct' && accountLocalStorage.getItem(lockKey) !== '1');
     setError(''); setLabel(''); setLiveText(''); setSettingsMessage(''); setAttempted(false);
     if(!setupTouched.current){
-      if(initialPreferences)setPreferences(previous => ({ ...initialPreferences, expression: previous.expression, nearMic: previous.nearMic, grokMicSensitivity: previous.grokMicSensitivity, grokPauseMs: previous.grokPauseMs, quickQwen: previous.quickQwen, quickOpenAI:previous.quickOpenAI, callSpeed: previous.callSpeed }));
+      if(initialPreferences)setPreferences(previous => ({ ...initialPreferences, expression: previous.expression, nearMic: previous.nearMic, grokMicSensitivity: previous.grokMicSensitivity, grokPauseMs: previous.grokPauseMs, grokDelivery: previous.grokDelivery, quickQwen: previous.quickQwen, quickOpenAI:previous.quickOpenAI, callSpeed: previous.callSpeed }));
       let saved=accountLocalStorage.getItem(`native-speech-model_${personaId||'super-agent'}`);
       try{setSpeechModel(elevenLabsCallModel(saved||initialModel));}catch{setSpeechModel('eleven_flash_v2_5');}
     }
@@ -241,6 +242,7 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
     const selectedVoice = provider === 'openai' ? voice : provider === 'gemini' ? geminiVoice : provider === 'qwen' ? qwenVoice : provider === 'grok' ? grokVoice : options?.voice;
     let session: OpenAINativeCall | HumeNativeCall | ElevenLabsCall | GeminiNativeCall | QwenNativeCall | GrokNativeCall;
     const callbacks: NativeCallCallbacks = {
+      grokDelivery: preferences.grokDelivery,
       grokInput: { grokMicSensitivity: preferences.grokMicSensitivity, grokPauseMs: preferences.grokPauseMs },
       nearMic: preferences.nearMic && !holdToSpeak,
       state: value => { if (call.current === session) { setStatus(value); if (value === 'idle') setMuted(false); } },
@@ -556,6 +558,8 @@ export function NativeVoiceCall({ onChatCall, voiceLibrary, voiceSource, persona
             {EXPRESSIONS.map(item => <option key={item}>{item}</option>)}
           </select>
         </label>}
+        {!active && provider === 'grok' && <GrokDeliveryControls value={preferences.grokDelivery}
+          onChange={grokDelivery => updatePreferences({...preferences, grokDelivery})}/>}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm text-zinc-300">Call language<select aria-label="Call language" disabled={active} value={preferences.mode} onChange={event => updatePreferences({ ...preferences, mode: event.target.value as CallPreferences['mode'] })} className={fieldClass}>{CALL_MODES.map(mode => <option key={mode.id} value={mode.id}>{mode.label}</option>)}</select></label>
           {preferences.mode.startsWith('english') ? <label className="block text-sm text-zinc-300">English accent<select aria-label="English accent" value={preferences.englishAccent || 'natural'} onChange={event => updatePreferences({...preferences,englishAccent:event.target.value as CallPreferences['englishAccent']})} className={fieldClass}>{['natural','american','british','australian','arabic'].map(value=><option key={value} value={value}>{value==='natural'?'Voice’s natural accent':value[0].toUpperCase()+value.slice(1)}</option>)}</select></label> :

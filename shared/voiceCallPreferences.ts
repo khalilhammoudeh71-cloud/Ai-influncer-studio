@@ -1,3 +1,4 @@
+import {normalizeGrokDelivery, type GrokDelivery} from './grokDelivery';
 export const CALL_MODES = [
   { id: 'arabic', label: 'Arabic' },
   { id: 'english-arabic-accent', label: 'English · Arabic accent' },
@@ -19,6 +20,7 @@ export const CALL_DIALECTS = [
 export const EXPRESSIONS = ['Warm', 'Playful', 'Expressive', 'Calm'] as const;
 export const GROK_MIC_THRESHOLDS = { low: 0.92, normal: 0.85, high: 0.70 } as const;
 export type CallPreferences = {
+  grokDelivery?: GrokDelivery;
   grokMicSensitivity?: keyof typeof GROK_MIC_THRESHOLDS;
   grokPauseMs?: number;
   callSpeed?: number;
@@ -33,7 +35,9 @@ export type CallPreferences = {
 };
 export function normalizeCallPreferences(value?: unknown): CallPreferences {
   const input = value && typeof value === 'object' ? value as Partial<CallPreferences> : {};
+  const grokDelivery = normalizeGrokDelivery(input.grokDelivery);
   return {
+    ...(grokDelivery ? {grokDelivery} : {}),
     ...(['natural','american','british','australian','arabic'].includes(input.englishAccent||'')?{englishAccent:input.englishAccent}:{}),
     ...(typeof input.callSpeed === 'number' && input.callSpeed >= 0.7 && input.callSpeed <= 1.2
       ? { callSpeed: input.callSpeed } : {}),
