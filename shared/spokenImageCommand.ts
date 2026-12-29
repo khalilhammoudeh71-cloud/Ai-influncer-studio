@@ -3,6 +3,8 @@ export type SpokenImageCommand =
   | { kind: 'clarify'; reason?: 'count' | 'unsupported' }
   | { kind: 'image'; prompt: string; requestedModel: string | null };
 
+// Strip only acknowledgements and hesitations. Never skip arbitrary sentences or negations.
+const spokenLeadIn = /^(?:(?:yeah|yes|ok(?:ay)?|uh+|um+|hmm+)[.,!…]* )+/iu;
 const politeRequest = /^(?:(?:hey studio|studio)[,:]?\s+)?(?:can|could|would|will) you (?:please )?/iu;
 const referenceClause = /^(?:(?:my|your|the|this|that|our) )?(?:current |default )?(?:profile (?:image|photo|picture)|avatar|profile\b|(?:image|photo|picture) as (?:a |the )?reference)\b/iu;
 const imperative = /^(?:(?:hey studio|studio|يا ستوديو)[,،:]?\s+)?(?:please\s+)?(?:(?:(?:generate|create|make|render|take)\s+(?:me\s+)?|send me )(?:(?:an?|one|1)\s+)?(?:(?:nude|topless|naked) )?(?:image|photo|picture)|(?:اعمل(?:ي)?|اعملي|أنشئ|انشئ|ولّد|ولد|صمّم|صمم|صوّر|صور)\s+صورة)(?=\s|[,،.:!?؟]|$)/iu;
@@ -18,7 +20,7 @@ const extraImageCount = new RegExp(
 
 export function spokenImageCommand(value: unknown): SpokenImageCommand {
   if (typeof value !== 'string' || value.length > 1600) return { kind: 'none' };
-  const transcript = value.trim().replace(/\s+/g, ' ');
+  const transcript = value.trim().replace(/\s+/g, ' ').replace(spokenLeadIn, '');
   const text = politeRequest.test(transcript)
     ? transcript.replace(politeRequest, '').replace(/\?$/, '')
     : transcript;

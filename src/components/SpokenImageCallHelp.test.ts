@@ -28,3 +28,18 @@ test('unsupported requests get a specific explanation instead of a retry loop', 
   assert.equal(command.kind, 'clarify');
   assert.match(spokenImageClarification(command), /can’t create/);
 });
+
+test('spoken lead-ins preserve the reason a request cannot proceed', () => {
+  const command = spokenImageCommand('Yeah. Okay. Send me an image of you, uh, using your profile image as a reference. Uh, just make it topless.');
+  assert.equal(command.kind, 'clarify');
+  assert.match(spokenImageClarification(command), /can’t create a nude photo/);
+  assert.deepEqual(spokenImageCommand('Um, okay, could you send me two photos of a lake?'), { kind: 'clarify', reason: 'count' });
+});
+
+test('only harmless lead-ins can precede an image draft', () => {
+  const request = 'Send me an image of a lake using Seedream 5.5.';
+  assert.deepEqual(spokenImageCommand('Yeah. Okay. Uh, ' + request), { kind: 'image', prompt: 'a lake', requestedModel: 'Seedream 5.5' });
+  for (const prefix of ['Yeah. Okay.', 'Okay, please do not ' + request, 'Yeah. She said ' + request, 'No. ' + request]) {
+    assert.equal(spokenImageCommand(prefix).kind, 'none');
+  }
+});

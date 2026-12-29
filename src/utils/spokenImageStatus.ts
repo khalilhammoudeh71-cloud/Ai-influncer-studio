@@ -14,7 +14,7 @@ export function spokenImageFinished(job: Pick<MediaJob, 'usedFallback'>, model: 
 }
 
 export const SPOKEN_IMAGE_FALLBACK_STATUS = 'GPT Image 2.6 Flare is unavailable. Trying Seedream 5.5.';
-export const SPOKEN_IMAGE_EXAMPLE = 'Say the full image request in one turn. For example, “Generate an image of a sunset by the sea using Seedream 5.5.”';
+export const SPOKEN_IMAGE_EXAMPLE = 'I couldn’t identify a single image to create. What should be in the picture?';
 
 export const SPOKEN_IMAGE_BATCH = 'This voice shortcut creates one image per command. Use Image Studio for batches.';
 
