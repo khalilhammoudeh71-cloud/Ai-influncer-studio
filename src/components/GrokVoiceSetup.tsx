@@ -3,12 +3,12 @@ import { GROK_VOICE_CONSOLE, grokVoiceId, grokVoiceStorageKey } from '../../shar
 import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage } from '../utils/accountStorage';
 
-export function GrokVoiceSetup({ personaId, onSave }: { personaId?: string; onSave?(id: string): void }) {
+export function GrokVoiceSetup({ personaId, onSave, manualOnly }: { manualOnly?:boolean; personaId?: string; onSave?(id: string): void }) {
   const key = grokVoiceStorageKey(personaId);
-  return <GrokVoiceForm key={key} storageKey={key} onSave={onSave} />;
+  return <GrokVoiceForm key={key} storageKey={key} manualOnly={manualOnly} onSave={onSave} />;
 }
 
-function GrokVoiceForm({ storageKey, onSave }: { storageKey: string; onSave?(id: string): void }) {
+function GrokVoiceForm({ storageKey, onSave, manualOnly }: { manualOnly?:boolean; storageKey: string; onSave?(id: string): void }) {
   const [draft, setDraft] = useState(() => accountLocalStorage.getItem(storageKey) || '');
   const [message, setMessage] = useState('');
   const [open, setOpen] = useState(false);
@@ -16,7 +16,7 @@ function GrokVoiceForm({ storageKey, onSave }: { storageKey: string; onSave?(id:
   const [voices, setVoices] = useState<{ id: string; name: string }[]>([]);
   const [listStatus, setListStatus] = useState('');
   useEffect(() => {
-    if (!open) return;
+    if (!open || manualOnly) return;
     const controller = new AbortController();
     setListStatus('Loading saved Grok voices…');
     setVoices([]);
@@ -29,7 +29,7 @@ function GrokVoiceForm({ storageKey, onSave }: { storageKey: string; onSave?(id:
       setListStatus(data.voices.length ? '' : 'This Grok team has no saved custom voices.');
     })().catch(error => { if (!controller.signal.aborted) setListStatus(error.message || 'Could not load saved Grok voices.'); });
     return () => controller.abort();
-  }, [open, revision]);
+  }, [open, revision, manualOnly]);
   function save() {
     const id = grokVoiceId(draft);
     if (!id) { setMessage('Paste a valid Voice ID from Grok Console.'); return; }
@@ -42,8 +42,9 @@ function GrokVoiceForm({ storageKey, onSave }: { storageKey: string; onSave?(id:
     onSave?.(id);
   }
   return <details onToggle={event => setOpen(event.currentTarget.open)} className="rounded-xl border border-white/15 p-3 text-sm">
-    <summary className="cursor-pointer font-medium">Grok custom voice</summary>
+    <summary className="cursor-pointer font-medium">{manualOnly ? 'Enter a Grok Voice ID manually' : 'Grok custom voice'}</summary>
     <div className="mt-3 space-y-3">
+      {!manualOnly && <>
       <label className="block">Saved Grok voice
         <select value={voices.some(voice => voice.id === draft) ? draft : ''} onChange={event => { setDraft(event.target.value); setMessage(''); }} disabled={!voices.length} className="mt-1 block w-full rounded-lg border border-white/20 bg-zinc-800 p-2 text-white">
           <option value="" disabled>Choose a saved voice</option>
@@ -52,12 +53,12 @@ function GrokVoiceForm({ storageKey, onSave }: { storageKey: string; onSave?(id:
       </label>
       <button type="button" onClick={() => setRevision(value => value + 1)} className="text-[#E7C477] underline">Refresh saved voices</button>
       {listStatus && <p role="status">{listStatus}</p>}
+      </>}
       <a href={GROK_VOICE_CONSOLE} target="_blank" rel="noopener noreferrer" className="block text-[#E7C477] underline">Open Grok Console</a>
-      <details className="space-y-2">
-        <summary className="cursor-pointer">Enter a Voice ID manually</summary>
+      <div className="space-y-2">
         <p>Copy the Voice ID from the voice card menu in Grok Console.</p>
         <label className="block">Grok Voice ID<input value={draft} onChange={e => { setDraft(e.target.value); setMessage(''); }} maxLength={128} className="mt-1 block w-full rounded-lg border border-white/20 bg-zinc-800 p-2 text-white" /></label>
-      </details>
+      </div>
       <button type="button" onClick={save} className="min-h-11 rounded-lg border border-[#E7C477]/40 px-3 text-[#E7C477]">Save Grok Voice ID</button>
       <p role="status">{message}</p>
     </div>

@@ -15,6 +15,7 @@ type Props = {
 };
 
 export function CallCloneOptions({source, selected, personas=[], grok, provider, value, onSelect}:Props) {
+  const [revision,refresh]=useState(0);
   const [team,setTeam]=useState<Array<{id:string;name:string}>>([]);
   const [missing,setMissing]=useState<string[]>([]);
   const [remote, setRemote] = useState<{voice_id:string;name:string;category:string}[]>([]);
@@ -24,7 +25,17 @@ export function CallCloneOptions({source, selected, personas=[], grok, provider,
     let live = true;
     function unavailable(name:string){if(live)setMissing(prev=>[...prev,name]);}
 
-    if(provider==='grok') void api.voice.savedGrokClones().then(data=>{if(live)setTeam(data.voices);}).catch(()=>unavailable('Grok'));
+    if(provider==='grok') {
+      setStatus('Loading saved voices…');
+      void api.voice.savedGrokClones().then(({voices})=>{
+        if(!live)return;
+        setTeam(voices);
+        setStatus(voices.length ? '' : 'No custom voices found in the connected Grok team.');
+      }).catch(error=>{
+        if(live)setStatus(error?.status===403 ? 'Only the connected workspace owner can access this Grok library.'
+          : error?.status===401 ? 'Sign in again to load your Grok voices.' : 'Could not load Grok voices. Refresh to try again.');
+      });
+    }
     if(provider==='elevenlabs') void api.voice.getElevenLabsVoices().then(({voices}) => {
       if (live) { setRemote(voices.filter(v=>isCloneCategory(v.category) && v.is_owner !== false && (v.category === 'cloned' || v.is_owner === true))); setStatus(''); }
     }).catch(()=>{if(live)setStatus('ElevenLabs library unavailable');});
@@ -32,7 +43,7 @@ export function CallCloneOptions({source, selected, personas=[], grok, provider,
       if(live)setLocal(items.map(({name,model,providerVoiceId})=>({name,model,providerVoiceId})));
     }).catch(()=>{unavailable('Device');});
     return ()=>{live=false;};
-  }, [provider]);
+  }, [provider,revision]);
   const eleven = new Map<string,string>();
 
   const grokNames = new Map<string,string>();
@@ -60,14 +71,15 @@ export function CallCloneOptions({source, selected, personas=[], grok, provider,
   return <div className="space-y-2">
     <label className="block text-sm text-zinc-300">{isGrok?'Saved Grok clone':'ElevenLabs voice'}
       <select className="mt-2 block min-h-11 w-full min-w-0 rounded-xl border border-white/15 bg-zinc-800 px-3 text-base text-white sm:text-sm"
-        value={value} onChange={e=>onSelect(e.target.value)}>
+        disabled={isGrok && !choices.size} value={value} onChange={e=>onSelect(e.target.value)}>
         {isGrok?<option value="grok" disabled>Choose an existing clone</option>:<option value="elevenlabs">Use persona voice</option>}
         {Array.from(choices,([id,name])=><option key={id} value={(isGrok?'grok:':'clone:')+id}>
           {name}{id===source.voiceId?' (persona)':isGrok||(counts.get(name)||0)>1?' · …'+id.slice(-4):''}
         </option>)}
       </select>
     </label>
-    {!isGrok && status && <p role="status" className="text-xs text-zinc-400">{status}</p>}
+    {isGrok && <button type="button" onClick={()=>refresh(n=>n+1)} className="min-h-10 text-sm text-[#E7C477] underline">Refresh Grok voices</button>}
+    {status && <p role="status" className="text-xs text-zinc-400">{status}</p>}
     {missing.map(name=><p key={name} className="text-xs text-zinc-400">{name} library unavailable</p>)}
   </div>;
 }

@@ -432,7 +432,7 @@ export function NativeVoiceCall({ voiceLibrary, voiceSource, personaName, studio
         {tabbed && !ready && !loading && <button type="button" onClick={()=>setTab('voice')} className="min-h-11 text-sm text-[#E7C477]">Set up a voice →</button>}
         </>}
         <div hidden={tabbed && tab!=='voice'} className="space-y-3">
-        {provider === 'grok' ? (!active && <GrokVoiceSetup key={grokVoice} personaId={personaId} onSave={setGrokVoice} />) : provider === 'qwen' ? (!active && personaId && <QwenVoiceSetup key={personaId} personaId={personaId} expanded={enrollQwen} onSave={v=>{setQwenVoice(v);setEnrollQwen(false);}} />) : provider === 'elevenlabs' ? <>
+        {provider === 'grok' ? (!active && <GrokVoiceSetup manualOnly={Boolean(tabbed && voiceSource && !studio && !walletCalls)} key={grokVoice} personaId={personaId} onSave={setGrokVoice} />) : provider === 'qwen' ? (!active && personaId && <QwenVoiceSetup key={personaId} personaId={personaId} expanded={enrollQwen} onSave={v=>{setQwenVoice(v);setEnrollQwen(false);}} />) : provider === 'elevenlabs' ? <>
           {(locked || cloneId) && options && !options.verifiedClone && <p role="alert">Choose a verified ElevenLabs clone.</p>}
 
           <div className="rounded-xl border border-white/10 px-4 py-3 text-sm"><span className="text-zinc-400">Saved voice</span><p className="mt-1 font-medium">{loading ? 'Checking voice…' : options?.voiceName || 'Select an ElevenLabs voice in your persona’s Voice tab'}</p>{options?.voiceAccent && <p className="mt-1 text-xs text-zinc-400">{options.voiceAccent}</p>}</div>
