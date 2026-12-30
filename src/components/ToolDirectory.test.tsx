@@ -16,8 +16,8 @@ const render = (filter:string, media?: ToolMedia) => renderToStaticMarkup(
 );
 test('image and video directories put editors first, keep shared tools and cover the entire catalog', () => {
   const images = render('All', 'image'), videos = render('All', 'video');
-  assert.match(images, /Image Editing tools.*?<h2[^>]*>Photo editing/s);
-  assert.match(videos, /Video Editing tools.*?<h2[^>]*>Video &amp; voice/s);
+  assert.match(images, /Image tools and apps.*?<h2[^>]*>Photo editing/s);
+  assert.match(videos, /Video tools and Apps.*?<h2[^>]*>Video &amp; voice/s);
   const ids = (html: string) => [...html.matchAll(/data-tool="([^"]+)"/g)].map(match => match[1]);
   const photo = ids(images), video = ids(videos);
   assert.equal(video[0], 'video-edit');
