@@ -110,9 +110,12 @@ export interface SocialChannelAnalysisResponse {
   methodology: string;
 }
 
-export async function getAuthHeaders(): Promise<HeadersInit> {
+export async function getAuthHeaders(expectedOwner?: string): Promise<HeadersInit> {
   try {
     const sessionRes = await withDeadline(supabase.auth.getSession(), 'Sign-in connection timed out. Retry your request.');
+    if (expectedOwner && sessionRes?.data?.session?.user?.id !== expectedOwner) {
+      throw new Error('Your sign-in changed. Start a new call to clone your voice.');
+    }
     const token = sessionRes?.data?.session?.access_token;
     return token ? { 'Authorization': `Bearer ${token}` } : {};
   } catch (e) {
@@ -151,9 +154,10 @@ async function extractErrorMessage(res: Response): Promise<string> {
   return res.statusText ? `${res.statusText} (${res.status})` : `Request failed with status ${res.status}`;
 }
 
-async function requestWithBody<T>(url: string, body: unknown): Promise<T> {
-  const authHeaders = await getAuthHeaders();
+async function requestWithBody<T>(url: string, body: unknown, scope?: { signal: AbortSignal; owner: string }): Promise<T> {
+  const authHeaders = await getAuthHeaders(scope?.owner);
   const res = await fetch(`/api${url}`, {
+    signal: scope?.signal,
     method: 'POST',
     headers: { 
       'Content-Type': 'application/json',
@@ -446,6 +450,16 @@ export const api = {
         support_locale: boolean;
         preview_audio_url: string;
       }>; hasMore: boolean; nextToken: string | null }>('/heygen-voices'),
+    // A one-minute mono 24 kHz WAV fits inline. No separate copy of the
+    // caller's sample is needed in the workspace media bucket.
+    cloneFromCall: (engine: 'elevenlabs' | 'grok-tts' | 'minimax-clone', name: string, audio: string, speakerAuthorized: boolean, scope: {signal: AbortSignal; owner: string}) => {
+      if (!speakerAuthorized) throw new Error('Confirm you are the speaker before cloning.');
+      const common = {name, speakerAuthorized, retryRejected: false};
+      if (engine === 'elevenlabs') return requestWithBody<CloneResult>('/elevenlabs-clone-voice',
+        {...common, description: 'Super Agent voice call', sampleBase64: audio}, scope);
+      if (engine === 'grok-tts') return requestWithBody<CloneResult>('/grok-voice-clones', {...common, reference: audio}, scope);
+      return requestWithBody<CloneResult>('/voice-model-clones', {...common, engine, reference: audio, text: 'Hello. This is my voice preview.'}, scope);
+    },
     cloneVoice: async (name: string, description: string, sampleBase64: string | string[], speakerAuthorized: boolean, retryRejected = false) =>
       requestWithBody<CloneResult>('/elevenlabs-clone-voice', {
         speakerAuthorized,

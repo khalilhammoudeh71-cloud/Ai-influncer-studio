@@ -2,18 +2,23 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Conversation, type Conversation as ConversationSession } from '@elevenlabs/client';
 import { supabase } from '../lib/supabase';
+import { CallClonePanel, type AgentCallClone } from './AgentCallClone';
 import { SpeechEngineTranscript, type PilotChatMessage } from '../utils/speechEngineTranscript';
 
 type Message = { role: 'user' | 'model'; content: string };
 interface Props {
+  callClone?: AgentCallClone;
   personaId?: string; disabled?: boolean; history: Message[]; model?: string; memories?: string[];
   onMessage(message: PilotChatMessage): void;
 }
-export function SpeechEnginePilot({personaId,disabled,history,model,memories,onMessage}: Props) {
+export function SpeechEnginePilot({callClone,personaId,disabled,history,model,memories,onMessage}: Props) {
   const origin = import.meta.env.VITE_SPEECH_ENGINE_ORIGIN as string | undefined;
   const [status,setStatus] = useState<'idle'|'connecting'|'listening'|'speaking'>('idle');
   const [error,setError] = useState('');
   const [muted,setMuted] = useState(false);
+  const mutedRef=useRef(muted);
+  mutedRef.current=muted;
+  const [isFixture,setIsFixture]=useState(false);
   const [voiceLabel,setVoiceLabel] = useState('');
   const [liveText,setLiveText] = useState('');
   const session = useRef<ConversationSession | null>(null);
@@ -24,6 +29,7 @@ export function SpeechEnginePilot({personaId,disabled,history,model,memories,onM
   const messageHandler = useRef(onMessage);
   messageHandler.current = onMessage;
   const stop = useCallback(() => {
+    callClone?.end('pilot');
     epoch.current++;
     request.current?.abort();request.current=null;
     const current = session.current;
@@ -48,13 +54,15 @@ export function SpeechEnginePilot({personaId,disabled,history,model,memories,onM
     document.addEventListener('keydown',onKey);
     return ()=>{document.removeEventListener('keydown',onKey);if(previous?.isConnected)previous.focus();};
   },[active,stop]);
-  useEffect(()=>()=>{epoch.current++;request.current?.abort();void session.current?.endSession();session.current=null;},[personaId]);
+  useEffect(()=>()=>{callClone?.end('pilot');epoch.current++;request.current?.abort();void session.current?.endSession();session.current=null;},[personaId]);
   useEffect(()=>{setStatus('idle');setMuted(false);setError('');},[personaId]);
   useEffect(()=>{if(disabled)stop();},[disabled]);
   if (!origin) return null;
   const start = async (fixture=false) => {
     if (!personaId && !fixture) {setError('Select a persona with an ElevenLabs voice to try this call.');return;}
+    setIsFixture(fixture);
     const generation=++epoch.current;
+    const seen=new Set<string>();
     const transcript=new SpeechEngineTranscript(crypto.randomUUID());
     const controller=new AbortController(); request.current=controller;
     setStatus('connecting');setError('');setLiveText('');setVoiceLabel(fixture?'Stock voice connection test':'');
@@ -69,10 +77,29 @@ export function SpeechEnginePilot({personaId,disabled,history,model,memories,onM
       const conversation=await Conversation.startSession({conversationToken:data.token,connectionType:'webrtc',textOnly:false,
         onConnect:()=>{if(generation===epoch.current)setStatus('listening');},
         onModeChange:({mode})=>{if(generation===epoch.current)setStatus(mode==='speaking'?'speaking':'listening');},
-        onMessage:({source,message,event_id})=>{if(generation===epoch.current){setLiveText(message);if(!fixture)messageHandler.current(transcript.receive(source==='user'?'user':'model',message,event_id));}},
+        onMessage:({source,message,event_id})=>{
+          if(generation!==epoch.current||callClone?.busy())return;
+          if(fixture){setLiveText(message);return;}
+          const turn=transcript.receive(source==='user'?'user':'model',message,event_id);
+          const live=session.current;
+          if(live&&source==='user'&&!mutedRef.current&&!seen.has(turn.id)){
+            seen.add(turn.id);
+            callClone?.start(message,'pilot',()=>{
+              live.setMicMuted(true);
+              live.setVolume({volume:0});
+              return ()=>{
+                if(session.current!==live)return;
+                live.setVolume({volume:1});
+                live.setMicMuted(mutedRef.current);
+              };
+            });
+          }
+          setLiveText(callClone?.busy()?'':message);
+          messageHandler.current(turn);
+        },
         onInterruption:({event_id})=>{if(generation===epoch.current&&!fixture){const updated=transcript.interrupt(event_id);if(updated)messageHandler.current(updated);}},
         onAgentResponseCorrection:({event_id,original_agent_response,corrected_agent_response})=>{if(generation===epoch.current&&!fixture){const updated=transcript.correct(event_id,original_agent_response,corrected_agent_response);if(updated)messageHandler.current(updated);}},
-        onDisconnect:()=>{if(generation===epoch.current){epoch.current++;session.current=null;setStatus('idle');setMuted(false);}},
+        onDisconnect:()=>{if(generation===epoch.current){callClone?.end('pilot');epoch.current++;session.current=null;setStatus('idle');setMuted(false);}},
         onError:()=>{if(generation===epoch.current){setError('The voice connection ended. Your conversation is available as text.');stop();}},
       });
       if(generation!==epoch.current){await conversation.endSession();return;}
@@ -89,10 +116,13 @@ export function SpeechEnginePilot({personaId,disabled,history,model,memories,onM
       <section className="rounded-2xl border border-white/10 bg-zinc-900 p-8 text-center text-white max-w-sm">
         <h2 className="text-xl font-semibold">New voice call</h2>
         <p className="mt-2 text-sm text-zinc-400">{voiceLabel}</p>
+        {callClone&&!isFixture&&<CallClonePanel clone={callClone} source="pilot"/>}
+        {callClone?.activeCall!=='pilot'&&<>
         <p aria-live="polite" className="my-5">{status==='connecting'?'Connecting…':status==='speaking'?'Speaking — you can interrupt':'Listening…'}</p>
         <p className="text-sm text-zinc-400 mb-6">Say “end call,” press Escape, or use the red button to hang up. Maximum four minutes.</p>
         {liveText && <p className="text-sm mb-5" aria-live="polite">{liveText}</p>}
         <button type="button" disabled={status==='connecting'} className="px-4 py-2 rounded-lg bg-zinc-700 mr-3" onClick={()=>{session.current?.setMicMuted(!muted);setMuted(!muted);}}>{muted?'Unmute':'Mute'}</button>
+        </>}
         <button ref={endButton} type="button" onClick={stop} className="block w-full mt-4 px-5 py-3 rounded-lg bg-red-600 font-semibold">End call · Esc</button>
       </section>
     </div>,document.body)}

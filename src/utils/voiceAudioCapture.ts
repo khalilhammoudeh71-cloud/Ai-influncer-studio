@@ -6,13 +6,13 @@ export class VoiceAudioBuffer {
     this.frames = this.frames.filter(f => f.end >= end - this.retentionMs);
   }
   clear() { this.frames = []; }
-  wavSince(start: number, end = Date.now()): Uint8Array | undefined {
+  wavSince(start: number, end = Date.now(), rate = 16000): Uint8Array | undefined {
     const frames = this.frames.filter(f => f.end > start && f.end <= end);
     if (!frames.length) return;
     const slices = frames.map(f => f.samples.subarray(Math.max(0, Math.ceil((start - (f.end - f.samples.length / this.sampleRate * 1000)) * this.sampleRate / 1000))));
     const pcm = new Float32Array(slices.reduce((sum,s)=>sum+s.length,0));
     let offset=0; for(const part of slices){pcm.set(part,offset);offset+=part.length;}
-    const rate=16000, length=Math.floor(pcm.length*rate/this.sampleRate);
+    const length=Math.floor(pcm.length*rate/this.sampleRate);
     if(length<1600)return;
     const bytes=new Uint8Array(44+length*2),view=new DataView(bytes.buffer);
     const str=(at:number,text:string)=>[...text].forEach((c,i)=>view.setUint8(at+i,c.charCodeAt(0)));

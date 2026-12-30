@@ -31,6 +31,7 @@ import type { PlanningModel } from '../../shared/planningModels';
 import CompanyModelSelect from '../components/CompanyModelSelect';
 import { visibleAgentExchange, reuseCampaignAssets } from '../utils/agentExchange';
 import { readProjectBrief, serializeProjectBrief, projectBriefContext } from '../utils/agentProjectMemory';
+import { CallClonePanel, useAgentCallClone, type CloneReceipt } from '../components/AgentCallClone';
 import { NativeVoiceCall } from '../components/NativeVoiceCall';
 import { createStreamingSpeech } from '../utils/streamingSpeech';
 import { SpeechEnginePilot } from '../components/SpeechEnginePilot';
@@ -165,6 +166,7 @@ interface Message {
   planningFailed?: boolean;
   reelIdeas?: { ideas: ReelIdea[]; pick: number; reason: string };
   nativeVoicePlan?: boolean;
+  callVoice?: CloneReceipt;
   spokenImage?: { jobId?: string; model?: string; url?: string; pending?: boolean };
   campaign?: AgentCampaign;
   backgroundRunId?: string;
@@ -696,6 +698,12 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   const [appSession,setAppSession] = useState<AppSession>();
   const activeLaunch = useRef<string>('');
   const flowOwner=getActiveStorageUserId()||'';
+  const callClone=useAgentCallClone(JSON.stringify([flowOwner,projectId,effectiveSelectedPersonaId]),(id,content,callVoice)=>{
+    setMessages(prev=>prev.some(m=>m.id===id)
+      ?prev.map(m=>m.id===id?{...m,content,callVoice}:m)
+      :[...prev.slice(-99),{id,role:'model',content,callVoice}]);
+  });
+  const cloningInCall=callClone.activeCall==='studio';
   const flowPersona=personas.find(p=>p.id===effectiveSelectedPersonaId&&p.id!=='empty');
   const flowScope=(message:string)=>({owner:flowOwner,project:projectId,persona:flowPersona?.id||'',message});
   const flows=useWorkflows(flowOwner,projectId,flowPersona?.id||'');
@@ -757,8 +765,9 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   // Providers can revise a transcript using the same turn ID. Only final user
   // text can propose an app, and a revised turn replaces the original card.
   function receiveCallMessage(message:Pick<Message,'role'|'id'|'content'>) {
-    const draft=message.role==='user' ? appShortcut(message.content) : undefined;
-    const chain=message.role==='user' ? workflowRequest(message.content) : undefined;
+    const route=message.role==='user' && !callClone.busy();
+    const draft=route ? appShortcut(message.content) : undefined;
+    const chain=route ? workflowRequest(message.content) : undefined;
     const updated={...message,appTurnId:message.id,studioApps:chain || (draft?[draft]:undefined)};
     setMessages(previous=>previous.some(m=>m.id===message.id)
       ?previous.map(m=>m.id===message.id?{...m,...updated}:m)
@@ -1327,7 +1336,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   const voiceEnergyUntilRef = useRef(0);
   const pendingSpeechRef = useRef('');
   const lastVoiceDispatchAtRef = useRef(0);
-  const voiceSenderRef = useRef<(text: string) => void>(() => {});
+  const voiceSenderRef = useRef<(text: string, spoken?: boolean) => void>(() => {});
   const activeVoiceMessageRef = useRef<string | null>(null);
   const [voiceImageDraft, setVoiceImageDraft] = useState<SpokenImageDraft | null>(null);
   const voiceImageVerification = useRef<AbortController | null>(null);
@@ -1807,7 +1816,29 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
     }
   };
 
-  voiceSenderRef.current = text => {
+  voiceSenderRef.current = (text, spoken = false) => {
+    if (callClone.busy()) return;
+    if (spoken && isLiveVoiceCallActiveRef.current && callClone.start(text, 'studio', () => {
+      const studio = !!studioRecording.current;
+      stopStudioRecording();
+      stopAllAgentAudio();
+      const previous = liveVoiceRecRef.current;
+      liveVoiceRecRef.current = null;
+      try { previous?.abort(); } catch {}
+      if (speechDebounceTimerRef.current) clearTimeout(speechDebounceTimerRef.current);
+      pendingSpeechRef.current = '';
+      setIsUserSpeaking(false);
+      setStudioVoiceNotice('');
+      setVoiceImageDraft(null);
+      setInputText('');
+      receiveCallMessage({id:crypto.randomUUID(),role:'user',content:text});
+      return () => {
+        if (!isLiveVoiceCallActiveRef.current) return;
+        lastDispatchedTextRef.current = '';
+        if (studio) void startStudioRecording();
+        else restartSpeechRecognition();
+      };
+    })) return;
     const chain=workflowRequest(text);
     const draft=chain?.[0]||appShortcut(text);
     if (draft) {
@@ -1834,7 +1865,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   const isStartingRecRef = useRef(false);
 
   const restartSpeechRecognition = () => {
-    if (!isLiveVoiceCallActiveRef.current || isStartingRecRef.current || microphoneNeedsRetry.current) return;
+    if (callClone.busy() || !isLiveVoiceCallActiveRef.current || isStartingRecRef.current || microphoneNeedsRetry.current) return;
     isStartingRecRef.current = true;
 
     // Rate-limiting to prevent CPU lockups & rapid restart loops
@@ -1937,7 +1968,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
           if (speech && speech !== lastDispatchedTextRef.current) {
             lastDispatchedTextRef.current = speech;
             lastVoiceDispatchAtRef.current = Date.now();
-            voiceSenderRef.current(speech);
+            voiceSenderRef.current(speech, true);
           }
         }, getVoiceTurnCommitDelay(pendingSpeechRef.current, { source: 'browser' }));
       };
@@ -2022,7 +2053,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
         setStudioVoiceNotice('Check the transcript before sending.');
       } else {
         setStudioVoiceNotice('');
-        voiceSenderRef.current(text);
+        voiceSenderRef.current(text, true);
       }
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -2086,6 +2117,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   };
 
   const stopLiveVoiceCall = () => {
+    callClone.end('studio');
     stopStudioRecording();
     setVoiceImageDraft(null);
     setCallInput('');
@@ -3775,10 +3807,10 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
                 >
                   <Mic size={14} /> {isListening ? 'Stop dictation' : 'Dictate'}
                 </button>
-                {!walletCalls&&<><NativeVoiceCall superAgent showSpokenImageNotice openRequest={directCallRequest} personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages}
+                {!walletCalls&&<><NativeVoiceCall superAgent callClone={callClone} showSpokenImageNotice openRequest={directCallRequest} personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages}
                   onMessage={receiveCallMessage}
                   onPlan={data=>setMessages(previous=>[...previous,{id:crypto.randomUUID(),role:'model',content:data.text||'Studio plan ready for review.',nativeVoicePlan:true,status:'clarifying',suggestedSteps:normalizeAgentSteps(data.suggestedSteps),execSteps:normalizeAgentSteps(data.suggestedSteps).map(step=>({...step,status:'pending' as const}))}])}/>
-                <SpeechEnginePilot personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages} model={voiceLlmModel}
+                <SpeechEnginePilot callClone={callClone} personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages} model={voiceLlmModel}
                   onMessage={receiveCallMessage}/>
               </>}</div>
             </details>
@@ -3884,11 +3916,11 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            justifyContent: 'center',
+            justifyContent: 'safe center',
             background: 'radial-gradient(ellipse at center, #1C1C20 0%, #0D0D0F 70%)',
             position: 'relative',
-            overflow: 'hidden',
-            gap: '24px',
+            overflowY: 'auto',
+            gap: '16px', padding: '12px 16px 24px',
           }}>
             {/* CSS Keyframes for pulsing */}
             <style>{`
@@ -3914,6 +3946,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
               </div>
             </div>
 
+            {!cloningInCall && <>
             {/* Pulsing Circle Indicator */}
             <div style={{ position: 'relative', width: 160, height: 160, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               {/* Ripple rings */}
@@ -3982,6 +4015,9 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
                 studioVoiceState === 'listening' || isUserSpeaking ? 'Listening…' : microphoneStatus}
             </div>
 
+            </>}
+            <CallClonePanel clone={callClone} source="studio"/>
+            {!cloningInCall && <>
             {microphoneNeedsRetry.current && <div className="w-full max-w-sm text-center text-xs text-zinc-300">
               {studioVoiceState === 'idle' && <p>Hands-free transcription sends each spoken turn to ElevenLabs.</p>}
               <div className="mt-2 flex items-center justify-center gap-3">
@@ -4017,13 +4053,14 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
               {latestVoiceImage.spokenImage?.url && <img src={latestVoiceImage.spokenImage.url} alt="Image generated during this call" className="mt-2 mx-auto max-h-28 rounded object-contain" />}
             </div>}
 
+            </>}
             {/* End Call Button */}
             <button
               type="button"
               aria-label="End Call"
               onClick={stopLiveVoiceCall}
               style={{
-                width: 64, height: 64, borderRadius: '50%',
+                width: 64, height: 64, flexShrink: 0, borderRadius: '50%',
                 background: 'linear-gradient(135deg, #ef4444, #dc2626)',
                 border: 'none', cursor: 'pointer',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -4071,6 +4108,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
                         : 'bg-white/5 border-white/10 text-zinc-100 rounded-tl-none'
                     }`}>
                       <div className="whitespace-pre-wrap">{msg.reelIdeas ? `My pick: ${msg.reelIdeas.ideas[msg.reelIdeas.pick]?.title}. ${msg.content}` : msg.content}</div>
+                      {msg.callVoice && <button type="button" className="mt-2 rounded-lg bg-amber-200/10 px-3 py-2 text-xs text-amber-200" onClick={()=>void callClone.refresh(msg.id,msg.callVoice!)}>Check voice clone status</button>}
                       {msg.studioApps && appCards(msg)}
                       {msg.appResult && <p className="mt-3 whitespace-pre-wrap border-t border-white/10 pt-3">{msg.appResult}</p>}
                       {msg[originalFile] && <button type="button" className="mt-2 rounded-lg bg-amber-200/10 px-3 py-2 text-sm font-semibold text-amber-200" onClick={()=>{setNextInput(msg[originalFile]);setShowApps(true);}}>Use in another app</button>}

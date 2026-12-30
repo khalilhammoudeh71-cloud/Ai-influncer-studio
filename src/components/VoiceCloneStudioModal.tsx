@@ -2,7 +2,7 @@ import { voiceCloningModel } from '../../shared/voiceCloningModels';
 import { GrokClonePanel, GrokLibrary } from './GrokClonePanel';
 import { SpokenModelPicker } from './SpokenModels';
 import { SampleCloneForm } from './AvatarVoiceClone';
-import type { SpokenClone } from '../services/spokenClones';
+import { checkSpokenClone, type SpokenClone } from '../services/spokenClones';
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -60,6 +60,38 @@ interface ProviderVoice {
   description: string;
   preview_url: string;
   labels: Record<string, string>;
+}
+
+// Saved model rows contain an operation ID. Resolve the provider voice
+// only when the owner chooses it for their Super Agent session.
+function SavedMiniMaxVoices({select}: {select: (voice: SpokenClone) => void}) {
+  const [voices,setVoices] = useState<SpokenClone[]>([]);
+  const [loading,setLoading] = useState(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    void api.voice.savedModelClones().then(rows => {
+      if (mounted.current) setVoices(rows.filter(v => v.engine === 'minimax-clone' || v.engine === 'fal:minimax-clone'));
+    }).catch(() => {});
+    return () => { mounted.current = false; };
+  }, []);
+  if (!voices.length) return null;
+  async function choose(row: SpokenClone) {
+    setLoading(true);
+    try {
+      const {voice} = await checkSpokenClone(row.engine, row.id);
+      if (!voice) throw new Error();
+      if (mounted.current) select(voice);
+    } catch {
+      if (mounted.current) toast.error('Could not verify this MiniMax voice. Your voice is unchanged.');
+    } finally { if (mounted.current) setLoading(false); }
+  }
+  return <details className="rounded-xl border border-white/10 p-3">
+    <summary className="cursor-pointer text-sm text-[#E7C477]">Saved MiniMax voices</summary>
+    {voices.map(row => <button key={row.id} type="button" disabled={loading}
+      className="mt-2 block rounded-lg bg-white/10 px-3 py-2 text-left text-sm disabled:opacity-50"
+      onClick={() => void choose(row)}>Use {row.name} for this session</button>)}
+  </details>;
 }
 
 export default function VoiceCloneStudioModal({
@@ -641,6 +673,7 @@ export default function VoiceCloneStudioModal({
                     onClose();
                   }}/>
                 </details>
+                <SavedMiniMaxVoices select={voice => { stopExistingVoicePreview(); onUseSessionVoice(voice); onClose(); }}/>
                 <VoiceRemix voiceId={selectedExistingVoiceId} voiceName={existingVoices.find(v=>v.voice_id===selectedExistingVoiceId)?.name || 'Agent voice'} disabled={isActivatingExistingVoice} onApply={async voice=>{
                   stopExistingVoicePreview();
                   const data=await api.voice.setDefaultVoice({voiceId:voice.voiceId,voiceName:voice.name,model:'elevenlabs-v3',voiceSettings:{stability:0.35,similarityBoost:0.95,style:0.15,speed:1}});

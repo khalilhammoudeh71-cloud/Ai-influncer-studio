@@ -1,3 +1,5 @@
+import { CallClonePanel, type AgentCallClone } from './AgentCallClone';
+import { requestedCallClone } from '../utils/agentCallClone';
 import { callPortrait } from '../../shared/callPortrait';
 import { hostedImageNotice } from '../utils/spokenImageStatus';
 import { HostedReplySelect } from './HostedReplySelect';
@@ -32,9 +34,9 @@ import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage } from '../utils/accountStorage';
 import { summarizeVoiceMetrics } from '../utils/voiceCallMetrics';
 
-type Props = { onPortrait?:(turn:string, current:()=>boolean)=>void; onChatCall?:(call:ChatCall|null)=>void; voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; onStudioTurbo?:()=>void; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string; timestamp?:Date|string|number }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage, callId: string): void; onPlan?(plan: any): void };
+type Props = { callClone?: AgentCallClone; onPortrait?:(turn:string, current:()=>boolean)=>void; onChatCall?:(call:ChatCall|null)=>void; voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; onStudioTurbo?:()=>void; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string; timestamp?:Date|string|number }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage, callId: string): void; onPlan?(plan: any): void };
 type VoiceOptions = { verifiedClone?: boolean; voice: string; voiceName: string; voiceAccent?: string; personaName?: string; model?: string; eviVersion?: string };
-export function NativeVoiceCall({ onPortrait, onChatCall, voiceLibrary, voiceSource, personaName, studioPending, onStudioTurbo, studioSettings, onClone, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
+export function NativeVoiceCall({ callClone, onPortrait, onChatCall, voiceLibrary, voiceSource, personaName, studioPending, onStudioTurbo, studioSettings, onClone, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
   const [open, setOpen] = useState(false), [status, setStatus] = useState('idle'), [error, setError] = useState(''), [muted, setMuted] = useState(false);
   const [tab,setTab]=useState<CallTab>('replies');
   const [enrollQwen,setEnrollQwen]=useState(false);
@@ -101,10 +103,16 @@ export function NativeVoiceCall({ onPortrait, onChatCall, voiceLibrary, voiceSou
   const [metrics, setMetrics] = useState<VoiceMetric[]>([]);
   const dialog = useRef<HTMLDivElement | null>(null), endButton = useRef<HTMLButtonElement | null>(null);
   const call = useRef<OpenAINativeCall | HumeNativeCall | ElevenLabsCall | GeminiNativeCall | QwenNativeCall | GrokNativeCall | null>(null);
+  const directClone = superAgent ? callClone : undefined;
+  const cloning = directClone?.activeCall === 'native';
+  const typedTurn = useRef(false);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
   const props = useRef({ personaId, history, memories, onMessage, onPlan });
   props.current = { personaId, history, memories, onMessage, onPlan };
   const [checking, setChecking] = useState<string | null>(null);
   const stop = useCallback((preserveTranscript = true) => {
+    directClone?.end('native');
     setChecking(null);
     const previous = call.current;
     if (!preserveTranscript) call.current = null;
@@ -163,7 +171,7 @@ export function NativeVoiceCall({ onPortrait, onChatCall, voiceLibrary, voiceSou
     setVoice((OPENAI_NATIVE_VOICES as readonly string[]).includes(saved || '') ? saved! : 'marin');
     try { setPreferences(normalizeCallPreferences(JSON.parse(accountLocalStorage.getItem(`voice-call-preferences_${personaId || 'super-agent'}`) || 'null'))); }
     catch { setPreferences(normalizeCallPreferences()); }
-    return () => { const previous = call.current; call.current = null; previous?.end(); };
+    return () => { directClone?.end('native'); const previous = call.current; call.current = null; previous?.end(); };
   }, [personaId, providerStorageKey, modelStorageKey, openaiVoiceKey, geminiVoiceStorageKey, stop, superAgent]);
   useEffect(() => { if (disabled) stop(); }, [disabled, stop]);
   useEffect(() => {
@@ -256,16 +264,36 @@ export function NativeVoiceCall({ onPortrait, onChatCall, voiceLibrary, voiceSou
     const selectedVoice = provider === 'openai' ? voice : provider === 'gemini' ? geminiVoice : provider === 'qwen' ? qwenVoice : provider === 'grok' ? grokVoice : options?.voice;
     let session: OpenAINativeCall | HumeNativeCall | ElevenLabsCall | GeminiNativeCall | QwenNativeCall | GrokNativeCall;
     const portraitTurns = new Set<string>();
+    let recordingClone = false;
     const callbacks: NativeCallCallbacks = {
       grokDelivery: preferences.grokDelivery,
       grokInput: { grokMicSensitivity: preferences.grokMicSensitivity, grokPauseMs: preferences.grokPauseMs },
       nearMic: preferences.nearMic && !holdToSpeak,
-      state: value => { if (call.current === session) { setStatus(value); if (value === 'idle') setMuted(false); } },
+      state: value => {
+        if (call.current !== session) return;
+        if (value === 'idle') { directClone?.end('native'); setMuted(false); }
+        if (recordingClone && value === 'speaking') { session.interrupt(); return; }
+        setStatus(value);
+      },
       error: value => { if (call.current === session) setError(value); },
-      preview: message => { if (call.current === session) setLiveText(message.content); },
+      preview: message => { if (call.current === session && !recordingClone) setLiveText(message.content); },
       message: message => { if (call.current === session) {
-        setLiveText(message.content);
-        context.history = context.history.some(item => item.id === message.id)
+        if (recordingClone) return;
+        const seen = context.history.some(item => item.id === message.id);
+        if (directClone && !seen && message.role === 'user' && !typedTurn.current && !mutedRef.current) {
+          directClone.start(message.content, 'native', () => {
+            recordingClone = true;
+            session.mute(true);
+            session.interrupt();
+            setLiveText('');
+            return () => {
+              recordingClone = false;
+              if (call.current === session) session.mute(mutedRef.current);
+            };
+          });
+        }
+        if (!recordingClone) setLiveText(message.content);
+        context.history = seen
           ? context.history.map(item => item.id === message.id ? message : item)
           : [...context.history, message];
         if (session instanceof ElevenLabsCall && showSpokenImageNotice) {
@@ -284,6 +312,9 @@ export function NativeVoiceCall({ onPortrait, onChatCall, voiceLibrary, voiceSou
       metric: metric => { if (call.current === session) setMetrics(previous => [...previous.slice(-199), metric]); },
       tool: async (name, args, signal) => {
         const parsed = JSON.parse(args);
+        if (directClone && (recordingClone || requestedCallClone(String(parsed.request)))) {
+          return {text:'The caller controls voice enrollment locally. Do not submit a second request.'};
+        }
         const response = await fetch('/api/native-voice/agent', { method: 'POST', headers: { 'Content-Type': 'application/json', ...await getAuthHeaders() },
           body: JSON.stringify({ name, request: parsed.request, personaId: context.personaId, history: context.history }), signal });
         const data = await response.json(); if (!response.ok) throw new Error(data.error);
@@ -630,7 +661,7 @@ export function NativeVoiceCall({ onPortrait, onChatCall, voiceLibrary, voiceSou
         </>}
         {active && <p className="text-sm text-zinc-400">{providerName} · {CALL_MODES.find(mode => mode.id === preferences.mode)?.label}{(preferences.mode !== 'english' || preferences.allowLanguageSwitching) && ` · ${CALL_DIALECTS.find(dialect => dialect.id === preferences.dialect)?.label}`}</p>}
         {label && <p className="text-sm text-zinc-300">{label}</p>}
-        <p aria-live="polite" className="text-sm text-[#E7C477]">{status === 'connecting' ? 'Connecting… First-time voice setup may take a moment.' : status === 'thinking' ? (muted ? 'Preparing a reply… Microphone muted.' : 'Preparing a reply… You can still speak to interrupt.') : status === 'speaking' ? 'Speaking — you can interrupt' : status === 'listening' ? (muted ? 'Microphone muted' : 'Listening…') : ''}</p>
+        {!cloning && <p aria-live="polite" className="text-sm text-[#E7C477]">{status === 'connecting' ? 'Connecting… First-time voice setup may take a moment.' : status === 'thinking' ? (muted ? 'Preparing a reply… Microphone muted.' : 'Preparing a reply… You can still speak to interrupt.') : status === 'speaking' ? 'Speaking — you can interrupt' : status === 'listening' ? (muted ? 'Microphone muted' : 'Listening…') : ''}</p>}
         {liveText && <p dir="auto" className="rounded-xl bg-white/5 p-4 text-sm leading-relaxed">{liveText}</p>}
         {active && personaId&&<PronunciationSettings personaId={personaId} futureCallOnly={active}/>}
         {error && <div ref={errorPanel} role="alert" className="space-y-2 rounded-xl border border-amber-300/25 p-3 text-sm text-amber-200">
@@ -654,18 +685,21 @@ export function NativeVoiceCall({ onPortrait, onChatCall, voiceLibrary, voiceSou
         {!active && !walletCalls && !studio && pushToTalkAvailable && <label className="flex items-center gap-2 text-sm text-zinc-300">
           <input type="checkbox" checked={pushToTalk} onChange={event => setPushToTalk(event.target.checked)} /> Push to talk
         </label>}
-        <div className="flex flex-wrap gap-3">
+        {active && directClone && <CallClonePanel clone={directClone} source="native"/>}
+        {!cloning && <div className="flex flex-wrap gap-3">
           {!active ? <button type="button" disabled={disabled || (studio && studioPending) || (walletCalls ? !studio || !walletCalls.replyCredits : !studio && !ready)} onClick={() => {
             if(studio){setOpen(false);onStudioCall?.();}else void start();
           }} className="flex-1 rounded-xl bg-[#E7C477] text-[#19160f] hover:brightness-105 px-4 py-3 text-sm font-semibold disabled:opacity-40">{attempted && error ? 'Retry connection' : tabbed && (studio || provider === 'elevenlabs') ? (studio ? 'Start Studio call' : 'Start ElevenLabs hosted call') : 'Start call'}</button> : <>
             {holdToSpeak ? holdButton : <button type="button" disabled={status === 'connecting'} onClick={() => { call.current?.mute(!muted); setMuted(!muted); }} className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-zinc-800 px-4 py-3 text-sm disabled:opacity-40">{muted ? <Mic size={16} /> : <MicOff size={16} />}{muted ? 'Unmute' : 'Mute'}</button>}
             <button type="button" disabled={status !== 'speaking'} onClick={() => call.current?.interrupt()} className="flex-1 rounded-xl bg-zinc-800 px-4 py-3 text-sm disabled:opacity-40">{provider === 'elevenlabs' ? 'Mute reply' : 'Stop speaking'}</button>
           </>}
-        </div>
-        {active && provider !== 'qwen' && <form onSubmit={event => {
+        </div>}
+        {active && !cloning && provider !== 'qwen' && <form onSubmit={event => {
           event.preventDefault();
+          typedTurn.current = true;
           try { if (call.current?.sendText(draft)) { setDraft(''); setError(''); } }
           catch { setError('The message could not be sent. Your draft is still here; reconnect to try again.'); }
+          finally { typedTurn.current = false; }
         }} className="space-y-2">
           <label htmlFor="call-typed-message" className="text-sm text-zinc-300">Type in this call</label>
           <div className="flex gap-2"><input id="call-typed-message" dir="auto" maxLength={4000} disabled={status === 'connecting'} value={draft} onChange={event => setDraft(event.target.value)} className={`${fieldClass} min-w-0 mt-0`} placeholder="Write a message…" /><button type="submit" disabled={status !== 'listening' || !draft.trim()} className="rounded-xl bg-[#E7C477] text-[#19160f] px-4 text-sm font-semibold disabled:opacity-40">Send</button></div>
