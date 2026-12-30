@@ -1,0 +1,69 @@
+.voice-enhancer {
+  --voice-gold: var(--accent-primary,#e7c477);
+  width:min(100%,780px);
+  min-width:0;
+  margin:0 auto 1rem;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:1rem;
+  padding:clamp(14px, 3vw, 26px);
+  background:#191a1e;
+  color:#f5f4ee;
+  font-size:14px;
+  border:1px solid #ffffff1c;
+  border-radius:20px;
+  text-align:left;
+}
+.voice-enhancer button, .voice-enhancer a {cursor:pointer}
+.voice-enhancer button:disabled {opacity:.45;cursor:default}
+.voice-enhancer :is(button,a,input):focus-visible {outline:2px solid #79dddc;outline-offset:3px}
+.voice-enhancer strong,.vi-speakers legend {font-weight:600}
+.voice-enhancer :is(small,p),.vi-player>span {display:block;font-size:13px;color:#b5b6c1;line-height:1.55}
+.voice-enhancer small {margin-top:3px}
+.voice-enhancer [role=alert] {color:#ffbd92;overflow-wrap:anywhere}
+.vi-drop {display:grid;place-items:center;justify-items:center;gap:5px;min-height:180px;width:100%;padding:24px 12px;background:#131418;border:1px dashed #e7c47766;border-radius:14px;text-align:center}
+.vi-drop:hover,.vi-drop[data-active=true] {border-color:var(--voice-gold);background:#e7c4770b}
+.vi-drop>* {pointer-events:none}
+.vi-drop strong {font-size:17px;margin-top:6px}
+.vi-drop>span:not(.vi-icon) {color:#dedee2}
+.vi-icon,.vi-play,.vi-close,.vi-primary,.vi-progress,.vi-line,.vi-check,.vi-reset,.vi-speakers button {display:flex;align-items:center;gap:9px}
+.vi-icon,.vi-play,.vi-close,.vi-primary {min-height:44px;min-width:44px;justify-content:center;border-radius:12px}
+.vi-icon {color:var(--voice-gold);background:#e7c47713}
+.vi-line {justify-content:space-between}
+.vi-name {min-width:0;flex:1}
+.vi-name strong {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vi-recorder button:only-child,.vi-pending button,.vi-speakers button {border:1px solid #ffffff26;background:#ffffff05;color:#efefef;font-weight:500}
+.vi-check {align-items:flex-start;background:#ffffff04;border-radius:12px;border:1px solid #ffffff12;padding:14px;cursor:pointer}
+.vi-check input {margin-top:2px;width:17px;height:17px;flex:none}
+.voice-enhancer input {accent-color:var(--voice-gold)}
+.vi-primary,.vi-play {color:#19170f;background:var(--voice-gold);font-weight:650}
+.vi-primary {padding:12px 16px;min-height:48px}
+.vi-toggle {display:flex;gap:8px}
+.vi-export {flex-wrap:wrap}
+.vi-toggle {padding:4px;background:#0f1013;border-radius:13px}
+.vi-toggle button {flex:1 1 160px;min-height:42px;border-radius:10px}
+.vi-toggle button {color:#b9bbc5}
+.vi-toggle button[aria-pressed=true],.vi-speakers button[aria-pressed=true] {background:#e7c4771a;color:var(--voice-gold);border-color:#e7c47780}
+.vi-player {background:#101115;padding:14px;display:flex;align-items:center;flex-wrap:wrap;gap:12px;border-radius:14px}
+.vi-play {border-radius:50%}
+.vi-wave {flex:1;position:relative;min-width:105px}
+.vi-wave svg {display:block;width:100%;height:62px}
+.vi-wave input {position:absolute;inset:0;width:100%;height:100%;appearance:none;background:transparent;cursor:pointer}
+.vi-wave input::-webkit-slider-thumb {appearance:none;width:2px;height:62px;background:#fff;border-radius:2px}
+.vi-wave input::-moz-range-thumb {width:2px;height:62px;background:#fff;border:0}
+.vi-player>span,.vi-controls output {font-variant-numeric:tabular-nums;margin-left:auto}
+.vi-speakers>div {display:flex;gap:7px;flex-wrap:wrap;margin:9px 0}
+.vi-speakers button,.vi-pending button {border-radius:10px;min-height:42px;padding:7px 12px}
+.vi-controls {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px 28px;background:#101115;padding:12px 16px;border-radius:14px}
+.vi-controls>.vi-line,.vi-controls>p {grid-column:1/-1}
+.vi-controls input {width:100%;min-height:26px;display:block;cursor:pointer}
+.vi-controls output,.vi-reset,.voice-enhancer .vi-progress {color:var(--voice-gold)}
+.vi-controls output {float:right}
+.vi-reset {font-size:13px;min-height:32px}
+.voice-enhancer .vi-progress {display:flex}
+.vi-pending button {margin:8px 8px 0 0}
+
+.vi-formats legend {font-weight:600}
+.vi-formats>div {display:grid;grid-template-columns:repeat(4, minmax(0,1fr));gap:6px;margin:8px 0}
+.vi-formats button {min-height:44px;border:1px solid #ffffff24;border-radius:10px;font-weight:600}
+.vi-formats button[aria-pressed=true] {background:#e7c47716;border-color:#e7c47799;color:var(--voice-gold)}

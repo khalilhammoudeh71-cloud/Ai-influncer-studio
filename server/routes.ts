@@ -23,6 +23,7 @@ import { reviewCampaignDraft } from './agentDraftReview';
 import { createDialectTeachingRouter, dialectContext } from './dialectTeaching';
 import { createVoiceRecognitionRouter } from './voiceRecognition';
 import { createVoiceRemixRouter, VoiceRemixes } from './voiceRemixes';
+import { bucket as workspaceMediaBucket } from './videoProject';
 import { createElevenLabsVoiceToolsRouter, ElevenLabsVoiceTools } from './elevenLabsVoiceTools';
 import { pronunciationRules } from './pronunciationStore';
 import { applyPronunciations } from '../shared/pronunciation';
@@ -1754,7 +1755,16 @@ router.post('/agent/update-elevenlabs-key', async (req: AuthenticatedRequest, re
 });
 
 const elevenKey = () => process.env.ELEVENLABS_API_KEY || process.env.Elevenlabs_api_key || '';
-router.use('/elevenlabs-tools',createElevenLabsVoiceToolsRouter({service:new ElevenLabsVoiceTools({get:readVoiceState,put:writeVoiceState,claim:claimVoiceState},key=>personaVoices.account(key)),apiKey:elevenKey,authorize:assertVoiceAccess,loadAudio:(owner,refs)=>loadVoiceUploadReferences(refs,owner,process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || ''),creator:req=>isCreatorUser(req.user?.email)}));
+router.use('/elevenlabs-tools',createElevenLabsVoiceToolsRouter({service:new ElevenLabsVoiceTools({
+  get:readVoiceState, put:writeVoiceState, claim:claimVoiceState,
+  async saveAudio(owner, bytes, mime) {
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    const path = owner + '/audio/' + digest + (mime.includes('wav') ? '.wav' : '.mp3');
+    const {error} = await workspaceMediaBucket().upload(path, bytes, {contentType:mime, upsert:true});
+    if (error) throw new Error('Could not save isolated audio.');
+    return 'supabase-media://' + path;
+  },
+},key=>personaVoices.account(key)),apiKey:elevenKey,authorize:assertVoiceAccess,loadAudio:(owner,refs)=>loadVoiceUploadReferences(refs,owner,process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || ''),creator:req=>isCreatorUser(req.user?.email)}));
 router.use('/voice-remixes', createVoiceRemixRouter({
   service: new VoiceRemixes({get:readVoiceState,put:writeVoiceState,claim:claimVoiceState,replace:replaceVoiceState}, personaVoices),
   apiKey: elevenKey,

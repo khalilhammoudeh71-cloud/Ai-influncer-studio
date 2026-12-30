@@ -387,7 +387,7 @@ export const api = {
 
   voice: {
     elevenLabsToolData: (kind:string,params:Record<string,string>={})=>request<any>(`/elevenlabs-tools/${encodeURIComponent(kind)}?${new URLSearchParams(params)}`),
-    runElevenLabsTool: async (input:Record<string,any>)=>request<any>('/elevenlabs-tools',{method:'POST',body:JSON.stringify({...input,...(input.audio?{audio:await persistMediaStringsForPlayback(input.audio)}:{})}),signal:AbortSignal.timeout(65_000)}),
+    runElevenLabsTool: async (input:Record<string,any>)=>request<any>('/elevenlabs-tools',{method:'POST',body:JSON.stringify({...input,...(input.audio?{audio:await persistMediaStringsForPlayback(input.audio)}:{})}),signal:AbortSignal.timeout(input.action==='enhance'?265_000:65_000)}),
     elevenLabsToolStatus: (id:string)=>request<any>(`/elevenlabs-tools/operations/${encodeURIComponent(id)}`),
     remixVoice: (input: VoiceRemixInput) => request<VoiceRemixResult>('/voice-remixes', {method:'POST',body:JSON.stringify(input),signal:AbortSignal.timeout(65_000)}),
     remixVoiceStatus: (operationId: string) => request<VoiceRemixResult>(`/voice-remixes/${encodeURIComponent(operationId)}`),

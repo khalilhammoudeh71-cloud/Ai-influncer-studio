@@ -1,9 +1,10 @@
+import { speakerTracks, type IsolationResult } from '../shared/voiceIsolation';
 import { Router } from 'express';
 import { createHash } from 'node:crypto';
 import { VoiceLifecycleError } from './personaVoiceLifecycle';
 import type { AuthenticatedRequest } from './auth';
 
-type Store = {get(owner:string,key:string):Promise<any>;put(owner:string,key:string,value:any):Promise<void>;claim(owner:string,key:string,value:any):Promise<boolean>};
+type Store = {saveAudio?(owner:string,bytes:Buffer,mime:string):Promise<string>;get(owner:string,key:string):Promise<any>;put(owner:string,key:string,value:any):Promise<void>;claim(owner:string,key:string,value:any):Promise<boolean>};
 const id = (value:unknown) => {
   if(typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value)) throw new VoiceLifecycleError('Choose a valid resource.',400);
   return value;
@@ -14,15 +15,40 @@ const text = (value:unknown,max=1000) => {
 };
 export class ElevenLabsVoiceTools {
   constructor(private store:Store,private account:(key:string)=>Promise<string>,private transport:typeof fetch=fetch){}
-  private async request(key:string,path:string,init:RequestInit={}) {
+  private async request(key:string,path:string,init:RequestInit={},timeout=55_000) {
     if(!key) throw new VoiceLifecycleError('Connect ElevenLabs in Settings.',503);
-    const response=await this.transport(`https://api.elevenlabs.io${path}`,{...init,headers:{'xi-api-key':key,...init.headers},redirect:'error',signal:AbortSignal.timeout(55_000)});
+    const response=await this.transport(`https://api.elevenlabs.io${path}`,{...init,headers:{'xi-api-key':key,...init.headers},redirect:'error',signal:AbortSignal.timeout(timeout)});
     if(response.status===400 && path==='/v1/audio-isolation'){
       const reason=await response.clone().json().catch(()=>null);
-      if(/below the minimum/i.test(reason?.detail?.message||''))throw new VoiceLifecycleError('Choose a recording at least 5 seconds long for Clean Audio.',400);
+      if(/below the minimum/i.test(reason?.detail?.message||''))throw new VoiceLifecycleError('Choose a recording at least 5 seconds long for voice isolation.',400);
     }
     if(!response.ok) throw new VoiceLifecycleError(response.status===401 || response.status===403 ? 'ElevenLabs denied access. Check the API key permissions and your plan.' : response.status===402 || response.status===429 ? 'ElevenLabs credits or capacity are unavailable. Check your account usage.' : 'ElevenLabs rejected the operation. Check the selected model, voice readiness and inputs.',response.status>=500 ? 502 : response.status);
     return response;
+  }
+  private async enhance(owner: string, key: string, bytes: Buffer, mime: string, detect: boolean): Promise<IsolationResult> {
+    // Keep large results out of the serverless JSON response. The browser
+    // resolves this private workspace reference whenever an operation reopens.
+    const audioUrl = this.store.saveAudio && bytes.length > 2_500_000
+      ? await this.store.saveAudio(owner, bytes, mime)
+      : 'data:' + mime + ';base64,' + bytes.toString('base64');
+    const result: IsolationResult = { status: 'ready', audioUrl };
+    if (!detect) return result;
+    try {
+      const form = new FormData();
+      form.set('model_id', 'scribe_v2');
+      form.set('diarize', 'true');
+      form.set('tag_audio_events', 'true');
+      form.set('timestamps_granularity', 'word');
+      form.set('file', new Blob([new Uint8Array(bytes)], {type:mime}), mime.includes('wav') ? 'speech.wav' : 'speech.mp3');
+      const response = await this.request(key, '/v1/speech-to-text', {method:'POST', body:form}, 85_000);
+      result.speakers = speakerTracks((await response.json()).words);
+      if (!result.speakers.length) result.message = 'No speaker timings were found. The cleaned track includes all voices.';
+    } catch (error) {
+      // Never retry a paid isolation just because the optional second pass failed.
+      result.message = 'Speaker detection failed. The cleaned track includes all voices.' +
+        (error instanceof VoiceLifecycleError ? ' ' + error.message : '');
+    }
+    return result;
   }
   async read(owner:string,key:string,kind:string,input:any,authorize:(voiceId:string)=>Promise<void>,creator=false) {
     let path:string;
@@ -62,7 +88,7 @@ export class ElevenLabsVoiceTools {
     let path:string, body:any, form:FormData|undefined;
     const json=(data:any)=>{body=data;};
     if(['changer','pvc-samples','pvc-verify','pvc-train'].includes(action))await authorize(id(input.voiceId));
-    if(['changer','isolate','pvc-samples','pvc-verify'].includes(action)) {
+    if(['changer','isolate','enhance','pvc-samples','pvc-verify'].includes(action)) {
       if(!Array.isArray(input.audio) || input.audio.length<1 || input.audio.length>20)throw new VoiceLifecycleError('Upload audio first.',400);
       const audio=await loadAudio(input.audio);form=new FormData();
       audio.forEach((value,index)=>{
@@ -75,6 +101,7 @@ export class ElevenLabsVoiceTools {
     }
     switch(action) {
       case 'changer':path=`/v1/speech-to-speech/${id(input.voiceId)}`;form!.append('model_id','eleven_multilingual_sts_v2');form!.append('remove_background_noise',String(input.removeNoise===true));break;
+      case 'enhance':
       case 'isolate':path='/v1/audio-isolation';break;
       case 'pvc-create':if(input.ownVoice!==true)throw new VoiceLifecycleError('Professional Cloning requires verification of your own voice. Use Instant Cloning or Voice Design for other character voices.',400);path='/v1/voices/pvc';json({name:text(input.name,100),language:text(input.language,10),description:String(input.description||'').slice(0,500),labels:{studio_operation:operationId}});break;
       case 'pvc-samples':path=`/v1/voices/pvc/${id(input.voiceId)}/samples`;form!.append('remove_background_noise',String(input.removeNoise===true));break;
@@ -96,11 +123,13 @@ export class ElevenLabsVoiceTools {
     }
     let result:any;
     try {
-      const response=await this.request(key,path,{method:'POST',...(form?{body:form}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
-      if(action==='changer'||action==='isolate') {
+      const response=await this.request(key,path,{method:'POST',...(form?{body:form}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})},action==='enhance'?120_000:55_000);
+      if(action==='changer'||action==='isolate'||action==='enhance') {
         if(!response.headers.get('content-type')?.startsWith('audio/'))throw new Error('Invalid audio');
         const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length<100||bytes.length>30*1024*1024)throw new Error('Invalid audio');
-        result={status:'ready',audioUrl:`data:${response.headers.get('content-type')!.split(';')[0]};base64,${bytes.toString('base64')}`};
+        result=action==='enhance'
+          ? await this.enhance(owner,key,bytes,response.headers.get('content-type')!.split(';')[0],input.detectSpeakers===true)
+          : {status:'ready',audioUrl:`data:${response.headers.get('content-type')!.split(';')[0]};base64,${bytes.toString('base64')}`};
       } else {
         const data=await response.json();
         result={status:'ready',...(data.voice_id?{voiceId:id(data.voice_id)}:{}),...(action==='dictionary-create'?{dictionaryId:id(data.id),versionId:id(data.version_id)}:{}),message:action==='pvc-train'?'Training requested. Check voice status; this is not a ready clone yet.':action==='pvc-samples'?'Samples uploaded. Complete verification and start training.':action==='pvc-verify'?'Verification submitted. Check voice status before training.':'Saved in your ElevenLabs account.'};

@@ -1,3 +1,4 @@
+import { VOICE_TOOL_NAME } from '../../shared/voiceIsolation';
 import { AudioLines, BookOpen, Library, Mic, MicVocal, SlidersHorizontal, Sparkles, Volume2, Waves, Wand2 } from 'lucide-react';
 import { SPOKEN_MODEL_CHOICES } from '../../shared/voiceModelChoices';
 import type { VoicePanel } from './ElevenLabsVoiceTools';
@@ -13,7 +14,7 @@ export const soundTools = [
   { id: 'voice-grok', icon: MicVocal, destination: 'grok', category: 'Speech',
     title: 'Clone with Grok', summary: 'Create a custom Grok voice or choose a saved one.' },
   { id: 'voice-isolate', icon: Waves, destination: 'isolate', category: 'Audio',
-    title: 'Clean audio', summary: 'Isolate speech from background noise with ElevenLabs.' },
+    title: VOICE_TOOL_NAME, summary: 'Clean audio or video, isolate the main speaker and balance the volume.' },
   { id: 'voice-changer', icon: AudioLines, destination: 'changer', category: 'Audio',
     title: 'Voice Changer', summary: 'Convert a recording to a selected ElevenLabs voice.' },
   { id: 'voice-remix', icon: SlidersHorizontal, destination: 'remix', category: 'Audio',

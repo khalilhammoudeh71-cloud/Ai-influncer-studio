@@ -142,7 +142,7 @@ export async function trimAudioBase64To10Sec(dataUrl: string): Promise<string> {
   }
 }
 
-function audioBufferToWavBlob(buffer: AudioBuffer): Blob {
+export function audioBufferToWavBlob(buffer: AudioBuffer): Blob {
   const numChannels = buffer.numberOfChannels;
   const sampleRate = buffer.sampleRate;
   const format = 1; // PCM
