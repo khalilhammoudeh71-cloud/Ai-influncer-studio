@@ -332,6 +332,7 @@ function App() {
   // ⌘K keyboard shortcut
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (document.querySelector('[data-agent-studio], [data-agent-picker]')) return;
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
         setShowCommandPalette(prev => !prev);
@@ -951,10 +952,30 @@ function App() {
 
   const navActions = { push: pushView, pop: popView, replace: replaceView };
 
-  // Clear gallery badge when visiting gallery
-  const renderContent = () => {
+  const jobCenter = (isOpen:boolean,onClose:()=>void) => (
+      <MediaJobCenter
+        isOpen={isOpen}
+        onClose={onClose}
+        onSaveToLibrary={async job => {
+          const entry=mediaJobLibraryEntry(job);
+          if(!entry||!personas.some(p=>p.id===entry.personaId))throw new Error('The original persona is unavailable.');
+          const persisted=await api.images.create(entry.personaId,entry.media);
+          setPersonas(current=>current.map(p=>p.id===entry.personaId
+            ? {...p,visualLibrary:[persisted,...(p.visualLibrary||[]).filter(media=>media.id!==persisted.id)]}:p));
+        }}
+        onOpenResult={(job) => {
+          if (!job.result?.url) return;
+          setPreviewMediaJob(job);
+        }}
+      />
+  );
+
+  // Super Agent mounts the same screens with its own in-memory navigation stack.
+  const renderContent = (currentNav: NavEntry, navActions: import('./types').NavActions): React.ReactNode => {
+    const toolMedia = editorMedia(currentNav.params);
     const view = currentNav.view;
     const params = currentNav.params;
+    if(view==='gallery' && params?.jobCenter) return jobCenter(true,navActions.pop);
     const targetEditingPersona = params?.personaId
       ? personas.find(p => p.id === params.personaId) || null
       : (params?.editCurrent ? activePersona : null);
@@ -972,19 +993,25 @@ function App() {
     }
 
     switch (view) {
-      case 'personas': return <PersonasView personas={personas} setPersonas={setPersonas} onSelectPersona={setSelectedPersonaId} selectedId={selectedPersonaId} navigateToTab={(t) => replaceView({ view: t })} nav={navActions} billingInfo={billingInfo} />;
+      case 'personas': return <PersonasView personas={personas} setPersonas={setPersonas} onSelectPersona={setSelectedPersonaId} selectedId={selectedPersonaId} navigateToTab={(t) => navActions.replace({ view: t })} nav={navActions} billingInfo={billingInfo} />;
       case 'create': return <CreateView persona={activePersona} personas={personas} setPersonas={setPersonas} onSelectPersona={setSelectedPersonaId} nav={navActions} subView={currentNav.subView || params?.subView} initialBrief={params?.brief} voiceTool={params?.voiceTool} billingInfo={billingInfo} />;
       case 'gallery': return <GalleryView personas={personas} activePersona={activePersona} nav={navActions} onPersonasChange={setPersonas} />;
       case 'intelligence': return <CreatorHubView key={toolMedia} toolMedia={toolMedia} persona={activePersona} personas={personas} nav={navActions} initialTool={params?.initialTool} billingInfo={billingInfo} />;
       case 'channels': return <ChannelsView personas={personas} agentPrompt={params?.channelAgent} />;
       case 'planner': return <PlannerView persona={activePersona} personas={personas} onSelectPersona={setSelectedPersonaId} nav={navActions} />;
       case 'assistant': return <AssistantView persona={activePersona} personas={personas} onSelectPersona={setSelectedPersonaId} nav={navActions} />;
-      case 'agent': return <AgentView personas={personas} setPersonas={setPersonas} selectedPersonaId={selectedPersonaId} onSelectPersona={setSelectedPersonaId} nav={navActions} />;
+      case 'agent': return <AgentView renderStudio={renderContent} personas={personas} setPersonas={setPersonas} selectedPersonaId={selectedPersonaId} onSelectPersona={setSelectedPersonaId} nav={navActions} />;
       case 'revenue': return <RevenueView persona={activePersona} />;
       case 'trends': return <TrendView persona={activePersona} nav={navActions} />;
       case 'create-persona': return <CreatePersonaPage callClone={params?.callClone} personas={personas} setPersonas={setPersonas} onSelectPersona={setSelectedPersonaId} nav={navActions} editingPersona={targetEditingPersona} />;
       case 'settings': return (
-        <SettingsView initialBilling={!!params?.billing}
+        <>
+        {params?.section==='models' && <section className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-4 p-6">
+          <ProModeToggle isPro={isProMode} onToggle={setIsProMode}/>
+          <StudioRouting/>
+          <ModelNotifications/>
+        </section>}
+        <SettingsView initialBilling={!!params?.billing} initialSection={params?.section}
           nav={navActions} 
           personas={personas} 
           user={user} 
@@ -995,8 +1022,9 @@ function App() {
             window.dispatchEvent(new Event('studio:balance'));
           }} 
         />
+        </>
       );
-      default: return <PersonasView personas={personas} setPersonas={setPersonas} onSelectPersona={setSelectedPersonaId} selectedId={selectedPersonaId} navigateToTab={(t) => replaceView({ view: t })} nav={navActions} />;
+      default: return <PersonasView personas={personas} setPersonas={setPersonas} onSelectPersona={setSelectedPersonaId} selectedId={selectedPersonaId} navigateToTab={(t) => navActions.replace({ view: t })} nav={navActions} />;
     }
   };
 
@@ -1297,7 +1325,7 @@ function App() {
         <div className={`studio-page w-full h-full ${tabDirectionRef.current === 'right' ? 'tab-enter-right' : 'tab-enter-left'}`} key={activeTab}>
           <Suspense fallback={<div role="status" className="p-6 text-sm text-[var(--text-secondary)]">Loading view…</div>}>
             <WalletCalls.Provider value={billingInfo?.enabled&&!billingInfo.isCreator?{replyCredits:billingInfo.studioReplyCredits??null}:null}>
-              {renderContent()}
+              {renderContent(currentNav, navActions)}
             </WalletCalls.Provider>
           </Suspense>
         </div>
@@ -1334,21 +1362,7 @@ function App() {
         onOpenSubView={(tab, subView) => { replaceView({ view: tab, subView }); }}
         onCreate={handleCreationCommand}
       />
-      <MediaJobCenter
-        isOpen={showMediaJobCenter}
-        onClose={() => setShowMediaJobCenter(false)}
-        onSaveToLibrary={async job => {
-          const entry=mediaJobLibraryEntry(job);
-          if(!entry||!personas.some(p=>p.id===entry.personaId))throw new Error('The original persona is unavailable.');
-          const persisted=await api.images.create(entry.personaId,entry.media);
-          setPersonas(current=>current.map(p=>p.id===entry.personaId
-            ? {...p,visualLibrary:[persisted,...(p.visualLibrary||[]).filter(media=>media.id!==persisted.id)]}:p));
-        }}
-        onOpenResult={(job) => {
-          if (!job.result?.url) return;
-          setPreviewMediaJob(job);
-        }}
-      />
+      {jobCenter(showMediaJobCenter,()=>setShowMediaJobCenter(false))}
       <MediaResultPreview job={previewMediaJob} onClose={()=>setPreviewMediaJob(null)} />
       {/* #10 Keyboard shortcuts modal */}
       <AnimatePresence>

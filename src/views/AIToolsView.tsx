@@ -7,6 +7,7 @@ import {bodyDirection,tattooDirection,fillId,upscaleId,type PhotoFrame} from '..
 import {editImageJob} from '../services/mediaJobService';
 import {Continuity} from '../components/Continuity';
 import {useMode} from '../components/StudioRouting';
+import {useAgentBrief} from '../components/AgentBrief';
 import {videoEditor,automatic,routeLabel} from '../../shared/studioRouting';
 import CreativeLab,{labIds} from '../components/CreativeLab';
 import '../components/ToolDirectory.css';
@@ -102,7 +103,7 @@ interface AIToolsViewProps {
   personas: Persona[];
   onSelectPersona: (id: string) => void;
   nav: NavActions;
-  initialTool?: ToolType;
+  initialTool?: string;
   onToolOpenChange?: (open: boolean) => void;
   billingInfo?: any;
 }
@@ -266,7 +267,8 @@ const DISTANCE_OPTIONS = [
 ];
 
 export default function AIToolsView({ toolMedia, marketing = [], marketingRecent = [], onMarketing, persona, personas, onSelectPersona, nav, initialTool, billingInfo, onToolOpenChange }: AIToolsViewProps) {
-  const [activeTool, setActiveTool] = useState<ToolType>(initialTool || null);
+  const [activeTool, setActiveTool] = useState<ToolType>(null);
+  const brief = useAgentBrief(initialTool || '');
   useEffect(() => { onToolOpenChange?.(!!activeTool); }, [activeTool, onToolOpenChange]);
   const [filter, changeFilter] = useState('All');
   const [desk, setDesk] = useState('');
@@ -286,12 +288,18 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
     try { return JSON.parse(accountLocalStorage.getItem('ai_toolbox_recent') || '[]'); } catch { return []; }
   });
 
+  // Deep links and directory clicks must enter the same desk, modal, studio or editor.
+  const opened = useRef<string | undefined>(undefined);
   useEffect(() => {
+    if (opened.current === initialTool) return;
+    opened.current = initialTool;
     setDesk('');
-    setActiveTool(initialTool || null);
+    setActiveTool(null);
+    if (initialTool) openTool(initialTool, true);
   }, [initialTool]);
 
-  const openTool = (toolId: string) => {
+  const openTool = (toolId: string, direct=false) => {
+    const navigate=direct?nav.replace:nav.push;
     if (toolId) {
       setRecentTools(previous => {
         const next = [toolId, ...previous.filter(id => id !== toolId)].slice(0, 6);
@@ -300,17 +308,17 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
       });
     }
     const sound = soundTools.find(tool => tool.id === toolId);
-    if (sound) return nav.push({ view: 'create', subView: 'voice', params: { voiceTool: sound.destination } });
+    if (sound) return navigate({ view: 'create', subView: 'voice', params: { voiceTool: sound.destination } });
     if (toolId === 'conversation' || toolId === 'call-reel') {
       returnTo.current = toolId;
       return setActiveTool(toolId);
     }
-    if (toolId === 'lip-sync') return nav.push({
+    if (toolId === 'lip-sync') return navigate({
       view: 'create', subView: 'talking-avatar',
       params: { brief: { kind: 'talking-avatar', initialTool: 'lip-sync', title: 'Lip-sync video', description: 'Replace dialogue', prompt: '' } },
     });
-    if (toolId === 'join') return nav.push({view:'create', subView:'stitcher'});
-    if (toolId === 'extend-video') return nav.push({view:'create', subView:'video', params:{brief:{kind:'video',initialTool:'extend-video',title:'Extend a video',description:'Continue an existing clip',prompt:''}}});
+    if (toolId === 'join') return navigate({view:'create', subView:'stitcher'});
+    if (toolId === 'extend-video') return navigate({view:'create', subView:'video', params:{brief:{kind:'video',initialTool:'extend-video',title:'Extend a video',description:'Continue an existing clip',prompt:''}}});
     if (toolId==='video-skin'||toolId==='video-repair'||toolId==='video-retake' || labIds.includes(toolId) || deskIds.includes(toolId)) { returnTo.current = toolId; return setDesk(toolId); }
     if (marketing.some(tool => tool.id === toolId)) return onMarketing?.(toolId);
     const modal = new Map([
@@ -345,7 +353,7 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
   const [skinArea,setSkinArea]=useState<SkinArea>('Face & body');
   const [portraitStrength, setPortraitStrength] = useState(0.68);
   const [batchEnhancementStrength, setBatchEnhancementStrength] = useState<number>(0.75); // 0 to 1
-  const [batchUpscaleResolution, setBatchUpscaleResolution] = useState<string>('4k'); // '2k' | '4k'
+  const [batchUpscaleResolution, setBatchUpscaleResolution] = useState<string>(/\b2k\b/i.test(brief?.prompt || '')?'2k':'4k'); // '2k' | '4k'
   const batchFileInputRef = useRef<HTMLInputElement>(null);
   const [isBatchProcessing, setIsBatchProcessing] = useState(false);
   
@@ -385,9 +393,9 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
   // Tool Specific States
   const [morphValue, setMorphValue] = useState<number>(0); // -100 to 100
   const [muscleLevel, setMuscleLevel] = useState<'lean' | 'athletic' | 'bodybuilder'>('lean');
-  const [teleportLoc, setTeleportLoc] = useState('Paris, Eiffel Tower');
+  const [teleportLoc, setTeleportLoc] = useState(brief?.appId==='teleport' && brief.prompt || 'Paris, Eiffel Tower');
   const [teleportPreset, setTeleportPreset] = useState('Paris, Eiffel Tower');
-  const [inkDesc, setInkDesc] = useState('');
+  const [inkDesc, setInkDesc] = useState(brief?.appId==='ink'?brief.prompt:'');
   const [inkPlacement, setInkPlacement] = useState('Left Arm');
   const [showInkSuggestions, setShowInkSuggestions] = useState(false);
   const [canvasDir, setCanvasDir] = useState('Extend Downward');
@@ -538,7 +546,7 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
   const [videoOverride,setSelectedVideoModel]=useState('');
   const selectedVideoModel=videoOverride||videoEditor(videoModels,mode)?.id||videoModels[0]?.id||'';
   const [editStrength, setEditStrength] = useState<number>(0.7);
-  const [videoPrompt, setVideoPrompt] = useState<string>('');
+  const [videoPrompt, setVideoPrompt] = useState<string>(brief?.appId==='video-edit' ? brief.prompt : '');
   const videoInputRef = useRef<HTMLInputElement>(null);
 
   // Voice Studio & Talking Head overlays
@@ -552,7 +560,7 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
   const [showMotionControl, setShowMotionControl] = useState(false);
   const [showVirtualTryOn, setShowVirtualTryOn] = useState(false);
   const [talkingHeadAudio, setTalkingHeadAudio] = useState<string | undefined>(undefined);
-  const [talkingHeadScript, setTalkingHeadScript] = useState<string | undefined>(undefined);
+  const [talkingHeadScript, setTalkingHeadScript] = useState<string | undefined>(brief?.appId==='talk'?brief.prompt:undefined);
 
   // Paint Masking States
   const [paintMaskEnabled, setPaintMaskEnabled] = useState(false);
@@ -938,8 +946,8 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
     }
   };
 
-  const handleVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {loadVideo(e.target.files?.[0]); e.target.value='';};
+  const loadVideo = (file?:File) => {
     if (!file) return;
     if (!file.type.startsWith('video/')) {
       return toast.error('Please upload a valid video file');
@@ -951,7 +959,6 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
       setResultImage(null);
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   const clearVideoObstruction = async () => {
@@ -1001,6 +1008,10 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
     const files = e.target.files;
     if (!files || files.length === 0) return;
     
+    addBatch(Array.from(files));
+    e.target.value = '';
+  };
+  const addBatch = (files:File[]) => {
     const newItems: BatchItem[] = [];
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
@@ -1012,8 +1023,24 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
       });
     }
     setBatchItems(prev => [...prev, ...newItems]);
-    e.target.value = '';
   };
+
+  useEffect(()=>{
+    if (!brief?.files.length) return;
+    const images = brief.files.filter(file=>file.type.startsWith('image/'));
+    let current = true;
+    const timer = setTimeout(()=>{
+      if (brief.appId==='video-edit') loadVideo(brief.files.find(file=>file.type.startsWith('video/')));
+      else if (['skin-enhancer','upscaler'].includes(brief.appId)) addBatch(images);
+      else if (images.length && ['beautify','bg-remover','face-swap','virtual-tryon','muscle','morph','ink','teleport','canvas','camera-angles'].includes(brief.appId)) {
+        setSourceImage(null);
+        setResultImage(null);
+        void processImageFile(images[0]).then(source=>{if(current)setSourceImage(source);})
+          .catch(()=>{if(current)toast.error('Could not read the attached image. Choose another photo.');});
+      }
+    },0);
+    return ()=>{current=false;clearTimeout(timer);};
+  },[brief]);
 
   const pendingBatch = batchItems.filter(item => item.status === 'idle' || item.status === 'failed');
   const handleBatchExecute = async () => {

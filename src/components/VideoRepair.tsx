@@ -1,3 +1,4 @@
+import {useAgentVideo} from './AgentBrief';
 import {planSections} from '../../shared/continuity';
 import {Continuity} from './Continuity';
 import {useMode} from './StudioRouting';
@@ -30,7 +31,9 @@ type Props={models:ModelInfo[],personas:Persona[],personaId?:string,close:()=>vo
 export default function VideoRepair({models,personas,personaId,close}:Props){
   const {records,legacy}=useStudioLibraryRecords();
   const clips=useMemo(()=>buildStudioLibrary(personas,records,legacy).filter(i=>i.mediaType==='video'),[personas,records,legacy]);
-  const [source,load]=useState<Blob>(),[output,save]=useState<Blob>();
+  const [output,save]=useState<Blob>();
+  const brief=useAgentVideo('video-repair','repaired.mp4',output);
+  const [source,load]=useState<Blob | undefined>(brief.source);
   const original=usePlayback(source),result=usePlayback(output);
   const [duration,time]=useState(0),[model,choose]=useState('');
   const [issues,set]=useState<Finding[]>(),[selected,pick]=useState<number[]>([]);

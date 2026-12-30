@@ -1,3 +1,4 @@
+import { requestedCount, useAgentBrief } from './AgentBrief';
 import {useEffect,useRef,useState} from 'react';
 import {Check,Download,Film,LoaderCircle,Maximize2,ScanFace,Upload,X} from 'lucide-react';
 import type {Portrait,PortraitSet} from './portraitExtraction';
@@ -50,8 +51,9 @@ function Tile({frame,index,selected,toggle,blocked}:{frame:Portrait;index:number
 }
 
 export default function VideoPortraits({remaining=30,disabled,onAdd}:Props) {
-  const [count,setCount]=useState(String(Math.max(1,Math.min(6,remaining))));
-  const [file,setFile]=useState<File>();
+  const brief = useAgentBrief('video-portraits','new-persona','edit-persona');
+  const [count,setCount]=useState(String(Math.max(1,Math.min(requestedCount(brief?.prompt,'frames',6),remaining))));
+  const [file,setFile]=useState<File | undefined>(()=>brief?.files.find(file=>file.type.startsWith('video/')));
   const [progress,setProgress]=useState<{label:string;value:number}>();
   const [error,setError]=useState('');
   const [result,setResult]=useState<PortraitSet>();
@@ -76,6 +78,8 @@ export default function VideoPortraits({remaining=30,disabled,onAdd}:Props) {
       run.signal.throwIfAborted();
       const next=await extractPortraits(file,+count,!!onAdd,(label,value)=>setProgress({label,value}),run.signal);
       run.signal.throwIfAborted();setResult(next);setSelected(next.frames);
+      if(next.frames.length) brief?.result?.('Extracted '+next.frames.length+' portraits. The first frame is available for another app.',
+        new File([next.frames[0].blob],nameFor(next.frames[0],0),{type:next.frames[0].blob.type}));
     } catch(e){if(!run.signal.aborted)setError(e instanceof Error?e.message:'Could not read this video. Try an H.264 MP4.');}
     finally{ctrl.current=null;setProgress(undefined);}
   }

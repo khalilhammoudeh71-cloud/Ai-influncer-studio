@@ -1,3 +1,4 @@
+import { voiceFormat, useAgentBrief, dubTargets } from './AgentBrief';
 import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Check, Film, Languages, LoaderCircle, RefreshCw, Search, X } from 'lucide-react';
 import { dialectCount, dubModel, languageCount, languageName, languageOptions, matchesLanguage, type DubStatus } from '../../shared/dubbing';
@@ -36,7 +37,7 @@ function DubResults({batch,video,attach,close}:{batch:Batch;video?:File;attach:(
   const [error,setError] = useState('');
   const [busy,setBusy] = useState('');
   const [preview,setPreview] = useState<{code:string;audio:AudioBuffer}>();
-  const [format,setFormat] = useState<ExportFormat>('wav');
+  const [format,setFormat] = useState<ExportFormat>(voiceFormat(useAgentBrief('voice-dub')?.prompt));
   const url = useWav(preview?.audio);
   const attached = useRef<HTMLInputElement>(null);
   useEffect(()=>{
@@ -131,7 +132,8 @@ export default function Dubbing() {
   const [file,setFile] = useState<VoiceMedia>();
   const [source,setSource] = useState('auto');
   const [query,setQuery] = useState('');
-  const [targets,setTargets] = useState<string[]>([]);
+  const initialDub = useAgentBrief('voice-dub');
+  const [targets,setTargets] = useState<string[]>(()=>dubTargets(initialDub?.prompt));
   const [preserve,setPreserve] = useState(true);
   const [authorized,setAuthorized] = useState(false);
   const [busy,setBusy] = useState('');
@@ -198,6 +200,8 @@ export default function Dubbing() {
           }
         }
       }
+      const accepted=projects.flatMap(p=>p.submitted).map(languageName);
+      if(accepted.length)initialDub?.result?.('Submitted for dubbing in '+accepted.join(', ')+'. Check Dubbing for completion.');
       setError(errors.join(' '));
       setBatch(job);
       if (file.video) setVideo(file.file);

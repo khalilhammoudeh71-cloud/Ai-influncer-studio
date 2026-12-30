@@ -1,3 +1,4 @@
+import {useAgentVideo} from './AgentBrief';
 import {Continuity} from './Continuity';
 import {useMode} from './StudioRouting';
 import {videoEditor} from '../../shared/studioRouting';
@@ -27,9 +28,11 @@ export function dataUrl(file:Blob){
 
 export default function VideoRetake({models,personaId,close}:{models:ModelInfo[];personaId?:string;close:()=>void}){
   const [enhanced,setEnhanced]=useState(false);
-  const [source,setSource]=useState<Blob>(),[replacement,setReplacement]=useState<Blob>(),[output,setOutput]=useState<Blob>();
+  const [output,setOutput]=useState<Blob>();
+  const brief=useAgentVideo('video-retake','retake.mp4',output);
+  const [source,setSource]=useState<Blob | undefined>(brief.source),[replacement,setReplacement]=useState<Blob>();
   const [start,setStart]=useState(0),[end,setEnd]=useState(0),[duration,setDuration]=useState(0);
-  const [prompt,setPrompt]=useState(''),[model,setModel]=useState(''),[local,setLocal]=useState(false);
+  const [prompt,setPrompt]=useState(brief.prompt),[model,setModel]=useState(''),[local,setLocal]=useState(false);
   const [busy,setBusy]=useState(''),[error,setError]=useState(''),[generated,setGenerated]=useState('');
   const player=useRef<HTMLVideoElement>(null),previewing=useRef(false),lock=useRef(false);
   const original=usePlayback(source),result=usePlayback(output);

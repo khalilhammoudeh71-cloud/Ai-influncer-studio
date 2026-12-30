@@ -1,3 +1,4 @@
+import { readAppDraft } from '../shared/agentApps';
 import { blocksAgentPlan } from '../shared/agentPlanIntent';
 import { validateCampaign, CAMPAIGN_WIRE_SCHEMA } from '../shared/agentCampaign';
 
@@ -43,7 +44,7 @@ const SIMPLE_CHAT_TERMS = /^(?:hi|hello|hey|thanks|thank you|okay|ok|yes|no|how 
 const SUPPORTED_STEP_TYPES = new Set([
   'create_persona', 'generate_content_plan', 'generate_image', 'generate_video',
   'generate_3d', 'generate_voice', 'generate_talking_head', 'stitch_video',
-  'clone_voice', 'storyboard_sequence', 'edit_image', 'log_revenue',
+  'clone_voice', 'storyboard_sequence', 'edit_image', 'log_revenue', 'studio_app',
 ]);
 
 const candidate = (provider: SuperAgentProvider, model: string): SuperAgentCandidate => ({ provider, model });
@@ -307,6 +308,10 @@ export function normalizeSuperAgentPlanSteps(value: unknown, request = ''): Arra
     let type = typeof candidate.type === 'string' ? candidate.type.trim() : '';
     if (!SUPPORTED_STEP_TYPES.has(type)) return [];
     const raw = typeof candidate.params === 'string' ? parseAgentToolArguments(candidate.params) : (candidate.params || candidate.parameters || candidate);
+    if (type === 'studio_app') {
+      const draft = readAppDraft(raw);
+      return draft ? [{type, params: {...draft}, status: 'pending' as const}] : [];
+    }
     if (type === 'generate_image' && typeof raw?.sourceImage === 'string' && raw.sourceImage.trim()) type = 'edit_image';
     const params = raw && typeof raw === 'object' && !Array.isArray(raw)
       ? normalizeSuperAgentMediaRouting(type, raw) : {};
@@ -355,6 +360,8 @@ export function validateSuperAgentPlanSteps(value: unknown, request: string) {
   }
   const steps=normalizeSuperAgentPlanSteps(value,request);
   if (!blocksAgentPlan(request) && steps.length!==value.length) throw new Error('The planner returned an incomplete or unsupported plan.');
+  if (steps.some(s => s.type === 'studio_app') && steps.some(s => s.type !== 'studio_app'))
+    throw new Error('Interactive apps require a separate review from production steps.');
   return steps;
 }
 
@@ -413,13 +420,14 @@ export const SUPER_AGENT_PLAN_TOOL = {
                 enum: [
                   'create_persona', 'generate_content_plan', 'generate_image', 'generate_video',
                   'generate_3d', 'generate_voice', 'generate_talking_head', 'stitch_video',
-                  'clone_voice', 'storyboard_sequence', 'edit_image', 'log_revenue',
+                  'clone_voice', 'storyboard_sequence', 'edit_image', 'log_revenue', 'studio_app',
                 ],
               },
               params: {
                 type: 'object', additionalProperties: true,
                 description: 'Complete inputs for this step. Image/video generation requires prompt. Never put inputs outside params.',
                 properties: {
+                  appId: {type:'string', description:'For studio_app only. Exact editor ID from the offered choices.'},
                   prompt: {type:'string', description:'Full image or video scene, carrying forward all user details.'},
                   modelId: {type:'string'},
                   productionPresetHint: {type:'string', description:'Exact ID of a matching saved shot preset from project context, if any.'},

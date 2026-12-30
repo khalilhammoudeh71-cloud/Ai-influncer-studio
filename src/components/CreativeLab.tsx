@@ -1,3 +1,4 @@
+import {useAgentBrief} from './AgentBrief';
 import RepairSelection from './RepairSelection';
 import {repairBoxes,type RepairBox,type RepairSuggestion} from '../../shared/repair';
 import {useAutoEditor} from './StudioRouting';
@@ -89,9 +90,10 @@ export function RenderSet({boxes,tool,persona,source=base(persona),reference,pro
 
 export default function CreativeLab({id,persona,close}:{id:string,persona:Persona,close:()=>void}){
   const card=shelves.flatMap(s=>s.cards).find(c=>c[0]===id)!;
+  const brief=useAgentBrief(id);
   const [src,source]=useState(base(persona)),[pics,images]=useState<string[]>([]);
   const [expression,choose]=useState('Joy'),[amount,level]=useState(50);
-  const [text,write]=useState(''),[error,fail]=useState(''),[busy,set]=useState(false);
+  const [text,write]=useState(['continuity','identity'].includes(id)?'':brief?.prompt || ''),[error,fail]=useState(''),[busy,set]=useState(false);
   const review=['identity','continuity','repair'].includes(id),series=id==='continuity',repair=id==='repair';
   const pair=['pose','scene','identity'].includes(id);
   const [boxes,setBoxes]=useState<RepairBox[]>([]);

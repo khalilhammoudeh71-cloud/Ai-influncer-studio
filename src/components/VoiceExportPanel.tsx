@@ -1,3 +1,4 @@
+import {useAgentBrief} from './AgentBrief';
 import { useEffect, useRef } from 'react';
 import { Download } from 'lucide-react';
 import type { ExportFormat } from '../utils/voiceExport';
@@ -7,6 +8,7 @@ export default function VoiceExportPanel({title = 'Export format', format, setFo
   audio?: AudioBuffer; after?: string; ready: boolean; video?: File; filename: string; busy: string;
   setBusy:(status:string)=>void; setError:(message:string)=>void;
 }) {
+  const brief=useAgentBrief('voice-dub','voice-isolate','voice-song');
   const lock = useRef(false);
   const mounted = useRef(false);
   useEffect(() => {
@@ -29,6 +31,7 @@ export default function VoiceExportPanel({title = 'Export format', format, setFo
       link.download = filename + '.' + format;
       document.body.append(link);
       link.click();
+      brief?.result?.('Exported '+format.toUpperCase()+'.', new File([result],link.download,{type:result.type}));
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(link.href), 60000);
     } catch {
@@ -50,7 +53,10 @@ export default function VoiceExportPanel({title = 'Export format', format, setFo
           : format === 'm4a' ? 'AAC audio · 160 kbps' : video ? 'Original picture with your enhanced soundtrack' : 'Animated waveform with your enhanced soundtrack'}</p>
       </fieldset>
       {ready && !busy && format === 'wav'
-        ? <a className="vi-primary" href={after} download={filename + '.wav'}><Download size={18}/> Download WAV</a>
+        ? <a className="vi-primary" onClick={()=>{
+          if (brief && after?.startsWith('blob:')) void fetch(after).then(r=>r.blob()).then(blob=>
+            brief.result?.('Exported WAV.',new File([blob],filename+'.wav',{type:'audio/wav'}))).catch(()=>brief.result?.('WAV prepared for download.'));
+        }} href={after} download={filename + '.wav'}><Download size={18}/> Download WAV</a>
         : <button type="button" className="vi-primary" disabled={!ready || !!busy || format === 'wav'} onClick={() => void download()}>
           <Download size={18}/> Download {format.toUpperCase()}</button>}
   </>;

@@ -1,3 +1,4 @@
+import {useAgentBrief} from './AgentBrief';
 import VideoPortraits from './VideoPortraits';
 import {shootPrompt} from './photoDirections';
 import {PhotoInput,RenderSet} from './CreativeLab';
@@ -26,7 +27,12 @@ function download(blob: Blob, name: string) {
 
 function Frame() {
   const player = useRef<HTMLVideoElement>(null);
+  const brief=useAgentBrief('frame');
   const [url, setUrl] = useState('');
+  useEffect(()=>{
+    const video=brief?.files.find(f=>f.type.startsWith('video/'));
+    if(video)setUrl(URL.createObjectURL(video));
+  },[brief]);
   const [ready, setReady] = useState(false);
   const [error, fail] = useState('');
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
@@ -77,20 +83,33 @@ function Frame() {
       if (!ctx) return fail('Unable to save this frame.');
       ctx.drawImage(video,0,0);
       const name = 'frame-' + video.currentTime.toFixed(2) + '.png';
-      canvas.toBlob(blob => blob ? download(blob, name) : fail('Unable to save this frame.'));
+      canvas.toBlob(blob => {
+        if(!blob)return fail('Unable to save this frame.');
+        download(blob,name);
+        brief?.result?.('Captured '+name+'.',new File([blob],name,{type:'image/png'}));
+      });
     }}>Save current frame as PNG</button>
   </>;
 }
 
 function Quote() {
   const fields = ['Deliverables', 'Rate per item ($)', 'Extra revisions', 'Rate per revision ($)', 'Usage fee ($)'];
-  const [values, set] = useState(['1','','0','','']);
+  const brief = useAgentBrief('quote');
+  const text=brief?.prompt||'';
+  const [values, set] = useState([
+    text.match(/\b(\d+)\s+(?:videos?|posts?|items?|deliverables?|photos?|reels?)\b/i)?.[1]||'1',
+    text.match(/\$(\d+(?:\.\d+)?)\s*(?:each|per (?:item|video|post|photo|reel))/i)?.[1]||'',
+    text.match(/\b(\d+)\s+(?:extra )?revisions?\b/i)?.[1]||'0',
+    text.match(/\$(\d+(?:\.\d+)?)\s*per revision/i)?.[1]||'',
+    text.match(/\$(\d+(?:\.\d+)?)\s*(?:usage|licensing)/i)?.[1]||'',
+  ]);
   const [items, rate, edits, revision, license] = values.map((v,i) => i === 0 || i === 2 ? Number(v) : Math.round(Number(v)*100));
   const total = (items*rate + edits*revision + license)/100;
   const lines = [items+' items × $'+(rate/100).toFixed(2), edits+' revisions × $'+(revision/100).toFixed(2), 'Usage fee $'+(license/100).toFixed(2), 'Total USD $'+total.toFixed(2)];
   const valid = values.every(v => Number(v) >= 0 && Number(v) <= 1000000) && items >= 1 && Number.isInteger(items) && Number.isInteger(edits);
   return <form className="space-y-4" onSubmit={e => {
     e.preventDefault();
+    if (valid) brief?.result?.(lines.join('\n'));
     if (valid) download(new Blob([lines.join('\n')], {type:'text/plain'}), 'campaign-quote.txt');
   }}>
     <div className="grid grid-cols-2 gap-3">{fields.map((label,i) =>
@@ -112,6 +131,7 @@ const choices = [
 
 type Props = { id:string; persona:Persona; nav:NavActions; close:()=>void };
 export default function CreativeDesk({id, persona, nav, close}: Props) {
+  const brief=useAgentBrief(id);
   const card = shelves.flatMap(s=>s.cards).find(c=>c[0]===id)!;
   const owner = getActiveStorageUserId();
   const key = owner && persona.id && persona.id !== 'empty' ? accountStorageKey('creative_notes_'+persona.id,owner) : null;
@@ -121,10 +141,10 @@ export default function CreativeDesk({id, persona, nav, close}: Props) {
   });
   const [error, setError] = useState('');
   const [name, setName] = useState('');
-  const [text, setText] = useState('');
+  const [text, setText] = useState(brief?.prompt.slice(0,400)||'');
   const [selected, select] = useState<Record<string,string>>({});
   const [image,pick]=useState('');
-  const [scene, setScene] = useState('');
+  const [scene, setScene] = useState(brief?.prompt.slice(0,350)||'');
   const [settings, adjust] = useState(choices.map(c=>c[1]));
   const collection = collections[id as Collection];
   const save = (next:Note[]) => {

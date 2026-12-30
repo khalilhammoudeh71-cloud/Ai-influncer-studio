@@ -1,3 +1,4 @@
+import { useAgentBrief } from './AgentBrief';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Clapperboard, Download, Loader2, Mic, Play, Scissors, Upload } from 'lucide-react';
 import type { Persona } from '../types';
@@ -81,7 +82,8 @@ export default function CallReel({ lead, personas, close }: Props) {
   const calls = useMemo(() => (person ? archives(person) : []), [person?.id]);
   const [callId, choose] = useState('');
   const call = calls.find((c) => c.id === callId) ?? calls[0];
-  const [file, upload] = useState(() => incomingRecording(lead.id));
+  const brief = useAgentBrief('call-reel');
+  const [file, upload] = useState(() => brief?.files.find(f=>/^(audio|video)\//.test(f.type)) ?? incomingRecording(lead.id));
   const [mode, change] = useState<'history' | 'file'>(file ? 'file' : 'history');
   const [recorded, setRecorded] = useState<Source>();
   const fileUrl = usePlayback(file);
@@ -276,6 +278,7 @@ function ReelEditor({
   lock: (value: boolean) => void;
   pause: () => void;
 }) {
+  const agent=useAgentBrief('call-reel');
   const { original, lines } = source;
   const [target, aim] = useState(30);
   const picks = useMemo(() => highlights(lines, target), [lines, target]);
@@ -400,6 +403,7 @@ function ReelEditor({
       const blob = await studio.film(actors, reading, shot, progress, signal);
       signal.throwIfAborted();
       setMovie(blob);
+      agent?.result?.('Rendered an MP4 reel.',new File([blob],'reel.mp4',{type:'video/mp4'}));
     });
   }
   function createPortrait(i: number) {

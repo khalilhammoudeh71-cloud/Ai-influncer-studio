@@ -1416,6 +1416,12 @@ body, input, textarea, select, button { font-family: var(--studio-font); }
 
 /* Shared workspace hierarchy: applies to every page and nested editor. */
 .studio-workspace { height: 100dvh; }
+
+/* Embedded editors have their own navigation. Keep nested Studio dialogs,
+   file pickers and notifications above the editor. */
+body:has(> [data-agent-studio]) .app-shell :is(.app-topbar, .app-mobile-nav, .app-sidebar, .studio-skip-link) {
+  visibility: hidden;
+}
 .app-sidebar { background: var(--bg-surface); box-shadow: none; }
 .app-topbar { box-shadow: none; }
 .studio-workspace .app-sidebar nav button { border-radius: 10px; }

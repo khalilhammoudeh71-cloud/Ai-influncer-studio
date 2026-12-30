@@ -1,3 +1,4 @@
+import { useVoiceFile } from './AgentBrief';
 import { useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 import { MAX_VOICE_SECONDS } from '../../shared/voiceIsolation';
@@ -6,6 +7,7 @@ import CloneRecorder from './CloneRecorder';
 export default function VoiceInput({busy, load, setError, singing = false}: {
   busy: boolean; load: (file:File) => Promise<boolean>; setError: (message:string) => void; singing?:boolean;
 }) {
+  useVoiceFile(load);
   const [recording, setRecording] = useState(false);
   const [drag, setDrag] = useState(false);
   const input = useRef<HTMLInputElement>(null);

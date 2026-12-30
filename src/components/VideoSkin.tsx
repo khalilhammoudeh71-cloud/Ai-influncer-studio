@@ -1,3 +1,4 @@
+import {useAgentVideo} from './AgentBrief';
 import {useEffect,useRef,useState} from 'react';
 import type {Persona} from '../types';
 import type {SkinArea} from './photoEdits';
@@ -12,7 +13,9 @@ const options:SkinArea[]=['Face & body','Body','Face'];
 export default function VideoSkin({personas,close}:{personas:Persona[],close:()=>void}){
   const {records,legacy}=useStudioLibraryRecords();
   const clips=buildStudioLibrary(personas,records,legacy).filter(i=>i.mediaType==='video');
-  const [file,setFile]=useState<Blob>(),[output,save]=useState<Blob>();
+  const [output,save]=useState<Blob>();
+  const brief=useAgentVideo('video-skin','enhanced-skin.mp4',output);
+  const [file,setFile]=useState<Blob | undefined>(brief.source);
   const original=usePlayback(file),result=usePlayback(output);
   const [area,select]=useState<SkinArea>('Face & body'),[amount,adjust]=useState(50);
   const [busy,status]=useState(''),[error,fail]=useState(''),[preview,show]=useState('');

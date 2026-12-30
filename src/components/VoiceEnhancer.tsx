@@ -1,3 +1,4 @@
+import { voiceFormat, useAgentBrief } from './AgentBrief';
 import { useEffect, useRef, useState } from 'react';
 import { AudioLines, CircleCheck, Film, LoaderCircle, RotateCcw, X } from 'lucide-react';
 import { VOICE_TOOL_NAME, type IsolationResult, type SpeakerTrack } from '../../shared/voiceIsolation';
@@ -27,7 +28,7 @@ export default function VoiceEnhancer({embedded = false}: {embedded?: boolean}) 
   const [cue, setCue] = useState(start);
   const [detect, setDetect] = useState(true);
   const [error, setError] = useState('');
-  const [format, setFormat] = useState<ExportFormat>('wav');
+  const [format, setFormat] = useState<ExportFormat>(voiceFormat(useAgentBrief('voice-isolate')?.prompt));
   const [busy, setBusy] = useState('');
   const [pending, setPending] = useState(() => accountSessionStorage.getItem(operationKey));
   const [configured, setConfigured] = useState<boolean>();

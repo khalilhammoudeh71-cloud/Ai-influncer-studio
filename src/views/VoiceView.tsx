@@ -11,6 +11,7 @@ import { LatestVoicePreview, VoiceDraftGuard, type CloneResult } from '../../sha
 import { restoreSavedVoice, type SavedPersonaVoice } from '../../shared/personaVoiceLibrary';
 import SavedPersonaVoices from '../components/SavedPersonaVoices';
 import ElevenLabsVoiceTools from '../components/ElevenLabsVoiceTools';
+import {useAgentBrief} from '../components/AgentBrief';
 import type { VoiceDestination } from '../components/soundTools';
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -144,7 +145,8 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
   const [isPro, togglePro] = useProMode();
   const [studioStage, setStudioStage] = useState<'write' | 'voice' | 'listen'>(initialTool === 'write' ? 'write' : 'voice');
   const [topic, setTopic] = useState('');
-  const [script, setScript] = useState('');
+  const voiceDraft = useAgentBrief('voice-studio');
+  const [script, setScript] = useState(voiceDraft?.prompt || '');
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [isGeneratingVoice, setIsGeneratingVoice] = useState(false);
   const [grokName, setGrokName] = useState('');

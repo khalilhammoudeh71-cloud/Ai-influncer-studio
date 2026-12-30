@@ -458,3 +458,36 @@ test('general task mode uses the selected model for tools and never proposes stu
     if (priorKey === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = priorKey;
   }
 });
+test('Build mode returns editor drafts separately from approved production work', async () => {
+  const names=['GEMINI_API_KEY','RUNWARE_API_KEY','WIRO_API_KEY','ATLASCLOUD_API_KEY','WAVESPEED_API_KEY','VENICE_API_KEY',...OPENAI_KEYS];
+  const values=names.map(name=>process.env[name]);
+  names.forEach(name=>delete process.env[name]);
+  process.env.GEMINI_API_KEY='test';
+  process.env.RUNWARE_API_KEY='test';
+  const originalFetch=globalThis.fetch;
+  const inputs:string[]=[];
+  globalThis.fetch=async(url,init)=>{
+    if(String(url).includes('/models')) return Response.json({data:[{id:'deepseek:v4@flash',capabilities:{function_tools:true}}]});
+    inputs.push(String(init?.body));
+    const proposal={summary:'Review the translations.',steps:[{
+      type:'studio_app',params:{appId:'voice-dub',prompt:'Dub into French',authorized:true,submit:true}
+    }]};
+    return Response.json({choices:[{message:{role:'assistant',tool_calls:[
+      {id:'app-1',type:'function',function:{name:'create_studio_plan',arguments:JSON.stringify(proposal)}}
+    ]}}]});
+  };
+  try {
+    const {default:router}=await import('./routes');
+    const handler=(router as any).stack.find((layer:any)=>layer.route?.path==='/agent/chat').route.stack[0].handle;
+    let data:any;
+    await handler({body:{messages:[{role:'user',content:'Translate the audio in this clip to French'}],voiceLlmModel:'adaptive-fast'},user:{id:'test-owner'}},
+      {status(){return this;},json(value:any){data=value;return this;}});
+    assert.deepEqual(data.suggestedSteps,[]);
+    assert.equal(inputs.length,1);
+    assert.match(inputs[0],/voice-dub/);
+    assert.deepEqual(data.studioApps,[{appId:'voice-dub',prompt:'Dub into French'}]);
+  }finally{
+    globalThis.fetch=originalFetch;
+    names.forEach((name,index)=>{if(values[index]===undefined)delete process.env[name];else process.env[name]=values[index];});
+  }
+});

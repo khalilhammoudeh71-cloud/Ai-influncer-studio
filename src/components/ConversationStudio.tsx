@@ -1,3 +1,4 @@
+import { useAgentBrief } from './AgentBrief';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -74,7 +75,13 @@ export default function ConversationStudio({ lead, personas, close }: Props) {
     new Map([lead, ...personas].filter((p) => p.id && p.id !== 'empty').map((p) => [p.id, p])).values()
   );
   const key = 'conversation_draft_v1_' + lead.id;
-  const [draft, setDraft] = useState(() => restore(key, people));
+  const brief = useAgentBrief('conversation');
+  const [draft, setDraft] = useState(() => {
+    const current=restore(key, people);
+    if (!brief?.prompt || current.topic || current.lines.some(line=>line.text.trim())) return current;
+    const names = people.filter(p=>p.name && brief.prompt.toLowerCase().includes(p.name.toLowerCase()));
+    return {...current,topic:brief.prompt.slice(0,1500),cast:names.length>=2 ? names.slice(0,4).map(pick) : current.cast};
+  });
   const { cast, lines, topic, style, turns } = draft;
   const [shot, setShot] = useState<Shot>({ camera: 'Director', format: '9:16', labels: true });
   const [reading, setReading] = useState<Reading>();
@@ -206,6 +213,7 @@ export default function ConversationStudio({ lead, personas, close }: Props) {
       const result = await studio.film(actors, reading, shot, progress, signal);
       signal.throwIfAborted();
       setMovie(result);
+      brief?.result?.('Rendered an MP4 conversation.',new File([result],'conversation.mp4',{type:'video/mp4'}));
       setHasClips(true);
     });
   }

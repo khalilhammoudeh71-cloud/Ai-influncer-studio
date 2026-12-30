@@ -21,6 +21,7 @@ import toast from 'react-hot-toast';
 
 interface Props {
   initialBilling?: boolean;
+  initialSection?: 'models' | 'integrations' | 'appearance' | 'account';
   nav: NavActions;
   personas: Persona[];
   user: any;
@@ -48,9 +49,9 @@ function savePrefs(prefs: Record<string, any>) {
 
 type ApiStatus = { openai: boolean; gemini: boolean; wavespeed: boolean; elevenlabs: boolean; database: boolean; databaseConnected: boolean | null; heygen: boolean };
 
-export default function SettingsView({ initialBilling, nav, personas, user, billingInfo, onBillingUpdate, activeTheme, setActiveTheme }: Props) {
+export default function SettingsView({ initialBilling, initialSection, nav, personas, user, billingInfo, onBillingUpdate, activeTheme, setActiveTheme }: Props) {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => (localStorage.getItem('ai_studio_theme') as 'dark' | 'light') || 'dark');
-  const [activeSettingsTab, setActiveSettingsTab] = useState<'identity' | 'models' | 'integrations' | 'billing' | 'appearance' | 'account'>(initialBilling?'billing':'identity');
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'identity' | 'models' | 'integrations' | 'billing' | 'appearance' | 'account'>(initialBilling?'billing':initialSection||'identity');
   useEffect(()=>{if(activeSettingsTab==="billing")window.dispatchEvent(new Event("studio:balance"));},[activeSettingsTab]);
 
   // Creator Profile State

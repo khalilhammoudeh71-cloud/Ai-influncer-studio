@@ -1,3 +1,4 @@
+import {useAgentBrief, requestedCount} from '../components/AgentBrief';
 import type { ToolMedia } from '../components/editingTools';
 import { shelves } from '../components/toolCatalog';
 import { useState, useEffect } from 'react';
@@ -111,30 +112,32 @@ export default function CreatorHubView({ toolMedia, persona: activePersona, pers
   const [recentMarketingTools, setRecentMarketingTools] = useState<string[]>(() => {
     try { const stored = JSON.parse(accountLocalStorage.getItem('marketing_recent_tools') || '[]'); return Array.isArray(stored) ? stored.filter(id => TOOLS_CONFIG.some(tool => tool.id === id)).slice(0, 4) : []; } catch { return []; }
   });
+  const brief = useAgentBrief(initialTool || '');
+  const seed = (id:string)=>brief?.appId===id?brief.prompt:'';
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [copiedText, setCopiedText] = useState<string | null>(null);
 
   // Tool Specific States
   // 1. Brand Deal
-  const [dealText, setDealText] = useState('');
+  const [dealText, setDealText] = useState(seed('brand-deal'));
   const [brandDealResult, setBrandDealResult] = useState<any>(null);
 
   // 2. Media Kit
   const [mediaKitResult, setMediaKitResult] = useState<any>(null);
 
   // 3. Viral Hooks
-  const [topic, setTopic] = useState('');
-  const [hooksCount, setHooksCount] = useState(10);
+  const [topic, setTopic] = useState(seed('viral-hooks').replace(/^.*?\b(?:hooks|opening lines)\s+(?:about|for|on)\s+/i,''));
+  const [hooksCount, setHooksCount] = useState(Math.min(15,Math.max(5,requestedCount(brief?.prompt,'hooks',10))));
   const [hooksResult, setHooksResult] = useState<any[]>([]);
 
   // 4. A/B Tester
-  const [captionA, setCaptionA] = useState('');
-  const [captionB, setCaptionB] = useState('');
+  const [captionA, setCaptionA] = useState(seed('ab-tester').split(/\s+(?:vs\.?|versus)\s+|\n/i)[0]);
+  const [captionB, setCaptionB] = useState(seed('ab-tester').split(/\s+(?:vs\.?|versus)\s+|\n/i)[1]||'');
   const [abTestResult, setAbTestResult] = useState<any>(null);
 
   // 5. Cross-Platform Adapter
-  const [originalContent, setOriginalContent] = useState('');
+  const [originalContent, setOriginalContent] = useState(seed('platform-adapter'));
   const [adaptedResult, setAdaptedResult] = useState<any>(null);
   const [selectedPlatformTab, setSelectedPlatformTab] = useState<'instagram' | 'tiktok' | 'youtube' | 'twitter' | 'linkedin'>('instagram');
 
@@ -147,7 +150,7 @@ export default function CreatorHubView({ toolMedia, persona: activePersona, pers
   const [selectedAvatarIdx, setSelectedAvatarIdx] = useState(0);
 
   // 8. Repurpose Studio
-  const [longContent, setLongContent] = useState('');
+  const [longContent, setLongContent] = useState(seed('repurpose-studio'));
   const [repurposeResult, setRepurposeResult] = useState<any>(null);
   const [repurposeTab, setRepurposeTab] = useState<'carousel' | 'hooks' | 'tweets' | 'shorts' | 'email' | 'reel'>('carousel');
 
@@ -155,7 +158,7 @@ export default function CreatorHubView({ toolMedia, persona: activePersona, pers
   const [dreamCollabResult, setDreamCollabResult] = useState<any[]>([]);
 
   // 10. Comment Intelligence
-  const [commentsInput, setCommentsInput] = useState('');
+  const [commentsInput, setCommentsInput] = useState(seed('comment-intelligence'));
   const [commentsResult, setCommentsResult] = useState<any>(null);
 
   const copyToClipboard = (text: string, label = 'Copied to clipboard!') => {
@@ -255,6 +258,11 @@ export default function CreatorHubView({ toolMedia, persona: activePersona, pers
         case 'repurpose-studio': setRepurposeResult(data); setRepurposeTab('carousel'); break;
         case 'dream-collab': setDreamCollabResult(data); break;
         case 'comment-intelligence': setCommentsResult(data); break;
+      }
+      if (brief && toolId===brief.appId) {
+        const lines = toolId==='viral-hooks' && Array.isArray(data)
+          ? data.map(item=>item?.hook).filter(hook=>typeof hook==='string').join('\n') : '';
+        brief.result?.(lines.slice(0,4000) || 'Results are ready in the editor.');
       }
       toast.success('Tool execution completed successfully!');
     } catch (err: any) {

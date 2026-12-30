@@ -1,3 +1,4 @@
+import { voiceFormat, useAgentBrief } from './AgentBrief';
 import { useRef, useState } from 'react';
 import { AudioLines, Check, Film, LoaderCircle, Music2, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import { BANDS, DEFAULT_SONG, INSTRUMENTS, STYLES, keyName, type SongSettings } from '../song/songAnalysis';
@@ -29,7 +30,7 @@ function Progress({text}:{text:string}) {
 function SongEditor({source,clear}:{source:VoiceMedia; clear:()=>void}) {
   const [settings,setSettings] = useState(DEFAULT_SONG);
   const [original,setOriginal] = useState(false);
-  const [format, setFormat] = useState<ExportFormat>('wav');
+  const [format, setFormat] = useState<ExportFormat>(voiceFormat(useAgentBrief('voice-song')?.prompt));
   const [busy,setBusy] = useState('');
   const [exportError,setExportError] = useState('');
   const {info,mix,error} = useSong(source.original,settings);

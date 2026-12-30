@@ -1,10 +1,18 @@
+import {useAgentBrief} from './AgentBrief';
 import { useEffect, useRef, useState } from 'react';
 
 const formats = { 'Square · 1:1': [1080,1080], 'Portrait · 4:5': [1080,1350], 'Story · 9:16': [1080,1920], 'Landscape · 16:9': [1920,1080] };
 type Format = keyof typeof formats;
 export default function PhotoWorkbench() {
+  const brief = useAgentBrief('crop');
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [format, changeFormat] = useState<Format>('Square · 1:1');
+  const [format, changeFormat] = useState<Format>(() => {
+    const prompt = brief?.prompt || '';
+    if (/\b(?:story|vertical|9:16)\b/i.test(prompt)) return 'Story · 9:16';
+    if (/\b(?:landscape|horizontal|16:9)\b/i.test(prompt)) return 'Landscape · 16:9';
+    if (/\b(?:portrait|4:5)\b/i.test(prompt)) return 'Portrait · 4:5';
+    return 'Square · 1:1';
+  });
   const [img, setImage] = useState<HTMLImageElement | null>(null);
   const [x,setX] = useState(50);
   const [y,setY] = useState(50);
@@ -25,6 +33,11 @@ export default function PhotoWorkbench() {
       if (request.current === version) report('Could not open the image. Try a JPG or PNG.');
     } finally { if (typeof source !== 'string') URL.revokeObjectURL(url); }
   }
+  useEffect(()=>{
+    const photo=brief?.files.find(file=>file.type.startsWith('image/'));
+    if (photo) void load(photo);
+    return ()=>{request.current++};
+  },[brief]);
   useEffect(()=>{
     const el = canvas.current;
     const ctx = el?.getContext('2d');
@@ -53,6 +66,7 @@ export default function PhotoWorkbench() {
           if(!blob) return report('Unable to export the crop.');
           const a=document.createElement('a');
           a.href=URL.createObjectURL(blob); a.download='crop-'+formats[format].join('x')+'.png'; a.click();
+          brief?.result?.('Exported a '+formats[format].join(' × ')+' PNG.', new File([blob],a.download,{type:'image/png'}));
           setTimeout(()=>URL.revokeObjectURL(a.href),30000);
         })}>Download PNG · {formats[format].join(' × ')}</button>
     </>}

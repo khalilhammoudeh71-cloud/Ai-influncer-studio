@@ -135,6 +135,7 @@ import {
   type SuperAgentModelEntry,
   type SuperAgentProvider,
 } from './superAgent';
+import { appPlanningHint, readAppDraft } from '../shared/agentApps';
 import { runOpenAICostLadder } from './openAiAgentLadder';
 import { isConversationalMediaCreationRemark } from '../shared/personaMediaIntent';
 import { voiceMediaReply } from '../shared/voiceMediaReply';
@@ -3887,6 +3888,14 @@ async function handleAgentChat(req: AuthenticatedRequest, res: Response) {
     } else if (body && typeof body === 'object') {
       body = { ...body, interactionMode };
     }
+    if (Array.isArray(body?.suggestedSteps) && body.suggestedSteps.some((s:any)=>s.type==='studio_app')) {
+      // Interactive editors have no run/approval semantics. Never put them
+      // in a background run or silently run part of a mixed proposal.
+      const apps = body.suggestedSteps.map((s:any)=>s.type==='studio_app' && readAppDraft(s.params));
+      body = apps.every(Boolean) && !body.campaign
+        ? {...body,studioApps:apps,suggestedSteps:[],status:'normal'}
+        : {text:'Please review the interactive apps separately from the production plan.',status:'normal',suggestedSteps:[],interactionMode};
+    }
     if (researchRequested && typeof body.text==='string') {
       body.researchVerification = verifyResearchLinks(body.text,retrievedSources);
       if(body.researchVerification.unverifiedLinkCount) body.text += '\n\nSource check: some links in this draft were not returned by retrieval. Verify them before relying on these claims.';
@@ -4203,6 +4212,7 @@ MODEL SELECTION GUIDE 1. Image Generation ("generate_image") & Editing ("edit_im
    - Recommended: "wavespeed:wavespeed-ai/infinitetalk" ($0.05) - InfiniteTalk talking photo lip-sync
  
 AVAILABLE STEPS inside "suggestedSteps":
+${interactionMode === 'build' && !brainstormReels && !req.body?.buildReelIdea ? appPlanningHint(userPrompt) : ''}
 1. "create_persona":
    Parameters: name, niche, tone, platform, bio, visualStyle, personalityTraits (string[])
  
