@@ -1,5 +1,5 @@
 import type { CloneResult } from '../../shared/personaVoiceLifecycle';
-import { CloneModelOptions } from './SpokenModels';
+import { CloneModelSelect } from './SpokenModels';
 import { voiceCloningModel, voiceSamplePolicy } from '../../shared/voiceCloningModels';
 import { checkSpokenClone, prepareSpokenClone, type SpokenClone } from '../services/spokenClones';
 import { GROK_VOICE_CONSOLE } from '../../shared/grokVoice';
@@ -455,13 +455,12 @@ export default function WebcamAvatarCreator({
 
           {state === 'review' && <>
             <div className="space-y-2 text-sm">
-              <label>Cloning provider
-                <select className="mt-1 block w-full rounded-lg bg-zinc-800 p-2" value={provider}
-                  onChange={event=>{setProvider(event.target.value);setAuthorized(false);setTranscript('');setOperation(undefined);}}>
-                  <CloneModelOptions/>
-                  <option value="none">Keep current voice</option>
-                </select>
-              </label>
+              <CloneModelSelect engine={provider} allowKeep onChange={id => {
+                setProvider(id);
+                setAuthorized(false);
+                setTranscript('');
+                setOperation(undefined);
+              }}/>
               {model && <p className="text-xs">{model.description} Uses up to {voiceSamplePolicy(model).seconds} seconds.</p>}
               {model?.kind === 'reference' && <label className="block">Recording transcript {model.transcriptRequired ? '(required)' : '(optional)'}
                 <textarea className="block w-full rounded-lg bg-zinc-800 p-2" value={transcript} maxLength={5000} onChange={e=>{setTranscript(e.target.value);setOperation(undefined);}}/>

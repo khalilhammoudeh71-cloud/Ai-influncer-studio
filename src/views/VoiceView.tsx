@@ -1,6 +1,7 @@
 import { isMiniMaxClone, voiceCloningModel } from '../../shared/voiceCloningModels';
 import { SampleCloneForm } from '../components/AvatarVoiceClone';
-import { SpokenModelPicker, spokenModelItems } from '../components/SpokenModels';
+import { SpokenModelPicker } from '../components/SpokenModels';
+import { spokenModelItems, SPOKEN_MODEL_CHOICES } from '../../shared/voiceModelChoices';
 import { cloneFields, cloneSpeech, savedSpokenClone, type SpokenClone } from '../services/spokenClones';
 import { GrokClonePanel } from '../components/GrokClonePanel';
 import { VeniceSpeech } from '../components/VeniceSpeech';
@@ -318,7 +319,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
         setSelectedVoice(persona.voiceId);
       } else if (persona.voiceEngine) {
         const saved = voiceCloningModel(persona.voiceEngine);
-        setVoiceEngine(saved?.kind === 'reference' ? saved.id : persona.voiceEngine);
+        setVoiceEngine(saved?.kind === 'reference' || saved?.kind === 'enrollment' ? saved.id : persona.voiceEngine);
         if (persona.voiceEngine === 'grok-tts') setGrokName(persona.voiceName || '');
         setSelectedVoice(persona.voiceId || '');
       }
@@ -815,7 +816,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
     setVoiceEngine(engine);
   }
   const engineItems = [
-    ...spokenModelItems,
+    ...spokenModelItems(voiceEngine),
     {id: 'venice', name: 'Venice · preset voices', provider: 'Venice'},
     {id: 'seed-speech', name: 'ByteDance Seed Speech 2.0', provider: 'WaveSpeed'},
     {id: 'openai', name: 'OpenAI TTS-1 HD', provider: 'OpenAI'},
@@ -1137,7 +1138,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
             <div className="space-y-3">
               {(needsSample || voiceEngine === 'grok-tts' || (showClonePanel && voiceEngine === 'elevenlabs')) &&
                 <div className="space-y-1">
-                  <p className="text-sm font-medium">Cloning model · {spokenModelItems.length} options</p>
+                  <p className="text-sm font-medium">Cloning models ({SPOKEN_MODEL_CHOICES.length})</p>
                   <SpokenModelPicker engine={voiceEngine} disabled={engineLocked} onChange={id=>{setShowClonePanel(true);chooseEngine(id);}}/>
                 </div>}
               {needsSample ? <>

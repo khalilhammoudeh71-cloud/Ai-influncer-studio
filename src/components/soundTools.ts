@@ -1,5 +1,5 @@
 import { AudioLines, BookOpen, Library, Mic, MicVocal, SlidersHorizontal, Sparkles, Volume2, Waves, Wand2 } from 'lucide-react';
-import { SPOKEN_CLONE_MODELS } from '../../shared/voiceCloningModels';
+import { SPOKEN_MODEL_CHOICES } from '../../shared/voiceModelChoices';
 import type { VoicePanel } from './ElevenLabsVoiceTools';
 import type { Shelf } from './toolCatalog';
 
@@ -9,7 +9,7 @@ export const soundTools = [
   { id: 'voice-studio', icon: Volume2, destination: 'write', category: 'Speech',
     title: 'Voice Studio', summary: 'Write a script, choose a voice and export the audio.' },
   { id: 'voice-clone', icon: Mic, destination: 'clone', category: 'Speech',
-    title: 'Clone a voice', summary: `Choose from ${SPOKEN_CLONE_MODELS.length} options, including ElevenLabs, MiniMax, Qwen and Fish Audio.` },
+    title: 'Clone a voice', summary: `Choose from ${SPOKEN_MODEL_CHOICES.length} models, including ElevenLabs, MiniMax, Qwen and Fish Audio.` },
   { id: 'voice-grok', icon: MicVocal, destination: 'grok', category: 'Speech',
     title: 'Clone with Grok', summary: 'Create a custom Grok voice or choose a saved one.' },
   { id: 'voice-isolate', icon: Waves, destination: 'isolate', category: 'Audio',

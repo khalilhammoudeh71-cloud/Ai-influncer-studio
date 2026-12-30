@@ -1,5 +1,5 @@
 import { isMiniMaxClone, SPOKEN_CLONE_MODELS, voiceSamplePolicy } from '../../shared/voiceCloningModels';
-import { CloneModelOptions } from './SpokenModels';
+import { CloneModelSelect } from './SpokenModels';
 import CloneRecorder from './CloneRecorder';
 import { Upload } from 'lucide-react';
 import { GrokClonePanel } from './GrokClonePanel';
@@ -16,11 +16,7 @@ export default function AvatarVoiceClone({onReady}: CloneProps) {
   return (
     <details className="rounded-xl border border-white/15 p-3">
       <summary className="cursor-pointer text-sm font-semibold">Clone a voice</summary>
-      <label className="my-3 block text-sm">Cloning provider
-        <select value={engine} disabled={locked} onChange={e => setEngine(e.target.value)} className="mt-1 block min-h-11 w-full rounded-lg border border-white/15 bg-zinc-800 px-2 text-white">
-          <CloneModelOptions />
-        </select>
-      </label>
+      <div className="my-3"><CloneModelSelect engine={engine} disabled={locked} onChange={setEngine}/></div>
       {engine === 'grok-tts' ? <GrokClonePanel onReady={voice => onReady({...voice, engine: 'grok-tts'})} /> :
         <SampleCloneForm key={engine} engine={engine} onReady={onReady} onBusy={setLocked}/>}
     </details>

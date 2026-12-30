@@ -1,4 +1,4 @@
-import { CloneModelOptions } from './SpokenModels';
+import { CloneModelSelect } from './SpokenModels';
 import {useState} from 'react';
 import {ChevronRight, Mic} from 'lucide-react';
 import {SPOKEN_CLONE_MODELS as cloning} from '../../shared/voiceCloningModels';
@@ -32,11 +32,7 @@ export function CloneOptions({choose,allowQwen,direct}:{direct:boolean;choose:(i
   return <details className="rounded-xl border border-[#E7C477]/40 p-3 text-sm">
     <summary className="min-h-6 cursor-pointer font-semibold text-[#E7C477]"><Mic aria-hidden="true" className="mx-1 inline" size={16}/>Clone a voice</summary>
     <div className="mt-3 space-y-3">
-      <label className="block">Cloning model
-        <select className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-white/15 bg-zinc-800 px-2 text-base text-white sm:text-sm" value={model} onChange={e=>setModel(e.target.value)}>
-          <CloneModelOptions allowQwen={allowQwen} />
-        </select>
-      </label>
+      <CloneModelSelect engine={model} onChange={setModel} allowQwen={allowQwen}/>
       <p className="text-xs leading-5 text-zinc-300">{choice?.description || 'Switch to Qwen Omni to enroll a voice for direct speech-to-speech calls.'}</p>
       {choice && <p className="text-xs leading-5 text-zinc-300">{direct?'For a persona clone, switch to Studio under Replies and choose Saved voice.':'After saving, choose Saved voice under Voice.'}</p>}
       <button type="button" className="flex min-h-11 w-full items-center justify-between rounded-lg bg-[#E7C477] px-3 font-semibold text-[#19160f]" onClick={event=>{event.currentTarget.closest('details')?.removeAttribute('open');choose(model);}}>
