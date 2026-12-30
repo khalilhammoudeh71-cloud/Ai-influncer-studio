@@ -1,7 +1,10 @@
 import { LIP_SYNC_ACCEPT, lipSyncVideo } from '../utils/lipSyncUpload';
 import { uploadWorkspaceVideo, resolvePortraitUrl } from '../services/workspaceMediaService';
 import { currentPortrait } from '../utils/avatarPortrait';
-import {SYNC_LIPSYNC, INFINITE_HD, INFINITE_SD} from '../../shared/avatarModels';
+import AvatarAudioInfo, { canRecordAudio } from '../components/AvatarAudioInfo';
+import CloneRecorder from '../components/CloneRecorder';
+import { readAvatarAudio } from '../utils/audioUtils';
+import {avatarAudioError, avatarAudioPolicy, SYNC_LIPSYNC, INFINITE_HD, LIPSYNC_MODELS, avatarModelOptions} from '../../shared/avatarModels';
 import { ANONYMOUS_PERSONA } from '../utils/anonymousPersona';
 import {Continuity} from '../components/Continuity';
 import {useMode,updateMode} from '../components/StudioRouting';
@@ -183,30 +186,6 @@ function findRequestedModel(models: ModelInfo[], request: string) {
     .filter(entry => entry.score > 0)
     .sort((a, b) => b.score - a.score)[0]?.model;
 }
-
-interface LipSyncModel {
-  id: string;
-  name: string;
-  provider: string;
-  inputType: 'image' | 'video';
-  desc: string;
-}
-
-const LIPSYNC_MODELS: LipSyncModel[] = [
-  { id: INFINITE_SD, name: 'InfiniteTalk 480p', provider: 'Wavespeed', inputType: 'image', desc: 'Standard portrait animation' },
-  { id: INFINITE_HD, name: 'InfiniteTalk 720p', provider: 'Wavespeed', inputType: 'image', desc: 'Generate a talking photo using audio/script' },
-  { id: 'wavespeed-ai/multitalk', name: 'MultiTalk', provider: 'Wavespeed', inputType: 'image', desc: 'High-realism photo face animator' },
-  { id: 'heygen', name: 'HeyGen AI Studio', provider: 'HeyGen', inputType: 'image', desc: 'Studio-quality photo-to-video avatar animator' },
-  { id: SYNC_LIPSYNC, name: 'Sync Lipsync v3 · fal', provider: 'fal', inputType: 'video', desc: 'Preserve the original performance while matching new speech' },
-  { id: 'bytedance/lipsync/audio-to-video', name: 'Sync 1.0 (ByteDance)', provider: 'ByteDance', inputType: 'video', desc: 'High-fidelity video lipsync' },
-  { id: 'kwaivgi/kling-lipsync/audio-to-video', name: 'Sync 2.0 (Kling AI)', provider: 'Kling', inputType: 'video', desc: 'Realtime video lipsync' },
-  { id: 'wavespeed-ai/infinitetalk/video-to-video', name: 'InfiniteTalk Video (WaveSpeed)', provider: 'Wavespeed', inputType: 'video', desc: 'Temporal video lip synchronization' },
-  { id: 'veed', name: 'VEED Lip-Sync 1.0', provider: 'Veed', inputType: 'video', desc: 'Veed style voice matching animation' },
-  { id: 'veed2', name: 'VEED Lip-Sync 2.0', provider: 'Veed', inputType: 'video', desc: 'High-fidelity Veed voice-to-video alignment' },
-  { id: 'pixverse', name: 'PixVerse Lip-Sync', provider: 'PixVerse', inputType: 'video', desc: 'Pixverse character lipsync editor' },
-];
-
-
 
 interface CreateViewProps {
   persona: Persona;
@@ -601,7 +580,10 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   const videoImageFilesInputRef = useRef<HTMLInputElement | null>(null);
   const videoVideoLibraryInputRef = useRef<HTMLInputElement | null>(null);
   const videoVideoFilesInputRef = useRef<HTMLInputElement | null>(null);
-  const [uploadedAudio, setUploadedAudio] = useState<{ url: string; name: string } | null>(null);
+  const [uploadedAudio, setUploadedAudio] = useState<Awaited<ReturnType<typeof readAvatarAudio>> | null>(null);
+  const [readingAudio, setReadingAudio] = useState(false);
+  const [recordingAudio, setRecordingAudio] = useState(false);
+  const previewToken = useRef(0);
   const [generatedFeed, setGeneratedFeed] = useState<GeneratedEntry[]>(() => {
     try {
       const saved = accountLocalStorage.getItem('ai_influencer_feed_history');
@@ -672,7 +654,12 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   // Separate result state for talking avatar to keep it independent of standard video tab
   const [talkingAvatarResult, setTalkingAvatarResult] = useState<{ videoUrl: string; model: string; sceneImageUrl?: string; sceneVerified?: boolean; reviewWarning?:string } | null>(null);
   const [isWebcamCreatorOpen, setIsWebcamCreatorOpen] = useState(false);
-  const handleWebcamCreatorComplete = async (avatarId: string, voiceId?: string, portraitBase64?: string) => {
+  const handleWebcamCreatorComplete = async (avatarId: string, voiceId?: string, portraitBase64?: string, voiceEngine: 'grok-tts' | 'elevenlabs' = 'elevenlabs') => {
+    if (voiceId) {
+      const id = voiceEngine === 'grok-tts' ? 'grok:' + voiceId : voiceId;
+      setAllVoices(current => current.some(v => v.id === id) ? current : [...current, {id, name:'Webcam voice', engine:voiceEngine, gender:'', desc:'Webcam voice'}]);
+      setSelectedAvatarVoice(id);
+    }
     if (portraitBase64) {
       setUploadedAvatarImage(portraitBase64);
       setSelectedAvatarSource(portraitBase64);
@@ -682,7 +669,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
       heygenAvatarId: avatarId,
       avatar: portraitBase64 || activePersona.avatar,
       referenceImage: portraitBase64 || activePersona.referenceImage,
-      ...(voiceId ? { voiceId, voiceEngine: 'elevenlabs' } : {}),
+      ...(voiceId ? { voiceId, voiceEngine, voiceName: 'Webcam voice', voiceSampleUrl: '', audioSamples: [] } : {}),
     };
     try {
       await api.updatePersonaInVault(updated as any);
@@ -694,25 +681,36 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     }
   };
 
-  const handleAudioUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 10 * 1024 * 1024) {
-        toast.error('File too large (max 10MB)');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const url = event.target?.result as string;
-        setUploadedAudio({ url, name: file.name });
-        setSelectedAvatarVoice('custom-upload');
-        toast.success(`Uploaded: ${file.name}`);
-      };
-      reader.readAsDataURL(file);
-    }
+  const useAudioFile = async (file: File) => {
+    setReadingAudio(true);
+    try {
+      const audio = await readAvatarAudio(file);
+      const issue = avatarAudioError(selectedLipSyncModel, audio.duration);
+      if (issue) throw new Error(issue);
+      setUploadedAudio(audio);
+      setSelectedAvatarVoice('custom-upload');
+      return true;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not open this audio file.');
+      return false;
+    } finally { setReadingAudio(false); }
   };
 
+  useEffect(() => {
+    setPlayingPreviewId(null);
+    return () => { previewToken.current++; audioPreviewRef.current?.pause(); };
+  }, [selectedAvatarVoice]);
 
+  useEffect(() => {
+    let live = true;
+    if (mode !== 'talking-avatar') return;
+    api.voice.savedGrokClones().then(({voices}) => {
+      if (!live) return;
+      const options = voices.map(voice => ({...voice, id:'grok:'+voice.id, engine:'grok-tts' as const, gender:'', desc:'Grok custom voice'}));
+      setAllVoices(current => [...current, ...options.filter(v => !current.some(item => item.id === v.id))]);
+    }).catch(() => { /* The clone panel displays team access and refresh errors. */ });
+    return () => { live = false; };
+  }, [mode]);
 
   useEffect(() => {
     fetchElevenLabsVoices().then(elVoices => {
@@ -725,6 +723,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   const handleVoicePreview = async (e: React.MouseEvent, voice: TTSVoice) => {
     e.stopPropagation();
 
+    const token = ++previewToken.current;
     // Stop existing
     if (audioPreviewRef.current) {
       audioPreviewRef.current.pause();
@@ -737,6 +736,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     }
 
     const playAudio = (url: string) => {
+      if (previewToken.current !== token) return;
       try {
         const audio = new Audio(url);
         audio.onended = () => {
@@ -773,7 +773,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
           text: `Hi, I'm ${voice.name}. This is my voice.`,
           voiceName: voice.id,
           engine: voice.engine,
-          voiceId: voice.id
+          voiceId: voice.engine === 'grok-tts' ? voice.id.slice(5) : voice.id
         });
         toast.dismiss(t);
         playAudio(audioUrl);
@@ -796,6 +796,11 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   const handleGenerateTalkingAvatar = async () => {
     if (isGenerating) return;
 
+    if (readingAudio || recordingAudio) return;
+    if (selectedAvatarVoice === 'custom-upload') {
+      const issue = avatarAudioError(selectedLipSyncModel, uploadedAudio?.duration || 0);
+      if (issue) return toast.error(issue);
+    }
     const activeModelConfig = LIPSYNC_MODELS.find(m => m.id === selectedLipSyncModel);
     const isVideoInput = activeModelConfig?.inputType === 'video';
 
@@ -834,11 +839,12 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
       } else {
         toast.loading('Generating voice from script...', { id: t });
         const voiceObj = allVoices.find(v => v.id === selectedAvatarVoice);
+        if (!voiceObj) throw new Error('Choose an available voice.');
         const ttsRes = await textToSpeech({
           text: avatarScript,
           voiceName: selectedAvatarVoice,
-          engine: voiceObj?.engine || 'gemini',
-          voiceId: selectedAvatarVoice
+          engine: voiceObj.engine,
+          voiceId: voiceObj.engine === 'grok-tts' ? selectedAvatarVoice.slice(5) : selectedAvatarVoice
         });
         audioUrl = ttsRes.audioUrl;
       }
@@ -859,7 +865,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         video: isVideoInput ? videoReference : undefined,
         model: selectedLipSyncModel,
         audioUrl,
-        script: avatarScript,
+        script: selectedAvatarVoice === 'custom-upload' ? '' : avatarScript,
         voiceName: selectedAvatarVoice,
         engine: selectedLipSyncModel === SYNC_LIPSYNC ? 'fal' : selectedLipSyncModel === 'heygen' ? 'heygen' : 'wavespeed',
         heygenEngine: talkingHeygenEngine,
@@ -2850,7 +2856,9 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     const savedAvatar = selectedLipSyncModel === 'heygen' && activePersona.heygenAvatarId;
     const audioMode = selectedAvatarVoice === 'custom-upload';
     const missingSource = needsVideo ? !selectedAvatarVideoSource : !portrait && !savedAvatar;
-    const missingSpeech = audioMode ? !uploadedAudio : !avatarScript.trim();
+    const audioIssue = audioMode && uploadedAudio && avatarAudioError(selectedLipSyncModel, uploadedAudio.duration);
+    const missingSpeech = audioMode ? !uploadedAudio || !!audioIssue : !avatarScript.trim();
+    const audioPolicy = avatarAudioPolicy(selectedLipSyncModel);
     const panel = 'min-w-0 rounded-2xl border border-white/10 bg-[var(--bg-surface)] p-4 space-y-3';
     const field = 'w-full rounded-xl border border-white/15 bg-[var(--bg-elevated)] px-3 py-2.5 text-sm text-white';
     const action = 'min-h-10 rounded-xl border border-white/15 px-3 py-2 text-sm hover:bg-white/5';
@@ -2860,8 +2868,8 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         <div className="min-w-0 space-y-4">
           <section className={panel} aria-labelledby="avatar-source-heading">
             <div className="flex gap-2">
-              <button type="button" className={action} aria-pressed={!needsVideo} onClick={()=>setSelectedLipSyncModel(INFINITE_HD)}>Talking photo</button>
-              <button type="button" className={action} aria-pressed={needsVideo} onClick={()=>setSelectedLipSyncModel(SYNC_LIPSYNC)}>Lip-sync video</button>
+              <button type="button" className={action} disabled={recordingAudio || readingAudio} aria-pressed={!needsVideo} onClick={()=>setSelectedLipSyncModel(INFINITE_HD)}>Talking photo</button>
+              <button type="button" className={action} disabled={recordingAudio || readingAudio} aria-pressed={needsVideo} onClick={()=>setSelectedLipSyncModel(SYNC_LIPSYNC)}>Lip-sync video</button>
             </div>
             <p className="text-sm">{model?.name} · Change in Model settings</p>
             <h2 id="avatar-source-heading" className="text-base font-semibold">{needsVideo ? 'Source video' : 'Who’s speaking?'}</h2>
@@ -2933,20 +2941,30 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
           <section className={panel} aria-labelledby="avatar-speech-heading">
             <h2 id="avatar-speech-heading" className="text-base font-semibold">What should they say?</h2>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={action} aria-pressed={!audioMode} onClick={() => {
+              <button type="button" className={action} disabled={readingAudio || recordingAudio} aria-pressed={!audioMode} onClick={() => {
                 if (audioMode) setSelectedAvatarVoice(TTS_VOICES[3].id);
               }}>Write a script</button>
-              <button type="button" className={action} aria-pressed={audioMode} onClick={() => {
+              <button type="button" className={action} disabled={readingAudio || recordingAudio} aria-pressed={audioMode} onClick={() => {
                 if (uploadedAudio) setSelectedAvatarVoice('custom-upload');
                 else audioUploadRef.current?.click();
               }}>Upload audio</button>
-              <input ref={audioUploadRef} type="file" hidden accept="audio/*,video/*,.mp3,.wav,.m4a,.ogg,.mp4,.mov,.webm" onChange={handleAudioUpload} />
+              <input ref={audioUploadRef} type="file" hidden accept="audio/*,video/*,.mp3,.wav,.m4a,.ogg,.mp4,.mov,.webm" multiple={audioPolicy.files > 1} onChange={event => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) void useAudioFile(file);
+              }} />
             </div>
+            <AvatarAudioInfo id={selectedLipSyncModel} />
+            {audioPolicy.recording && canRecordAudio() && <CloneRecorder key={selectedLipSyncModel}
+              label="Record audio" limit={audioPolicy.max ?? Infinity} onStart={() => {previewToken.current++; audioPreviewRef.current?.pause(); setPlayingPreviewId(null);}}
+              disabled={isGenerating || readingAudio} onUse={useAudioFile} onActiveChange={setRecordingAudio} />}
+            {readingAudio && <p role="status">Checking audio…</p>}
+            {audioIssue && <p role="alert" className="text-amber-200">{audioIssue}</p>}
             {audioMode && uploadedAudio ? (
               <div className="space-y-2">
-                <p className="break-words text-sm">{uploadedAudio.name}</p>
+                <p className="break-words text-sm">{uploadedAudio.name} · {Number(uploadedAudio.duration.toFixed(2))}s</p>
                 <audio controls src={uploadedAudio.url} className="w-full" />
-                <button type="button" className={action} onClick={() => audioUploadRef.current?.click()}>Replace audio</button>
+                <button type="button" className={action} disabled={readingAudio || recordingAudio} onClick={() => audioUploadRef.current?.click()}>Replace audio</button>
               </div>
             ) : (
               <>
@@ -2958,7 +2976,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
                     <select className={`${field} mt-1`} value={audioMode ? TTS_VOICES[3].id : selectedAvatarVoice}
                       onChange={event => setSelectedAvatarVoice(event.target.value)}>
                       {[...new Set(allVoices.map(voice => voice.engine))].map(engine => (
-                        <optgroup key={engine} label={engine}>
+                        <optgroup key={engine} label={engine === 'grok-tts' ? 'Grok · xAI' : engine}>
                           {allVoices.filter(voice => voice.engine === engine).map(voice => <option key={voice.id} value={voice.id}>{voice.name}</option>)}
                         </optgroup>
                       ))}
@@ -2972,30 +2990,29 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
 
               </>
             )}
-            <div hidden={audioMode}>
+            {!audioMode && <div>
                 <AvatarVoiceClone onReady={voice => {
-                  setAllVoices(current => current.some(item => item.id === voice.id) ? current : [
-                    ...current, { ...voice, engine: 'elevenlabs', gender: '', desc: 'Cloned voice' },
+                  const id = voice.engine === 'grok-tts' ? 'grok:' + voice.id : voice.id;
+                  setAllVoices(current => current.some(item => item.id === id) ? current : [
+                    ...current, { ...voice, id, gender: '', desc: 'Cloned voice' },
                   ]);
-                  setSelectedAvatarVoice(voice.id);
+                  setSelectedAvatarVoice(id);
                 }} />
-            </div>
+            </div>}
           </section>
 
           <details className={panel} open={needsVideo || undefined}>
             <summary className="cursor-pointer text-sm font-semibold">Model settings</summary>
-            <CompanyModelSelect aria-label="Avatar model" value={selectedLipSyncModel} className={field} onChange={event => {
-              setSelectedLipSyncModel(event.target.value);
-            }}>
-              {LIPSYNC_MODELS.map(item => <option key={item.id} value={item.id}>{item.name} ({item.inputType === 'video' ? 'Video' : 'Photo'})</option>)}
-            </CompanyModelSelect>
+            <CompanyModelSelect aria-label="Avatar model" items={avatarModelOptions}
+              renderMeta={item => <AvatarAudioInfo id={item.id} />} disabled={recordingAudio || readingAudio}
+              value={selectedLipSyncModel} className={field} onChange={event => setSelectedLipSyncModel(event.target.value)} />
           </details>
           <button type="button" className="btn-gold-primary flex min-h-12 w-full items-center justify-center gap-2 px-4 disabled:opacity-50"
-            onClick={handleGenerateTalkingAvatar} disabled={isGenerating || recoveringAvatar || uploadingLipSync || missingSource || missingSpeech}>
+            onClick={handleGenerateTalkingAvatar} disabled={isGenerating || recoveringAvatar || uploadingLipSync || missingSource || missingSpeech || recordingAudio || readingAudio}>
             {isGenerating ? <Loader2 size={17} className="animate-spin" /> : <Sparkles size={17} />}
             {uploadingLipSync ? 'Uploading video…' : recoveringAvatar ? 'Checking saved video…' : isGenerating ? 'Generating video…' : 'Generate video'}
           </button>
-          {!isGenerating && (missingSource || missingSpeech) && <p className="text-sm text-[var(--text-secondary)]">
+          {!isGenerating && !audioIssue && (missingSource || missingSpeech) && <p className="text-sm text-[var(--text-secondary)]">
             {missingSource ? (needsVideo ? 'Add a source video to continue.' : 'Choose a persona photo or upload one to continue.') : 'Write a script or upload audio to continue.'}
           </p>}
         </div>

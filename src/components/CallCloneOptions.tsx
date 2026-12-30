@@ -52,6 +52,7 @@ export function CallCloneOptions({model, language, studioPersona, source, select
   const grokNames = new Map<string,string>();
 
   function add(name:string,engine:string|undefined,id:string|undefined) {
+    if(engine==='grok-tts' && id && grokVoiceId(id))grokNames.set(id,name);
     if(id && savedCloneLabel(engine,id)==='ElevenLabs')eleven.set(id,name);
   }
   local.forEach(v=>add(v.name,v.model,v.providerVoiceId));

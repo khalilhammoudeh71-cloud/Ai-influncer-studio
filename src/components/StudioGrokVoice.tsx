@@ -1,18 +1,21 @@
+import { GrokClonePanel } from './GrokClonePanel';
 import { useEffect, useState } from 'react';
 import { grokVoiceId, grokVoiceStorageKey } from '../../shared/grokVoice';
 import { accountLocalStorage } from '../utils/accountStorage';
 import { getAuthHeaders } from '../services/apiService';
 
 const storageKey = (id: string) => 'studio:' + grokVoiceStorageKey(id);
-export function savedStudioGrokVoice(id: string) {
-  return grokVoiceId(accountLocalStorage.getItem(storageKey(id)) ?? accountLocalStorage.getItem(grokVoiceStorageKey(id)));
+type PersonaVoice = {voiceEngine?: string; voiceId?: string};
+export function savedStudioGrokVoice(id: string, persona?: PersonaVoice) {
+  return grokVoiceId(accountLocalStorage.getItem(storageKey(id)) ?? accountLocalStorage.getItem(grokVoiceStorageKey(id)) ??
+    (persona?.voiceEngine === 'grok-tts' ? persona.voiceId : ''));
 }
 
-export function StudioGrokVoice({personaId, onChange}: {personaId:string; onChange:()=>void}) {
+export function StudioGrokVoice({personaId, persona, onChange}: {personaId:string; persona?:PersonaVoice; onChange:()=>void}) {
   const [voices, setVoices] = useState<{id:string; name:string}[]>([]);
   const [status, setStatus] = useState('');
   const [revision, setRevision] = useState(0);
-  const selected = savedStudioGrokVoice(personaId);
+  const selected = savedStudioGrokVoice(personaId,persona);
   useEffect(() => {
     const controller = new AbortController();
     setStatus('Loading Grok clones…');
@@ -44,5 +47,15 @@ export function StudioGrokVoice({personaId, onChange}: {personaId:string; onChan
     </label>
     {status && <p role="status">{status}</p>}
     <button type="button" className="text-[#E7C477] underline" onClick={()=>setRevision(n=>n+1)}>Refresh saved voices</button>
+    <details><summary className="cursor-pointer text-[#E7C477]">Clone with Grok</summary>
+      <GrokClonePanel hideLibrary onReady={voice=>{
+        try {
+          accountLocalStorage.setItem(storageKey(personaId), voice.id);
+          if (savedStudioGrokVoice(personaId) !== voice.id) throw new Error();
+          setRevision(n=>n+1);
+          onChange();
+        } catch {setStatus('Could not save your selection on this device.');}
+      }}/>
+    </details>
   </div>;
 }

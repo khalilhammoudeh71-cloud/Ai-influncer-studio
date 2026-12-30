@@ -662,7 +662,7 @@ export interface TTSVoice {
   name: string;
   gender: string;
   desc: string;
-  engine: 'gemini' | 'openai' | 'elevenlabs';
+  engine: 'gemini' | 'openai' | 'elevenlabs' | 'grok-tts';
   previewUrl?: string;
 }
 
@@ -705,18 +705,23 @@ export async function fetchElevenLabsVoices(): Promise<TTSVoice[]> {
 export async function textToSpeech(params: {
   text: string;
   voiceName?: string;
-  engine?: 'gemini' | 'openai' | 'elevenlabs';
+  engine?: 'gemini' | 'openai' | 'elevenlabs' | 'grok-tts';
   voiceId?: string;
   speed?: number;
 }): Promise<{ audioUrl: string; voice: string; model: string }> {
-  const response = await authFetch('/api/text-to-speech', {
+  const grok = params.engine === 'grok-tts';
+  if (grok && !params.voiceId) throw new Error('Select a saved Grok voice first.');
+  const response = await authFetch(grok ? '/api/generate-speech' : '/api/text-to-speech', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Text-to-speech failed.');
-  return { audioUrl: data.audioUrl, voice: data.voice, model: data.model };
+  if (grok && (data.engine !== params.engine || data.voiceId !== params.voiceId || !data.audioUrl)) {
+    throw new Error('Could not confirm the selected Grok voice.');
+  }
+  return { audioUrl: data.audioUrl, voice: data.voice ?? data.voiceId, model: data.model };
 }
 
 export async function generateTalkingHead(params: {

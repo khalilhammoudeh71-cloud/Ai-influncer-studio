@@ -29,7 +29,7 @@ export function hasSavedPersonaVoiceClone(persona?: PersonaVoiceSource | null): 
   const voiceId = String(persona.voiceId || '').trim();
   const hasSavedElevenLabsVoiceId = DIRECT_ELEVENLABS_VOICE_ID.test(voiceId);
 
-  return hasUploadedReference || hasSavedElevenLabsVoiceId;
+  return hasUploadedReference || hasSavedElevenLabsVoiceId || (persona.voiceEngine === 'grok-tts' && !!voiceId);
 }
 
 export function resolvePersonaVoiceEngine(

@@ -220,3 +220,24 @@ export async function cropVoiceReference(sample: { name: string; base64: string 
     return { ...result, cropped: buffer.duration > maxSeconds + 0.05, duration: seconds };
   } finally { await context.close(); }
 }
+
+// Decode the actual audio track (including WebM recordings with no duration
+// metadata). Keep MP3/WAV uploads intact and extract other tracks as mono PCM.
+export async function readAvatarAudio(file: File) {
+  if (file.size > 10 * 1024 * 1024) throw new Error('Choose a file up to 10 MB.');
+  const context = new OfflineAudioContext(1, 1, 24000);
+  const buffer = await context.decodeAudioData(await file.arrayBuffer()).catch(() => {
+    throw new Error('Could not read an audio track. Try a WAV or MP3 file.');
+  });
+  let track = file;
+  if (!/^audio\/(mpeg|wav|x-wav)$/i.test(file.type)) {
+    const offline = new OfflineAudioContext(1, buffer.length, buffer.sampleRate);
+    const source = offline.createBufferSource();
+    source.buffer = buffer;
+    source.connect(offline.destination);
+    source.start();
+    track = new File([audioBufferToWavBlob(await offline.startRendering())], file.name.replace(/\.[^.]+$/, '') + '.wav', {type:'audio/wav'});
+  }
+  const sample = await readFileAsDataUrl(track, 'Could not read this audio file.');
+  return {name: sample.name, url: sample.base64, duration: buffer.duration};
+}

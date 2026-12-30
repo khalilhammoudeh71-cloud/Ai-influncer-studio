@@ -15,7 +15,7 @@ export function buildAgentSpeechRequest(text: string, persona: Voice | undefined
     voiceName: source.name || 'Aoede',
     voiceId: source.voiceId,
     // An existing ElevenLabs voice must not be zero-shot cloned from its old sample.
-    voiceReference: directElevenVoice ? undefined : source.voiceSampleUrl,
+    voiceReference: directElevenVoice || engine === 'grok-tts' ? undefined : source.voiceSampleUrl,
     engine,
     voiceSettings: {
       stability: source.voiceStability === undefined ? undefined : source.voiceStability / 100,
@@ -33,7 +33,7 @@ export function validateAgentSpeechResponse(
   if (typeof data.audioUrl !== 'string' || !data.audioUrl.trim()) throw new Error('No speech audio was returned');
   if ((data.engine && data.engine !== request.engine)
     || (request.voiceId && data.voiceId && request.voiceId !== data.voiceId)
-    || (request.engine === 'elevenlabs' && request.voiceId && data.voiceId !== request.voiceId)) {
+    || ((request.engine === 'elevenlabs' || request.engine === 'grok-tts') && request.voiceId && data.voiceId !== request.voiceId)) {
     throw new Error('The selected voice is unavailable; a different voice will not be substituted');
   }
   return data.audioUrl;

@@ -1,3 +1,5 @@
+import { GrokClonePanel } from '../components/GrokClonePanel';
+import { grokVoiceStorageKey } from '../../shared/grokVoice';
 import {channelIntent} from '../../shared/channelAgent';
 import {checkedImage,personaPlan} from '../services/portraitCheck';
 import {useMode,readMode,updateMode} from '../components/StudioRouting';
@@ -845,7 +847,16 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   const [studioResultVideoUrl, setStudioResultVideoUrl] = useState<string | null>(null);
 
   // Voice engine states
+  const [studioGrokVoice, setStudioGrokVoice] = useState('');
   const [voiceEngine, setVoiceEngine] = useState<string>('omnivoice');
+  const grokStudio = voiceEngine === 'grok-tts';
+  const grokAgent = () => accountLocalStorage.getItem('superagent_cloned_voice_engine') === 'grok-tts';
+  const grokSpeech = async (voiceId:string, text:string) => {
+    if (!voiceId) throw new Error('Select a Grok voice first.');
+    const result = await api.voice.generateSpeech({engine:'grok-tts',voiceId,text});
+    if (!result.audioUrl) throw new Error('Grok did not return speech.');
+    return result.audioUrl;
+  };
   const [voiceNameInput, setVoiceNameInput] = useState('Sofia Voice');
   const [voiceDescInput, setVoiceDescInput] = useState('Voice clone of Sofia reference clip');
   const [clonedVoiceId, setClonedVoiceId] = useState<string | null>(() => {
@@ -1034,6 +1045,21 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
 
   // Global Default Cloned Voice State
   const [clonedVoiceRef, setClonedVoiceRef] = useState<string | null>(() => accountLocalStorage.getItem('superagent_cloned_voice') || null);
+  const [planCloneName,setPlanCloneName] = useState('');
+  const pendingPlanClone = useRef<((voiceId?:string)=>void) | null>(null);
+  useEffect(()=>()=>{pendingPlanClone.current?.();},[projectId]);
+  function requestPlanVoice(name:string) {
+    if (pendingPlanClone.current) throw new Error('Finish the current Grok voice selection first.');
+    return new Promise<string>((resolve,reject)=>{
+      pendingPlanClone.current = id=>{
+        pendingPlanClone.current = null;
+        setPlanCloneName('');
+        if (id) resolve(id);
+        else reject(new Error('Grok voice selection canceled.'));
+      };
+      setPlanCloneName(name || 'Agent voice');
+    });
+  }
   const [isVoiceCloneModalOpen, setIsVoiceCloneModalOpen] = useState(false);
   const [isCloningVoice, setIsCloningVoice] = useState(false);
   const voiceUploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -1060,6 +1086,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
           setClonedVoiceRef('active');
           if (data.voiceId) {
             setClonedVoiceId(data.voiceId);
+            accountLocalStorage.setItem('superagent_cloned_voice_engine','elevenlabs');
             accountLocalStorage.setItem('superagent_cloned_voice_id', data.voiceId);
           }
           try {
@@ -1087,6 +1114,8 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     setClonedVoiceRef(null);
     setClonedVoiceId(null);
     accountLocalStorage.removeItem('superagent_cloned_voice');
+    if (grokAgent() && accountLocalStorage.getItem(grokVoiceStorageKey()) === clonedVoiceId) accountLocalStorage.removeItem(grokVoiceStorageKey());
+    accountLocalStorage.removeItem('superagent_cloned_voice_engine');
     accountLocalStorage.removeItem('superagent_cloned_voice_id');
     accountLocalStorage.removeItem('superagent_cloned_voice_audio');
     try {
@@ -1114,7 +1143,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     const toastId = toast.loading("Synthesizing active voice sample...");
     try {
       const savedAudio = accountLocalStorage.getItem('superagent_cloned_voice_audio') || accountLocalStorage.getItem('voice_sample_1');
-      let targetAudioUrl = savedAudio;
+      let targetAudioUrl = grokAgent() ? await grokSpeech(clonedVoiceId || '', 'Hi, this is your selected Grok voice.') : savedAudio;
 
       if (!targetAudioUrl) {
         const res = await authFetch('/api/agent/test-voice-clone', {
@@ -1558,7 +1587,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
         voiceStyleExaggeration: savedAgentSettings.styleExaggeration === undefined ? undefined : savedAgentSettings.styleExaggeration * 100,
         voiceSpeakingSpeed: savedAgentSettings.speechSpeed,
         voiceSampleUrl: accountLocalStorage.getItem('superagent_cloned_voice_audio') || undefined,
-        voiceEngine: savedAgentVoiceId ? 'elevenlabs' : (voiceEngine || undefined),
+        voiceEngine: savedAgentVoiceId ? (grokAgent() ? 'grok-tts' : 'elevenlabs') : (grokStudio ? 'omnivoice' : voiceEngine || undefined),
       });
 
     let voiceFailureReported = false;
@@ -2556,7 +2585,25 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     reader.readAsDataURL(file);
   };
 
+  const renderGrokStudio = async (avatar:boolean) => {
+    if (!studioScript.trim() || !studioGrokVoice || (avatar && !studioAvatarImage)) return;
+    setIsStudioLoading(true);
+    setStudioResultAudioUrl(null);
+    setStudioResultVideoUrl(null);
+    try {
+      const audioUrl = await grokSpeech(studioGrokVoice,studioScript);
+      setStudioResultAudioUrl(audioUrl);
+      if (avatar && studioAvatarImage) {
+        const data = await talkingAvatarJob(undefined, {portraitImage:studioAvatarImage.dataUrl,audioUrl,model:'wavespeed-ai/infinitetalk'});
+        setStudioResultVideoUrl(data.videoUrl);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Generation failed.');
+    } finally { setIsStudioLoading(false); }
+  };
+
   const executeVoiceCloneOnly = async () => {
+    if (grokStudio) return renderGrokStudio(false);
     if (!studioScript.trim() || !studioVoiceFile) {
       toast.error('Script and Voice Reference file are required.');
       return;
@@ -2633,6 +2680,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   };
 
   const executeTalkingAvatar = async () => {
+    if (grokStudio) return renderGrokStudio(true);
     if (!studioScript.trim() || !studioVoiceFile || !studioAvatarImage) {
       toast.error('Script, Voice Reference file, and Avatar Image are required.');
       return;
@@ -2705,6 +2753,11 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     setPersonaChatMessages(prev => prev.map((m, idx) => idx === msgIdx ? { ...m, isReading: true } : m));
 
     try {
+      if (grokStudio) {
+        const voiceUrl = await grokSpeech(studioGrokVoice,text);
+        setPersonaChatMessages(prev=>prev.map((m,idx)=>idx===msgIdx?{...m,voiceUrl,isReading:false}:m));
+        return;
+      }
       const res = await authFetch(studioVoiceFile ? '/api/voice-clone' : '/api/generate-speech', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2829,6 +2882,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
 
       let createdPersona: Persona | null = null;
       let createdPersonaId = '';
+      let planGrokId = grokAgent() ? clonedVoiceId : null;
 
       if (!stepsList || stepsList.length === 0) {
         return;
@@ -3101,8 +3155,9 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
             createdPersonaId = createdPersona.id;
           }
 
-          const engine = step.params.engine || 'gemini';
-          const voiceId = step.params.voiceId || 'Aoede';
+          const engine = step.params.engine || (planGrokId && (!step.params.voiceId || step.params.voiceId === planGrokId) ? 'grok-tts' : 'gemini');
+          const voiceId = step.params.voiceId || (engine === 'grok-tts' ? planGrokId : 'Aoede');
+          if (!voiceId) throw new Error('Choose a Grok voice before generating speech.');
           addLocalLog(`Chosen Voice: ${voiceId} (${engine})`, true, true);
           addLocalLog(`⏳ Synthesizing voice script narration...`);
 
@@ -3192,7 +3247,9 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
           const data = await talkingAvatarJob(createdPersonaId, {
             script: step.params.text,
             portraitImage: avatarImg,
-            voiceName: step.params.voiceId || clonedVoiceId || 'Aoede',
+            ...(planGrokId && (!step.params.voiceId || step.params.voiceId === planGrokId)
+              ? {audioUrl:await grokSpeech(planGrokId,step.params.text)}
+              : {voiceName:step.params.voiceId || clonedVoiceId || 'Aoede'}),
             model: step.params.model || 'wavespeed-ai/ai-talking-photos',
           });
 
@@ -3229,8 +3286,12 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
           addLocalLog(`⏳ Extracting audio features & cloning voice via ${engine}...`);
 
           let clonedId = '';
-          if (!audioDataUrl) throw new Error('Attach a voice recording before cloning a voice.');
-          if (audioDataUrl) {
+          if (engine === 'grok-tts' || engine === 'grok') {
+            // Require an explicit file or saved voice. Never enroll a past chat attachment automatically.
+            clonedId = await requestPlanVoice(String(voiceName).slice(0,80));
+            planGrokId = clonedId;
+          } else {
+            if (!audioDataUrl) throw new Error('Attach a voice recording before cloning a voice.');
             try {
               const res = await authFetch('/api/clone-voice', {
                 method: 'POST',
@@ -3249,7 +3310,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
             }
           }
 
-          setClonedVoiceId(clonedId);
+          if (clonedId !== planGrokId) setClonedVoiceId(clonedId);
           emitSubAgentLog('copywriter', `Voice cloned (${engine}). Voice ID: ${clonedId}`);
           addLocalLog(`✅ Voice successfully cloned! Voice ID: ${clonedId}`);
           updateStepStatus(i, 'success', clonedId);
@@ -3276,7 +3337,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
               const data = await talkingAvatarJob(createdPersonaId, {
                 script: sc.text || 'Hello world',
                 portraitImage: createdPersona.avatar || createdPersona.referenceImage,
-                voiceName: clonedVoiceId || 'Aoede',
+                ...(planGrokId ? {audioUrl:await grokSpeech(planGrokId,sc.text || 'Hello world')} : {voiceName:clonedVoiceId || 'Aoede'}),
                 model: sc.modelId || 'wavespeed-ai/ai-talking-photos',
               });
               if (data.videoUrl) generatedVideoUrls.push(data.videoUrl);
@@ -4747,6 +4808,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                           onChange={(e) => setVoiceEngine(e.target.value as any)}
                           className="w-full bg-white/5 border border-white/5 rounded-xl px-3 py-2 text-xs text-white focus:border-amber-500/30 outline-none"
                         >
+                          <option value="grok-tts">Grok · xAI voice cloning</option>
                           <option value="omnivoice">✨ Wavespeed OmniVoice Zonos2 (Instant, pitch/speed control)</option>
                           <option value="minimax-clone">⚡ MiniMax Voice Clone (Wavespeed GPU)</option>
                           <option value="qwen3-clone">🧠 Qwen 3.0 Voice Clone (Alibaba / Wavespeed)</option>
@@ -4784,6 +4846,8 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                       )}
 
                       {/* Reference Voice upload */}
+                      {grokStudio ? <GrokClonePanel disabled={isStudioLoading} selected={studioGrokVoice}
+                        onReady={voice=>setStudioGrokVoice(voice.id)} /> :
                       <div className="space-y-1.5">
                         <span className="text-[9px] font-black uppercase text-zinc-500 tracking-wider font-bold">
                           1. Reference Voice (Audio/Video file)
@@ -4812,7 +4876,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                             </>
                           )}
                         </div>
-                      </div>
+                      </div>}
 
                       {/* Avatar Portrait image upload */}
                       <div className="space-y-1.5">
@@ -4860,15 +4924,15 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                       <div className="grid grid-cols-2 gap-3 pt-2">
                         <button
                           onClick={executeVoiceCloneOnly}
-                          disabled={isStudioLoading || !studioScript.trim() || !studioVoiceFile}
+                          disabled={isStudioLoading || !studioScript.trim() || (grokStudio ? !studioGrokVoice : !studioVoiceFile)}
                           className="py-2.5 rounded-xl border border-white/5 bg-gradient-to-r from-amber-500/20 to-amber-500/20 hover:from-amber-500/30 hover:to-amber-500/30 font-black text-[10px] uppercase tracking-wider text-amber-300 flex items-center justify-center gap-1 transition-all disabled:opacity-40"
                         >
                           {isStudioLoading && !studioResultVideoUrl ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Volume2 className="w-3.5 h-3.5" />}
-                          Clone Voice
+                          {grokStudio ? 'Render speech' : 'Clone Voice'}
                         </button>
                         <button
                           onClick={executeTalkingAvatar}
-                          disabled={isStudioLoading || !studioScript.trim() || !studioVoiceFile || !studioAvatarImage || voiceEngine === 'elevenlabs'}
+                          disabled={isStudioLoading || !studioScript.trim() || (grokStudio ? !studioGrokVoice : !studioVoiceFile) || !studioAvatarImage || voiceEngine === 'elevenlabs'}
                           className="py-2.5 rounded-xl border border-amber-500/10 bg-gradient-to-r from-amber-500/20 to-amber-500/20 hover:from-amber-500/30 hover:to-amber-500/30 font-black text-[10px] uppercase tracking-wider text-amber-300 flex items-center justify-center gap-1 transition-all disabled:opacity-40"
                           title={voiceEngine === 'elevenlabs' ? 'Talking Avatars currently require OmniVoice engine' : ''}
                         >
@@ -5682,6 +5746,14 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
         </div>
       )}
 
+      {planCloneName && <dialog ref={node=>{if (node && !node.open) node.showModal();}}
+        aria-label="Grok voice for this plan" className="m-auto max-h-[85dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-xl bg-zinc-900 p-5 text-white"
+        onCancel={()=>pendingPlanClone.current?.()}>
+        <h2 className="font-semibold">Choose a Grok voice for this plan</h2>
+        <GrokClonePanel defaultName={planCloneName} onReady={voice=>pendingPlanClone.current?.(voice.id)}/>
+        <button type="button" className="min-h-11 underline" onClick={()=>pendingPlanClone.current?.()}>Cancel</button>
+      </dialog>}
+
       {/* Voice Clone Studio & Model Selector Modal */}
       <VoiceCloneStudioModal
         isOpen={isVoiceCloneModalOpen}
@@ -5691,6 +5763,14 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
           if (voiceId) {
             setClonedVoiceId(voiceId);
             try {
+              sampleAudioRef.current?.pause();
+              accountLocalStorage.setItem('superagent_cloned_voice_engine',model === 'grok-tts' ? 'grok-tts' : 'elevenlabs');
+              if (model === 'grok-tts') {
+                accountLocalStorage.removeItem('superagent_cloned_voice_audio');
+                accountLocalStorage.setItem(grokVoiceStorageKey(),voiceId);
+                setStudioGrokVoice(voiceId);
+                toast.success(name + ' selected for this device.');
+              }
               accountLocalStorage.setItem('superagent_cloned_voice_id', voiceId);
               accountLocalStorage.setItem('superagent_cloned_voice', 'active');
             } catch {}

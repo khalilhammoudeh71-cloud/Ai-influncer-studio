@@ -578,7 +578,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   const selectedStudioClone=studioClone(activePersona.id);
   const missingStudioVoice = (engine: string) => engine === venicePending ||
     (engine.startsWith('eleven') && !studioClone(activePersona.id) && !resolvePersonaVoiceEngine(activePersona,AUTO_PERSONA_VOICE_ENGINE).startsWith('eleven')) ||
-    (engine === 'grok-tts' && !savedStudioGrokVoice(activePersona.id));
+    (engine === 'grok-tts' && !savedStudioGrokVoice(activePersona.id,activePersona));
   const selectedVoiceEngineRef=useRef(selectedVoiceEngine);selectedVoiceEngineRef.current=selectedVoiceEngine;
   const voiceLlmModelRef=useRef(voiceLlmModel);voiceLlmModelRef.current=voiceLlmModel;
   const [voicePlaybackNotice, setVoicePlaybackNotice] = useState('');
@@ -2079,7 +2079,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   const pinnedVoice = useRef<StudioVoice | null>(null);
   const studioVoice = (persona: Persona, engine: string) => {
     if (pinnedVoice.current?.persona.id === persona.id) return pinnedVoice.current;
-    return bindStudioVoice(persona, engine, engine === 'grok-tts' ? savedStudioGrokVoice(persona.id) : '', getActivePersonaVoice(persona), studioClone(persona.id));
+    return bindStudioVoice(persona, engine, engine === 'grok-tts' ? savedStudioGrokVoice(persona.id,persona) : '', getActivePersonaVoice(persona), studioClone(persona.id));
   };
 
   const playMayaSpeechStream = async (
@@ -4182,7 +4182,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                         } catch { toast.error('Unable to save this voice selection.'); }
                       }}/>}
                   {tab==='voice' && selectedVoiceEngine==='grok-tts' &&
-                    <StudioGrokVoice key={activePersona.id} personaId={activePersona.id} onChange={()=>refreshStudioVoice(n=>n+1)}/>}
+                    <StudioGrokVoice persona={activePersona} key={activePersona.id} personaId={activePersona.id} onChange={()=>refreshStudioVoice(n=>n+1)}/>}
                   {tab==='delivery' && studioModel==='eleven_v3_conversational' &&
                     <label className="block text-sm text-zinc-300">Playback speed · {studioTempo(callPersonaRef.current).toFixed(2)}×
                       <input className="block w-full accent-[#E7C477]" type="range" min=".7" max="1.2" step=".05"

@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Mic, Square } from 'lucide-react';
 
 type Session = { recorder?: MediaRecorder; timer?: number };
-const limit = 120;
+
 const clock = (s: number) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 
-export default function CloneRecorder({ disabled, onStart, onUse }: {
+export default function CloneRecorder({ disabled, onStart, onUse, limit = 120, label = 'Record my voice', onActiveChange }: {
   disabled: boolean;
+  limit?: number;
+  label?: string;
+  onActiveChange?: (active:boolean) => void;
   onStart: () => void;
   onUse: (file: File) => Promise<boolean>;
 }) {
@@ -16,6 +19,8 @@ export default function CloneRecorder({ disabled, onStart, onUse }: {
   const [clip, setClip] = useState<{file: File; url: string}>();
   const session = useRef<Session | null>(null);
 
+  useEffect(() => { onActiveChange?.(phase !== 'idle'); }, [phase, onActiveChange]);
+  useEffect(() => () => onActiveChange?.(false), [onActiveChange]);
   function release() {
     const current = session.current;
     session.current = null;
@@ -93,9 +98,9 @@ export default function CloneRecorder({ disabled, onStart, onUse }: {
 
   const primary = 'flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#E7C477] px-3 py-3 text-sm font-bold text-black disabled:opacity-50';
   return <div className="space-y-2 text-sm">
-    {phase === 'idle' && <button id="record-clone" type="button" className={primary} disabled={disabled} onClick={start}><Mic size={17}/> Record my voice</button>}
+    {phase === 'idle' && <button id={label === 'Record my voice' ? 'record-clone' : undefined} type="button" className={primary} disabled={disabled} onClick={start}><Mic size={17}/> {label}</button>}
     {phase === 'request' && <p role="status">Allow microphone access to begin.</p>}
-    {phase === 'record' && <button type="button" className={primary} onClick={stop}><Square size={14} fill="currentColor"/> Stop recording · {clock(seconds)} / 2:00</button>}
+    {phase === 'record' && <button type="button" className={primary} onClick={stop}><Square size={14} fill="currentColor"/> Stop recording · {clock(seconds)}{Number.isFinite(limit) && ` / ${clock(limit)}`}</button>}
     {phase === 'stop' && <p role="status">Preparing playback…</p>}
     {clip && <>
       <audio aria-label="Review voice recording" className="w-full" controls src={clip.url}/>

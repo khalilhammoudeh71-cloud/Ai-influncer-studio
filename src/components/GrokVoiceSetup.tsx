@@ -1,3 +1,4 @@
+import { GrokClonePanel } from './GrokClonePanel';
 import { useEffect, useState } from 'react';
 import { GROK_VOICE_CONSOLE, grokVoiceId, grokVoiceStorageKey } from '../../shared/grokVoice';
 import { getAuthHeaders } from '../services/apiService';
@@ -30,8 +31,8 @@ function GrokVoiceForm({ storageKey, onSave, manualOnly }: { manualOnly?:boolean
     })().catch(error => { if (!controller.signal.aborted) setListStatus(error.message || 'Could not load saved Grok voices.'); });
     return () => controller.abort();
   }, [open, revision, manualOnly]);
-  function save() {
-    const id = grokVoiceId(draft);
+  function save(value = draft) {
+    const id = grokVoiceId(value);
     if (!id) { setMessage('Paste a valid Voice ID from Grok Console.'); return; }
     try {
       accountLocalStorage.setItem(storageKey, id);
@@ -42,7 +43,7 @@ function GrokVoiceForm({ storageKey, onSave, manualOnly }: { manualOnly?:boolean
     onSave?.(id);
   }
   return <details onToggle={event => setOpen(event.currentTarget.open)} className="rounded-xl border border-white/15 p-3 text-sm">
-    <summary className="cursor-pointer font-medium">{manualOnly ? 'Enter a Grok Voice ID manually' : 'Grok custom voice'}</summary>
+    <summary className="cursor-pointer font-medium">{manualOnly ? 'Clone with Grok or enter a Voice ID' : 'Grok custom voice'}</summary>
     <div className="mt-3 space-y-3">
       {!manualOnly && <>
       <label className="block">Saved Grok voice
@@ -54,12 +55,15 @@ function GrokVoiceForm({ storageKey, onSave, manualOnly }: { manualOnly?:boolean
       <button type="button" onClick={() => setRevision(value => value + 1)} className="text-[#E7C477] underline">Refresh saved voices</button>
       {listStatus && <p role="status">{listStatus}</p>}
       </>}
+      {open && <details><summary className="cursor-pointer text-[#E7C477]">Clone with Grok</summary>
+        <GrokClonePanel hideLibrary onReady={v=>{save(v.id);setRevision(n=>n+1);}} />
+      </details>}
       <a href={GROK_VOICE_CONSOLE} target="_blank" rel="noopener noreferrer" className="block text-[#E7C477] underline">Open Grok Console</a>
       <div className="space-y-2">
         <p>Copy the Voice ID from the voice card menu in Grok Console.</p>
         <label className="block">Grok Voice ID<input value={draft} onChange={e => { setDraft(e.target.value); setMessage(''); }} maxLength={128} className="mt-1 block w-full rounded-lg border border-white/20 bg-zinc-800 p-2 text-white" /></label>
       </div>
-      <button type="button" onClick={save} className="min-h-11 rounded-lg border border-[#E7C477]/40 px-3 text-[#E7C477]">Save Grok Voice ID</button>
+      <button type="button" onClick={() => save()} className="min-h-11 rounded-lg border border-[#E7C477]/40 px-3 text-[#E7C477]">Save Grok Voice ID</button>
       <p role="status">{message}</p>
     </div>
   </details>;

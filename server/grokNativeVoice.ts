@@ -14,7 +14,7 @@ export function grokVoiceKey(userId: string) {
   return key;
 }
 
-async function verifyGrokClone(key: string, value: unknown, request = fetch) {
+export async function verifyGrokClone(key: string, value: unknown, request = fetch) {
   const voice = grokVoiceId(value);
   if (!voice) throw new GrokVoiceError(400, 'Save a valid Grok Voice ID first.');
   const headers = { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' };

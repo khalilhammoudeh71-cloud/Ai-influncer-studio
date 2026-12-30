@@ -39,7 +39,9 @@ import { createHash } from 'node:crypto';
 import { activateAgentVoice } from './agentVoiceActivation';
 import { buildVoiceDelivery, DEFAULT_SPEECH_MODEL } from '../shared/voiceDelivery';
 import { veniceCatalog, speechPair, veniceSpeech } from './veniceSpeech';
-import { GrokVoiceError, grokVoiceKey, synthesizeGrokClone } from './grokNativeVoice';
+import { GrokVoiceError, grokVoiceKey, synthesizeGrokClone, verifyGrokClone } from './grokNativeVoice';
+import { GrokVoiceClones } from './grokVoiceClones';
+import { unitQuote } from './toolPricing';
 import { speechPreflight, databaseTimeout } from './speechPreflight';
 import { dispatchSelectedSpeech, SelectedSpeechError } from './selectedSpeech';
 import { renderReferenceSpeech } from './referenceSpeech';
@@ -681,6 +683,10 @@ router.get('/personas', async (req: AuthenticatedRequest, res: Response) => {
 });
 
 async function verifyPersonaVoice(req: AuthenticatedRequest, voice: Record<string, any>) {
+  if (voice.voiceEngine === 'grok-tts') {
+    await verifyGrokClone(grokVoiceKey(req.user.id), voice.voiceId);
+    return;
+  }
   if(voice.voiceEngine==='minimax-clone'){await modelVoiceClones.authorize(req.user.id,String(voice.voiceId||''));return;}
   if (!isElevenLabsVoiceEngine(voice.voiceEngine) && voice.voiceEngine !== 'elevenlabs') return;
   if (!isDirectElevenLabsVoiceId(voice.voiceId)) return; // Legacy preset identifiers keep their existing routing.
@@ -1754,6 +1760,27 @@ router.use('/voice-remixes', createVoiceRemixRouter({
   apiKey: elevenKey,
   authorizeVoice: (req, voiceId) => assertVoiceAccess(req, voiceId),
 }));
+const grokClones = new GrokVoiceClones({get:readVoiceState,put:writeVoiceState,claim:claimVoiceState,replace:replaceVoiceState});
+router.post('/grok-voice-clones', async (req: AuthenticatedRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const key = grokVoiceKey(req.user.id);
+    if (req.body?.speakerAuthorized !== true) throw new GrokVoiceError(400, 'Confirm speaker permission before uploading.');
+    const [reference] = await loadVoiceUploadReferences([req.body.reference], req.user.id, process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '');
+    const result = await grokClones.create(req.user.id, key, {...req.body, reference}, create =>
+      billCustomerOutput(req.user, async () => {
+        const quote = unitQuote('clone-grok-tts','clone');
+        if (!quote) throw new GrokVoiceError(503, 'Pricing for Grok cloning is not configured. You can select a saved Grok voice.');
+        return quote;
+      }, create, Boolean));
+    return res.json(result);
+  } catch (error) { return voiceError(res, error); }
+});
+router.get('/grok-voice-clones/:id', async (req: AuthenticatedRequest, res) => {
+  res.setHeader('Cache-Control','no-store');
+  try { return res.json(await grokClones.status(req.user.id, grokVoiceKey(req.user.id), String(req.params.id))); }
+  catch (error) { return voiceError(res, error); }
+});
 const modelVoiceClones=new ModelVoiceClones({get:readVoiceState,put:writeVoiceState,claim:claimVoiceState,replace:replaceVoiceState},process.env,fetch,finalizeGenerationCredits);
 router.get('/voice-model-clones',async(req:AuthenticatedRequest,res:Response)=>{
   try {
@@ -1781,6 +1808,7 @@ async function assertVoiceAccess(req: AuthenticatedRequest, voiceId: string, per
   if (voice.category !== 'premade') throw new VoiceLifecycleError('This private voice is not available to your account.', 403);
 }
 function voiceError(res: Response, error: unknown) {
+  if (error instanceof GrokVoiceError) return res.status(error.status).json({ error: error.message });
   return res.status(error instanceof VoiceLifecycleError ? error.statusCode : 503).json({ error: error instanceof Error ? error.message : 'Voice service unavailable. Try again later.' });
 }
 async function speechDictionaries(req:AuthenticatedRequest,persona:any) {
@@ -4157,7 +4185,7 @@ AVAILABLE STEPS inside "suggestedSteps":
    Parameters: segmentIndices (number[])
  
 9. "clone_voice":
-   Parameters: engine ("omnivoice" | "elevenlabs"), voiceName (string)
+   Parameters: engine ("omnivoice" | "elevenlabs" | "grok-tts"), voiceName (string). For Grok, Studio asks the user to choose a saved voice or confirm a new recording before continuing.
  
 10. "storyboard_sequence":
    Parameters: topic (string), scenes (array of objects with { type: "talking_avatar" | "cinematic_video", title: string, prompt: string, text?: string, modelId: string, duration: number })

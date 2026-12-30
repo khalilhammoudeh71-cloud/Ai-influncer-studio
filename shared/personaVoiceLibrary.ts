@@ -54,7 +54,7 @@ export function permanentVoiceReference(value: string): string {
 export function personaVoiceIdentity(voice: { voiceEngine?: string | null; voiceId?: string | null; voiceSampleUrl?: string | null; audioSamples?: any[] }) {
   const engine = voice.voiceEngine || '';
   // Hosted IDs address the voice independently of its enrollment recordings.
-  const hostedId = voice.voiceId && /^(elevenlabs|eleven_|heygen|fish-audio|fishaudio)/.test(engine);
+  const hostedId = voice.voiceId && /^(elevenlabs|eleven_|grok-tts|heygen|fish-audio|fishaudio)/.test(engine);
   const references = hostedId ? [] : [voice.voiceSampleUrl || '', ...(voice.audioSamples || []).map(s => typeof s === 'string' ? s : s.base64 || '')].filter(Boolean).map(permanentVoiceReference);
   return JSON.stringify([engine, voice.voiceId || '', [...new Set(references)]]);
 }

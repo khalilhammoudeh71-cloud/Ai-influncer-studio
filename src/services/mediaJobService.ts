@@ -334,6 +334,8 @@ export async function talkingAvatarJob(personaClientId: string | undefined, requ
     ]);
     media.video = video;
     if (audio) media.audioUrl = audio;
+  } else if (typeof request.audioUrl === 'string' && request.audioUrl.startsWith('data:audio/')) {
+    [media.audioUrl] = await persistMediaStringsForPlayback([request.audioUrl]);
   }
   const job = await createAndRunMediaJob('avatar', personaClientId, { ...media, portraitImage });
   if (!job.result?.url) throw new Error(job.error || 'Talking avatar generation failed');

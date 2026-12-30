@@ -1,6 +1,7 @@
 export type VoiceCloningModel = { id: string; name: string; provider: string; kind: 'reference' | 'enrollment' | 'preset' | 'singing' | 'unavailable'; description: string; model?: string; aliases?: string[]; transcriptRequired?: boolean; voices?: string[] };
 export const VOICE_CLONING_MODELS: VoiceCloningModel[] = [
  {id:'elevenlabs',name:'ElevenLabs Instant Voice Clone',provider:'ElevenLabs',kind:'enrollment',description:'Create a reusable ElevenLabs voice for speech and live calls. Compatible with ElevenLabs v2 and v3 speech models.',aliases:['elevenlabs-v3','elevenlabs-v2']},
+ {id:'grok-tts',name:'Grok Custom Voice',provider:'xAI',kind:'enrollment',description:'Clone one recording with Grok Enterprise API access, or select a voice from your connected Grok team.'},
  {id:'wavespeed:zonos2',name:'Zyphra Zonos2',provider:'WaveSpeed',kind:'reference',model:'wavespeed-ai/zonos2',description:'Generate speech using the primary reference recording.',aliases:['zonos2']},
  {id:'fal:zonos2',name:'Fal Zonos2',provider:'Fal',kind:'reference',model:'fal-ai/zonos2',description:'Multilingual reference-based speech through Fal. Arabic text is passed through without English normalization.',aliases:['fal-zonos2']},
  {id:'fal:chatterbox-multilingual',name:'Fal Chatterbox Multilingual',provider:'Fal',kind:'reference',model:'fal-ai/chatterbox/text-to-speech/multilingual',description:'Arabic-capable reference speech through Fal with language-aware synthesis.',aliases:['fal-chatterbox-multilingual']},
@@ -29,6 +30,7 @@ export function voiceSamplePolicy(model: VoiceCloningModel) {
   if (model.kind === 'unavailable') return { files: 0, seconds: 0, label: 'Unavailable' };
   const guidance: Record<string, [number, string]> = {
     elevenlabs: [120, '1–10 files · ideal 1–2 min total'],
+    'grok-tts': [120, '1 recording · ideally 90–120 seconds'],
     'wavespeed:qwen3-clone': [15, '1 file · ideal 3–15 sec'],
     'wavespeed:omnivoice': [30, '1 file · ideal 6–30 sec'],
     'fal:zonos2': [30, '1 file · ideal 6–30 sec'],

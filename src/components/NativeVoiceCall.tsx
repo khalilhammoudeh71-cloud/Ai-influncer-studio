@@ -51,7 +51,8 @@ export function NativeVoiceCall({ onPortrait, onChatCall, voiceLibrary, voiceSou
   const [openaiModel, setOpenaiModel] = useState<string>(superAgent ? OPENAI_NATIVE_MODELS[0].id : '');
   const [geminiVoice, setGeminiVoice] = useState<string>(GEMINI_LIVE_VOICES[0]);
   const [grokVoice, setGrokVoice] = useState('');
-  useEffect(() => setGrokVoice(grokVoiceId(accountLocalStorage.getItem(grokVoiceStorageKey(personaId)))), [personaId, openRequest]);
+  const personaGrokId = voiceSource?.voiceEngine === 'grok-tts' && voiceSource.id === personaId ? voiceSource.voiceId : '';
+  useEffect(() => setGrokVoice(grokVoiceId(accountLocalStorage.getItem(grokVoiceStorageKey(personaId)) ?? personaGrokId)), [personaId, openRequest, personaGrokId]);
   const [qwenVoice, setQwenVoice] = useState<QwenVoiceBinding | null>(null);
   useEffect(() => setQwenVoice(readQwenVoice(personaId)), [personaId, openRequest]);
   const [provider, setProvider] = useState<NativeProvider>('elevenlabs');
@@ -467,7 +468,7 @@ export function NativeVoiceCall({ onPortrait, onChatCall, voiceLibrary, voiceSou
             </optgroup>
             <optgroup label="Speech to speech">
               <option value="qwen">Qwen Omni · clone a voice</option>
-              <option value="grok">Grok · existing clone</option>
+              <option value="grok">Grok · custom voice</option>
               {!locked && <option value="openai">OpenAI Realtime · presets only</option>}
               {!locked && <option value="gemini">Gemini Live · presets only</option>}
             </optgroup>
@@ -479,7 +480,7 @@ export function NativeVoiceCall({ onPortrait, onChatCall, voiceLibrary, voiceSou
         {tabbed && <p className="text-xs leading-5 text-[#E7C477]">{studio?'Studio · Speech → text → spoken reply · Clones or presets':
           provider==='elevenlabs'?'ElevenLabs hosted call':
           provider==='hume'?'Hume EVI · Configured voice · No cloning here':
-          providerName+' · Speech to speech · '+(provider==='qwen'?'Clone a voice':provider==='grok'?'Existing Grok clone':'Presets only')}</p>}
+          providerName+' · Speech to speech · '+(provider==='qwen'?'Clone a voice':provider==='grok'?'Grok custom voice':'Presets only')}</p>}
         {tabbed && tab==='voice' && onClone && <CloneOptions direct={!studio} allowQwen={!walletCalls} choose={id=>{
           if(id==='qwen'){chooseProvider('qwen');setEnrollQwen(true);return;}
           setOpen(false);onClone(id);

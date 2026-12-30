@@ -1,3 +1,4 @@
+import { GrokClonePanel } from '../components/GrokClonePanel';
 import { VeniceSpeech } from '../components/VeniceSpeech';
 import { parseVeniceSelection } from '../../shared/veniceSpeech';
 import CompanyModelSelect from '../components/CompanyModelSelect';
@@ -137,7 +138,7 @@ const QWEN_VOICES = [
   { id: 'qwen-neutral', name: 'Qwen Neutral', desc: 'Clear, informative neutral voice', gender: 'Neutral' },
 ];
 
-type VoiceEngine = 'venice' | 'elevenlabs' | 'openai' | 'gemini' | 'omnivoice' | 'minimax-clone' | 'qwen3-clone' | 'seed-speech' | 'chatterbox' | 'mureka-vocal' | 'qwen-tts';
+type VoiceEngine = 'grok-tts' | 'venice' | 'elevenlabs' | 'openai' | 'gemini' | 'omnivoice' | 'minimax-clone' | 'qwen3-clone' | 'seed-speech' | 'chatterbox' | 'mureka-vocal' | 'qwen-tts';
 
 export default function VoiceView({ persona, personas, onSelectPersona, nav, billingInfo }: VoiceViewProps) {
   const [isPro, togglePro] = useProMode();
@@ -146,6 +147,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
   const [script, setScript] = useState('');
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [isGeneratingVoice, setIsGeneratingVoice] = useState(false);
+  const [grokName, setGrokName] = useState('');
   const [selectedVoice, setSelectedVoice] = useState<string>(OPENAI_VOICES[0].id);
   const [performancePrompt, setPerformancePrompt] = useState('');
   const [selectedEmotion, setSelectedEmotion] = useState<string | null>(null);
@@ -262,10 +264,13 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
     }
   };
 
-  const handleWebcamCreatorComplete = async (avatarId: string, voiceId?: string, portraitBase64?: string) => {
-    // Refresh voice list
-    await fetchVoices();
-    if (voiceId) {
+  const handleWebcamCreatorComplete = async (avatarId: string, voiceId?: string, portraitBase64?: string, voiceEngine: 'grok-tts' | 'elevenlabs' = 'elevenlabs') => {
+    if (voiceId && voiceEngine === 'grok-tts') {
+      setVoiceEngine(voiceEngine);
+      setSelectedVoice(voiceId);
+      setGrokName('Webcam voice');
+    } else if (voiceId) {
+      await fetchVoices();
       setSelectedELVoiceId(voiceId);
       setVoiceEngine('elevenlabs');
     }
@@ -275,7 +280,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
         heygenAvatarId: avatarId,
         avatar: portraitBase64 || persona.avatar,
         referenceImage: portraitBase64 || persona.referenceImage,
-        ...(voiceId ? { voiceId, voiceEngine: 'elevenlabs' } : {}),
+        ...(voiceId ? { voiceId, voiceEngine, voiceName: 'Webcam voice', voiceSampleUrl: '', audioSamples: [] } : {}),
       };
       try {
         await api.updatePersonaInVault(updated as any);
@@ -312,6 +317,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
         setSelectedVoice(persona.voiceId);
       } else if (persona.voiceEngine) {
         setVoiceEngine(persona.voiceEngine as VoiceEngine);
+        if (persona.voiceEngine === 'grok-tts') setGrokName(persona.voiceName || '');
         setSelectedVoice(persona.voiceId || '');
       }
     }
@@ -412,11 +418,11 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
         ...persona,
         voiceEngine,
         voiceId: activeVoiceId,
-        voiceName: elevenLabsVoices.find(v => v.voice_id === activeVoiceId)?.name || activeVoices.find(v => v.id === activeVoiceId)?.name || (cloneResult?.voiceId === activeVoiceId ? cloneResult.name : '') || 'Selected voice',
+        voiceName: voiceEngine === 'grok-tts' ? grokName || 'Grok custom voice' : elevenLabsVoices.find(v => v.voice_id === activeVoiceId)?.name || activeVoices.find(v => v.id === activeVoiceId)?.name || (cloneResult?.voiceId === activeVoiceId ? cloneResult.name : '') || 'Selected voice',
         voiceStability: stability * 100, voiceLikeness: clarity * 100, voiceStyleExaggeration: style * 100,
         voiceSpeakingSpeed: speakingSpeed,
         ...(voiceEngine === 'elevenlabs' ? {elevenLabsSpeechModel:speechModel,elevenLabsLanguageOverride:languageOverride,elevenLabsSpeakerBoost:speakerBoost,elevenLabsPronunciationDictionaries:dictionaries} : {}),
-        ...(cloneResult?.voiceId === activeVoiceId && cloningAudioBase64 ? {
+        ...(voiceEngine === 'elevenlabs' && cloneResult?.voiceId === activeVoiceId && cloningAudioBase64 ? {
           voiceSampleUrl: cloningAudioBase64,
           audioSamples: [{ name: cloneResult.name, base64: cloningAudioBase64 }],
         } : activeVoiceId !== persona.voiceId || voiceEngine !== persona.voiceEngine ? { voiceSampleUrl: '', audioSamples: [] } : {}),
@@ -607,6 +613,9 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
           style,
           speed: speakingSpeed,
         };
+      } else if (voiceEngine === 'grok-tts') {
+        if (!selectedVoice) throw new Error('Choose a Grok voice first.');
+        speechParams.voiceId = selectedVoice;
       } else {
         speechParams.voice = selectedVoice;
         if (voiceEngine === 'omnivoice' && selectedVoice === 'persona-clone' && omnivoiceRefBase64) {
@@ -639,7 +648,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
     try {
       await previewPlayer.current.play(async () => {
         const text = `Hi, I'm ${persona?.name || 'your creator'}. Let's talk about ${persona?.niche || 'what inspires us'}. What would you like to create today?`;
-        const result = voiceEngine === 'elevenlabs' ? await api.voice.previewVoice(voiceId, text, { stability, similarity_boost: clarity, style, speed: speakingSpeed }, selectedEmotion || 'neutral', speechModel, languageOverride || undefined,{...persona,elevenLabsSpeakerBoost:speakerBoost,elevenLabsPronunciationDictionaries:dictionaries}) : await api.voice.generateSpeech({ voiceId, voice: voiceId, engine: voiceEngine, text, isPreview: true, activePersona: persona || undefined, voiceReference: persona?.voiceSampleUrl, emotion: selectedEmotion || 'neutral', voiceSettings: {speed: persona?.voiceSpeakingSpeed ?? 1} });
+        const result = voiceEngine === 'elevenlabs' ? await api.voice.previewVoice(voiceId, text, { stability, similarity_boost: clarity, style, speed: speakingSpeed }, selectedEmotion || 'neutral', speechModel, languageOverride || undefined,{...persona,elevenLabsSpeakerBoost:speakerBoost,elevenLabsPronunciationDictionaries:dictionaries}) : await api.voice.generateSpeech({ voiceId, voice: voiceId, engine: voiceEngine, text, isPreview: true, activePersona: persona || undefined, voiceReference: voiceEngine === 'grok-tts' ? undefined : persona?.voiceSampleUrl, emotion: selectedEmotion || 'neutral', voiceSettings: {speed: persona?.voiceSpeakingSpeed ?? 1} });
         return result.audioUrl;
       }, url => {
         const audio = new Audio(url); previewAudioRef.current = audio;
@@ -798,11 +807,16 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
             toast.error('ElevenLabs API key is not configured.');
             return;
           }
+          if (val === 'grok-tts') {
+            setSelectedVoice(persona?.voiceEngine === 'grok-tts' ? persona.voiceId || '' : '');
+            setGrokName(persona?.voiceEngine === 'grok-tts' ? persona.voiceName || '' : '');
+          }
           setVoiceEngine(val);
         }}
         className="w-full max-w-full min-w-0 bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs font-bold text-[var(--text-primary)] hover:border-[var(--accent-primary)]/30 focus:border-[var(--accent-primary)]/50 outline-none transition-all cursor-pointer appearance-none pr-8 sm:w-auto sm:min-w-[160px]"
       >
-        {!['elevenlabs','omnivoice','minimax-clone','qwen3-clone','seed-speech','chatterbox','mureka-vocal','qwen-tts','openai','gemini','venice'].includes(voiceEngine) && <option value={voiceEngine}>{voiceEngine} (saved provider)</option>}
+        {!['grok-tts','elevenlabs','omnivoice','minimax-clone','qwen3-clone','seed-speech','chatterbox','mureka-vocal','qwen-tts','openai','gemini','venice'].includes(voiceEngine) && <option value={voiceEngine}>{voiceEngine} (saved provider)</option>}
+        <option value="grok-tts">Grok · xAI voice cloning</option>
         <option value="venice">Venice · preset voices</option>
         <option value="elevenlabs" disabled={!hasElevenLabsKey} className="bg-[#0f0f12] text-white">
           🎙️ ElevenLabs v3 / v2 (Multilingual & English Turbo) {!hasElevenLabsKey ? '(Unavailable)' : ''}
@@ -1119,7 +1133,14 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
           <section className="glass-card mx-auto max-w-2xl space-y-4 rounded-2xl p-4 sm:p-6" aria-labelledby="choose-voice-heading">
             <h2 id="choose-voice-heading" className="text-xl font-bold">Choose a voice</h2>
             <div className="space-y-3">
-              {voiceEngine === 'venice' ? <VeniceSpeech value={veniceVoice} onChange={setVeniceVoice}/> : voiceEngine === 'elevenlabs' ? (
+              {voiceEngine === 'grok-tts' ? <div className="space-y-3">
+                <GrokClonePanel key={persona?.id} defaultName={persona?.name} disabled={isSavingDefaultVoice || isGeneratingVoice} selected={selectedVoice}
+                  onReady={voice=>{previewPlayer.current.stop();setPreviewingVoice(null);setSelectedVoice(voice.id);setGrokName(voice.name);}}/>
+                {selectedVoice && <div className="flex flex-wrap gap-2 text-sm">
+                  <button type="button" className="min-h-11 rounded-lg border border-white/20 px-3" onClick={()=>handleVoicePreview(selectedVoice)}>{previewingVoice===selectedVoice?'Stop preview':'Preview voice'}</button>
+                  {persona && <button type="button" className="btn-gold-primary min-h-11 px-3" disabled={isSavingDefaultVoice} onClick={handleSaveDefaultVoice}>Save as default</button>}
+                </div>}
+              </div> : voiceEngine === 'venice' ? <VeniceSpeech value={veniceVoice} onChange={setVeniceVoice}/> : voiceEngine === 'elevenlabs' ? (
                 <>
                   {/* Clone a voice Panel */}
                   {showClonePanel && (
@@ -1127,6 +1148,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
                       <div className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
                         <Mic size={14} className="text-[#E7C477]" /> Clone Custom Voice
                       </div>
+                      <button type="button" disabled={isCloning} className="text-sm text-[#E7C477] underline" onClick={()=>{setSelectedVoice('');setGrokName('');setVoiceEngine('grok-tts');}}>Clone with Grok</button>
                       
                       <div className="space-y-3">
                         <div className="space-y-1">
@@ -1535,7 +1557,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
             {!script.trim() && <p className="text-xs text-[var(--text-muted)]">Add a script before rendering audio.</p>}
             {voiceEngine === 'elevenlabs' && !selectedELVoiceId && <p className="text-xs text-[var(--text-muted)]">Choose a voice to render audio.</p>}
             <button type="button" onClick={handleGenerateVoice}
-              disabled={isGeneratingVoice || (voiceEngine==='venice'&&!parseVeniceSelection(veniceVoice)) || !script.trim() || (voiceEngine === 'elevenlabs' && !selectedELVoiceId)}
+              disabled={isGeneratingVoice || (voiceEngine==='grok-tts'&&!selectedVoice) || (voiceEngine==='venice'&&!parseVeniceSelection(veniceVoice)) || !script.trim() || (voiceEngine === 'elevenlabs' && !selectedELVoiceId)}
               className="btn-gold-primary flex min-h-11 w-full items-center justify-center gap-2 px-4 text-sm disabled:opacity-50 sm:w-auto">
               {isGeneratingVoice ? <Loader2 size={17} className="animate-spin" /> : <Volume2 size={17} />}
               {isGeneratingVoice ? 'Generating audio…' : 'Generate audio'}

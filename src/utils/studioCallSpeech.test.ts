@@ -75,3 +75,12 @@ test('Studio conversational v3 separates pitch-preserving playback from consiste
   setStudioTempo(audio,'grok-tts',studioTempo(persona));
   assert.equal(audio.playbackRate,1);
 });
+
+test('a saved Grok persona keeps its own voice in auto mode and honors an explicit call selection',()=>{
+  const persona={id:'speaker',voiceEngine:'grok-tts',voiceId:'saved-id'} as Persona;
+  const saved={voiceId:'saved-id',voiceReference:'old sample'};
+  const auto=bindStudioVoice(persona,'persona_voice_auto','',saved);
+  assert.equal(studioSpeechRequest(auto,'Hi').voiceId,'saved-id');
+  assert.equal(auto.voiceReference,undefined);
+  assert.equal(bindStudioVoice(persona,'grok-tts','different-id',saved).voiceId,'different-id');
+});

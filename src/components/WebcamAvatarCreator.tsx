@@ -1,3 +1,6 @@
+import { api } from '../services/apiService';
+import { cropVoiceReference } from '../utils/audioUtils';
+import { GROK_VOICE_CONSOLE } from '../../shared/grokVoice';
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Video, Mic, Check, Loader2, RefreshCw, AlertTriangle, Play, Pause } from 'lucide-react';
@@ -16,7 +19,7 @@ interface WebcamAvatarCreatorProps {
   isOpen: boolean;
   onClose: () => void;
   personaName: string;
-  onComplete: (avatarId: string, voiceId?: string, portraitBase64?: string) => void;
+  onComplete: (avatarId: string, voiceId?: string, portraitBase64?: string, voiceEngine?: 'grok-tts' | 'elevenlabs') => void;
 }
 
 type RecordingState = 'idle' | 'requesting' | 'ready' | 'recording' | 'review' | 'saving';
@@ -27,6 +30,8 @@ export default function WebcamAvatarCreator({
   personaName,
   onComplete,
 }: WebcamAvatarCreatorProps) {
+  const [provider, setProvider] = useState<'grok-tts' | 'elevenlabs' | 'none'>('elevenlabs');
+  const [authorized, setAuthorized] = useState(false);
   const [state, setState] = useState<RecordingState>('idle');
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
@@ -183,6 +188,7 @@ export default function WebcamAvatarCreator({
   };
 
   const resetRecording = () => {
+    setAuthorized(false);
     if (videoUrl) URL.revokeObjectURL(videoUrl);
     setVideoUrl(null);
     setVideoBlob(null);
@@ -242,7 +248,7 @@ export default function WebcamAvatarCreator({
   };
 
   const handleConfirm = async () => {
-    if (!videoBlob) return;
+    if (!videoBlob || (provider !== 'none' && !authorized)) return;
     setState('saving');
     setSaveStep('Extracting avatar frame...');
 
@@ -250,9 +256,17 @@ export default function WebcamAvatarCreator({
       // 1. Extract first frame for HeyGen avatar image
       const portraitBase64 = await extractVideoFrame(videoBlob);
 
-      // 2. Convert recorded video to base64 for voice cloning
-      setSaveStep('Converting video data...');
-      const videoBase64 = await blobToBase64(videoBlob);
+      let voiceId: string | undefined;
+      if (provider !== 'none') {
+        setSaveStep(provider === 'grok-tts' ? 'Cloning voice on Grok…' : 'Cloning voice on ElevenLabs…');
+        const recording = await cropVoiceReference({name:'Webcam.webm', base64:await blobToBase64(videoBlob)}, 120);
+        const name = (personaName + ' webcam voice').slice(0,80);
+        const result = provider === 'grok-tts'
+          ? await api.voice.createGrokClone(name, recording.base64, authorized)
+          : await api.voice.cloneVoice(name, 'Webcam avatar', recording.base64, authorized);
+        if (result.status !== 'ready' || !result.voiceId) throw new Error(result.message || 'Check saved voices before trying again.');
+        voiceId = result.voiceId;
+      }
 
       // 3. Create HeyGen Photo Avatar
       setSaveStep('Uploading avatar to HeyGen...');
@@ -265,33 +279,8 @@ export default function WebcamAvatarCreator({
       if (!avatarRes.ok) throw new Error(avatarData.error || 'Failed to create HeyGen avatar');
       const avatarId = avatarData.avatarId;
 
-      // 4. Clone voice on ElevenLabs
-      setSaveStep('Cloning voice on ElevenLabs...');
-      let voiceId: string | undefined;
-      try {
-        const voiceRes = await authFetch('/api/elevenlabs-clone-voice', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: `${personaName}'s Clone`,
-            description: `Cloned voice recorded from webcam for persona ${personaName}`,
-            sampleBase64: videoBase64,
-          }),
-        });
-        if (voiceRes.ok) {
-          const voiceData = await voiceRes.json();
-          voiceId = voiceData.voiceId;
-          toast.success('Voice cloned successfully!');
-        } else {
-          console.warn('ElevenLabs voice cloning bypassed or failed.');
-        }
-      } catch (err) {
-        console.warn('Voice cloning error (non-fatal):', err);
-      }
-
       setSaveStep('Done!');
-      toast.success('Avatar and voice successfully created!');
-      onComplete(avatarId, voiceId, portraitBase64);
+      onComplete(avatarId, voiceId, portraitBase64, provider === 'none' ? undefined : provider);
       onClose();
     } catch (err: any) {
       console.error('[AvatarCreator] Error:', err);
@@ -321,7 +310,7 @@ export default function WebcamAvatarCreator({
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.95 }}
-        className="relative w-full max-w-lg bg-[var(--bg-surface)] rounded-3xl border border-[var(--border-subtle)] shadow-2xl overflow-hidden flex flex-col p-6 space-y-6 z-10 select-none text-white"
+        className="relative w-full max-w-lg bg-[var(--bg-surface)] rounded-3xl border border-[var(--border-subtle)] shadow-2xl max-h-[94dvh] overflow-y-auto flex flex-col p-6 space-y-6 z-10 select-none text-white"
       >
         {/* Header */}
         <div className="flex items-center justify-between pb-2 border-b border-white/5">
@@ -340,7 +329,7 @@ export default function WebcamAvatarCreator({
         </div>
 
         {/* Main Display Area */}
-        <div className="aspect-square w-full max-w-[340px] mx-auto rounded-2xl overflow-hidden border-2 border-emerald-500/20 bg-[#0B0F17] relative flex items-center justify-center shadow-inner">
+        <div className="shrink-0 aspect-square w-full max-w-[340px] mx-auto rounded-2xl overflow-hidden border-2 border-emerald-500/20 bg-[#0B0F17] relative flex items-center justify-center shadow-inner">
           {state === 'idle' && (
             <div className="text-center p-6 space-y-4">
               <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-400 mx-auto">
@@ -453,7 +442,19 @@ export default function WebcamAvatarCreator({
             </button>
           )}
 
-          {state === 'review' && (
+          {state === 'review' && <>
+            <div className="space-y-2 text-sm">
+              <label>Cloning provider
+                <select className="mt-1 block w-full rounded-lg bg-zinc-800 p-2" value={provider}
+                  onChange={event=>{setProvider(event.target.value as typeof provider);setAuthorized(false);}}>
+                  <option value="elevenlabs">ElevenLabs</option>
+                  <option value="grok-tts">Grok · xAI</option>
+                  <option value="none">Keep current voice</option>
+                </select>
+              </label>
+              {provider === 'grok-tts' && <p className="text-xs">API uploads require Grok Enterprise. For longer samples, use <a href={GROK_VOICE_CONSOLE} target="_blank" rel="noopener noreferrer" className="underline">Grok Console</a>.</p>}
+              {provider !== 'none' && <label className="flex gap-2"><input type="checkbox" checked={authorized} onChange={e=>setAuthorized(e.target.checked)}/>I am the speaker or have permission to clone and use this voice.</label>}
+            </div>
             <div className="flex gap-3 w-full">
               <button
                 onClick={resetRecording}
@@ -462,13 +463,14 @@ export default function WebcamAvatarCreator({
                 <RefreshCw size={12} /> Retake Video
               </button>
               <button
+                disabled={provider !== 'none' && !authorized}
                 onClick={handleConfirm}
                 className="flex-1 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 font-bold text-xs text-white flex items-center justify-center gap-1.5 shadow-lg active:scale-[0.98] transition-all"
               >
                 <Check size={14} /> Confirm & Create
               </button>
             </div>
-          )}
+          </>}
         </div>
       </motion.div>
     </div>

@@ -1,3 +1,4 @@
+import { GrokClonePanel, GrokLibrary } from './GrokClonePanel';
 import CompanyModelSelect from './CompanyModelSelect';
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -630,7 +631,7 @@ export default function VoiceCloneStudioModal({
           <div className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar">
 
             {/* Persistent Error Banner */}
-            {activeTab === 'clone' && <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-zinc-300"><input type="checkbox" checked={speakerAuthorized} onChange={e => setSpeakerAuthorized(e.target.checked)} />I am the speaker or have permission to clone and use this voice.</label>}
+            {activeTab === 'clone' && selectedModel !== 'grok-tts' && <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-zinc-300"><input type="checkbox" checked={speakerAuthorized} onChange={e => setSpeakerAuthorized(e.target.checked)} />I am the speaker or have permission to clone and use this voice.</label>}
           {modalError && (
               <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-200 text-xs flex items-start justify-between gap-3 shadow-md">
                 <div className="flex items-start gap-2.5">
@@ -649,6 +650,14 @@ export default function VoiceCloneStudioModal({
             {/* TAB 1: MY VOICES LIBRARY */}
             {activeTab === 'library' && (
               <div className="space-y-4">
+                <details className="rounded-xl border border-white/10 p-3">
+                  <summary className="cursor-pointer text-sm text-[#E7C477]">Saved Grok voices</summary>
+                  <GrokLibrary disabled={isActivatingExistingVoice} onReady={voice=>{
+                    stopExistingVoicePreview();
+                    onVoiceCloned({voiceId:voice.id,name:voice.name,model:'grok-tts'});
+                    onClose();
+                  }}/>
+                </details>
                 <VoiceRemix voiceId={selectedExistingVoiceId} voiceName={existingVoices.find(v=>v.voice_id===selectedExistingVoiceId)?.name || 'Agent voice'} disabled={isActivatingExistingVoice} onApply={async voice=>{
                   stopExistingVoicePreview();
                   const data=await api.voice.setDefaultVoice({voiceId:voice.voiceId,voiceName:voice.name,model:'elevenlabs-v3',voiceSettings:{stability:0.35,similarityBoost:0.95,style:0.15,speed:1}});
@@ -864,85 +873,15 @@ export default function VoiceCloneStudioModal({
             {/* TAB 2: CLONE NEW VOICE */}
             {activeTab === 'clone' && (
               <>
-                {/* Step 1: Upload Reference Samples */}
-                <div className="space-y-2">
-                  <label className="text-xs font-black uppercase tracking-wider text-[#E7C477] flex items-center justify-between">
-                    <span>1. Reference Audio / Video Samples (Up to 5 Clips)</span>
-                    {samples.length > 0 && (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                        {samples.length} Clip{samples.length > 1 ? 's' : ''} Loaded (Full-Length Audio)
-                      </span>
-                    )}
-                  </label>
-
-                  <input
-                    type="file"
-                    ref={fileInputRef}
-                    multiple
-                    accept="audio/*,video/*,.mp3,.wav,.m4a,.mp4,.mov"
-                    onChange={handleFilesAdd}
-                    className="hidden"
-                  />
-
-                  {/* Upload Dropzone */}
-                  {samples.length < 5 && (
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="w-full py-6 border-2 border-dashed border-white/15 hover:border-[#E7C477]/50 rounded-xl bg-white/[0.02] hover:bg-amber-500/[0.03] transition-all flex flex-col items-center justify-center gap-1.5 group cursor-pointer"
-                    >
-                      <div className="p-2.5 rounded-full bg-amber-500/10 text-[#E7C477] group-hover:scale-110 transition-transform">
-                        <Upload size={20} />
-                      </div>
-                      <span className="text-xs font-semibold text-white">
-                        {samples.length === 0 ? 'Click or drag files to upload audio/video samples' : '+ Add Another Reference Audio/Video Clip'}
-                      </span>
-                      <span className="text-[10px] text-zinc-400">
-                        10-second reference clips capture exact native accent, pitch, and vocal cadence
-                      </span>
-                    </button>
-                  )}
-
-                  {/* Samples List */}
-                  {samples.length > 0 && (
-                    <div className="space-y-2 pt-1">
-                      {samples.map((s, idx) => (
-                        <div key={s.id} className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-3 overflow-hidden">
-                            <div className="w-6 h-6 rounded-full bg-amber-500/15 text-[#E7C477] flex items-center justify-center text-xs font-bold shrink-0">
-                              {idx + 1}
-                            </div>
-                            <div className="truncate">
-                              <p className="text-xs font-semibold text-white truncate">{s.name}</p>
-                              <p className="text-[10px] text-emerald-400 font-mono">Full-Length Audio Reference</p>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2">
-                            <audio controls src={s.previewUrl} className="h-7 max-w-[160px] rounded-lg opacity-80 hover:opacity-100 transition-opacity" />
-                            <button
-                              type="button"
-                              onClick={() => removeSample(s.id)}
-                              className="p-1.5 text-zinc-400 hover:text-rose-400 transition-colors rounded-lg hover:bg-white/10 cursor-pointer"
-                              title="Remove clip"
-                            >
-                              <X size={14} />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
                 {/* Step 2: Model Selection */}
                 <div className="space-y-2">
                   <label className="text-xs font-black uppercase tracking-wider text-[#E7C477] flex items-center justify-between">
-                    <span>2. AI Synthesis Model (All APIs)</span>
-                    <span className="text-[10px] text-zinc-400 font-normal">10 Active Voice Cloning Models</span>
+                    <span>1. Cloning model</span>
+
                   </label>
 
-                  <CompanyModelSelect aria-label="Voice cloning model" value={selectedModel} onChange={e=>setSelectedModel(e.target.value)} items={[
+                  <CompanyModelSelect aria-label="Voice cloning model" value={selectedModel} disabled={isCloning} onChange={e=>{testAudioRef.current?.pause();setTestAudioUrl(null);setSelectedModel(e.target.value);setModalError(null);}} items={[
+                      {id:'grok-tts',title:'Grok Custom Voice',subtitle:'xAI',badge:'Grok · Enterprise API',desc:'Clone a recording or select a saved Grok voice.'},
                       {
                         id: 'omnivoice',
                         title: 'OmniVoice (Wavespeed)',
@@ -1014,6 +953,79 @@ export default function VoiceCloneStudioModal({
                         desc: 'Studio quality neutral speech synthesis (Shimmer / Nova / Alloy)',
                       },
                     ].map(m=>({id:m.id,name:m.title,provider:m.subtitle,description:m.desc,detail:m.badge}))}/>
+                </div>
+
+                {selectedModel === 'grok-tts' ? <GrokClonePanel defaultName={voiceName}
+                  onReady={voice=>{onVoiceCloned({voiceId:voice.id, name:voice.name, model:'grok-tts'});onClose();}}/> : <>
+                {/* Step 1: Upload Reference Samples */}
+                <div className="space-y-2">
+                  <label className="text-xs font-black uppercase tracking-wider text-[#E7C477] flex items-center justify-between">
+                    <span>2. Reference Audio / Video Samples (Up to 5 Clips)</span>
+                    {samples.length > 0 && (
+                      <span className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                        {samples.length} Clip{samples.length > 1 ? 's' : ''} Loaded (Full-Length Audio)
+                      </span>
+                    )}
+                  </label>
+
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    multiple
+                    accept="audio/*,video/*,.mp3,.wav,.m4a,.mp4,.mov"
+                    onChange={handleFilesAdd}
+                    className="hidden"
+                  />
+
+                  {/* Upload Dropzone */}
+                  {samples.length < 5 && (
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="w-full py-6 border-2 border-dashed border-white/15 hover:border-[#E7C477]/50 rounded-xl bg-white/[0.02] hover:bg-amber-500/[0.03] transition-all flex flex-col items-center justify-center gap-1.5 group cursor-pointer"
+                    >
+                      <div className="p-2.5 rounded-full bg-amber-500/10 text-[#E7C477] group-hover:scale-110 transition-transform">
+                        <Upload size={20} />
+                      </div>
+                      <span className="text-xs font-semibold text-white">
+                        {samples.length === 0 ? 'Click or drag files to upload audio/video samples' : '+ Add Another Reference Audio/Video Clip'}
+                      </span>
+                      <span className="text-[10px] text-zinc-400">
+                        10-second reference clips capture exact native accent, pitch, and vocal cadence
+                      </span>
+                    </button>
+                  )}
+
+                  {/* Samples List */}
+                  {samples.length > 0 && (
+                    <div className="space-y-2 pt-1">
+                      {samples.map((s, idx) => (
+                        <div key={s.id} className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 overflow-hidden">
+                            <div className="w-6 h-6 rounded-full bg-amber-500/15 text-[#E7C477] flex items-center justify-center text-xs font-bold shrink-0">
+                              {idx + 1}
+                            </div>
+                            <div className="truncate">
+                              <p className="text-xs font-semibold text-white truncate">{s.name}</p>
+                              <p className="text-[10px] text-emerald-400 font-mono">Full-Length Audio Reference</p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <audio controls src={s.previewUrl} className="h-7 max-w-[160px] rounded-lg opacity-80 hover:opacity-100 transition-opacity" />
+                            <button
+                              type="button"
+                              onClick={() => removeSample(s.id)}
+                              className="p-1.5 text-zinc-400 hover:text-rose-400 transition-colors rounded-lg hover:bg-white/10 cursor-pointer"
+                              title="Remove clip"
+                            >
+                              <X size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Step 3: Voice Name, Description Prompt & Fine-Tuning Sliders */}
@@ -1153,6 +1165,7 @@ export default function VoiceCloneStudioModal({
                     </div>
                   </div>
                 </div>
+                </>}
               </>
             )}
 
@@ -1205,7 +1218,7 @@ export default function VoiceCloneStudioModal({
 
           {/* Modal Footer Buttons */}
           <div className="p-4 border-t border-white/10 bg-black/50 flex items-center justify-between gap-3">
-            {activeTab === 'clone' ? (
+            {activeTab === 'clone' && selectedModel === 'grok-tts' ? <button type="button" onClick={onClose}>Close</button> : activeTab === 'clone' ? (
               <>
                 <div className="flex items-center gap-2">
                   <button

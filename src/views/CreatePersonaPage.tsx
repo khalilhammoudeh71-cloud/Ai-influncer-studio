@@ -1,3 +1,4 @@
+import { GrokLibrary } from '../components/GrokClonePanel';
 import CloneRecorder from '../components/CloneRecorder';
 import {readMode} from '../components/StudioRouting';
 import {automatic} from '../../shared/studioRouting';
@@ -1279,13 +1280,16 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
     const draft = voiceDraftGuard.current.begin();
     setIsCloning(true); stopVoicePreviews();
     try {
-      if (files.length + (recording ? audioSampleList.length : 0) > 10) throw new Error('Choose up to 10 audio or video files.');
+      const maxFiles = voiceSamplePolicy(cloneChoice).files;
+      if (!maxFiles) throw new Error('Select a voice cloning model to use a recording.');
+      const append = recording && maxFiles > 1;
+      if (files.length + (append ? audioSampleList.length : 0) > maxFiles) throw new Error(`Choose up to ${maxFiles} recording(s).`);
       const samples: VoiceSample[] = await Promise.all(files.map(async file => {
         const [sample, thumbnail] = await Promise.all([readCloneSampleFile(file), !recording && isCloneVideoFile(file) ? videoThumbnail(file) : Promise.resolve(undefined)]);
         return { ...sample, ...(thumbnail ? { thumbnail } : {}) };
       }));
       if (!voiceDraftGuard.current.isCurrent(draft)) return false;
-      if (recording) samples.push(...audioSampleList);
+      if (append) samples.push(...audioSampleList);
       setAudioSampleList(samples); setAudioSampleBase64(samples[0].base64); setAudioSampleName(samples.map(s => s.name).join(', '));
       setDraftSamplesChanged(true); setCloneResult(null); setCloneError(''); setSpeakerAuthorized(false);
       setVoiceReferenceText('');
@@ -1350,8 +1354,10 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
         }
       }
       let result:CloneResult;
-      if(checkOnly && cloneResult)result=cloneResult.engine && cloneResult.engine!=='elevenlabs'?await api.voice.modelCloneStatus(cloneResult.id):await api.voice.cloneStatus(cloneResult.id);
+      if(checkOnly && cloneResult && cloneResult.engine==='grok-tts')result=await api.voice.grokCloneStatus(cloneResult.id);
+      else if(checkOnly && cloneResult)result=cloneResult.engine && cloneResult.engine!=='elevenlabs'?await api.voice.modelCloneStatus(cloneResult.id):await api.voice.cloneStatus(cloneResult.id);
       else if(cloneChoice.id==='elevenlabs')result=await api.voice.cloneVoice(name || 'New Persona','Persona voice',preparedSamples.map(s=>s.base64),speakerAuthorized,retryRejected);
+      else if(cloneChoice.id==='grok-tts')result=await api.voice.createGrokClone((name || 'Persona voice').slice(0,80),preparedSamples[0].base64,speakerAuthorized,retryRejected);
       else if(cloneChoice.kind==='enrollment'||cloneChoice.kind==='singing')result=await api.voice.cloneWithModel({engine:cloneChoice.id,name:selectedSavedVoiceName||name||'My voice',reference:preparedSamples[0]?.base64,text:sampleTextForPreview,speakerAuthorized,retryRejected});
       else {
         const generated=await api.voice.generateSpeech({engine:cloneChoice.id,text:sampleTextForPreview,voiceId:cloneChoice.kind==='preset'?(clonePreset||cloneChoice.voices?.[0]):undefined,voiceReference:cloneChoice.kind==='reference'?preparedSamples[0]?.base64:undefined,voiceReferenceText,voicePrompt,isPreview:true,voiceSettings:{stability:voiceStability/100,similarity_boost:voiceLikeness/100,style:voiceStyleExaggeration/100,speed:voiceSpeakingSpeed}}, {signal:controller.signal});
@@ -1363,8 +1369,9 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
       if (result.status === 'ready' && result.assetKind !== 'singing') {
         setSelectedSavedVoiceName(result.name);
         voiceSelectionChanged.current = true; setSelectedVoiceId(result.voiceId || ''); setSelectedVoiceModel(result.engine || 'elevenlabs'); setDraftSamplesChanged(false);
-        readySamples.current={samples:cloneChoice.kind==='preset'?[]:[...preparedSamples],transcript:voiceReferenceText};
-        if(cloneChoice.kind==='preset')setAudioSampleList([]);
+        const discardSamples = cloneChoice.kind==='preset' || cloneChoice.id==='grok-tts';
+        readySamples.current={samples:discardSamples?[]:[...preparedSamples],transcript:voiceReferenceText};
+        if(discardSamples)setAudioSampleList([]);
         else setAudioSampleList(preparedSamples);
         stopVoicePreviews(); toast.success('Clone ready. Audition it, then save your persona to apply it.');
       }
@@ -2128,13 +2135,14 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <h4 id="voice-files-heading" className="text-sm font-bold text-white">1. Record or upload your voice</h4>
-                      <p className="text-xs text-slate-400 mt-1">Speak naturally in a quiet room. For ElevenLabs, aim for 1–2 minutes of clear speech.</p>
+                      <p className="text-xs text-slate-400 mt-1">Speak naturally in a quiet room. {voiceSamplePolicy(cloneChoice).label}</p>
                     </div>
 
                   </div>
                   <CloneRecorder
-                    key={editingPersona?.id || 'new'}
-                    disabled={isSaving || isCloning}
+                    key={(editingPersona?.id || 'new') + cloneChoice.id}
+                    limit={voiceSamplePolicy(cloneChoice).seconds}
+                    disabled={isSaving || isCloning || !voiceSamplePolicy(cloneChoice).files}
                     onStart={stopVoicePreviews}
                     onUse={file => addVoiceSamples([file], true)}
                   />
@@ -2143,16 +2151,16 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
                     ref={audioInputRef}
                     onChange={e => void addVoiceSamples(Array.from(e.target.files || []))}
                     accept="audio/*,video/*,.aac,.flac,.m4a,.mp3,.ogg,.wav,.webm,.3gp,.avi,.m4v,.mkv,.mov,.mp4"
-                    multiple
+                    multiple={voiceSamplePolicy(cloneChoice).files > 1}
                     className="hidden"
                   />
                   <button
                     type="button"
                     onClick={() => audioInputRef.current?.click()}
-                    disabled={isCloning || isSaving}
+                    disabled={isCloning || isSaving || !voiceSamplePolicy(cloneChoice).files}
                     className="w-full rounded-xl border border-[#E7C477]/40 bg-[#E7C477]/12 px-4 py-3 text-xs font-bold text-[#F2D58D] transition-colors hover:bg-[#E7C477]/20 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    {isCloning ? 'Reading files…' : 'Choose audio or video files'}
+                    {isCloning ? 'Reading files…' : voiceSamplePolicy(cloneChoice).files > 1 ? 'Choose audio or video files' : 'Choose audio or video file'}
                   </button>
                   {audioSampleList.length > 0 && <div aria-label="Uploaded voice files" className="flex flex-wrap justify-center items-start gap-2">
                     {audioSampleList.map((sample, idx) => <article key={`${idx}:${sample.name}`} className={cn("relative min-w-0 w-[calc(50%-0.5rem)] min-[420px]:w-[calc(33.333%-0.5rem)] max-w-48 rounded-xl border p-2", idx === 0 ? "border-[#E7C477]" : "border-white/10")}>
@@ -2185,6 +2193,15 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
                     voiceDraftGuard.current.change(); stopVoicePreviews(); setCloneModel(model.id); setClonePreset(model.voices?.[0] || ''); setCloneResult(null); setCloneError('');
                   }} />
                   <p className="text-xs leading-relaxed text-slate-400">{cloneChoice.description}</p>
+                  {cloneChoice.id==='grok-tts' && <GrokLibrary key={cloneResult?.voiceId} disabled={isCloning || isSaving}
+                    selected={selectedVoiceModel === 'grok-tts' ? selectedVoiceId : ''}
+                    onReady={({id,name}) => {
+                      selectDraftVoice(id, 'grok-tts');
+                      readySamples.current = {samples: [], transcript: ''};
+                      setSelectedSavedVoiceName(name);
+                      setCloneError('');
+                      setCloneResult({id, status:'ready', name, voiceId:id, engine:'grok-tts', message:'Saved Grok voice selected.'});
+                    }}/>}
                   {voiceSamplePolicy(cloneChoice).files > 0 && <p className="text-xs text-slate-400">Auto-trim on render: up to {voiceSamplePolicy(cloneChoice).seconds} sec{cloneChoice.id === 'elevenlabs' ? ' total, shared across files' : ' from your selected reference'} (app sampling limit).</p>}
                 </section>
               </div>

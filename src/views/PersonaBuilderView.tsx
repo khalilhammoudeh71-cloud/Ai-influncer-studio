@@ -1,3 +1,4 @@
+import { GrokClonePanel } from '../components/GrokClonePanel';
 import {readMode} from '../components/StudioRouting';
 import {automatic} from '../../shared/studioRouting';
 import { DEFAULT_IMAGE_MODEL_ID } from '../../shared/mediaDefaults';
@@ -208,7 +209,7 @@ export default function PersonaBuilderView({ persona: initialPersona, onChange, 
       const dataUrl = reader.result as string;
       const updated = {
         ...persona,
-        voiceSampleUrl: dataUrl,
+        voiceId: '', voiceName: '', voiceSampleUrl: dataUrl,
         voiceEngine: 'omnivoice'
       };
       setPersona(updated);
@@ -482,7 +483,7 @@ export default function PersonaBuilderView({ persona: initialPersona, onChange, 
               </h3>
               <div className="flex items-center gap-2 text-[#94A3B8] text-[10px] font-bold bg-[#111827]/60 px-2 py-0.5 rounded-lg border border-[#334155]/40 select-none">
                 <span className={persona.voiceSampleUrl ? 'text-[#00F5C2]' : 'text-amber-400'}>
-                  {persona.voiceSampleUrl ? '✓ Voice Sample Attached' : 'Optional (Default: Nova)'}
+                  {persona.voiceEngine === 'grok-tts' ? 'Grok · ' + persona.voiceName : persona.voiceSampleUrl ? '✓ Voice Sample Attached' : 'Optional (Default: Nova)'}
                 </span>
               </div>
             </div>
@@ -491,6 +492,15 @@ export default function PersonaBuilderView({ persona: initialPersona, onChange, 
               Upload a 5+ second speaking sample (audio or video clip) to clone this persona's exact voice for calls, voiceovers, and videos.
             </p>
 
+            <details className="relative z-10 mb-3 rounded-lg border border-white/10 p-3 text-sm">
+              <summary className="cursor-pointer">Clone with Grok</summary>
+              <GrokClonePanel key={persona.id} defaultName={persona.name} selected={persona.voiceEngine === 'grok-tts' ? persona.voiceId : undefined}
+                onReady={voice=>{
+                  const updated = {...persona,voiceId:voice.id,voiceName:voice.name,voiceEngine:'grok-tts',voiceSampleUrl:'',audioSamples:[]};
+                  setPersona(updated);
+                  onChange?.(updated);
+                }}/>
+            </details>
             <input
               type="file"
               ref={voiceInputRef}

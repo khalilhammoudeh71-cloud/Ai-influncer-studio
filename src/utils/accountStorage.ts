@@ -30,6 +30,7 @@ const SYNCABLE_EXACT_KEYS = new Set([
   'agent_default_voice_id',
   'superagent_cloned_voice',
   'superagent_cloned_voice_id',
+  'superagent_cloned_voice_engine',
   'superagent_cloned_voice_audio',
   'superagent_my_voices',
   'voice_accuracy_profile',
