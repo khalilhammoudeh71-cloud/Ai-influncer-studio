@@ -161,16 +161,12 @@ export default function SettingsView({ initialBilling, initialSection, nav, pers
     setLoadingStatus(true);
     const startedAt = performance.now();
     try {
-      const status = await api.getConfigStatus();
-      const clientKey = loadPrefs().heygenApiKey;
-      const fullStatus: ApiStatus = {
-        ...status,
-        heygen: !!clientKey
-      };
-      setApiStatus(fullStatus);
+      const status = await api.getConfigStatus({ throwOnError: true });
+      setApiStatus(status);
       setLastStatusCheckedAt(Date.now());
       setLastStatusLatencyMs(Math.round(performance.now() - startedAt));
     } catch {
+      setApiStatus(null);
       toast.error('Could not refresh provider configuration');
     } finally {
       setLoadingStatus(false);
@@ -793,7 +789,7 @@ export default function SettingsView({ initialBilling, initialSection, nav, pers
         <motion.section className={activeSettingsTab === 'integrations' ? 'block' : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18 }}>
           <h3 className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-[0.15em] ml-4 mb-3">HeyGen AI Integration</h3>
           <div className="premium-card rounded-2xl p-5 space-y-4">
-            <p className="text-xs text-[var(--text-tertiary)]">HeyGen is specialized in highly photorealistic talking avatars. Add your personal HeyGen API Key below to enable it in the Talking Head Studio.</p>
+            <p className="text-xs text-[var(--text-tertiary)]">{apiStatus?.heygen ? 'Studio has a server key for HeyGen. You can leave this field blank.' : 'You can use a personal HeyGen key for talking avatars on this device.'} A saved personal key takes priority in Talking Head Studio.</p>
             <div className="space-y-2">
               <label className="text-[10px] font-bold text-[var(--accent-primary)] uppercase tracking-wider block flex items-center gap-1.5">
                 <Key size={10} /> HeyGen API Key
@@ -846,7 +842,7 @@ export default function SettingsView({ initialBilling, initialSection, nav, pers
               { key: 'openai', label: 'OpenAI', desc: 'TTS, fallback generation' },
               { key: 'wavespeed', label: 'WaveSpeed AI', desc: 'Image & video generation' },
               { key: 'elevenlabs', label: 'ElevenLabs', desc: 'Voice synthesis' },
-              { key: 'heygen', label: 'HeyGen AI', desc: 'Talking avatar generation' },
+              { key: 'heygen', label: 'HeyGen AI', desc: 'Studio server · avatars and voices' },
               { key: 'database', label: 'Database', desc: 'Personas, images, plans' },
             ].map((svc, idx, arr) => (
               <div
@@ -865,6 +861,8 @@ export default function SettingsView({ initialBilling, initialSection, nav, pers
                 <div className="flex items-center gap-2">
                   {loadingStatus ? (
                     <Loader2 size={14} className="animate-spin text-[var(--text-muted)]" />
+                  ) : svc.key === 'heygen' && apiStatus && !apiStatus.heygen && loadPrefs().heygenApiKey ? (
+                    <span className="text-[10px] font-bold text-amber-400">Browser only · avatars</span>
                   ) : apiStatus ? (
                     <>
                       <StatusDot ok={!!(apiStatus as any)[svc.key]} />

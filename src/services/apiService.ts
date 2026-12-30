@@ -336,7 +336,7 @@ export const api = {
     return hydrated;
   },
 
-  getConfigStatus: async () => {
+  getConfigStatus: async (options?: { throwOnError?: boolean }) => {
     try {
       return await request<{
         openai: boolean;
@@ -349,7 +349,8 @@ export const api = {
         database: boolean;
         databaseConnected: boolean | null;
       }>('/config-status');
-    } catch {
+    } catch (error) {
+      if (options?.throwOnError) throw error;
       return { openai: false, gemini: false, wavespeed: false, higgsfield: false, elevenlabs: false, heygen: false, scrapeCreators: false, database: false, databaseConnected: false };
     }
   },
