@@ -32,7 +32,7 @@ import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage } from '../utils/accountStorage';
 import { summarizeVoiceMetrics } from '../utils/voiceCallMetrics';
 
-type Props = { onPortrait?:(turn:string, current:()=>boolean)=>void; onChatCall?:(call:ChatCall|null)=>void; voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; onStudioTurbo?:()=>void; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string; timestamp?:Date|string|number }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage): void; onPlan?(plan: any): void };
+type Props = { onPortrait?:(turn:string, current:()=>boolean)=>void; onChatCall?:(call:ChatCall|null)=>void; voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; onStudioTurbo?:()=>void; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string; timestamp?:Date|string|number }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage, callId: string): void; onPlan?(plan: any): void };
 type VoiceOptions = { verifiedClone?: boolean; voice: string; voiceName: string; voiceAccent?: string; personaName?: string; model?: string; eviVersion?: string };
 export function NativeVoiceCall({ onPortrait, onChatCall, voiceLibrary, voiceSource, personaName, studioPending, onStudioTurbo, studioSettings, onClone, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
   const [open, setOpen] = useState(false), [status, setStatus] = useState('idle'), [error, setError] = useState(''), [muted, setMuted] = useState(false);
@@ -246,6 +246,7 @@ export function NativeVoiceCall({ onPortrait, onChatCall, voiceLibrary, voiceSou
     }
     stop(); setError(''); setLiveText(''); setMetrics([]); setStatus('connecting'); setLabel(''); setAttempted(true);
     const context = { ...props.current };
+    const callId = crypto.randomUUID();
     if (superAgent && !context.memories.length && context.personaId) {
       try {
         const notes = JSON.parse(accountLocalStorage.getItem(`persona_memories_${context.personaId}`) || '[]');
@@ -278,7 +279,7 @@ export function NativeVoiceCall({ onPortrait, onChatCall, voiceLibrary, voiceSou
             if (notice) toast(notice, {id: 'hosted-image-notice', duration: 8500});
           }
         }
-        context.onMessage(message);
+        context.onMessage(message,callId);
       } },
       metric: metric => { if (call.current === session) setMetrics(previous => [...previous.slice(-199), metric]); },
       tool: async (name, args, signal) => {
@@ -336,7 +337,9 @@ export function NativeVoiceCall({ onPortrait, onChatCall, voiceLibrary, voiceSou
       className="inline-flex size-11 items-center justify-center rounded-xl hover:bg-white/10"><Volume2 size={17} className={voiceSignal ? 'text-emerald-400' : undefined}/></button>;
   useEffect(()=>{
     if (!inline || !onChatCall) return;
+    const session=call.current;
     onChatCall({
+      muted, remoteAudio:session instanceof ElevenLabsCall ? ()=>session.remoteAudio() : undefined,
       canType:provider!=='qwen', ready:status==='listening',
       send(text) {
         try { return Boolean(call.current?.sendText(text)); }
@@ -344,7 +347,7 @@ export function NativeVoiceCall({ onPortrait, onChatCall, voiceLibrary, voiceSou
       },
     });
     return ()=>onChatCall(null);
-  },[inline,provider,status,onChatCall]);
+  },[inline,provider,status,onChatCall,muted]);
   const humeArabicUnavailable = provider === 'hume' && !!options && options.eviVersion !== '4-mini' && (preferences.mode !== 'english' || preferences.allowLanguageSwitching);
   const providerName = { elevenlabs: 'ElevenLabs', openai: 'OpenAI', gemini: 'Gemini', hume: 'Hume', qwen: 'Qwen Omni', grok: 'Grok' }[provider];
   const ready = allowsCall(locked, provider, options?.verifiedClone) && !(provider === 'elevenlabs' && cloneId && (!options?.verifiedClone || options.voice !== cloneId)) && (provider !== 'gemini' || catalog.includes(geminiVoice)) && !loading && !humeArabicUnavailable && (provider === 'openai' || provider === 'gemini' || (provider === 'qwen' ? !!qwenVoice : provider === 'grok' ? !!grokVoice : !!options));

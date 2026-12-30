@@ -34,6 +34,8 @@ import { runAgentTasks } from './agentTasks';
 import { prepareAgentContext, AgentContextLimitError } from './agentContext';
 import { geminiStockSpeech } from './geminiStockSpeech';
 import { VoicePreviewJobs } from './voicePreviewJobs';
+import { createGenerationQuote } from './creditPricing';
+import { prepareReel } from './callReel';
 import { loadVoiceUploadReferences } from './voiceUploadReferences';
 import { createNativeVoiceRouter } from './nativeVoice';
 import { createReviewedSpeech } from '../shared/reviewedSpeech';
@@ -1771,6 +1773,21 @@ router.use('/dubbing',createDubbingRouter(new VoiceDubbing({
     return data.signedUrl;
   },
 }),elevenKey));
+router.post('/conversation/recording', async (req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!req.user?.id) return res.sendStatus(401);
+  try {
+    const reel = await prepareReel(req.user.id, req.body?.audio, elevenKey(), process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '');
+    const result = await billCustomerOutput(req.user, async () => {
+      const quote = unitQuote('transcribe','analysis');
+      if (!quote) throw new VoiceLifecycleError('Transcription pricing is unavailable.',503);
+      return createGenerationQuote({...quote, category:'analysis', count:reel.minutes});
+    }, reel.transcribe, output => output.lines.length > 0);
+    return res.json(result);
+  } catch (error) {
+    return voiceError(res,error);
+  }
+});
 router.use('/elevenlabs-tools',createElevenLabsVoiceToolsRouter({service:new ElevenLabsVoiceTools({
   get:readVoiceState, put:writeVoiceState, claim:claimVoiceState,
   async saveAudio(owner, bytes, mime) {

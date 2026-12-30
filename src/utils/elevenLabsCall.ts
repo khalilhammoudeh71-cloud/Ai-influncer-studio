@@ -138,14 +138,21 @@ export class ElevenLabsCall {
 
   // ElevenLabs attaches remote tracks as hidden audio children of body.
   // Switch only on a user gesture. Leave the original stream attached for WebRTC.
-  async restoreAudio() {
-    if (this.closed || !this.session || !this.connected) return 'ended';
-    if (this.restoring) return 'busy';
+  private remotePlayer() {
     const players = Array.from(document.querySelectorAll<HTMLAudioElement>('body > audio')).filter(audio =>
       !this.existingAudio.has(audio) && audio.style.display === 'none' &&
       audio.srcObject instanceof MediaStream && audio.srcObject.getAudioTracks().some(track => track.readyState === 'live'));
-    if (players.length !== 1) return 'missing';
-    const player = players[0];
+    return players.length===1 ? players[0] : undefined;
+  }
+  remoteAudio() {
+    if (this.closed || !this.connected) return;
+    return this.remotePlayer()?.srcObject as MediaStream | undefined;
+  }
+  async restoreAudio() {
+    if (this.closed || !this.session || !this.connected) return 'ended';
+    if (this.restoring) return 'busy';
+    const player = this.remotePlayer();
+    if (!player) return 'missing';
     this.restoring = true;
     let pending: AudioContext | undefined;
     try {

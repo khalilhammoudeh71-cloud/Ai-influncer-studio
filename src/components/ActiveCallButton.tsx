@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 import { Mic, MicOff, PhoneOff, Square } from 'lucide-react';
 
-export type ChatCall = { canType:boolean; ready:boolean; send:(text:string)=>boolean };
+export type ChatCall = { muted?:boolean; remoteAudio?:()=>MediaStream|undefined; canType:boolean; ready:boolean; send:(text:string)=>boolean };
 
 type Props = {
   route?:string; settings?:ReactNode; status:string; muted:boolean; onMute:()=>void; onEnd:()=>void;

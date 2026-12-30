@@ -1,3 +1,5 @@
+import { CallReelBar } from '../components/CallReelBar';
+import type { ReelCapture } from '../utils/reelCapture';
 import { callPortrait } from '../../shared/callPortrait';
 import { CallCloneOptions } from '../components/CallCloneOptions';
 import { callLanguageCode } from '../../shared/voiceCallPreferences';
@@ -353,6 +355,7 @@ interface ChatAttachment {
 }
 
 interface ChatMessage {
+  callId?: string;
   id: string;
   role: MessageRole;
   type: MessageType;
@@ -866,6 +869,8 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   };
 
   // ── Voice Call States & Refs ──────────────────────────────
+  const reelCapture = useRef<ReelCapture|null>(null);
+  const reelCallId = useRef('');
   const [isCallActive, setIsCallActive] = useState(false);
   const [callStatus, setCallStatus] = useState<'connecting' | 'connected' | 'thinking' | 'speaking' | 'listening' | 'disconnected'>('disconnected');
   const [callDuration, setCallDuration] = useState(0);
@@ -2130,6 +2135,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       const source = context.createBufferSource();
       source.buffer = audioBuffer;
       source.connect(context.destination);
+      reelCapture.current?.pcm(source);
       streamingAudioSourcesRef.current.add(source);
       source.onended = () => {
         streamingAudioSourcesRef.current.delete(source);
@@ -2277,6 +2283,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       if(needsReusableCallAudio())audio=callAudioPlaybackRef.current.prepare(audio);
       setStudioTempo(audio,currentVoice.voiceModel,studioTempo(currentVoice.persona));
       audioRef.current = audio;
+      reelCapture.current?.player(audio);
       audio.volume = 1.0;
 
       audio.onplay = () => {
@@ -2350,7 +2357,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         return existing ? previous.map(row => row.id === item.id ? item : row) : [...previous, item];
       });
       if (!keep) return;
-      const record = { ...item, type: item.type === 'image' ? 'image' as const : 'text' as const, timestamp: new Date(), source: 'voice' as const };
+      const record = { ...item, reelExclude:true, type: item.type === 'image' ? 'image' as const : 'text' as const, timestamp: new Date(), source: 'voice' as const };
       if (activePersonaIdRef.current === activePersona.id) appendConversationMessages([record]);
       else {
         const history = mergeConversationUiRecords(loadHistory(activePersona.id) as ConversationRecord[], [record] as ConversationRecord[]) as ChatMessage[];
@@ -2511,6 +2518,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     setCallTranscript(updatedHistory);
     appendConversationMessages([{
       id: userMsg.id,
+      callId: reelCallId.current,
       role: 'user',
       type: 'text',
       content: text,
@@ -2614,6 +2622,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
           const audio = needsReusableCallAudio()?callAudioPlaybackRef.current.prepare(preparedAudio):preparedAudio;
           setStudioTempo(audio,targetVoiceRouting.voiceModel,studioTempo(targetVoiceRouting.persona));
           audioRef.current = audio;
+          reelCapture.current?.player(audio);
           audio.volume = 1;
           let settled = false;
 
@@ -2823,6 +2832,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       
       appendConversationMessages([{
         id: personaMsg.id,
+        callId: reelCallId.current,
         role: 'persona',
         type: 'text',
         content: reply,
@@ -2950,6 +2960,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         const audio = needsReusableCallAudio()?callAudioPlaybackRef.current.prepare(preparedAudio):preparedAudio;
         setStudioTempo(audio,targetVoiceRouting.voiceModel,studioTempo(targetVoiceRouting.persona));
         audioRef.current = audio;
+        reelCapture.current?.player(audio);
         audio.src = data.audioUrl;
         audio.volume = 1.0;
         audio.onplay = () => {
@@ -3318,6 +3329,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     pinnedVoice.current = usesWholeReply(binding.voiceModel) ? binding : null;
     voiceSessionEpochRef.current++;voiceRecheckRef.current.reset();
     const greetingTurnId = ++callTurnIdRef.current;
+    reelCallId.current=crypto.randomUUID();
     setIsCallActive(true);
     setActiveCallMedia(null);
     isCallActiveRef.current = true;
@@ -3392,6 +3404,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         setCallTranscript(greetingTranscript);
         appendConversationMessages([{
           id: greetingTranscript[0].id,
+          callId: reelCallId.current,
           role: 'persona',
           type: 'text',
           content: greeting,
@@ -4198,13 +4211,17 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                     </div>
                   </details>}
                 </>} openRequest={nativeCallRequest} initialPreferences={callPreferences} initialModel={selectedVoiceEngine} personaId={activePersona.id} disabled={isCallActive} memories={rankCallNotes(loadPersonaMemoryNotes(activePersona.id, getDefaultPersonaMemoryFacts()), messages)} history={messages}
-                onMessage={message=>setMessages(previous=>previous.some(item=>item.id===message.id)?previous.map(item=>item.id===message.id?{...item,content:message.content}:item):[...previous,{...message,role:message.role==='user'?'user':'persona',type:'text',timestamp:new Date(),source:'voice'}])}
+                onMessage={(message,callId)=>appendConversationMessages([{...message,callId,role:message.role==='user'?'user':'persona',type:'text',timestamp:messagesRef.current.find(m=>m.id===message.id)?.timestamp || new Date(),source:'voice'}])}
                 onPlan={data=>setMessages(previous=>[...previous,{id:crypto.randomUUID(),role:'persona',content:(data.text||'Studio plan ready.')+'\n'+(data.suggestedSteps||[]).map((step:any,index:number)=>`${index+1}. ${String(step.description||step.type||'Proposed task').replace(/_/g,' ')}`).join('\n')+'\nProposed only. Open Super Agent to review and execute studio actions.',type:'text',timestamp:new Date(),source:'voice'}])}/>}
             </div>
 
           </div>
         </header>
 
+        <CallReelBar key={activePersona.id} persona={activePersona.id} direct={directCall} studio={isCallActive}
+          muted={isMuted} capture={reelCapture} mic={vadStreamRef} player={audioRef} sources={streamingAudioSourcesRef}
+          hasTranscript={messages.some(m=>m.source==='voice' && m.type==='text' && m.role==='persona')}
+          open={()=>nav.push({view:'intelligence',params:{toolMedia:'video',initialTool:'call-reel'}})} />
         {inVoiceChat && voiceImageDraft && !showCallDetails && (
           <div className="flex max-h-[35vh] shrink-0 justify-center overflow-auto border-b border-white/10 bg-[#18191d] p-2">
             <SpokenImageCallHelp draft={voiceImageDraft} quote={quoteSpokenImage} dismiss={() => setVoiceImageDraft(null)} />

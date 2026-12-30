@@ -19,7 +19,7 @@ import {
   uploadWorkspaceVideo,
 } from './workspaceMediaService';
 
-export type Actor = { person: Persona; voice: string };
+export type Actor = { person: Persona; voice: string; offCamera?: boolean; photo?: string };
 export const stockVoices = TTS_VOICES.filter((v) => v.engine === 'gemini' || v.engine === 'openai');
 
 export function portrait(person: Persona) {
@@ -102,6 +102,16 @@ async function keyFor(value: unknown) {
   return 'conversation_v1_' + Array.from(key, (x) => x.toString(16).padStart(2, '0')).join('');
 }
 
+export function assembleReading(lines: Turn[], takes: Float32Array[], castSize: number) {
+  const plan = planScene(
+    lines,
+    takes.map((t) => t.length),
+    castSize
+  );
+  const mix = buffer(mixSamples(plan, takes));
+  return { plan, mix, takes, wav: audioBufferToWavBlob(mix) };
+}
+
 type Progress = (message: string) => void;
 
 // Leaving the editor stops orchestration. A submitted job still belongs to Jobs.
@@ -171,13 +181,7 @@ export class ConversationProduction {
       }
       takes.push(take);
     }
-    const plan = planScene(
-      lines,
-      takes.map((t) => t.length),
-      actors.length
-    );
-    const mix = buffer(mixSamples(plan, takes));
-    return { plan, mix, takes, wav: audioBufferToWavBlob(mix) };
+    return assembleReading(lines, takes, actors.length);
   }
 
   async film(actors: Actor[], scene: Reading, shot: Shot, progress: Progress, signal: AbortSignal) {
@@ -185,13 +189,30 @@ export class ConversationProduction {
     const issue = avatarAudioError(INFINITE_HD, plan.duration);
     if (issue) throw Error(issue);
     await checkConversationVideo(shot.format);
-    const clips: Blob[] = [];
-    for (const [i, { person }] of actors.entries()) {
+    const clips: (Blob | HTMLImageElement)[] = [];
+    const visible = actors.map((a, i) => i).filter((i) => !actors[i].offCamera);
+    if (!visible.length) throw Error('Choose a speaker to show on camera.');
+    for (const [position, i] of visible.entries()) {
+      const { person } = actors[i];
       this.check(signal);
-      progress('Preparing ' + person.name + ' · ' + (i + 1) + ' of ' + actors.length);
-      const photo = portrait(person);
+      progress('Preparing ' + person.name + ' · ' + (position + 1) + ' of ' + visible.length);
+      const photo = actors[i].photo || portrait(person);
       if (!photo) throw Error('Add a portrait for ' + person.name + '.');
-      const track = audioBufferToWavBlob(buffer(mixSamples(plan, takes, i)));
+      if (shot.stills) {
+        const still = new Image();
+        still.crossOrigin = 'anonymous';
+        still.src = await resolvePortraitUrl(photo);
+        await still.decode().catch(() => {
+          throw Error('Could not open the photo for ' + person.name + '. Choose another photo.');
+        });
+        clips.push(still);
+        continue;
+      }
+      const isolated = buffer(mixSamples(plan, takes, i));
+      // Keep a single voice track under the private audio upload limit without cutting a long call.
+      const track = audioBufferToWavBlob(
+        isolated.length * 2 + 44 > 20 * 1024 * 1024 ? await mono(isolated, 16000) : isolated
+      );
       const digest = Array.from(
         new Uint8Array(await crypto.subtle.digest('SHA-256', await track.arrayBuffer()))
       );
@@ -226,7 +247,7 @@ export class ConversationProduction {
         this.remember(key, job.id);
       }
       this.check(signal);
-      progress('Animating ' + person.name + ' · ' + (i + 1) + ' of ' + actors.length);
+      progress('Animating ' + person.name + ' · ' + (position + 1) + ' of ' + visible.length);
       try {
         if (job.status === 'queued') job = await observeJob(runMediaJob(job.id), signal);
         else if (job.status !== 'succeeded') job = await observeJob(waitForMediaJob(job.id, job), signal);
@@ -248,10 +269,10 @@ export class ConversationProduction {
     this.check(signal);
     return composeConversation(
       clips,
-      actors.map((a) => a.person.name),
+      visible.map((i) => actors[i].person.name),
       plan,
       mix,
-      shot,
+      { ...shot, visible },
       (n) => progress('Exporting MP4 · ' + n + '%'),
       signal
     );
@@ -260,14 +281,19 @@ export class ConversationProduction {
 
 export type Reading = Awaited<ReturnType<ConversationProduction['read']>>;
 
-export async function saveConversation(video: Blob, cast: Actor[], title: string) {
+export async function saveConversation(
+  video: Blob,
+  cast: Actor[],
+  title: string,
+  model = 'Multi-Person Conversation'
+) {
   const url = await uploadWorkspaceVideo(video);
   const result = await api.images.create(cast[0].person.id, {
     id: 'conversation-' + crypto.randomUUID(),
     url,
     timestamp: Date.now(),
     mediaType: 'video',
-    model: 'Multi-Person Conversation',
+    model,
     prompt: title || cast.map((a) => a.person.name).join(' · '),
   });
   window.dispatchEvent(new Event('studio-library-changed'));

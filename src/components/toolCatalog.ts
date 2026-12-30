@@ -53,6 +53,7 @@ export const shelves: Shelf[] = [
     ['lip-sync', 'Lip-sync video', 'Match a speaker in an existing clip to a recording, audio file or script.', 'Upload a video with a clear view of the speaker and add the new dialogue.', '/assets/create-hub/talking-avatar.jpg'],
   ]},
   { category: 'Video & voice', group: 'Photos, motion and audio', cards: [
+    ['call-reel', 'Call to Reel', 'Turn a voice call or recording into a captioned video.', 'Choose a highlight, trim the conversation and export a reel with portraits or lip-sync.', '/demo/voice_studio_hero.png'],
     ['conversation', 'Multi-Person Conversation', 'Direct a conversation between two to four personas and export a video.', 'Cast your speakers, edit their lines and switch between close-ups and split screen.'],
     ['video-portraits', 'Video Portraits', 'Find the clearest angles and expressions in a video and enhance each frame to 2K.', 'Choose how many photos to keep and download them together.', '/demo/talking_head_hero.png'],
     ['frame', 'Save a video frame', 'Pause a clip and download a still photo on this device. No credits needed.', 'Scrub to a smile and save it as a PNG for your thumbnail.', '/examples/showcase_red_carpet.png'],

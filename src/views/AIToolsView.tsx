@@ -15,6 +15,7 @@ import { shelves } from '../components/toolCatalog';
 import { soundTools } from '../components/soundTools';
 import ToolDirectory from '../components/ToolDirectory';
 import {lazy as loadEditor, Suspense as EditorLoading} from 'react';
+const CallReel=loadEditor(()=>import('../components/CallReel'));
 const ConversationStudio=loadEditor(()=>import('../components/ConversationStudio'));
 const VideoSkin=loadEditor(()=>import('../components/VideoSkin'));
 const VideoRepair=loadEditor(()=>import('../components/VideoRepair'));
@@ -106,7 +107,7 @@ interface AIToolsViewProps {
   billingInfo?: any;
 }
 
-type ToolType = 'conversation' | 'retake' | 'product-studio' | 'carousel-creator' | 'beautify' | 'morph' | 'muscle' | 'ink' | 'teleport' | 'canvas' | 'face-swap' | 'bg-remover' | 'virtual-tryon' | 'video-edit' | 'skin-enhancer' | 'upscaler' | 'camera-angles' | 'inpaint' | '3d-studio' | 'batch-face-swap' | 'batch-edit' | 'group-photoshoot' | null;
+type ToolType = 'call-reel' | 'conversation' | 'retake' | 'product-studio' | 'carousel-creator' | 'beautify' | 'morph' | 'muscle' | 'ink' | 'teleport' | 'canvas' | 'face-swap' | 'bg-remover' | 'virtual-tryon' | 'video-edit' | 'skin-enhancer' | 'upscaler' | 'camera-angles' | 'inpaint' | '3d-studio' | 'batch-face-swap' | 'batch-edit' | 'group-photoshoot' | null;
 
 const TOOLS = [
   {id:'retake',title:'Selective Retake',icon:Wand2,desc:'Redo a selected area.',color:'from-pink-500 to-rose-500',demoBefore:'/toolkit/retake0.jpg',demoAfter:'/toolkit/retake1.jpg'},
@@ -300,9 +301,9 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
     }
     const sound = soundTools.find(tool => tool.id === toolId);
     if (sound) return nav.push({ view: 'create', subView: 'voice', params: { voiceTool: sound.destination } });
-    if (toolId === 'conversation') {
+    if (toolId === 'conversation' || toolId === 'call-reel') {
       returnTo.current = toolId;
-      return setActiveTool('conversation');
+      return setActiveTool(toolId);
     }
     if (toolId === 'lip-sync') return nav.push({
       view: 'create', subView: 'talking-avatar',
@@ -1520,6 +1521,12 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
       </div>
     );
   };
+
+  if (activeTool === 'call-reel') {
+    return <EditorLoading fallback={<p role="status">Opening Call to Reel…</p>}>
+      <CallReel key={persona.id} lead={persona} personas={personas} close={() => setActiveTool(null)} />
+    </EditorLoading>;
+  }
 
   if (activeTool === 'conversation') {
     return <EditorLoading fallback={<p role="status">Opening conversation…</p>}>
