@@ -30,7 +30,7 @@ test('image and video directories put editors first, keep shared tools and cover
   for (const id of ['story', 'crop', 'inpaint', 'retake', 'skin-enhancer', 'upscaler']) {
     assert.ok(photo.includes(id) && !video.includes(id), id);
   }
-  for (const id of ['join', 'lip-sync', 'extend-video', 'video-edit', 'video-skin', 'video-retake', 'video-portraits', 'video-repair']) {
+  for (const id of ['join', 'lip-sync', 'extend-video', 'video-edit', 'video-skin', 'video-retake', 'conversation', 'video-portraits', 'video-repair']) {
     assert.ok(video.includes(id) && !photo.includes(id), id);
     assert.equal(editorMedia({initialTool:id}), 'video');
   }

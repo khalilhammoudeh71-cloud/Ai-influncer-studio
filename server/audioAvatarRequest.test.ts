@@ -31,3 +31,7 @@ test('Sync preserves the clip and uploads the exact voice',async()=>{
   assert.deepEqual(input,{video_url:'https://example.org/v.mp4',audio_url:'https://example.org/a.wav',sync_mode:'cut_off'});
   await assert.rejects(buildSyncRequest('blob:invalid',input.audio_url,async()=>''),/video/);
 });
+test('conversation portraits listen during silence without changing regular avatars',()=>{
+  assert.match(buildAudioAvatarRequest('photo','speech',undefined,true).prompt||'',/closed lips/);
+  assert.doesNotMatch(buildAudioAvatarRequest('photo','speech').prompt||'',/closed lips/);
+});

@@ -1,0 +1,316 @@
+.convo {
+  max-width: 1150px;
+  margin: auto;
+  padding: 16px 16px 100px;
+  container-type: inline-size;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.convo h1 {
+  font-size: clamp(23px, 4cqw, 32px);
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  font-weight: 650;
+  margin: 12px 0 6px;
+}
+.convo h2 {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  margin-right: auto;
+}
+.convo p,
+.cv-monitor .cv-row span {
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+.convo p[role='alert'] {
+  color: #f4ac99;
+  overflow-wrap: anywhere;
+}
+.cv-workspace {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1.55fr) minmax(290px, 1fr);
+  align-items: start;
+  margin-top: 22px;
+}
+.convo fieldset,
+.cv-box {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.cv-box {
+  background: var(--bg-surface);
+  padding: clamp(13px, 2cqw, 22px);
+  border: 1px solid #ffffff17;
+  border-radius: 18px;
+}
+.cv-box p {
+  font-size: 13px;
+}
+.cv-row,
+.cv-actions,
+.convo .cv-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.convo label {
+  font-size: 12px;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-secondary);
+}
+.convo button,
+.convo a,
+.convo select,
+.convo textarea {
+  font-size: 14px;
+  border: 1px solid #ffffff25;
+  border-radius: 10px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-primary);
+  padding: 9px 11px;
+}
+.convo select,
+.convo textarea {
+  background: var(--bg-input);
+}
+.convo select {
+  text-overflow: ellipsis;
+  height: 42px;
+  padding-right: 6px;
+}
+.convo textarea {
+  width: 100%;
+  resize: vertical;
+  line-height: 1.5;
+  display: block;
+}
+.convo button,
+.convo a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 550;
+  gap: 6px;
+  min-height: 40px;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.convo a,
+.convo .cv-back {
+  color: var(--accent-primary);
+  border: none;
+  justify-self: start;
+  padding: 4px 0;
+}
+.convo .cv-main {
+  background: var(--accent-primary);
+  color: #19160e;
+  border: 0;
+  min-height: 46px;
+  width: 100%;
+}
+.convo :is(button, select, textarea):disabled {
+  cursor: default;
+  opacity: 0.46;
+}
+.convo :is(button, select):enabled:hover {
+  border-color: var(--accent-primary);
+  filter: brightness(1.08);
+}
+.convo :focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+.cv-actor {
+  display: grid;
+  align-items: end;
+  grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1.25fr) auto;
+  gap: 10px;
+}
+.cv-actor img,
+.cv-actor > span {
+  width: 52px;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 14px;
+  align-self: center;
+}
+.cv-actor > button,
+.cv-actions button {
+  border: none;
+  padding: 6px;
+  color: var(--text-secondary);
+}
+.cv-actor > button:hover,
+.cv-actions button:hover {
+  background: var(--accent-subtle);
+  color: var(--accent-primary);
+}
+.cv-line {
+  background: var(--bg-elevated);
+  border-radius: 13px;
+  padding: 10px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.cv-line-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.cv-line-head select {
+  flex: 1;
+  background: transparent;
+  border: none;
+  font-size: 13px;
+  height: 36px;
+  padding: 4px;
+}
+.cv-line-head select:first-child {
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+.cv-line-head option {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+.cv-actions {
+  margin-left: auto;
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+.cv-actions button {
+  min-height: 34px;
+  min-width: 32px;
+}
+.cv-monitor {
+  position: sticky;
+  top: 12px;
+}
+.cv-stage {
+  position: relative;
+  background: #101012;
+  overflow: hidden;
+  border-radius: 12px;
+  width: 100%;
+  margin: auto;
+}
+.cv-stage > div {
+  position: absolute;
+  box-shadow: inset 0 0 0 1px #161618;
+  isolation: isolate;
+  overflow: hidden;
+}
+.cv-stage > div.is-current {
+  box-shadow: inset 0 0 0 2px var(--accent-primary);
+}
+.cv-stage img,
+.cv-stage video {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  object-position: 50% 35%;
+}
+.cv-stage img {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.cv-stage span {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+  font-size: 12px;
+  background: #101012d1;
+  padding: 3px 8px;
+  border-radius: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: white;
+}
+.cv-monitor audio {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+}
+.cv-settings {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 10px;
+}
+.convo .cv-check {
+  font-size: 14px;
+  cursor: pointer;
+}
+.cv-check input {
+  accent-color: var(--accent-primary);
+  width: 16px;
+  height: 16px;
+}
+.cv-monitor [role='status'] {
+  color: var(--accent-primary);
+}
+@container (max-width:810px) {
+  .cv-workspace {
+    grid-template-columns: 1fr;
+  }
+  .cv-monitor {
+    position: static;
+  }
+}
+@container (max-width:480px) {
+  .cv-actor {
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 7px;
+  }
+  .cv-actor img,
+  .cv-actor > span {
+    grid-row: 1 / span 2;
+    width: 46px;
+  }
+  .cv-actor label {
+    grid-column: 2;
+  }
+  .cv-actor button {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+  .cv-actor + .cv-actor {
+    border-top: 1px solid #ffffff16;
+    padding-top: 12px;
+  }
+  .cv-line-head {
+    flex-wrap: wrap;
+  }
+  .cv-line-head select:first-child {
+    flex-basis: 100%;
+  }
+  .cv-line-head select:only-of-type {
+    flex-basis: 40%;
+  }
+  .cv-actions button {
+    min-width: 36px;
+    min-height: 38px;
+  }
+  .cv-row select {
+    flex: 1;
+  }
+  .cv-row select + button {
+    width: 100%;
+  }
+  .convo textarea {
+    font-size: 16px;
+  }
+}

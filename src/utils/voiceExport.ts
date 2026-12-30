@@ -3,7 +3,7 @@ import { MediaBlob } from './mediaBlob';
 
 export type ExportFormat = 'wav' | 'mp3' | 'm4a' | 'mp4';
 
-async function audioEncoder(codec: 'mp3' | 'aac', numberOfChannels:number) {
+export async function audioEncoder(codec: 'mp3' | 'aac', numberOfChannels:number) {
   const settings = {numberOfChannels, sampleRate:48000, bitrate:160000};
   if (!await mb.canEncodeAudio(codec, settings)) {
     if (codec === 'aac') (await import('@mediabunny/aac-encoder')).registerAacEncoder();

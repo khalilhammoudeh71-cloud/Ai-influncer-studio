@@ -15,6 +15,7 @@ import { shelves } from '../components/toolCatalog';
 import { soundTools } from '../components/soundTools';
 import ToolDirectory from '../components/ToolDirectory';
 import {lazy as loadEditor, Suspense as EditorLoading} from 'react';
+const ConversationStudio=loadEditor(()=>import('../components/ConversationStudio'));
 const VideoSkin=loadEditor(()=>import('../components/VideoSkin'));
 const VideoRepair=loadEditor(()=>import('../components/VideoRepair'));
 const VideoRetake=loadEditor(()=>import('../components/VideoRetake'));
@@ -105,7 +106,7 @@ interface AIToolsViewProps {
   billingInfo?: any;
 }
 
-type ToolType = 'retake' | 'product-studio' | 'carousel-creator' | 'beautify' | 'morph' | 'muscle' | 'ink' | 'teleport' | 'canvas' | 'face-swap' | 'bg-remover' | 'virtual-tryon' | 'video-edit' | 'skin-enhancer' | 'upscaler' | 'camera-angles' | 'inpaint' | '3d-studio' | 'batch-face-swap' | 'batch-edit' | 'group-photoshoot' | null;
+type ToolType = 'conversation' | 'retake' | 'product-studio' | 'carousel-creator' | 'beautify' | 'morph' | 'muscle' | 'ink' | 'teleport' | 'canvas' | 'face-swap' | 'bg-remover' | 'virtual-tryon' | 'video-edit' | 'skin-enhancer' | 'upscaler' | 'camera-angles' | 'inpaint' | '3d-studio' | 'batch-face-swap' | 'batch-edit' | 'group-photoshoot' | null;
 
 const TOOLS = [
   {id:'retake',title:'Selective Retake',icon:Wand2,desc:'Redo a selected area.',color:'from-pink-500 to-rose-500',demoBefore:'/toolkit/retake0.jpg',demoAfter:'/toolkit/retake1.jpg'},
@@ -299,6 +300,10 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
     }
     const sound = soundTools.find(tool => tool.id === toolId);
     if (sound) return nav.push({ view: 'create', subView: 'voice', params: { voiceTool: sound.destination } });
+    if (toolId === 'conversation') {
+      returnTo.current = toolId;
+      return setActiveTool('conversation');
+    }
     if (toolId === 'lip-sync') return nav.push({
       view: 'create', subView: 'talking-avatar',
       params: { brief: { kind: 'talking-avatar', initialTool: 'lip-sync', title: 'Lip-sync video', description: 'Replace dialogue', prompt: '' } },
@@ -1515,6 +1520,12 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
       </div>
     );
   };
+
+  if (activeTool === 'conversation') {
+    return <EditorLoading fallback={<p role="status">Opening conversation…</p>}>
+      <ConversationStudio key={persona.id} lead={persona} personas={personas} close={() => setActiveTool(null)} />
+    </EditorLoading>;
+  }
 
   if (activeTool === 'product-studio') {
     return <div className="p-4 sm:p-6 space-y-5">

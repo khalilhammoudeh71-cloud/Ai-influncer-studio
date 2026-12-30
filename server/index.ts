@@ -6,6 +6,7 @@ import {researchSources} from './agentResearch';
 import {assembleStory,seriesPrompt,checkScript} from './creatorSeries';
 import {publisher,publishingWorker} from "./publisher";
 import {SYNC_LIPSYNC} from '../shared/avatarModels';
+import { briefSchema, dialoguePrompt, parseDialogue } from '../shared/conversation';
 import {joinVideos} from './joinVideos';
 import {motionControl,motionResult} from './motionControl';
 import {videoProject,validateProject,FILM,ContinueVideo,type State as FilmState} from './videoProject';
@@ -8929,7 +8930,7 @@ const talkingHeadHandler = async (req: any, res: any) => {
     const r = await fetch(`${WAVESPEED_BASE}/wavespeed-ai/infinitetalk`, {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${WAVESPEED_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildAudioAvatarRequest(img, resolvedAudioUrl, model)),
+      body: JSON.stringify(buildAudioAvatarRequest(img, resolvedAudioUrl, model, expression === 'conversation')),
     });
     const json = await r.json() as Record<string, unknown>;
     return finishWaveSpeed(json);
@@ -9764,6 +9765,19 @@ app.post('/api/series/plan',requireAuth,meteredJson('planner-draft','chat',async
     return res.json({name:name.slice(0,55),bio:bio.slice(0,1000),idea:idea.slice(0,500),platform,format,style,days,reason:reason.slice(0,500)});
   }catch{return res.status(502).json({error:'Could not refine your plan. Your current choices are saved.'})}
 }))
+app.post('/api/conversation/script', requireAuth, meteredJson('planner-draft','chat', async (req,res) => {
+  const input = briefSchema.safeParse(req.body);
+  if (!input.success) return res.status(400).json({error:'Choose a cast and enter a topic for the scene.'});
+  try {
+    const response = await getGeminiClient().models.generateContent({
+      model:getStudioFlashModel(), contents:dialoguePrompt(input.data),
+      config:{...creatorJsonConfig,maxOutputTokens:4200},
+    });
+    return res.json({lines:parseDialogue(JSON.parse(response.text || ''),input.data)});
+  } catch {
+    return res.status(502).json({error:'Could not draft a complete conversation. Your current dialogue is unchanged.'});
+  }
+}));
 app.post('/api/series/script',requireAuth,meteredJson('planner-draft','chat',async(req,res)=>{
  const {topic,wide,style,network}=req.body
  if([topic,style,network].some(x=>typeof x!=='string'||!x.trim()||x.length>1500))return res.sendStatus(400)

@@ -322,7 +322,7 @@ export async function upscaleImageJob(personaClientId: string | undefined, sourc
   return { imageUrl: await checkedImage(job.result.url,{reference:sourceImage,mode:'review'}), model: job.result.model || modelId };
 }
 
-export async function talkingAvatarJob(personaClientId: string | undefined, request: Record<string, unknown>) {
+export async function createTalkingAvatarJob(personaClientId: string | undefined, request: Record<string, unknown>) {
   const portraitImage = typeof request.portraitImage === 'string'
     ? await compressForUpload(request.portraitImage)
     : request.portraitImage;
@@ -337,7 +337,12 @@ export async function talkingAvatarJob(personaClientId: string | undefined, requ
   } else if (typeof request.audioUrl === 'string' && request.audioUrl.startsWith('data:audio/')) {
     [media.audioUrl] = await persistMediaStringsForPlayback([request.audioUrl]);
   }
-  const job = await createAndRunMediaJob('avatar', personaClientId, { ...media, portraitImage });
+  return createMediaJob('avatar', personaClientId, { ...media, portraitImage });
+}
+
+export async function talkingAvatarJob(personaClientId: string | undefined, request: Record<string, unknown>) {
+  const queued = await createTalkingAvatarJob(personaClientId, request);
+  const job = await runMediaJob(queued.id);
   if (!job.result?.url) throw new Error(job.error || 'Talking avatar generation failed');
   return { videoUrl: job.result.url, model: job.result.model || String(request.model || 'Talking Avatar'),sceneImageUrl:job.result.sceneImageUrl,sceneVerified:job.result.sceneVerified };
 }

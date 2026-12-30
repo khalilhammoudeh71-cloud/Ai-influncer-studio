@@ -111,3 +111,8 @@ test('legacy avatar previews can still be recovered without exposing worker or b
   assert.doesNotMatch(JSON.stringify(job),/private|hidden/);
   assert.equal(publicMediaJob({...row,status:'running'}).avatarReview,undefined);
 });
+
+test('conversation performance tracks stay in Jobs without automatic library copies',()=>{
+  assert.deepEqual(mediaJobLibraryAssets('conversation-job','p1','avatar',
+    {requestMode:'studio',expression:'conversation'},{url:'https://example.com/performance.mp4'}),[]);
+});
