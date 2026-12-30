@@ -98,6 +98,8 @@ test('sound shortcuts are scoped to audio, including favorites and recent tools'
   const tools = (filter:string) => [...audio(filter).matchAll(/data-tool="([^"]+)"/g)].map(m => m[1]);
   assert.match(audio('All'), /Sound and Voice tools/);
   assert.deepEqual(tools('All'), soundTools.map(tool => tool.id));
+  assert.ok(tools('Audio').includes('voice-song'));
+  assert.equal(soundTools.find(tool => tool.id === 'voice-song')?.destination, 'song');
   assert.equal(new Set(soundTools.map(tool=>tool.destination)).size, soundTools.length);
   assert.deepEqual(tools('Favorites'), ['voice-clone']);
   assert.deepEqual(tools('Recent'), ['voice-isolate']);

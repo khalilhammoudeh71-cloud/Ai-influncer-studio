@@ -5,7 +5,8 @@ type Session = { recorder?: MediaRecorder; timer?: number };
 
 const clock = (s: number) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 
-export default function CloneRecorder({ disabled, onStart, onUse, limit = 120, label = 'Record my voice', onActiveChange }: {
+export default function CloneRecorder({ singing = false, disabled, onStart, onUse, limit = 120, label = 'Record my voice', onActiveChange }: {
+  singing?: boolean;
   disabled: boolean;
   limit?: number;
   label?: string;
@@ -60,12 +61,15 @@ export default function CloneRecorder({ disabled, onStart, onUse, limit = 120, l
     session.current = current;
     let stream: MediaStream | undefined;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({audio: true});
+      // Speech processing can gate sustained singing and flatten dynamics.
+      stream = await navigator.mediaDevices.getUserMedia({audio: singing ? {
+        echoCancellation:false, noiseSuppression:false, autoGainControl:false,
+      } : true});
       if (session.current !== current) {
         stream.getTracks().forEach(track => track.stop());
         return;
       }
-      const recorder = new MediaRecorder(stream);
+      const recorder = singing ? new MediaRecorder(stream,{audioBitsPerSecond:192000}) : new MediaRecorder(stream);
       current.recorder = recorder;
       const chunks: Blob[] = [];
       recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };

@@ -1,10 +1,9 @@
 import * as mb from 'mediabunny';
-import { mono } from './voiceMedia';
 
 export type ExportFormat = 'wav' | 'mp3' | 'm4a' | 'mp4';
 
-async function audioEncoder(codec: 'mp3' | 'aac') {
-  const settings = {numberOfChannels:1, sampleRate:48000, bitrate:160000};
+async function audioEncoder(codec: 'mp3' | 'aac', numberOfChannels:number) {
+  const settings = {numberOfChannels, sampleRate:48000, bitrate:160000};
   if (!await mb.canEncodeAudio(codec, settings)) {
     if (codec === 'aac') (await import('@mediabunny/aac-encoder')).registerAacEncoder();
     else (await import('@mediabunny/mp3-encoder')).registerMp3Encoder();
@@ -96,8 +95,17 @@ export async function exportVoice(format: Exclude<ExportFormat,'wav'>, enhanced:
   const target = new mb.BufferTarget();
   const output = new mb.Output({format:mp3 ? new mb.Mp3OutputFormat() : new mb.Mp4OutputFormat(), target});
   try {
-    const audio = await audioEncoder(mp3 ? 'mp3' : 'aac');
-    const track = await mono(enhanced, 48000);
+    const numberOfChannels = enhanced.numberOfChannels;
+    const audio = await audioEncoder(mp3 ? 'mp3' : 'aac', numberOfChannels);
+    let track = enhanced;
+    if (enhanced.sampleRate !== 48000) {
+      const context = new OfflineAudioContext(numberOfChannels, Math.round(enhanced.duration * 48000), 48000);
+      const source = context.createBufferSource();
+      source.buffer = enhanced;
+      source.connect(context.destination);
+      source.start();
+      track = await context.startRendering();
+    }
     const pictures = input ? await pictureSource(output, input, onProgress)
       : format === 'mp4' ? waveform(output, track, onProgress) : undefined;
     output.addAudioTrack(audio);
@@ -107,8 +115,10 @@ export async function exportVoice(format: Exclude<ExportFormat,'wav'>, enhanced:
       (async () => {
         // Feed bounded chunks so a long clip never needs one huge encoder input.
         for (let i = 0; i < track.length; i += 48000) {
-          const chunk = new AudioBuffer({numberOfChannels:1, length:Math.min(48000, track.length-i), sampleRate:48000});
-          chunk.copyToChannel(track.getChannelData(0).subarray(i, i+chunk.length), 0);
+          const chunk = new AudioBuffer({numberOfChannels, length:Math.min(48000, track.length-i), sampleRate:48000});
+          for (let channel=0; channel<numberOfChannels; channel++) {
+            chunk.copyToChannel(track.getChannelData(channel).subarray(i, i+chunk.length), channel);
+          }
           await audio.add(chunk);
           if (!pictures) onProgress((i+chunk.length) / track.length);
         }

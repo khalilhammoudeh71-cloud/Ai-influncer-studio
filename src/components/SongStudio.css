@@ -1,0 +1,24 @@
+.song-studio fieldset {min-width:0}
+.song-strip,.song-controls,.song-panel {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.song-strip .vi-toggle {gap:3px}
+.song-strip .vi-toggle button {flex:1 1 auto;font-size:clamp(12px,2.8vw,14px);padding:0 2px}
+.song-panel {background:#101115;padding:14px 16px;border-radius:14px}
+.song-panel output {float:right;font-variant-numeric:tabular-nums;color:var(--voice-gold)}
+.song-panel input[type=range] {display:block;width:100%;min-height:29px;cursor:pointer}
+.song-chips {display:flex;gap:6px;flex-wrap:wrap}
+.song-chips button {display:flex;align-items:center;gap:5px;min-height:38px;padding:5px 12px;border-radius:10px;color:#ceced5;background:#ffffff04;border:1px solid #ffffff24}
+.song-chips button[aria-pressed=true] {background:#e7c47716;border-color:#e7c47780;color:var(--voice-gold)}
+.song-chips button:hover:not(:disabled) {border-color:var(--voice-gold)}
+.song-clean {display:flex;gap:10px;align-items:center;padding:10px 0 2px;border-top:1px solid #ffffff20;cursor:pointer}
+.song-clean input {width:17px;height:17px;flex:none}
+.song-controls>.vi-line {min-height:32px}
+.song-levels {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 22px;margin-top:6px}
+.song-timing summary {cursor:pointer;padding:10px 0}
+.song-timing svg {display:inline-block;margin:0 8px 0 2px;vertical-align:middle;color:var(--voice-gold)}
+.song-timing select {background:#202126;padding:8px;border:1px solid #ffffff30;border-radius:8px;margin-left:8px}
+@media (max-width:480px) {
+  .song-panel {padding:12px}
+  .song-levels {grid-template-columns:minmax(0,1fr)}
+  .song-chips button {font-size:13px;padding:6px 9px}
+  .song-studio .vi-toggle {flex-wrap:wrap}
+}

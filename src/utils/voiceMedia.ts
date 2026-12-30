@@ -27,14 +27,14 @@ export async function mono(buffer: AudioBuffer, rate: number) {
 // AudioBufferSink decodes incrementally, avoiding a copy of the whole video.
 export async function readVoiceMedia(file: File): Promise<VoiceMedia> {
   if (!file.size || (!isCloneMediaFile(file) && !/\.(opus|aiff?)$/i.test(file.name))) {
-    throw new InputError('Choose an audio or video file containing speech.');
+    throw new InputError('Choose an audio or video file containing a voice.');
   }
   const { Input, ALL_FORMATS, BlobSource, AudioBufferSink } = await import('mediabunny');
   const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file) });
   let video = false;
   try {
     const audio = await input.getPrimaryAudioTrack();
-    if (!audio) throw new InputError('This file has no audio track. Choose a recording with speech.');
+    if (!audio) throw new InputError('This file has no audio track. Choose a recording with a voice.');
     const image = await input.getPrimaryVideoTrack();
     video = !!image;
     const tracks = image ? [image, audio] : [audio];

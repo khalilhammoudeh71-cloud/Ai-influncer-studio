@@ -148,23 +148,13 @@ export function audioBufferToWavBlob(buffer: AudioBuffer): Blob {
   const format = 1; // PCM
   const bitDepth = 16;
 
-  let result: Float32Array;
-  if (numChannels === 2) {
-    const left = buffer.getChannelData(0);
-    const right = buffer.getChannelData(1);
-    result = new Float32Array(left.length + right.length);
-    for (let i = 0; i < left.length; i++) {
-      result[i * 2] = left[i];
-      result[i * 2 + 1] = right[i];
-    }
-  } else {
-    result = buffer.getChannelData(0);
-  }
-
+  // Interleave directly into the PCM payload. A ten-minute stereo preview
+  // would otherwise allocate another full-length pair of float tracks.
+  const channels = Array.from({length:numChannels}, (_,i) => buffer.getChannelData(i));
   const bytesPerSample = bitDepth / 8;
   const blockAlign = numChannels * bytesPerSample;
 
-  const dataByteCount = result.length * bytesPerSample;
+  const dataByteCount = channels[0].length * blockAlign;
   const headerByteCount = 44;
   const totalByteCount = headerByteCount + dataByteCount;
 
@@ -191,11 +181,14 @@ export function audioBufferToWavBlob(buffer: AudioBuffer): Blob {
   writeString(36, 'data');
   dataView.setUint32(40, dataByteCount, true);
 
-  let offset = 44;
-  for (let i = 0; i < result.length; i++) {
-    const s = Math.max(-1, Math.min(1, result[i]));
-    dataView.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
-    offset += 2;
+  for (let c = 0; c < numChannels; c++) {
+    const samples = channels[c];
+    let offset = headerByteCount + c * bytesPerSample;
+    for (let i = 0; i < samples.length; i++) {
+      const s = Math.max(-1, Math.min(1, samples[i]));
+      dataView.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      offset += blockAlign;
+    }
   }
 
   return new Blob([arrayBuffer], { type: 'audio/wav' });
