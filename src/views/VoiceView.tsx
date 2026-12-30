@@ -60,7 +60,7 @@ import toast from 'react-hot-toast';
 import WebcamAvatarCreator from '../components/WebcamAvatarCreator';
 
 interface VoiceViewProps {
-  initialTool?: Exclude<VoiceDestination, 'song' | 'isolate'>;
+  initialTool?: Exclude<VoiceDestination, 'dub' | 'song' | 'isolate'>;
   persona: Persona | null;
   personas: Persona[];
   onSelectPersona: (id: string) => void;

@@ -18,7 +18,7 @@ export function unitQuote(unit:string,category:Category){
 }
 
 export function requiresUsageTracking(path:string){
-  return /^\/(?:native-voice\/(?:agent|[^/]+\/session)|agent\/(?:voice-chat|maya-speech-stream|realtime-transcription-token)|elevenlabs-clone-voice|elevenlabs-tools|voice-remixes(?:\/[^/]+\/save)?)\/?$/i.test(path);
+  return /^\/(?:native-voice\/(?:agent|[^/]+\/session)|agent\/(?:voice-chat|maya-speech-stream|realtime-transcription-token)|elevenlabs-clone-voice|elevenlabs-tools|dubbing|voice-remixes(?:\/[^/]+\/save)?)\/?$/i.test(path);
 }
 
 export function requestQuote(unit:string,category:Category,body:any){

@@ -1,3 +1,4 @@
+import type { DubInput, DubStatus } from '../../shared/dubbing';
 import {checkCreditShortage} from './creditShortage';
 import type { PlanningModel } from '../../shared/planningModels';
 import { withDeadline } from '../utils/requestDeadline';
@@ -385,6 +386,19 @@ export const api = {
     }>('/generate-trend-script', params),
   },
 
+  dubbing: {
+    availability: () => request<{available:boolean;reason?:string}>('/dubbing'),
+    submit: (input:DubInput) => request<{accepted:true}>('/dubbing',{
+      method:'POST',body:JSON.stringify(input),signal:AbortSignal.timeout(55000),
+    }),
+    status: (id:string) => request<DubStatus>('/dubbing/'+encodeURIComponent(id)),
+    async download(id:string,track:string,kind:'audio'|'captions') {
+      const response = await fetch(API_BASE+'/dubbing/'+encodeURIComponent(id)+'/'+encodeURIComponent(track)+'/'+kind,
+        {headers:await getAuthHeaders(),signal:AbortSignal.timeout(150000)});
+      if (!response.ok) throw new Error('Could not download the dub. Refresh its status and try again.');
+      return response.blob();
+    },
+  },
   voice: {
     elevenLabsToolData: (kind:string,params:Record<string,string>={})=>request<any>(`/elevenlabs-tools/${encodeURIComponent(kind)}?${new URLSearchParams(params)}`),
     runElevenLabsTool: async (input:Record<string,any>)=>request<any>('/elevenlabs-tools',{method:'POST',body:JSON.stringify({...input,...(input.audio?{audio:await persistMediaStringsForPlayback(input.audio)}:{})}),signal:AbortSignal.timeout(input.action==='enhance'?265_000:65_000)}),

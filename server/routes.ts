@@ -24,6 +24,7 @@ import { createDialectTeachingRouter, dialectContext } from './dialectTeaching';
 import { createVoiceRecognitionRouter } from './voiceRecognition';
 import { createVoiceRemixRouter, VoiceRemixes } from './voiceRemixes';
 import { bucket as workspaceMediaBucket } from './videoProject';
+import { createDubbingRouter, VoiceDubbing } from './voiceDubbing';
 import { createElevenLabsVoiceToolsRouter, ElevenLabsVoiceTools } from './elevenLabsVoiceTools';
 import { pronunciationRules } from './pronunciationStore';
 import { applyPronunciations } from '../shared/pronunciation';
@@ -1755,6 +1756,21 @@ router.post('/agent/update-elevenlabs-key', async (req: AuthenticatedRequest, re
 });
 
 const elevenKey = () => process.env.ELEVENLABS_API_KEY || process.env.Elevenlabs_api_key || '';
+router.get('/dubbing',(req:AuthenticatedRequest,res)=>{
+  res.setHeader('Cache-Control','private, no-store');
+  if (customerWalletEnabled() && !walletExempt(req.user?.email))
+    return res.json({available:false,reason:'Dubbing is unavailable on Studio credit plans until per-language billing is configured.'});
+  if (!elevenKey()) return res.json({available:false,reason:'Connect ElevenLabs in Settings to create a dub.'});
+  return res.json({available:true});
+});
+router.use('/dubbing',createDubbingRouter(new VoiceDubbing({
+  get:readVoiceState, put:writeVoiceState, claim:claimVoiceState,
+  async signedAudio(path) {
+    const {data,error} = await workspaceMediaBucket().createSignedUrl(path,6*3600);
+    if(error || !data?.signedUrl) throw new VoiceLifecycleError('Could not open the private soundtrack. Upload it again.',400);
+    return data.signedUrl;
+  },
+}),elevenKey));
 router.use('/elevenlabs-tools',createElevenLabsVoiceToolsRouter({service:new ElevenLabsVoiceTools({
   get:readVoiceState, put:writeVoiceState, claim:claimVoiceState,
   async saveAudio(owner, bytes, mime) {

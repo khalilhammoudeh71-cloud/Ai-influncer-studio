@@ -83,6 +83,7 @@ import { AssetPickerModal } from '../components/AssetPickerModal';
 import { Persona, GeneratedImage, NavActions, Tab, NavEntry } from '../types';
 import PlannerView from './PlannerView';
 import VoiceView from './VoiceView';
+import Dubbing from '../components/Dubbing';
 import SongStudio from '../components/SongStudio';
 import VoiceEnhancer from '../components/VoiceEnhancer';
 import { VOICE_TOOL_NAME } from '../../shared/voiceIsolation';
@@ -3095,8 +3096,8 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
       description: 'Choose a portrait or video, then add a script, recording or audio file.',
     },
     voice: {
-      title: voiceTool === 'song' ? 'Song Studio' : voiceTool === 'isolate' ? VOICE_TOOL_NAME : 'Voice & Audio Studio',
-      description: voiceTool === 'song' ? 'Polish your vocals and build a backing track around your performance.' : voiceTool === 'isolate' ? 'Reduce background noise and bring the main speaker forward.' : 'Create voiceovers, use saved voices, or clone a new voice.',
+      title: voiceTool === 'dub' ? 'Dubbing' : voiceTool === 'song' ? 'Song Studio' : voiceTool === 'isolate' ? VOICE_TOOL_NAME : 'Voice & Audio Studio',
+      description: voiceTool === 'dub' ? 'Translate a recording and keep the timing of the original conversation.' : voiceTool === 'song' ? 'Polish your vocals and build a backing track around your performance.' : voiceTool === 'isolate' ? 'Reduce background noise and bring the main speaker forward.' : 'Create voiceovers, use saved voices, or clone a new voice.',
     },
     stitcher: {
       title: 'Video Editor',
@@ -3152,7 +3153,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         {mode === 'image' && renderImageMode()}
         {mode === 'video' && renderVideoMode()}
         {mode === 'talking-avatar' && renderTalkingAvatarMode()}
-        {mode === 'voice' && (voiceTool === 'song' ? <SongStudio/> : voiceTool === 'isolate' ? <VoiceEnhancer/> : <VoiceView key={voiceTool} initialTool={voiceTool} persona={activePersona} personas={personas} onSelectPersona={onSelectPersona} nav={nav} billingInfo={billingInfo} />)}
+        {mode === 'voice' && (voiceTool === 'dub' ? <Dubbing/> : voiceTool === 'song' ? <SongStudio/> : voiceTool === 'isolate' ? <VoiceEnhancer/> : <VoiceView key={voiceTool} initialTool={voiceTool} persona={activePersona} personas={personas} onSelectPersona={onSelectPersona} nav={nav} billingInfo={billingInfo} />)}
         {mode === 'stitcher' && <VideoStitcher persona={activePersona} personas={personas} onSelectPersona={onSelectPersona} onUpdatePersonas={setPersonas} />}
       </div>
 

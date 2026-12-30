@@ -91,6 +91,10 @@ async function uploadDataMedia(value: string): Promise<string> {
   return uploadWorkspaceBlob(blob,contentType,mediaType);
 }
 
+export function uploadDubAudio(blob:Blob) {
+  return uploadWorkspaceBlob(blob,'audio/mpeg','audio');
+}
+
 export function uploadWorkspaceVideo(blob:Blob){
   const type=blob.type.split(';')[0];
   return uploadWorkspaceBlob(blob,type.startsWith('video/')?type:'video/mp4','video');

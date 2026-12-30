@@ -99,6 +99,8 @@ test('sound shortcuts are scoped to audio, including favorites and recent tools'
   assert.match(audio('All'), /Sound and Voice tools/);
   assert.deepEqual(tools('All'), soundTools.map(tool => tool.id));
   assert.ok(tools('Audio').includes('voice-song'));
+  assert.ok(tools('Audio').includes('voice-dub'));
+  assert.equal(soundTools.find(tool => tool.id === 'voice-dub')?.destination,'dub');
   assert.equal(soundTools.find(tool => tool.id === 'voice-song')?.destination, 'song');
   assert.equal(new Set(soundTools.map(tool=>tool.destination)).size, soundTools.length);
   assert.deepEqual(tools('Favorites'), ['voice-clone']);
