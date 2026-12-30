@@ -17,8 +17,8 @@ const render = (filter:string, media?: ToolMedia) => renderToStaticMarkup(
 );
 test('image and video directories put editors first, keep shared tools and cover the entire catalog', () => {
   const images = render('All', 'image'), videos = render('All', 'video');
-  assert.match(images, /Image tools and apps.*?<h2[^>]*>Photo editing/s);
-  assert.match(videos, /Video tools and Apps.*?<h2[^>]*>Video &amp; voice/s);
+  assert.match(images, /Image apps.*?<h2[^>]*>Photo editing/s);
+  assert.match(videos, /Video apps.*?<h2[^>]*>Video &amp; voice/s);
   const ids = (html: string) => [...html.matchAll(/data-tool="([^"]+)"/g)].map(match => match[1]);
   const photo = ids(images), video = ids(videos);
   assert.equal(video[0], 'video-edit');
@@ -96,7 +96,7 @@ test('sound shortcuts are scoped to audio, including favorites and recent tools'
   const audio = (filter:string) => renderToStaticMarkup(<ToolDirectory media="audio" entries={soundTools}
     open={idle} favorites={['voice-clone','join']} recent={['voice-isolate','crop']} toggle={idle} change={idle} filter={filter}/>);
   const tools = (filter:string) => [...audio(filter).matchAll(/data-tool="([^"]+)"/g)].map(m => m[1]);
-  assert.match(audio('All'), /Sound and Voice tools/);
+  assert.match(audio('All'), /Sound apps/);
   assert.deepEqual(tools('All'), soundTools.map(tool => tool.id));
   assert.ok(tools('Audio').includes('voice-song'));
   assert.ok(tools('Audio').includes('voice-dub'));

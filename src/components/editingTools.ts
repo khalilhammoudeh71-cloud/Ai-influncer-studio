@@ -1,7 +1,7 @@
 export const editingTools = {
-  image: { label: 'Image tools and apps', description: 'Retouch, resize and edit photos' },
-  video: { label: 'Video tools and Apps', description: 'Edit, repair and join clips' },
-  audio: { label: 'Sound and Voice tools', description: 'Clone voices, make voiceovers and clean audio' },
+  image: { label: 'Image apps', description: 'Retouch, resize and edit photos' },
+  video: { label: 'Video apps', description: 'Edit, repair and join clips' },
+  audio: { label: 'Sound apps', description: 'Clone voices, make voiceovers and clean audio' },
 } as const;
 
 export type ToolMedia = keyof typeof editingTools;
