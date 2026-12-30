@@ -1,4 +1,5 @@
 import * as mb from 'mediabunny';
+import { MediaBlob } from './mediaBlob';
 
 export type ExportFormat = 'wav' | 'mp3' | 'm4a' | 'mp4';
 
@@ -92,8 +93,13 @@ export async function exportVoice(format: Exclude<ExportFormat,'wav'>, enhanced:
   onProgress: (n:number) => void = () => {}) {
   const mp3 = format === 'mp3';
   const input = format === 'mp4' && video ? new mb.Input({formats:mb.ALL_FORMATS, source:new mb.BlobSource(video)}) : null;
-  const target = new mb.BufferTarget();
-  const output = new mb.Output({format:mp3 ? new mb.Mp3OutputFormat() : new mb.Mp4OutputFormat(), target});
+  const file = new MediaBlob();
+  const target = new mb.StreamTarget(new WritableStream<mb.StreamTargetChunk>({
+    write:chunk => file.write(chunk),
+  }), {chunked:true, chunkSize:4*1024*1024});
+  const output = new mb.Output({
+    format:mp3 ? new mb.Mp3OutputFormat() : new mb.Mp4OutputFormat({fastStart:false}), target,
+  });
   try {
     const numberOfChannels = enhanced.numberOfChannels;
     const audio = await audioEncoder(mp3 ? 'mp3' : 'aac', numberOfChannels);
@@ -126,7 +132,7 @@ export async function exportVoice(format: Exclude<ExportFormat,'wav'>, enhanced:
       })(),
     ]);
     await output.finalize();
-    return new Blob([target.buffer!], {type:mp3 ? 'audio/mpeg' : format === 'm4a' ? 'audio/mp4' : 'video/mp4'});
+    return file.finish(mp3 ? 'audio/mpeg' : format === 'm4a' ? 'audio/mp4' : 'video/mp4');
   } catch (error) {
     await output.cancel().catch(() => {});
     throw error;

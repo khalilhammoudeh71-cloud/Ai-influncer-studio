@@ -27,6 +27,7 @@ export default function VoiceInput({busy, load, setError, singing = false}: {
         <strong>Choose audio or video</strong>
         <span>Drop a file here or browse your device</span>
         <small>MP3, WAV, M4A, MP4, MOV, WebM and more · 5 sec to 10 min</small>
+        {singing && <small>No app file size cap · Depends on device memory</small>}
       </button>
       <div className="vi-recorder"><CloneRecorder singing={singing} label={singing ? 'Record singing' : 'Record audio'} limit={MAX_VOICE_SECONDS} disabled={busy}
         onActiveChange={setRecording} onStart={() => setError('')} onUse={load}/></div>

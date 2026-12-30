@@ -31,7 +31,7 @@ export async function readVoiceMedia(file: File): Promise<VoiceMedia> {
   }
   const { Input, ALL_FORMATS, BlobSource, AudioBufferSink } = await import('mediabunny');
   const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file) });
-  let video = false;
+  let video = false, duration = 0, audioOffset = 0;
   try {
     const audio = await input.getPrimaryAudioTrack();
     if (!audio) throw new InputError('This file has no audio track. Choose a recording with a voice.');
@@ -39,11 +39,44 @@ export async function readVoiceMedia(file: File): Promise<VoiceMedia> {
     video = !!image;
     const tracks = image ? [image, audio] : [audio];
     const origin = await input.getFirstTimestamp(tracks);
-    const duration = await input.computeDuration(tracks) - origin;
+    duration = await input.computeDuration(tracks) - origin;
+    audioOffset = (await audio.getFirstTimestamp()) - origin;
     checkDuration(duration);
-    if (image) checkDuration(await audio.computeDuration() - await audio.getFirstTimestamp());
+    if (image) checkDuration(await audio.computeDuration() - origin - audioOffset);
     const rate = await audio.getSampleRate();
-    if (!Number.isFinite(rate) || rate < 8000 || rate > 96000) throw new Error('Unsupported sample rate');
+    if (!Number.isFinite(rate) || rate < 8000) throw new Error('Unsupported sample rate');
+    // High-resolution WAVs can be hundreds of MB even for short takes.
+    // Downmix and resample a few seconds at a time at their original timestamps.
+    if (rate > 48000) {
+      const output = new AudioBuffer({length:Math.round(duration*48000), numberOfChannels:1, sampleRate:48000});
+      const block = new Float32Array(5*rate);
+      let cursor = 0, found = false;
+      async function flush() {
+        const count = Math.min(block.length,Math.round(duration*rate)-cursor);
+        if (count <= 0) return;
+        const source = new AudioBuffer({length:count,numberOfChannels:1,sampleRate:rate});
+        source.getChannelData(0).set(block.subarray(0,count));
+        const normalized = await mono(source,48000);
+        const offset = Math.round(cursor*48000/rate);
+        if (offset < output.length) output.copyToChannel(normalized.getChannelData(0),0,offset);
+        block.fill(0);
+        cursor += count;
+      }
+      for await (const frame of new AudioBufferSink(audio).buffers()) {
+        const start = Math.round((frame.timestamp-origin)*rate);
+        const part = frame.buffer;
+        if (part.sampleRate !== rate) throw new Error('Unexpected audio sample rate');
+        const channels = Array.from({length:part.numberOfChannels},(_,i) => part.getChannelData(i));
+        for (let j = Math.max(0,cursor-start); j < part.length && start+j < Math.round(duration*rate); j++) {
+          while (start+j >= cursor+block.length) await flush();
+          for (const data of channels) block[start+j-cursor] += data[j]/channels.length;
+          found = true;
+        }
+      }
+      if (!found) throw new Error('No decoded samples');
+      await flush();
+      return {file,original:output,video};
+    }
     const buffer = new AudioBuffer({length:Math.round(duration * rate), numberOfChannels:1, sampleRate:rate});
     const samples = buffer.getChannelData(0);
     let decoded = false;
@@ -64,13 +97,48 @@ export async function readVoiceMedia(file: File): Promise<VoiceMedia> {
   } catch (error) {
     if (error instanceof InputError) throw error;
     // Some browsers support more audio codecs via Web Audio than WebCodecs.
-    if (file.size > 256 * 1024 * 1024) throw new Error('This browser could not read the track. Try MP4 with AAC audio or a WAV file.');
-    const decoded = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await file.arrayBuffer())
+    // If Web Audio must do the decoding, pass only the compressed audio
+    // packets when the container is readable. Never load all video bytes.
+    const encoded = video ? await audioOnly(input) : file;
+    const decoded = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await encoded.arrayBuffer())
       .catch(() => { throw new Error('No readable audio track. Try WAV, MP3 or an MP4 with AAC audio.'); });
     checkDuration(decoded.duration);
-    return {file, original: await mono(decoded, decoded.sampleRate), video};
+    const original = await mono(decoded,decoded.sampleRate);
+    if (!video || !duration) return {file,original,video};
+    // The demuxed track starts at zero. Put any leading video-only time back
+    // before replacing its soundtrack, and trim codec padding at the end.
+    const aligned = new AudioBuffer({length:Math.round(duration*original.sampleRate),
+      sampleRate:original.sampleRate,numberOfChannels:1});
+    const start = Math.round(audioOffset*original.sampleRate);
+    if (start >= aligned.length) throw new Error('The soundtrack begins after the video ends.');
+    aligned.copyToChannel(original.getChannelData(0),0,Math.max(0,start));
+    return {file,original:aligned,video};
   } finally {
     input.dispose();
+  }
+}
+
+async function audioOnly(input:import('mediabunny').Input) {
+  const mb = await import('mediabunny');
+  const track = await input.getPrimaryAudioTrack();
+  const codec = await track?.getCodec(), decoderConfig = await track?.getDecoderConfig();
+  if (!track || !codec || !decoderConfig) throw new Error('Could not read this soundtrack. Try MP4 with AAC audio.');
+  const target = new mb.BufferTarget();
+  const output = new mb.Output({format:new mb.Mp4OutputFormat(), target});
+  const audio = new mb.EncodedAudioPacketSource(codec);
+  try {
+    output.addAudioTrack(audio);
+    await output.start();
+    const first = await track.getFirstTimestamp();
+    for await (const packet of new mb.EncodedPacketSink(track).packets()) {
+      await audio.add(packet.clone({timestamp:packet.timestamp-first}),{decoderConfig});
+    }
+    audio.close();
+    await output.finalize();
+    return new Blob([target.buffer!],{type:'audio/mp4'});
+  } catch {
+    await output.cancel().catch(()=>{});
+    throw new Error('Could not read this soundtrack. Try MP4 with AAC audio.');
   }
 }
 
