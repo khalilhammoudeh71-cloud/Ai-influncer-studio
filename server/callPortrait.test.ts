@@ -21,8 +21,9 @@ test('a hosted selfie reaches the verified job only after confirmation', async (
     submissions.push(verifySpokenImageJob(input,deps));
   });
   assert.equal(submissions.length,0);
-  draft.confirm();
-  draft.confirm();
+  const reviewed = [{ id: SPOKEN_IMAGE_FALLBACK, name: 'Seedream 5.5', credits: 2 }];
+  draft.confirm(reviewed);
+  draft.confirm(reviewed);
   await Promise.all(submissions);
   assert.equal(charges,1);
   await assert.rejects(verifySpokenImageJob({...input,prompt:'Another scene'},deps));

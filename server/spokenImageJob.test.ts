@@ -1,11 +1,50 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spokenImageCommand } from '../shared/spokenImageCommand';
-import { claimSpokenImageMediaJob, definitiveSpokenPrimaryUnavailable, shouldTrySpokenImageFallback, SPOKEN_IMAGE_FALLBACK, SPOKEN_IMAGE_PRIMARY, spokenImageJobId, spokenImageQuoteWithinLimit, verifySpokenImageJob } from './spokenImageJob';
+import { callPortrait } from '../shared/callPortrait';
+import { directImageEstimate } from './openai-image-models';
+import { quoteCredits } from './studioBilling';
+import { approvedSpokenPrices, reviewSpokenImage, spokenImageLimit, checkSpokenImageApproval, claimSpokenImageMediaJob, definitiveSpokenPrimaryUnavailable, shouldTrySpokenImageFallback, SPOKEN_IMAGE_FALLBACK, SPOKEN_IMAGE_PRIMARY, spokenImageJobId, spokenImageQuoteWithinLimit, verifySpokenImageJob } from './spokenImageJob';
 
 const primary = { id: SPOKEN_IMAGE_PRIMARY, name: 'GPT Image 2.6 Flare', hasReferenceImage: true };
 const fallback = { id: SPOKEN_IMAGE_FALLBACK, name: 'Seedream 5.5 Image Generator & Editor', hasReferenceImage: true };
 const phrase = 'Generate an image of a sunset by the sea';
+
+test('the hosted selfie fits the converted wallet ceiling only after reviewing its actual price', async () => {
+  const finalizedTurn = 'Um, I want you to send me a selfie of you.';
+  const command = callPortrait(finalizedTurn);
+  assert.ok(command);
+  const credits = quoteCredits('image', directImageEstimate(primary.id), 1, primary.id);
+  assert.equal(credits, 7);
+  const limit = spokenImageLimit('8', true);
+  assert.equal(limit, 8);
+  const prices = await reviewSpokenImage(command.requestedModel, true, [primary, fallback],
+    async id => id === primary.id ? credits : 9, limit);
+  assert.deepEqual(prices, [{ id: primary.id, name: primary.name, credits }]);
+  const verified = await verifySpokenImageJob({ ...command, finalizedTurn, portraitShortcut: true }, {
+    ...dependencies(), authorizeSpend: async model => checkSpokenImageApproval(model.id, credits, limit, prices),
+  });
+  assert.equal(verified.model.id, primary.id);
+  assert.throws(() => checkSpokenImageApproval(primary.id, 7, limit, undefined), /refresh/i);
+  assert.throws(() => checkSpokenImageApproval(primary.id, 8, limit, prices), /price/i);
+  assert.throws(() => checkSpokenImageApproval(fallback.id, 7, limit, prices), /price/i);
+  assert.throws(() => checkSpokenImageApproval(primary.id, 9, limit, [{id: primary.id, credits: 900}]), /exceeds/);
+  assert.throws(() => checkSpokenImageApproval(primary.id, 7, limit, [{id: primary.id, credits: '7'}]), /price/i);
+  assert.throws(() => checkSpokenImageApproval(primary.id, 7, limit, [...prices, ...prices]), /price/i);
+});
+
+test('spoken image limits stay fail-closed and respect lower configured limits on both wallets', async () => {
+  for (const bad of [undefined, '', '1.5', -1, '0', 'NaN']) assert.equal(spokenImageLimit(bad, true), null);
+  assert.equal(spokenImageLimit(100, true), 8);
+  assert.equal(spokenImageLimit(100, false), 2);
+  assert.equal(spokenImageLimit(1, true), 1);
+  assert.doesNotThrow(() => checkSpokenImageApproval(primary.id, 2, 2, undefined));
+  await assert.rejects(reviewSpokenImage(null, true, [primary], async () => 7, null), /configured/);
+  await assert.rejects(reviewSpokenImage('Seedream 5.5', true, [primary, fallback], async () => 7, 6), /exceeds/);
+  const prices = await reviewSpokenImage(null, true, [primary, fallback], async id => id === primary.id ? 7 : 8, 8);
+  assert.equal(prices.length, 2);
+  assert.doesNotThrow(() => checkSpokenImageApproval(fallback.id, 8, 8, prices));
+});
 function request(finalizedTurn = phrase) {
   const command = spokenImageCommand(finalizedTurn);
   assert.equal(command.kind, 'image');
@@ -110,13 +149,17 @@ test('concurrent verified requests claim one job, and an erased job cannot repla
     assert.deepEqual(one, [{ id: jobId }]);
     await pg.exec('DELETE FROM media_jobs');
     assert.equal(await claimSpokenImageMediaJob(database, agent), undefined);
-    const next = { ...agent, jobId: spokenImageJobId('owner', '95133797-0d87-4cc8-8b43-31f4a2d014b1') };
+    const approvedPrices = approvedSpokenPrices(verified, [{id: primary.id, credits: 7, name: 'untrusted'}], 8);
+    const next = { ...agent, approvedPrices, jobId: spokenImageJobId('owner', '95133797-0d87-4cc8-8b43-31f4a2d014b1') };
     await pg.exec("ALTER TABLE media_jobs ADD CONSTRAINT fixture_failure CHECK (kind <> 'image')");
     await assert.rejects(claimSpokenImageMediaJob(database, next));
     await pg.exec('ALTER TABLE media_jobs DROP CONSTRAINT fixture_failure');
     const agentJob = await claimSpokenImageMediaJob(database, next);
     assert.equal(JSON.parse(agentJob.request).spokenConversationId, 'project');
     assert.equal(JSON.parse(agentJob.request).requestMode, 'studio');
+    assert.deepEqual(JSON.parse(agentJob.request).spokenApprovedPrices, [{id: primary.id, credits: 7}]);
+    assert.equal(agentJob.fallbackModelId, null);
+    assert.throws(() => checkSpokenImageApproval(primary.id, 8, 8, JSON.parse(agentJob.request).spokenApprovedPrices), /price/i);
   } finally { await pg.close(); }
 });
 

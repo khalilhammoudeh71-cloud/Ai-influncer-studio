@@ -14,7 +14,7 @@ import { cloneOnlyKey } from '../utils/cloneOnly';
 import { createSpokenImageDraft, SpokenImageCallHelp, type SpokenImageDraft } from '../components/SpokenImageCallHelp';
 import { inferVoiceEmotion, type VoiceEmotion } from '../../shared/voiceDelivery';
 import { imageJobIssue, spokenImageQueued, spokenImageFinished, spokenImageClarification, SPOKEN_IMAGE_FALLBACK_STATUS } from '../utils/spokenImageStatus';
-import { spokenImageCommand } from '../../shared/spokenImageCommand';
+import { spokenImageCommand, type SpokenImagePrice } from '../../shared/spokenImageCommand';
 import CompanyModelSelect from '../components/CompanyModelSelect';
 import { enforceGreetingLanguage } from '../../shared/personaGreeting';
 import { PersonaControls, ControlSelect, CallLanguageControls, SpeechAccuracySetting } from '../components/PersonaControls';
@@ -42,7 +42,7 @@ import { Send, Bot, ChevronDown, ImageIcon, Video, Loader2, AlertCircle, Camera,
 import { motion, AnimatePresence } from 'framer-motion';
 import { Persona, NavActions, RelationshipState } from '../types';
 import { ModelInfo, authFetch, fetchAllModelTypes, textToSpeech } from '../services/imageService';
-import { requestPersonaMediaJob, startSpokenPersonaImage, talkingAvatarJob, waitForMediaJob, type MediaJob } from '../services/mediaJobService';
+import { requestPersonaMediaJob, quoteSpokenImage, SpokenImageDeclined, startSpokenPersonaImage, talkingAvatarJob, waitForMediaJob, type MediaJob } from '../services/mediaJobService';
 import { cn } from '../utils/cn';
 import { api } from '../services/apiService';
 import toast from 'react-hot-toast';
@@ -2368,7 +2368,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       announce(uid(), spokenImageClarification(command));
       return;
     }
-    const submit = (confirmationId: string) => {
+    const submit = (confirmationId: string, approvedPrices: SpokenImagePrice[]) => {
       setVoiceImageDraft(null);
       const requestController = new AbortController();
       if (!hosted) activeCallAbortControllerRef.current = requestController;
@@ -2382,7 +2382,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       };
       void startSpokenPersonaImage({
         surface: 'persona-chat', portraitShortcut, personaId: activePersona.id, finalizedTurn: rawTurn, prompt: command.prompt,
-        requestedModel: command.requestedModel, confirmationId,
+        requestedModel: command.requestedModel, confirmationId, approvedPrices,
       }, requestController.signal).then(async ({ job, modelName }) => {
         removeChecking();
         const statusId = `${job.id}:status`;
@@ -2409,7 +2409,8 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         }
       }).catch(error => {
         removeChecking();
-        if (error?.name !== 'AbortError') announce(uid(), 'Image submission unconfirmed. ' + (error?.message || 'Check Jobs before retrying.'));
+        if (error instanceof SpokenImageDeclined) announce(uid(), 'Image not submitted. ' + error.message);
+        else if (error?.name !== 'AbortError') announce(uid(), 'Image submission unconfirmed. ' + (error?.message || 'Check Jobs before retrying.'));
       });
     };
     setVoiceImageDraft(createSpokenImageDraft(command.prompt, command.requestedModel, sameCall, submit));
@@ -4206,7 +4207,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
 
         {inVoiceChat && voiceImageDraft && !showCallDetails && (
           <div className="flex max-h-[35vh] shrink-0 justify-center overflow-auto border-b border-white/10 bg-[#18191d] p-2">
-            <SpokenImageCallHelp draft={voiceImageDraft} dismiss={() => setVoiceImageDraft(null)} />
+            <SpokenImageCallHelp draft={voiceImageDraft} quote={quoteSpokenImage} dismiss={() => setVoiceImageDraft(null)} />
           </div>
         )}
         {isCallActive && transcriptionNotice && <p role="status" className="px-4 py-1 text-xs text-amber-200">{transcriptionNotice}</p>}
@@ -5158,7 +5159,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               </div>
 
 
-              <SpokenImageCallHelp draft={voiceImageDraft} dismiss={() => setVoiceImageDraft(null)} />
+              <SpokenImageCallHelp draft={voiceImageDraft} quote={quoteSpokenImage} dismiss={() => setVoiceImageDraft(null)} />
               {transcriptionNotice && <div role="status"  className="w-full max-w-2xl shrink-0 rounded-xl border border-amber-400/25 bg-amber-400/5 px-3 py-2 text-xs text-amber-200">{transcriptionNotice} {pendingVoiceConfirmation && <button type="button" onClick={() => handleSendCallMessage()} className="ml-2 underline">Send text below</button>}</div>}
               {/* Pulsing Glowing Avatar */}
               <div className={cn("relative flex flex-col items-center justify-center transition-all duration-300", activeCallMedia ? "w-12 h-12" : "w-16 h-16")}>

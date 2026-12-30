@@ -1,3 +1,5 @@
+export type SpokenImagePrice = { id: string; name: string; credits: number };
+
 export type SpokenImageCommand =
   | { kind: 'none' }
   | { kind: 'clarify'; reason?: 'count' }

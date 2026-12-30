@@ -1,3 +1,4 @@
+import type { SpokenImagePrice } from '../../shared/spokenImageCommand';
 import { canRecheckJob, readSavedJob, waitForConnection } from './mediaJobRecovery';
 import {checkedImage,portraitPlan,personaPlan,type CheckMode} from './portraitCheck';
 import { authFetch, type PersonaMediaQualityReport, type PersonaMediaRequest, type PersonaMediaResult } from './imageService';
@@ -339,14 +340,31 @@ export async function talkingAvatarJob(personaClientId: string | undefined, requ
   return { videoUrl: job.result.url, model: job.result.model || String(request.model || 'Talking Avatar'),sceneImageUrl:job.result.sceneImageUrl,sceneVerified:job.result.sceneVerified };
 }
 
+export async function quoteSpokenImage(requestedModel: string | null, requireReferences: boolean, signal: AbortSignal) {
+  const response = await authFetch('/api/persona/spoken-image/quote', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestedModel, requireReferences }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+  });
+  const data = await readJobResponse(response) as { prices?: SpokenImagePrice[]; error?: string };
+  if (!response.ok || !Array.isArray(data.prices) || !data.prices.length ||
+      !data.prices.every(price => price?.id && price.name && Number.isSafeInteger(price.credits) && price.credits > 0)) {
+    throw new Error(data.error || 'Could not verify image pricing.');
+  }
+  return data.prices;
+}
+
+export class SpokenImageDeclined extends Error {}
+
 export async function startSpokenPersonaImage(input: {
+  approvedPrices: SpokenImagePrice[];
   portraitShortcut?: boolean;
   personaId?: string; surface: 'super-agent' | 'persona-chat'; conversationId?: string; finalizedTurn: string; prompt: string; requestedModel: string | null; confirmationId: string;
 }, signal: AbortSignal) {
   const response = await authFetch('/api/persona/spoken-image/confirm', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal,
   });
-  const data = await readJobResponse(response) as { job?: MediaJob; modelName?: string; error?: string };
+  const data = await readJobResponse(response) as { job?: MediaJob; modelName?: string; error?: string; submitted?: boolean };
+  if (data.submitted === false) throw new SpokenImageDeclined(data.error);
   if (!response.ok || !data.job) throw new Error(data.error || 'Could not verify or queue that spoken image.');
   notifyMediaJobsChanged();
   return { job: data.job, modelName: data.modelName || data.job.modelId || 'the selected model' };

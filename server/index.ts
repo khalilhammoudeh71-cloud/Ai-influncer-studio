@@ -15,7 +15,7 @@ import {findings} from '../shared/videoRepair';
 import {waveReference} from './referenceSpeech';
 import {creditsEnabled} from './studioBilling';
 import {meteredJson} from './meteredJson';
-import { claimSpokenImageMediaJob, definitiveSpokenPrimaryUnavailable, EXACT_SPOKEN_IMAGE, SPOKEN_IMAGE_FALLBACK, SPOKEN_IMAGE_JOB_PREFIX, SPOKEN_IMAGE_PRIMARY, SPOKEN_IMAGE_RECEIPT_PREFIX, shouldTrySpokenImageFallback, SpokenImageError, spokenImageJobId, spokenImageQuoteWithinLimit, verifySpokenImageJob } from './spokenImageJob';
+import { approvedSpokenPrices, checkSpokenImageApproval, claimSpokenImageMediaJob, definitiveSpokenPrimaryUnavailable, EXACT_SPOKEN_IMAGE, reviewSpokenImage, SPOKEN_IMAGE_FALLBACK, SPOKEN_IMAGE_JOB_PREFIX, SPOKEN_IMAGE_PRIMARY, SPOKEN_IMAGE_RECEIPT_PREFIX, shouldTrySpokenImageFallback, SpokenImageError, spokenImageJobId, spokenImageLimit, spokenImageQuoteWithinLimit, verifySpokenImageJob } from './spokenImageJob';
 import { requestedExpression } from '../shared/personaExpression';
 import { prepareVerifiedScene, type VerifiedScene } from './verifiedScene';
 import { assessReferenceQuality, identityExampleFile, REFERENCE_QUALITY_PROMPT, type ReferenceQuality } from './identityReferenceQuality';
@@ -5371,7 +5371,7 @@ const generateImageHandler = async (req: any, res: any) => {
       const quote = await calculateGenerationQuote(modelId, 'image', count, { resolution });
       if (exactSpokenImage) {
         if (quote.quoteSource === 'configured-fallback') throw new Error('Current pricing for that image model is unavailable.');
-        spokenImageQuoteWithinLimit(quote.credits, process.env.PERSONA_VOICE_IMAGE_MAX_CREDITS);
+        checkSpokenImageApproval(modelId, quote.credits, currentSpokenLimit(), req[EXACT_SPOKEN_IMAGE].approvedPrices);
       }
       creditReservation = await reserveGenerationCredits({
         userId: authReq.user.id,
@@ -9135,7 +9135,7 @@ async function executeMediaJob(jobId: string, userId: string, user: any, request
       };
       Object.assign(generationRequest, {[AVATAR_RENDER]:worker});
     }
-    if (exactVoiceJob) Object.assign(generationRequest, { [EXACT_SPOKEN_IMAGE]: true });
+    if (exactVoiceJob) Object.assign(generationRequest, { [EXACT_SPOKEN_IMAGE]: { approvedPrices: storedRequest.spokenApprovedPrices } });
     const generate = (request: Record<string, any>) => withGenerationContext({jobId,attempt:running.attempt,runId:job.agentRunId||undefined}, () => runJsonGenerationHandler(
       mediaJobHandler(kind, request),
       generationRequest,
@@ -9275,16 +9275,44 @@ async function spokenImageCatalog() {
     (model.id === SPOKEN_IMAGE_FALLBACK && Boolean(WIRO_API_KEY && WIRO_API_SECRET) && catalog.models.some(candidate => candidate.id === model.id)));
 }
 
+function currentSpokenLimit() {
+  return spokenImageLimit(process.env.PERSONA_VOICE_IMAGE_MAX_CREDITS, creditsEnabled());
+}
+
+async function spokenModelPrice(id: string) {
+  const quote = await calculateGenerationQuote(id, 'image', 1);
+  if (quote.quoteSource === 'configured-fallback') throw new SpokenImageError(503, 'Current pricing for that image model is unavailable.');
+  return quote.credits;
+}
+
+// Only the requested model and reference capability are needed to price a draft.
+app.post('/api/persona/spoken-image/quote', async (req: AuthenticatedRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!db) return res.status(503).json({ error: 'Media job storage is unavailable.' });
+  if (process.env.VERCEL_ENV === 'preview') return res.status(503).json({ error: 'Spoken-image dispatch is disabled in this preview.' });
+  const { requestedModel, requireReferences } = req.body || {};
+  if (requestedModel !== null && (typeof requestedModel !== 'string' || requestedModel.length > 1600)) {
+    return res.status(400).json({ error: 'Invalid image model.' });
+  }
+  try {
+    const limit = spokenImageQuoteWithinLimit(1, process.env.PERSONA_VOICE_IMAGE_MAX_CREDITS, creditsEnabled());
+    const prices = await reviewSpokenImage(requestedModel, requireReferences !== false, await spokenImageCatalog(), spokenModelPrice, limit);
+    return res.json({ prices });
+  } catch (error) {
+    if (error instanceof SpokenImageError) return res.status(error.status).json({ error: error.message });
+    return res.status(503).json({ error: 'Could not check image pricing. Try again.' });
+  }
+});
+
 // Read-only readiness check for preview smoke tests and model availability.
 app.get('/api/persona/spoken-image/options', async (_req: AuthenticatedRequest, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const limit = Number(process.env.PERSONA_VOICE_IMAGE_MAX_CREDITS);
+  const limit = currentSpokenLimit();
   try {
     const models = (await spokenImageCatalog()).filter(model => [SPOKEN_IMAGE_PRIMARY, SPOKEN_IMAGE_FALLBACK].includes(model.id));
-    return res.json({ enabled: Boolean(db) && Number.isInteger(limit) && limit > 0,
-      maxCredits: Number.isInteger(limit) && limit > 0 ? Math.min(limit, 2) : null,
+    return res.json({ enabled: Boolean(db && limit && models.length), maxCredits: limit,
       dispatchEnabled: process.env.VERCEL_ENV !== 'preview',
-      models: models.map(({ id, name }) => ({ id, name })), surfaces: ['persona-chat', 'super-agent'], transport: 'studio-call' });
+      models: models.map(({ id, name }) => ({ id, name })), surfaces: ['persona-chat', 'super-agent'], transport: 'studio-call', transports: ['studio-call', 'elevenlabs-hosted'] });
   } catch { return res.status(503).json({ error: 'Could not verify the spoken-image model catalog.' }); }
 });
 
@@ -9295,7 +9323,7 @@ app.post('/api/persona/spoken-image/confirm', async (req: AuthenticatedRequest, 
   const onClose = () => { if (!res.writableEnded) controller.abort(); };
   res.on('close', onClose);
   try {
-    spokenImageQuoteWithinLimit(1, process.env.PERSONA_VOICE_IMAGE_MAX_CREDITS);
+    const limit = spokenImageQuoteWithinLimit(1, process.env.PERSONA_VOICE_IMAGE_MAX_CREDITS, creditsEnabled());
     const { personaId, finalizedTurn, prompt, requestedModel, confirmationId, surface, conversationId } = req.body || {};
     if (process.env.VERCEL_ENV === 'preview') {
       throw new SpokenImageError(503, 'Spoken-image dispatch is disabled in this preview.');
@@ -9328,28 +9356,29 @@ app.post('/api/persona/spoken-image/confirm', async (req: AuthenticatedRequest, 
     const [receipt] = await db.select({ key: workspaceStates.stateKey }).from(workspaceStates)
       .where(and(eq(workspaceStates.userId, req.user.id), eq(workspaceStates.stateKey, stateKey)));
     if (receipt) return res.status(409).json({ error: 'That confirmation already has an image job.' });
+    const { approvedPrices } = req.body;
     const verified = await verifySpokenImageJob({ portraitShortcut: !isAgent && Boolean(persona) && req.body.portraitShortcut === true, requireReferences: Boolean(persona), finalizedTurn, prompt, requestedModel }, {
       catalog: spokenImageCatalog,
       authorizeSpend: async model => {
-        const quote = await calculateGenerationQuote(model.id, 'image', 1);
-        if (quote.quoteSource === 'configured-fallback') throw new SpokenImageError(503, 'Current pricing for that image model is unavailable.');
-        spokenImageQuoteWithinLimit(quote.credits, process.env.PERSONA_VOICE_IMAGE_MAX_CREDITS);
+        const credits = await spokenModelPrice(model.id);
+        checkSpokenImageApproval(model.id, credits, limit, approvedPrices);
         if (!bypassesInternalCredits(req.user.email)) {
           const [owner] = await db.select({ credits: users.credits }).from(users).where(eq(users.id, req.user.id));
-          if ((owner?.credits ?? 0) < quote.credits) throw new SpokenImageError(403, 'You don’t have enough credits for that exact image model.');
+          if ((owner?.credits ?? 0) < credits) throw new SpokenImageError(403, 'You don’t have enough credits for that exact image model.');
         }
       },
     });
     if (controller.signal.aborted) return;
+    const reviewed = approvedSpokenPrices(verified, approvedPrices, limit);
     const created = await claimSpokenImageMediaJob(db, {
-      jobId, owner: req.user.id, personaId: persona?.id, conversationId: isAgent ? conversationId : undefined, verified,
+      jobId, owner: req.user.id, personaId: persona?.id, conversationId: isAgent ? conversationId : undefined, verified, approvedPrices: reviewed,
     });
     if (!created) return acknowledge(await findJob(), 200);
     scheduleMediaJobExecution(jobId, req.user.id, req.user);
     return acknowledge(created, 202);
   } catch (error) {
     if (controller.signal.aborted) return;
-    if (error instanceof SpokenImageError) return res.status(error.status).json({ error: error.message });
+    if (error instanceof SpokenImageError) return res.status(error.status).json({ error: error.message, submitted: false });
     return res.status(503).json({ error: 'Could not verify or queue that spoken image request. Check Jobs before repeating it.' });
   } finally { res.off('close', onClose); }
 });

@@ -6,7 +6,7 @@ import {WalletCalls,CallPrice} from '../components/WalletCallContext';
 import { VoiceAudioBuffer, wavDataUrl } from '../utils/voiceAudioCapture';
 import { StudioVoiceTurns } from '../utils/studioVoiceTurns';
 import { createSpokenImageDraft, SpokenImageCallHelp, type SpokenImageDraft } from '../components/SpokenImageCallHelp';
-import { spokenImageCommand } from '../../shared/spokenImageCommand';
+import { spokenImageCommand, type SpokenImagePrice } from '../../shared/spokenImageCommand';
 import { spokenImageQueued, spokenImageFinished, spokenImageClarification, SPOKEN_IMAGE_FALLBACK_STATUS } from '../utils/spokenImageStatus';
 import './AgentComposer.css';
 import { AgentTaskResult } from '../components/AgentTaskResult';
@@ -94,7 +94,7 @@ import VoiceCloneStudioModal from '../components/VoiceCloneStudioModal';
 import { api } from '../services/apiService';
 import { generatePersonaPlan } from '../utils/personaEngine';
 import { generateImage, upscaleImage, authFetch, faceSwap, virtualTryOn, removeBackground } from '../services/imageService';
-import { editImageJob, talkingAvatarJob, requestPersonaMediaJob, startSpokenPersonaImage, waitForMediaJob } from '../services/mediaJobService';
+import { editImageJob, talkingAvatarJob, requestPersonaMediaJob, quoteSpokenImage, startSpokenPersonaImage, waitForMediaJob } from '../services/mediaJobService';
 import { cn } from '../utils/cn';
 import { trimAudioBase64To10Sec } from '../utils/audioUtils';
 import { canAutoRun, restoreConversation, imagePersona, requireOutput, previousImage, taskContext } from '../utils/agentWorkspace';
@@ -1342,7 +1342,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   const speechDebounceTimerRef = useRef<any>(null);
   const voiceCallBusyRef = useRef(false);
 
-  async function handleSpokenAgentImage(spokenText: string, command: ReturnType<typeof spokenImageCommand>, confirmationId?: string) {
+  async function handleSpokenAgentImage(spokenText: string, command: ReturnType<typeof spokenImageCommand>, confirmationId?: string, approvedPrices?: SpokenImagePrice[]) {
     const owner = getActiveStorageUserId();
     if (!owner) return;
     const write = (record: Message) => {
@@ -1357,7 +1357,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     setInputText('');
     const notice = (content: string) => write({ id, role: 'model', content, spokenImage: {} });
     if (command.kind !== 'image') { notice(spokenImageClarification(command)); return; }
-    if (!confirmationId) return;
+    if (!confirmationId || !approvedPrices) return;
 
     const controller = new AbortController();
     voiceImageVerification.current?.abort();
@@ -1366,7 +1366,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     try {
       const { job, modelName } = await startSpokenPersonaImage({
         surface: 'super-agent', conversationId: projectId, personaId: effectiveSelectedPersonaId === 'empty' ? undefined : effectiveSelectedPersonaId,
-        finalizedTurn: spokenText, prompt: command.prompt, requestedModel: command.requestedModel, confirmationId,
+        finalizedTurn: spokenText, prompt: command.prompt, requestedModel: command.requestedModel, confirmationId, approvedPrices,
       }, controller.signal);
       if (voiceImageVerification.current === controller) voiceImageVerification.current = null;
       const status = (content: string, pending: boolean, model = modelName, url?: string) => write({
@@ -1696,9 +1696,9 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     const owner = getActiveStorageUserId();
     setVoiceImageDraft(createSpokenImageDraft(command.prompt, command.requestedModel,
       () => !!owner && owner === getActiveStorageUserId() && isLiveVoiceCallActiveRef.current,
-      confirmationId => {
+      (confirmationId, approvedPrices) => {
         setVoiceImageDraft(null);
-        void handleSpokenAgentImage(text, command, confirmationId);
+        void handleSpokenAgentImage(text, command, confirmationId, approvedPrices);
       },
     ));
   };
@@ -3983,7 +3983,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
               <button type="submit" disabled={!callInput.trim()}
                 className="rounded-xl bg-white/10 px-3 py-2 text-sm text-white disabled:opacity-40">Send</button>
             </form>
-            <SpokenImageCallHelp draft={voiceImageDraft} dismiss={() => setVoiceImageDraft(null)} />
+            <SpokenImageCallHelp draft={voiceImageDraft} quote={quoteSpokenImage} requireReferences={effectiveSelectedPersonaId !== 'empty'} dismiss={() => setVoiceImageDraft(null)} />
             {latestVoiceImage && <div role="status" className="w-full max-w-sm rounded-xl border border-white/10 p-3 text-sm text-zinc-200">
               <p>{latestVoiceImage.content}</p>
               {latestVoiceImage.spokenImage?.url && <img src={latestVoiceImage.spokenImage.url} alt="Image generated during this call" className="mt-2 mx-auto max-h-28 rounded object-contain" />}
