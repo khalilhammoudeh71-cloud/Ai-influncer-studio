@@ -1,0 +1,24 @@
+export const editingTools = {
+  image: { label: 'Image Editing tools', description: 'Retouch, resize and edit photos' },
+  video: { label: 'Video Editing tools', description: 'Edit, repair and join clips' },
+} as const;
+
+export type ToolMedia = keyof typeof editingTools;
+
+const videoOnly = new Set(['video-edit', 'video-repair', 'video-retake', 'video-skin', 'extend-video', 'join', 'lip-sync', 'voice', 'viral-hooks']);
+
+export function editorMedia(params?: { toolMedia?: ToolMedia; initialTool?: string }): ToolMedia {
+  return params?.toolMedia === 'video' || videoOnly.has(params?.initialTool ?? '') ? 'video' : 'image';
+}
+
+// These tools work with both media types or support the whole campaign.
+const shared = new Set([
+  'talk', 'motion', 'frame', 'continuity', 'notes', 'places', 'product-studio',
+  'ab-tester', 'platform-adapter', 'repurpose-studio', 'comment-intelligence', 'collab-engine',
+  'quote', 'brand-deal', 'media-kit', 'avatar-profiler', 'dream-collab',
+]);
+
+export function supportsMedia(id: string, media: ToolMedia) {
+  if (shared.has(id)) return true;
+  return media === 'video' ? videoOnly.has(id) : !videoOnly.has(id);
+}

@@ -324,7 +324,7 @@ export default function MediaJobCenter({ isOpen, onClose, onOpenResult, onJobCom
                     {failed && <p className="mt-3 text-xs text-zinc-400">Retry starts a new provider request and may incur a new charge.</p>}
                     {working && <p className="mt-3 text-xs text-zinc-400">Cancel requests a stop; provider work may already have started.</p>}
                     <div className="flex items-center justify-end gap-2 mt-3">
-                      {complete && (job.result?.url || job.resultDeferred) && job.personaClientId && onSaveToLibrary && (
+                      {((complete && (job.result?.url || job.resultDeferred)) || job.avatarReview) && job.personaClientId && onSaveToLibrary && (
                         <button onClick={()=>void saveToLibrary(job)} disabled={activeJobId===job.id||savedJobIds.includes(job.id)}
                           className="px-3 py-2 rounded-xl border border-[#E7C477]/30 text-[#F2D58D] text-xs font-bold disabled:opacity-50">
                           {activeJobId===job.id?'Saving…':savedJobIds.includes(job.id)?'Saved to Library':'Save to Library'}

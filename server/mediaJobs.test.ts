@@ -92,7 +92,17 @@ test('avatar checkpoints stay private until replaced by the finished video', () 
   assert.deepEqual(publicMediaJob({...row,status:'succeeded',result:'{"url":"video"}'}).result,{url:'video'});
 });
 
-test('a flagged avatar has a review preview only, with no published result or billing details',()=>{
+test('a finished talking avatar becomes a Library video without a post-render quality report', () => {
+  const output = {url:'https://example.com/clip.mp4',model:'InfiniteTalk',sceneVerified:true};
+  const job = publicMediaJob({id:'a',kind:'avatar',status:'succeeded',request:'{}',personaClientId:'p',
+    createdAt:new Date(),updatedAt:new Date(),result:JSON.stringify(output)});
+  assert.deepEqual(job.result, output);
+  assert.equal(job.avatarReview, undefined);
+  const assets = mediaJobLibraryAssets('a','p','avatar',{script:'Hello'},job.result);
+  assert.deepEqual(assets.map(a => [a.clientId,a.personaClientId,a.url,a.mediaType]), [['media-job-a-0','p',output.url,'video']]);
+});
+
+test('legacy avatar previews can still be recovered without exposing worker or billing details',()=>{
   const row={id:'x',kind:'avatar',status:'failed',request:'{}',createdAt:new Date(),updatedAt:new Date(),
     result:JSON.stringify({avatarRender:{id:'hidden',reservation:{id:'private'},reviewUrl:'https://example.com/clip.mp4'}})};
   const job=publicMediaJob(row);

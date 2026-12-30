@@ -1,3 +1,5 @@
+import { supportsMedia, type ToolMedia } from './editingTools';
+
 // Each entry gives a recognizable action, its outcome, then an example for the expandable guide.
 export type ToolCard = readonly [id: string, title: string, summary: string, example: string, image?: string];
 export type Shelf = { category: string; group: string; cards: readonly ToolCard[] };
@@ -7,6 +9,7 @@ export const shelves: Shelf[] = [
     ['expression', 'Expression Director', 'Choose an emotion and dial in how strongly it shows on the face.', 'Try a subtle smile at 20%.', '/examples/influencer2.png'],
     ['pose', 'Pose Transfer', 'Borrow a body pose from another photo while keeping your look.', 'Use a full-body pose with visible hands.', '/examples/showcase_aesthetic_fitness.png'],
     ['scene', 'Scene Lock', 'Reuse a room, its lighting and furniture for a new shot.', 'Upload a clear photo of your set.', '/examples/showcase_amalfi_villa.png'],
+    ['story', 'Story sequence', 'Create a series of images that tell one story.', 'Show a trip from packing a bag to arriving at the hotel.', '/demo/story_chain_hero.png'],
     ['shoot', 'Plan a photoshoot', 'Generate a coordinated set of nine shots or pick one prompt.', 'Describe a rooftop dinner. Try a wide view of the skyline, then a close-up at the table.', '/examples/showcase_parisian_chic.png'],
     ['headshot', 'Professional headshot', 'Make a polished profile portrait of your persona.', 'Choose a studio look for a LinkedIn photo or a press kit.', '/demo/headshot_hero.png'],
     ['camera-angles', 'Camera angles', 'See the same subject from different viewpoints.', 'Start with a portrait and try a side view or a sheet of nine angles.'],
@@ -39,18 +42,20 @@ export const shelves: Shelf[] = [
     ['morph', 'Body shape', 'Adjust the silhouette of a subject in a photo.', 'Use a clear full-body shot and review the surrounding background too.'],
     ['muscle', 'Muscle definition', 'Change the appearance of muscle tone in a photo.', 'Try a subtle definition change on a fitness portrait.'],
   ]},
-  { category: 'Video & voice', group: 'Bring a photo or script to life', cards: [
-    ['talk', 'Talking portrait', 'Animate a still portrait so it speaks your words.', 'Start with a clear face and add a short greeting.', '/demo/talking_head_hero.png'],
-    ['voice', 'Voice Studio', 'Turn a written script into spoken audio.', 'Preview a voiceover and send it to a talking portrait.', '/demo/voice_studio_hero.png'],
-    ['motion', 'Copy a movement', 'Guide a character’s movement with a reference video.', 'Use a clip of a dance you have permission to reproduce.', '/assets/create-hub/video-studio.jpg'],
+  { category: 'Video & voice', group: 'Edit and repair clips', cards: [
+    ['video-edit', 'Edit a video', 'Describe the changes you want to make to an existing clip.', 'Upload a clip and describe a different visual style.', '/assets/create-hub/video-editor.jpg'],
     ['video-skin','Video Skin Enhancer','Soften uneven texture on the face, body or both. Keep the original audio.','Choose Body only to leave facial skin alone.','/examples/showcase_aesthetic_fitness.png'],
     ['video-repair','Smart Video Repair','Scan for glitches, preview flagged moments and repair only the sections you choose.','Check a clip for flickering hands or drifting features.'],
     ['video-retake', 'Video Retake', 'Redo a selected time range with AI or another clip. Keep the original audio.', 'Choose the start and end of the section to replace.'],
-    ['video-edit', 'Edit a video', 'Describe the changes you want to make to an existing clip.', 'Upload a clip and describe a different visual style.', '/assets/create-hub/video-editor.jpg'],
     ['extend-video', 'Extend a video', 'Continue a clip from its ending in Video Studio.', 'Add your video and describe what happens next. Choose a compatible model.', '/examples/showcase_aesthetic_fitness.png'],
     ['join', 'Join clips', 'Arrange video clips into a single sequence.', 'Put an introduction, a product demo and an ending together.', '/demo/story_chain_hero.png'],
+    ['lip-sync', 'Lip-sync video', 'Match a speaker in an existing clip to a recording, audio file or script.', 'Upload a video with a clear view of the speaker and add the new dialogue.', '/assets/create-hub/talking-avatar.jpg'],
+  ]},
+  { category: 'Video & voice', group: 'Photos, motion and audio', cards: [
     ['frame', 'Save a video frame', 'Pause a clip and download a still photo on this device. No credits needed.', 'Scrub to a smile and save it as a PNG for your thumbnail.', '/examples/showcase_red_carpet.png'],
-    ['story', 'Story sequence', 'Create a series of images that tell one story.', 'Show a trip from packing a bag to arriving at the hotel.', '/demo/story_chain_hero.png'],
+    ['talk', 'Talking portrait', 'Animate a still portrait so it speaks your words.', 'Start with a clear face and add a short greeting.', '/demo/talking_head_hero.png'],
+    ['voice', 'Voice Studio', 'Turn a written script into spoken audio.', 'Preview a voiceover and send it to a talking portrait.', '/demo/voice_studio_hero.png'],
+    ['motion', 'Copy a movement', 'Guide a character’s movement with a reference video.', 'Use a clip of a dance you have permission to reproduce.', '/assets/create-hub/video-studio.jpg'],
   ]},
   { category: 'Persona', group: 'Remember details across shoots', cards: [
     ['identity', 'Identity Inspector', 'Check a portrait for visible differences from your persona reference.', 'Review hair and facial details.', '/examples/feature_identity.png'],
@@ -80,3 +85,11 @@ export const shelves: Shelf[] = [
     ['dream-collab', 'Find partners', 'Suggest potential collaborators and draft a pitch.', 'Review the suggested fit and edit the pitch before sending it.'],
   ]},
 ];
+
+export function shelvesForMedia(media: ToolMedia): Shelf[] {
+  const first = media === 'image' ? 'Photo editing' : 'Video & voice';
+  return shelves
+    .map(shelf => ({ ...shelf, cards: shelf.cards.filter(([id]) => supportsMedia(id, media)) }))
+    .filter(shelf => shelf.cards.length)
+    .sort((a, b) => Number(b.category === first) - Number(a.category === first));
+}

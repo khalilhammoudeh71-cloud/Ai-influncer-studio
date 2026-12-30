@@ -53,6 +53,7 @@ import OnboardingTour, { type LaunchTask } from './components/OnboardingTour';
 import MediaJobCenter from './components/MediaJobCenter';
 import { mediaJobLibraryEntry } from './utils/mediaJobLibrary';
 import CommandPalette from './components/CommandPalette';
+import { editingTools, editorMedia } from './components/editingTools';
 import LeftSidebar from './components/LeftSidebar';
 import MobileNavigation from './components/MobileNavigation';
 import ConnectionStatus from './components/ConnectionStatus';
@@ -157,7 +158,7 @@ const SECTION_LABELS: Record<Tab, string> = {
   assistant: 'Persona Chat',
   agent: 'Super Agent',
   trends: 'Trends',
-  intelligence: 'Editing tools',
+  intelligence: editingTools.image.label,
   revenue: 'Revenue',
   settings: 'Settings',
 };
@@ -395,6 +396,7 @@ function App() {
   });
 
   const currentNav = navStack[navStack.length - 1];
+  const toolMedia = editorMedia(currentNav.params);
   const activeTab = (currentNav.view === 'persona-builder' ? 'personas' : currentNav.view) as Tab;
 
   // Clear gallery badge when visiting gallery
@@ -973,7 +975,7 @@ function App() {
       case 'personas': return <PersonasView personas={personas} setPersonas={setPersonas} onSelectPersona={setSelectedPersonaId} selectedId={selectedPersonaId} navigateToTab={(t) => replaceView({ view: t })} nav={navActions} billingInfo={billingInfo} />;
       case 'create': return <CreateView persona={activePersona} personas={personas} setPersonas={setPersonas} onSelectPersona={setSelectedPersonaId} nav={navActions} subView={currentNav.subView || params?.subView} initialBrief={params?.brief} billingInfo={billingInfo} />;
       case 'gallery': return <GalleryView personas={personas} activePersona={activePersona} nav={navActions} onPersonasChange={setPersonas} />;
-      case 'intelligence': return <CreatorHubView persona={activePersona} personas={personas} nav={navActions} initialTool={params?.initialTool} billingInfo={billingInfo} />;
+      case 'intelligence': return <CreatorHubView key={toolMedia} toolMedia={toolMedia} persona={activePersona} personas={personas} nav={navActions} initialTool={params?.initialTool} billingInfo={billingInfo} />;
       case 'channels': return <ChannelsView personas={personas} agentPrompt={params?.channelAgent} />;
       case 'planner': return <PlannerView persona={activePersona} personas={personas} onSelectPersona={setSelectedPersonaId} nav={navActions} />;
       case 'assistant': return <AssistantView persona={activePersona} personas={personas} onSelectPersona={setSelectedPersonaId} nav={navActions} />;
@@ -1014,7 +1016,8 @@ function App() {
     <div className="app-shell studio-workspace flex h-screen w-full max-w-full overflow-hidden bg-[var(--bg-base)] text-[var(--text-primary)]">
       <a href="#studio-content" className="studio-skip-link">Skip to page content</a>
       {/* Left Sidebar Navigation */}
-      <LeftSidebar 
+      <LeftSidebar
+        toolMedia={toolMedia}
         hasPersonas={personas.some(persona => persona.status !== 'Deleted')}
         activeTab={activeTab} 
         onNavigate={handleShellNavigate}
@@ -1243,7 +1246,7 @@ function App() {
           {deduped.map((entry, i) => {
             const viewLabels: Record<string, string> = {
               'personas': 'Personas', 'create': 'Create', 'gallery': 'Library',
-              'assistant': 'Persona Chat', 'intelligence': 'Editing tools', 'agent': 'Super Agent',
+              'assistant': 'Persona Chat', 'intelligence': editingTools[editorMedia(entry.params)].label, 'agent': 'Super Agent',
               'settings': 'Settings', 'persona-builder': 'Persona Builder',
               'trends': 'Trends', 'planner': 'Content planner', 'revenue': 'Revenue', 'create-persona': 'Create persona',
             };
@@ -1326,7 +1329,7 @@ function App() {
         isOpen={showCommandPalette}
         onClose={() => setShowCommandPalette(false)}
         personas={personas}
-        onNavigate={(tab) => { replaceView({ view: tab }); }}
+        onNavigate={handleShellNavigate}
         onSelectPersona={setSelectedPersonaId}
         onOpenSubView={(tab, subView) => { replaceView({ view: tab, subView }); }}
         onCreate={handleCreationCommand}

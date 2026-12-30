@@ -10,6 +10,7 @@ import {useMode} from '../components/StudioRouting';
 import {videoEditor,automatic,routeLabel} from '../../shared/studioRouting';
 import CreativeLab,{labIds} from '../components/CreativeLab';
 import '../components/ToolDirectory.css';
+import type { ToolMedia } from '../components/editingTools';
 import { shelves } from '../components/toolCatalog';
 import ToolDirectory from '../components/ToolDirectory';
 import {lazy as loadEditor, Suspense as EditorLoading} from 'react';
@@ -90,6 +91,7 @@ import { accountLocalStorage, accountSessionStorage } from '../utils/accountStor
 import toast from 'react-hot-toast';
 
 interface AIToolsViewProps {
+  toolMedia?: ToolMedia;
   marketing?: {id:string; icon:typeof Package}[];
   marketingRecent?: string[];
   onMarketing?: (id:string) => void;
@@ -260,7 +262,7 @@ const DISTANCE_OPTIONS = [
   { id: 2,  label: 'Wide Shot'    },
 ];
 
-export default function AIToolsView({ marketing = [], marketingRecent = [], onMarketing, persona, personas, onSelectPersona, nav, initialTool, billingInfo, onToolOpenChange }: AIToolsViewProps) {
+export default function AIToolsView({ toolMedia, marketing = [], marketingRecent = [], onMarketing, persona, personas, onSelectPersona, nav, initialTool, billingInfo, onToolOpenChange }: AIToolsViewProps) {
   const [activeTool, setActiveTool] = useState<ToolType>(initialTool || null);
   useEffect(() => { onToolOpenChange?.(!!activeTool); }, [activeTool, onToolOpenChange]);
   const [filter, changeFilter] = useState('All');
@@ -294,6 +296,10 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
         return next;
       });
     }
+    if (toolId === 'lip-sync') return nav.push({
+      view: 'create', subView: 'talking-avatar',
+      params: { brief: { kind: 'talking-avatar', initialTool: 'lip-sync', title: 'Lip-sync video', description: 'Replace dialogue', prompt: '' } },
+    });
     if (toolId === 'join') return nav.push({view:'create', subView:'stitcher'});
     if (toolId === 'extend-video') return nav.push({view:'create', subView:'video', params:{brief:{kind:'video',initialTool:'extend-video',title:'Extend a video',description:'Continue an existing clip',prompt:''}}});
     if (toolId==='video-skin'||toolId==='video-repair'||toolId==='video-retake' || labIds.includes(toolId) || deskIds.includes(toolId)) { returnTo.current = toolId; return setDesk(toolId); }
@@ -1568,7 +1574,7 @@ export default function AIToolsView({ marketing = [], marketingRecent = [], onMa
   if (!activeTool) {
     return (
       <>
-      <ToolDirectory entries={[...TOOLS, ...marketing]} favorites={favoriteTools}
+      <ToolDirectory media={toolMedia} entries={[...TOOLS, ...marketing]} favorites={favoriteTools}
         recent={Array.from(new Set([...recentTools, ...marketingRecent])).slice(0, 6)}
         toggle={toggleFavoriteTool} open={openTool} filter={filter} change={changeFilter} />
 

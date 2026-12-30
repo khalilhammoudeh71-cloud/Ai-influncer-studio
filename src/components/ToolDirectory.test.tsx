@@ -5,14 +5,41 @@ import assert from 'node:assert/strict';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {existsSync} from 'node:fs';
 import {shelves} from './toolCatalog';
+import {editorMedia, type ToolMedia} from './editingTools';
 import ToolDirectory from './ToolDirectory';
 
 const cards = shelves.flatMap(s => s.cards);
 const idle = () => {};
-const render = (filter:string) => renderToStaticMarkup(
-  <ToolDirectory entries={[]} open={idle} favorites={['crop','compare']} recent={['join','compare','look']} toggle={idle}
+const render = (filter:string, media?: ToolMedia) => renderToStaticMarkup(
+  <ToolDirectory media={media} entries={[]} open={idle} favorites={['crop','compare']} recent={['join','compare','look']} toggle={idle}
     change={idle} filter={filter}/>
 );
+test('image and video directories put editors first, keep shared tools and cover the entire catalog', () => {
+  const images = render('All', 'image'), videos = render('All', 'video');
+  assert.match(images, /Image Editing tools.*?<h2[^>]*>Photo editing/s);
+  assert.match(videos, /Video Editing tools.*?<h2[^>]*>Video &amp; voice/s);
+  const ids = (html: string) => [...html.matchAll(/data-tool="([^"]+)"/g)].map(match => match[1]);
+  const photo = ids(images), video = ids(videos);
+  assert.equal(video[0], 'video-edit');
+  assert.deepEqual(new Set([...photo, ...video]), new Set(cards.map(([id]) => id)));
+  for (const list of [photo, video]) {
+    assert.equal(list.length, new Set(list).size);
+    for (const id of ['continuity', 'product-studio', 'talk', 'frame']) assert.ok(list.includes(id), id);
+  }
+  for (const id of ['story', 'crop', 'inpaint', 'retake', 'skin-enhancer', 'upscaler']) {
+    assert.ok(photo.includes(id) && !video.includes(id), id);
+  }
+  for (const id of ['join', 'lip-sync', 'extend-video', 'video-edit', 'video-skin', 'video-retake', 'video-repair']) {
+    assert.ok(video.includes(id) && !photo.includes(id), id);
+    assert.equal(editorMedia({initialTool:id}), 'video');
+  }
+  assert.equal(editorMedia({initialTool:'inpaint'}), 'image');
+  assert.equal(editorMedia({toolMedia:'video'}), 'video');
+  assert.deepEqual(ids(render('Recent','image')), ['look']);
+  assert.deepEqual(ids(render('Recent','video')), ['join']);
+  assert.deepEqual(ids(render('Favorites','video')), []);
+  assert.deepEqual(ids(render('Favorites','image')), ['crop']);
+});
 test('All shows every tool once without a search or category selection',()=>{
   const html=render('All');
   assert.equal(new Set(cards.map(c=>c[0])).size,cards.length);

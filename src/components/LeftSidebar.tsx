@@ -7,19 +7,21 @@ import {
   CalendarDays,
   ChevronDown,
   Images,
-  MessageCircle,
+  ImagePlus,
   MoreHorizontal,
   Settings,
   Sparkles,
   Users,
-  Wrench,
+  Clapperboard,
   X,
 } from 'lucide-react';
 import { Tab } from '../types';
 import { cn } from '../utils/cn';
+import { editingTools, type ToolMedia } from './editingTools';
 
 interface LeftSidebarProps {
   activeTab: Tab;
+  toolMedia?: ToolMedia;
   onNavigate: (tab: Tab, params?: Record<string, unknown>) => void;
   newAssetsCount: number;
   hasPersonas?: boolean;
@@ -33,15 +35,16 @@ interface NavigationItem {
   description: string;
   icon: typeof Users;
   tabTarget: Tab;
+  toolMedia?: ToolMedia;
   badge?: number;
 }
 
 const primaryItems: NavigationItem[] = [
   { id: 'agent', label: 'Super Agent', description: 'Get help with multi-step tasks', icon: Bot, tabTarget: 'agent' },
-  { id: 'chat', label: 'Persona Chat', description: 'Text and live voice conversations', icon: MessageCircle, tabTarget: 'assistant' },
   { id: 'personas', label: 'Personas', description: 'Your AI influencers', icon: Users, tabTarget: 'personas' },
   { id: 'create', label: 'Create content', description: 'Make photos, videos, and audio', icon: Sparkles, tabTarget: 'create' },
-  { id: 'tools', label: 'Editing tools', description: 'Edit, enhance, and build content', icon: Wrench, tabTarget: 'intelligence' },
+  { id: 'image-tools', ...editingTools.image, icon: ImagePlus, tabTarget: 'intelligence', toolMedia: 'image' },
+  { id: 'video-tools', ...editingTools.video, icon: Clapperboard, tabTarget: 'intelligence', toolMedia: 'video' },
   { id: 'channels', label: 'Create a channel', description: 'Automate social posts', icon: Radio, tabTarget: 'channels' },
   { id: 'library', label: 'Library', description: 'Find and download your creations', icon: Images, tabTarget: 'gallery' },
   { id: 'planner', label: 'Content planner', description: 'Plan and schedule content', icon: CalendarDays, tabTarget: 'planner' },
@@ -51,19 +54,18 @@ const secondaryItems: NavigationItem[] = [
   { id: 'analytics', label: 'Trends', description: 'Explore Instagram and TikTok ideas', icon: BarChart3, tabTarget: 'trends' },
 ];
 
-function isItemActive(item: NavigationItem, activeTab: Tab) {
-  return item.tabTarget === activeTab;
-}
-
 export default function LeftSidebar({
   activeTab,
+  toolMedia = 'image',
   onNavigate,
   newAssetsCount,
   hasPersonas = true,
   mobileOpen = false,
   onMobileClose,
 }: LeftSidebarProps) {
-  const hasActiveSecondaryItem = secondaryItems.some((item) => isItemActive(item, activeTab));
+  const isItemActive = (item: NavigationItem) =>
+    item.tabTarget === activeTab && (!item.toolMedia || item.toolMedia === toolMedia);
+  const hasActiveSecondaryItem = secondaryItems.some(isItemActive);
   const [moreOpen, setMoreOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width: 1023px)').matches);
   const navigationRef = useRef<HTMLDialogElement | null>(null);
@@ -95,7 +97,7 @@ export default function LeftSidebar({
   };
 
   const renderNavigationItem = (item: NavigationItem) => {
-    const active = isItemActive(item, activeTab);
+    const active = isItemActive(item);
     const ItemIcon = item.icon;
     if (item.id === 'channels') {
       return (
@@ -125,7 +127,7 @@ export default function LeftSidebar({
       <button
         key={item.id}
         type="button"
-        onClick={() => handleNavigate(item.tabTarget)}
+        onClick={() => handleNavigate(item.tabTarget, item.toolMedia ? { toolMedia: item.toolMedia } : undefined)}
         aria-current={active ? 'page' : undefined}
         className={cn(
           'group relative flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-all duration-200',

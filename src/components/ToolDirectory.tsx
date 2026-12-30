@@ -1,11 +1,13 @@
 import ToolPreview from './ToolPreview';
 import React from 'react';
 import { Camera, Wand2, Shirt, Clapperboard, UserRound, PenLine, Briefcase, LayoutGrid, History, Calculator, Star, type LucideIcon } from 'lucide-react';
-import { shelves } from './toolCatalog';
+import { shelves, shelvesForMedia } from './toolCatalog';
+import { editingTools, type ToolMedia } from './editingTools';
 
 
 type Entry = { id: string; icon: LucideIcon; demoBefore?: string; demoAfter?: string };
 type Props = {
+  media?: ToolMedia;
   entries: readonly Entry[];
   favorites: string[];
   recent: string[];
@@ -15,22 +17,23 @@ type Props = {
   filter: string;
   change: (value: string) => void;
 };
-const categories = [...new Set(shelves.map(s => s.category))];
 
 const categoryIcons: Record<string, LucideIcon> = {
   All: LayoutGrid, Photography: Camera, 'Photo editing': Wand2, Style: Shirt,
   'Video & voice': Clapperboard, Persona: UserRound, Content: PenLine, Business: Briefcase,
 };
 
-export default function ToolDirectory({entries, favorites, recent, toggle, open, filter, change}: Props) {
+export default function ToolDirectory({media, entries, favorites, recent, toggle, open, filter, change}: Props) {
 
-  const all = shelves.flatMap(s => s.cards);
+  const visible = media ? shelvesForMedia(media) : shelves;
+  const categories = [...new Set(visible.map(s => s.category))];
+  const all = visible.flatMap(s => s.cards);
   const groups = filter === 'Favorites' || filter === 'Recent'
     ? [{category: filter, group: filter, cards: (filter === 'Favorites' ? favorites : recent).flatMap(id => all.filter(card => card[0] === id))}]
-    : shelves.filter(s => filter === 'All' || filter === s.category);
+    : visible.filter(s => filter === 'All' || filter === s.category);
   return <div className="studio-directory">
     <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
-      <h1 className="text-2xl font-semibold tracking-tight">Creative toolkit</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">{media ? editingTools[media].label : 'Creative toolkit'}</h1>
       <div className="directory-actions">
         {['Favorites', 'Recent'].map(name => {
           const Icon = name === 'Favorites' ? Star : History;

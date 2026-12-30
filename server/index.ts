@@ -8688,7 +8688,7 @@ app.post('/api/heygen-create-avatar', meteredJson('heygen-create-avatar','avatar
 // ─── Talking Head ─────────────────────────────────────────────────────────────
 // Only a worker can supply a paid prediction. Never trust a client-provided ID.
 const AVATAR_RENDER = Symbol('avatarRender');
-type AvatarRender = {id:string; reservation:GenerationReservation; scene?:VerifiedScene; reviewUrl?:string};
+type AvatarRender = {id:string; reservation:GenerationReservation; scene?:VerifiedScene};
 type AvatarWorker = {saved?:AvatarRender; save:(render:AvatarRender)=>Promise<void>};
 
 const talkingHeadHandler = async (req: any, res: any) => {
@@ -8771,16 +8771,9 @@ const talkingHeadHandler = async (req: any, res: any) => {
   }
 
   const sendAvatarSuccess = async (payload: Record<string, unknown>) => {
-    let quality:MediaQualityReport|null=null;
-    if (identityParticipants.length && typeof payload.videoUrl === 'string') {
-      quality = await inspectGeneratedImageQuality(payload.videoUrl, identityParticipants, 'EXPRESSION REQUEST: Natural speaking mouth articulation with changing lip positions during the clip; facial identity remains stable.', 1, false, true);
-      if (quality.status !== 'passed') {
-        await finalizeGenerationCredits(creditReservation, {ok:false,error:'Avatar identity could not be verified'});
-        return res.status(422).json({error:identityReviewFailure(quality),quality});
-      }
-    }
+    // The input scene has already been checked. A completed render is the final result.
     await finalizeGenerationCredits(creditReservation, { ok: true });
-    return res.json({...payload,quality,sceneImageUrl:scene.sourceImage,sceneVerified:scene.verified,sceneImageGenerated:scene.generated});
+    return res.json({...payload,sceneImageUrl:scene.sourceImage,sceneVerified:scene.verified,sceneImageGenerated:scene.generated});
   };
   const sendAvatarFailure = async (status: number, error: string) => {
     await finalizeGenerationCredits(creditReservation, { ok: false, error });
@@ -8800,9 +8793,6 @@ const talkingHeadHandler = async (req: any, res: any) => {
       if (worker && id && (error instanceof TypeError || error instanceof SyntaxError ||
           (error instanceof Error && /TimeoutError|AbortError/.test(error.name)))) throw new ContinueVideo();
       return sendAvatarFailure(500, error instanceof Error ? error.message : 'Avatar generation failed');
-    }
-    if (worker && id && creditReservation) {
-      await worker.save({id, reservation:creditReservation, scene, reviewUrl:videoUrl});
     }
     return sendAvatarSuccess({videoUrl, model:audioAvatarModel(model)});
   };

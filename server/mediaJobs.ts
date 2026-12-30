@@ -78,6 +78,7 @@ export function publicMediaJob(record: MediaJobRecordLike, now = Date.now()) {
   const request = parseMediaJobJson(record.request) || {};
   const stored = parseMediaJobJson(record.result);
   const result = record.kind === 'avatar' && record.status !== 'succeeded' ? null : stored;
+  // Older workers kept a completed clip in the checkpoint when the review failed.
   const review = record.kind === 'avatar' && record.status === 'failed' ? stored?.avatarRender : undefined;
   // A duplicated base64 image can exceed the serverless response limit.
   if (result?.url && result.imageUrl === result.url) delete result.imageUrl;

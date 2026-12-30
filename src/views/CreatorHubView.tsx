@@ -1,3 +1,4 @@
+import type { ToolMedia } from '../components/editingTools';
 import { shelves } from '../components/toolCatalog';
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -15,6 +16,7 @@ import AIToolsView from './AIToolsView';
 import { accountLocalStorage } from '../utils/accountStorage';
 
 interface CreatorHubViewProps {
+  toolMedia?: ToolMedia;
   persona: Persona;
   personas: Persona[];
   nav: NavActions;
@@ -105,7 +107,7 @@ const TOOLS_CONFIG = [
   }
 ];
 
-export default function CreatorHubView({ persona: activePersona, personas, nav, initialTool, billingInfo }: CreatorHubViewProps) {
+export default function CreatorHubView({ toolMedia, persona: activePersona, personas, nav, initialTool, billingInfo }: CreatorHubViewProps) {
   const [recentMarketingTools, setRecentMarketingTools] = useState<string[]>(() => {
     try { const stored = JSON.parse(accountLocalStorage.getItem('marketing_recent_tools') || '[]'); return Array.isArray(stored) ? stored.filter(id => TOOLS_CONFIG.some(tool => tool.id === id)).slice(0, 4) : []; } catch { return []; }
   });
@@ -274,7 +276,7 @@ export default function CreatorHubView({ persona: activePersona, personas, nav, 
 
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto min-h-full">
-      <AIToolsView persona={activePersona} personas={personas} onSelectPersona={() => {}}
+      <AIToolsView toolMedia={toolMedia} persona={activePersona} personas={personas} onSelectPersona={() => {}}
         nav={nav} initialTool={initialTool} billingInfo={billingInfo}
         marketing={TOOLS_CONFIG} onMarketing={handleOpenTool} marketingRecent={recentMarketingTools} />
 

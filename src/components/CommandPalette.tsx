@@ -2,9 +2,10 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search, Users, PlusCircle, Sparkles, MessageSquare, Settings,
-  Calendar, Wand2, Image as ImageIcon, Video, Mic, Scissors,
-  Palette, UserRound, ArrowRight, Command, CornerDownLeft, Wrench, WandSparkles
+  Calendar, Image as ImageIcon, Video, Mic, Scissors,
+  Palette, UserRound, ArrowRight, Command, CornerDownLeft, WandSparkles
 } from 'lucide-react';
+import { editingTools } from './editingTools';
 import { Persona, Tab } from '../types';
 import type { CreationBrief } from '../types/creation';
 import { interpretCreationCommand } from '../utils/creationCommand';
@@ -13,7 +14,7 @@ interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
   personas: Persona[];
-  onNavigate: (tab: Tab) => void;
+  onNavigate: (tab: Tab, params?: Record<string, unknown>) => void;
   onSelectPersona: (id: string) => void;
   onOpenSubView?: (tab: Tab, subView: string) => void;
   onCreate: (brief: CreationBrief) => void;
@@ -47,7 +48,8 @@ export default function CommandPalette({
     const nav: CommandItem[] = [
       { id: 'nav-personas', label: 'Personas', description: 'Manage your AI personas', icon: <Users size={16} />, category: 'Navigation', action: () => onNavigate('personas'), keywords: ['home', 'dashboard'] },
       { id: 'nav-create', label: 'Create content', description: 'Generate images, videos & content', icon: <PlusCircle size={16} />, category: 'Navigation', action: () => onNavigate('create'), keywords: ['generate', 'make', 'studio'] },
-      { id: 'nav-toolbox', label: 'Editing tools', description: 'Visual editors & marketing strategy', icon: <Wrench size={16} />, category: 'Navigation', action: () => onNavigate('intelligence'), keywords: ['tools', 'edit', 'beautify', 'swap', 'brand', 'analytics'] },
+      { id: 'nav-image-tools', ...editingTools.image, icon: <ImageIcon size={16} />, category: 'Navigation', action: () => onNavigate('intelligence', {toolMedia:'image'}), keywords: ['tools', 'edit', 'beautify', 'swap', 'enhance', 'toolbox', 'brand', 'analytics'] },
+      { id: 'nav-video-tools', ...editingTools.video, icon: <Video size={16} />, category: 'Navigation', action: () => onNavigate('intelligence', {toolMedia:'video'}), keywords: ['tools', 'edit', 'motion', 'repair', 'join', 'retake', 'lip sync', 'toolbox'] },
       { id: 'nav-planner', label: 'Planner', description: 'Schedule posts & calendar campaigns', icon: <Calendar size={16} />, category: 'Navigation', action: () => onNavigate('planner'), keywords: ['schedule', 'plan', 'calendar', 'week'] },
       { id: 'nav-gallery', label: 'Library', description: 'Browse all generated assets', icon: <Sparkles size={16} />, category: 'Navigation', action: () => onNavigate('gallery'), keywords: ['vault', 'library', 'images', 'media'] },
       { id: 'nav-assistant', label: 'Persona Chat', description: 'Chat with your persona', icon: <MessageSquare size={16} />, category: 'Navigation', action: () => onNavigate('assistant'), keywords: ['chat', 'talk', 'ask'] },
@@ -70,7 +72,6 @@ export default function CommandPalette({
       { id: 'tool-image', label: 'Generate Image', description: 'Describe a result and let the studio set it up', icon: <ImageIcon size={16} />, category: 'Tools', action: () => { if (onOpenSubView) onOpenSubView('create', 'image'); else onNavigate('create'); }, keywords: ['photo', 'picture'] },
       { id: 'tool-video', label: 'Generate Video', description: 'Create motion from a prompt or reference', icon: <Video size={16} />, category: 'Tools', action: () => { if (onOpenSubView) onOpenSubView('create', 'video'); else onNavigate('create'); }, keywords: ['reel', 'clip', 'animate'] },
       { id: 'tool-avatar', label: 'Create Talking Avatar', description: 'Animate a photo with a voice or script', icon: <UserRound size={16} />, category: 'Tools', action: () => { if (onOpenSubView) onOpenSubView('create', 'talking-avatar'); else onNavigate('create'); }, keywords: ['talking photo', 'lip sync', 'speaking avatar'] },
-      { id: 'tool-aitools', label: 'AI Editing Tools', description: 'Beautify, morph, teleport & more', icon: <Wand2 size={16} />, category: 'Tools', action: () => onNavigate('intelligence'), keywords: ['edit', 'beautify', 'enhance', 'retouch', 'toolbox'] },
       { id: 'tool-voice', label: 'Voice Studio', description: 'Text-to-speech & voice cloning', icon: <Mic size={16} />, category: 'Tools', action: () => { if (onOpenSubView) onOpenSubView('create', 'voice'); else onNavigate('create'); }, keywords: ['audio', 'speech', 'tts'] },
       { id: 'tool-planner', label: 'Content Planner', description: '7-day content strategy generator', icon: <Calendar size={16} />, category: 'Tools', action: () => onNavigate('planner'), keywords: ['schedule', 'plan', 'calendar', 'week'] },
     ];

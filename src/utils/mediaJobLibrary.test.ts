@@ -15,3 +15,10 @@ test('unfinished and unbound jobs cannot be saved to an unrelated active persona
  assert.equal(mediaJobLibraryEntry({...job,personaClientId:null}),null);
  assert.equal(mediaJobLibraryEntry({...job,result:null}),null);
 });
+test('older avatar previews can be saved once under the original job ID without a rerender', () => {
+  const legacy = {...job, status:'failed', result:null, avatarReview:{url:job.result.url}, modelId:job.result.model};
+  assert.deepEqual(mediaJobLibraryEntry(legacy), mediaJobLibraryEntry(job));
+  for (const change of [{kind:'image'}, {status:'canceled'}, {status:'running'}, {personaClientId:null}, {avatarReview:undefined}]) {
+    assert.equal(mediaJobLibraryEntry({...legacy,...change}), null);
+  }
+});
