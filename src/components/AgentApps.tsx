@@ -11,6 +11,7 @@ import {
 } from '../../shared/agentApps';
 import type { NavActions, NavEntry } from '../types';
 import { AgentBrief, type StudioBrief } from './AgentBrief';
+import { actions, workflowTitle, workflowRequest } from '../utils/agentWorkflow';
 import { getActiveStorageUserId } from '../utils/accountStorage';
 
 export type StudioRenderer = (entry: NavEntry, nav: NavActions) => ReactNode;
@@ -58,13 +59,17 @@ export function StudioPicker({
   open,
   prompt,
   fileCount,
+  review,
 }: {
   close: () => void;
   open: (draft: AppDraft) => void;
   prompt: string;
   fileCount: number;
+  review?: (steps: AppDraft[]) => void;
 }) {
   const modal = useRef<HTMLDialogElement>(null);
+  const [building, build] = useState(false);
+  const [steps, change] = useState<AppDraft[]>(() => workflowRequest(prompt) || []);
   const [query, search] = useState('');
   const [category, filter] = useState('All');
   const [brief, write] = useState(prompt);
@@ -73,7 +78,17 @@ export function StudioPicker({
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  const list = searchApps(query).filter((app) => category === 'All' || app.category === category);
+  const list = searchApps(query).filter(
+    (app) => (!building || actions.has(app.id)) && (category === 'All' || app.category === category)
+  );
+  const append = (appId: string) => {
+    change((prev) => [
+      ...prev,
+      { appId, prompt: appId === 'library' ? 'Save to Library' : !prev.length ? brief.trim() : '' },
+    ]);
+    search('');
+    filter('All');
+  };
   const shortcut = appShortcut(brief);
   return createPortal(
     <dialog
@@ -92,6 +107,28 @@ export function StudioPicker({
           <X size={18} />
         </button>
       </div>
+      {review && (
+        <div className="mx-4 mt-2 flex shrink-0 gap-1 rounded-xl bg-black/20 p-1">
+          {['Open an app', 'Build workflow'].map((label, i) => (
+            <button
+              type="button"
+              key={label}
+              aria-pressed={building === !!i}
+              className={
+                action +
+                ' flex-1 justify-center text-xs aria-pressed:bg-white/10 aria-pressed:text-amber-200 sm:text-sm'
+              }
+              onClick={() => {
+                build(!!i);
+                filter('All');
+                search('');
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2 p-4">
         <label className="flex min-w-32 flex-1 items-center gap-2 rounded-xl border border-white/15 bg-black/20 px-3 focus-within:border-[#E7C477]">
           <Search size={16} />
@@ -111,7 +148,10 @@ export function StudioPicker({
           onChange={(e) => filter(e.target.value)}
           className="min-h-11 max-w-full rounded-xl border border-white/15 bg-[#252528] px-3 text-sm"
         >
-          {['All', ...new Set(studioApps.map((a) => a.category))].map((c) => (
+          {[
+            'All',
+            ...new Set(studioApps.filter((app) => !building || actions.has(app.id)).map((a) => a.category)),
+          ].map((c) => (
             <option key={c}>{c}</option>
           ))}
         </select>
@@ -128,31 +168,103 @@ export function StudioPicker({
             <button
               type="button"
               data-studio-app={app.id}
-              onClick={() =>
-                open(shortcut?.appId === app.id ? shortcut : { appId: app.id, prompt: brief.trim() })
+              disabled={
+                building &&
+                (steps.length >= 20 ||
+                  steps.at(-1)?.appId === 'library' ||
+                  (app.id === 'library' && !steps.length))
               }
-              className="flex w-full items-center gap-2 rounded-xl p-3 text-left hover:bg-white/5 focus-visible:outline focus-visible:outline-amber-200"
+              onClick={() =>
+                building
+                  ? append(app.id)
+                  : open(shortcut?.appId === app.id ? shortcut : { appId: app.id, prompt: brief.trim() })
+              }
+              className="flex w-full items-center gap-2 rounded-xl p-3 text-left disabled:opacity-40 hover:bg-white/5 focus-visible:outline focus-visible:outline-amber-200"
             >
               <span className="min-w-0 flex-1">
-                <strong className="block text-sm font-semibold">{app.title}</strong>
-                <span className="block text-xs text-zinc-400">{app.summary}</span>
+                <strong className="block text-sm font-semibold">
+                  {building && app.id === 'library' ? 'Save to Library' : app.title}
+                </strong>
+                <span className="block text-xs text-zinc-400">
+                  {building && app.id === 'library'
+                    ? 'Save the final images or videos to this persona.'
+                    : app.summary}
+                </span>
               </span>
               <span className="hidden text-xs text-[#E7C477] sm:inline">{app.category}</span>
-              <ChevronRight size={16} className="text-zinc-400" />
+              {building ? (
+                <span className="text-sm font-medium text-amber-200">+ Add</span>
+              ) : (
+                <ChevronRight size={16} className="text-zinc-400" />
+              )}
             </button>
           </li>
         ))}
       </ul>
-      <label className="flex flex-col gap-2 p-4 text-xs text-zinc-300">
-        Instructions for the app{fileCount ? ' · ' + fileCount + ' attached' : ''}
-        <textarea
-          value={brief}
-          rows={2}
-          onChange={(e) => write(e.target.value)}
-          placeholder="Optional brief, topic or script"
-          className="resize-none rounded-xl border border-white/15 bg-black/25 p-2 text-sm text-white"
-        />
-      </label>
+      {building ? (
+        <div className="grid max-h-[46%] shrink-0 grid-rows-[minmax(0,1fr)_auto] gap-2 p-3 text-sm">
+          <div className="overflow-auto">
+            {!steps.length && (
+              <p className="p-2 text-zinc-300">
+                Add tools in order. Each step uses the last result. You can choose your files at review.
+              </p>
+            )}
+            {steps.map((step, i) => (
+              <div
+                key={i}
+                className="mb-2 flex items-start gap-1 rounded-xl border border-white/10 bg-black/15 p-2"
+              >
+                <label className="min-w-0 flex-1 text-xs">
+                  <span className="font-semibold text-amber-100">
+                    {i + 1}. {workflowTitle(step)}
+                  </span>
+                  {step.appId !== 'library' && (
+                    <textarea
+                      rows={1}
+                      aria-label={'Step ' + (i + 1) + ' instructions'}
+                      maxLength={12000}
+                      placeholder="Describe what to do"
+                      className="mt-1 block w-full rounded-lg bg-black/30 px-2 py-2 text-sm"
+                      value={step.prompt}
+                      onChange={(e) =>
+                        change(steps.map((old, j) => (i === j ? { ...old, prompt: e.target.value } : old)))
+                      }
+                    />
+                  )}
+                </label>
+                <button
+                  type="button"
+                  className={action}
+                  aria-label={'Remove step ' + (i + 1)}
+                  onClick={() => change(steps.filter((_, j) => i !== j))}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            ))}
+          </div>
+          <button
+            type="button"
+            disabled={!steps.length || steps[0]?.appId === 'library'}
+            className="min-h-11 rounded-xl bg-[#E7C477] text-sm font-semibold text-black disabled:opacity-40"
+            onClick={() => review?.(steps)}
+          >
+            Review workflow
+            {steps.length ? ' · ' + steps.length + ' ' + (steps.length === 1 ? 'step' : 'steps') : ''}
+          </button>
+        </div>
+      ) : (
+        <label className="flex flex-col gap-2 p-4 text-xs text-zinc-300">
+          Instructions for the app{fileCount ? ' · ' + fileCount + ' attached' : ''}
+          <textarea
+            value={brief}
+            rows={2}
+            onChange={(e) => write(e.target.value)}
+            placeholder="Optional brief, topic or script"
+            className="resize-none rounded-xl border border-white/15 bg-black/25 p-2 text-sm text-white"
+          />
+        </label>
+      )}
     </dialog>,
     document.body
   );

@@ -1,3 +1,5 @@
+import { upscaleId } from './photoFrame';
+
 export type FirstShotTake = { jobId: string; url: string; prompt?: string };
 
 export type RunStep = {
@@ -30,6 +32,14 @@ export function validateRunSteps(steps: any): RunStep[] {
         for (const k of ['prompt', 'modelId', 'aspectRatio', 'usePersona', 'sourceImage', 'sourceImageFromStepIndex', 'editType', 'duration', 'resolution'])
             if (p[k] !== undefined)
                 params[k] = p[k];
+        if (params.editType === 'upscaler') {
+            if (s.type !== 'edit_image' || !['2k', '4k'].includes(p.targetResolution))
+                throw new Error('Choose 2K or 4K for an image upscale.');
+            params.modelId = upscaleId;
+            params.targetResolution = p.targetResolution;
+        } else if (params.modelId === upscaleId) {
+            throw new Error('Use an image upscale step with an explicit target resolution.');
+        }
         if (params.duration !== undefined && (typeof params.duration !== 'number' || !Number.isFinite(params.duration) || params.duration < 1 || params.duration > 30))
             throw new Error('Video duration must be between 1 and 30 seconds.');
         if (params.resolution !== undefined && !['480p','720p','1080p'].includes(params.resolution))

@@ -105,8 +105,13 @@ export function registerAgentRuns(app: any, db: any, schedule: (id: string, user
                     if (step.type === 'edit_image' || reviseImage) {
                         if (!source)
                             throw new Error('Choose a source image before editing.');
-                        kind = 'edit';
-                        request = { sourceImage: source, prompt: p.prompt, aspectRatio: p.aspectRatio, modelId: p.modelId || 'openai:gpt-image-2.6-sunburst' };
+                        if (!revision && p.editType === 'upscaler') {
+                            kind = 'upscale';
+                            request = {sourceImage:source, modelId:p.modelId, targetResolution:p.targetResolution, prompt:p.prompt};
+                        } else {
+                            kind = 'edit';
+                            request = { sourceImage: source, prompt: p.prompt, aspectRatio: p.aspectRatio, modelId: p.modelId || 'openai:gpt-image-2.6-sunburst' };
+                        }
                     }
                     else if (steps[i].type === 'generate_video') {
                         kind = 'video';
@@ -186,7 +191,8 @@ export function registerAgentRuns(app: any, db: any, schedule: (id: string, user
             if (!personas.some((p: any) => p.id === personaId))
                 return res.status(400).json({ error: 'Choose a saved persona first.' });
             const id = createHash('sha256').update(JSON.stringify([req.user.id, projectId, messageId])).digest('hex');
-            const [existing] = await db.select({id:agentRuns.id}).from(agentRuns).where(and(eq(agentRuns.id,id),eq(agentRuns.userId,req.user.id)));
+            const [existing] = await db.select({id:agentRuns.id,personaId:agentRuns.personaId}).from(agentRuns).where(and(eq(agentRuns.id,id),eq(agentRuns.userId,req.user.id)));
+            if (existing && existing.personaId !== personaId) return res.status(409).json({error:'This turn already has a plan for a different persona.'});
             // Repeated approval retrieves the same run without requiring credits
             // already consumed by it. New runs always use server-owned balance.
             if (!existing) {
@@ -197,7 +203,12 @@ export function registerAgentRuns(app: any, db: any, schedule: (id: string, user
                 if(estimate.insufficientCredits)return res.status(402).json({error:`Insufficient credits. The priced steps need an estimated ${estimate.estimatedCredits} credits; your balance is ${estimate.balance}. No generation was started.`});
             }
             const campaign=validateCampaign(req.body.campaign,steps);
-            await db.insert(agentRuns).values({ id, userId: req.user.id, projectId, messageId, personaId, steps: JSON.stringify(steps), campaign:campaign?JSON.stringify(campaign):null, sourceImage: sourceImage || null, status: 'running',budgetCredits,visualReview:req.body.visualReview!==false }).onConflictDoNothing();
+            const inserted = existing ? [] : await db.insert(agentRuns).values({ id, userId: req.user.id, projectId, messageId, personaId, steps: JSON.stringify(steps), campaign:campaign?JSON.stringify(campaign):null, sourceImage: sourceImage || null, status: 'running',budgetCredits,visualReview:req.body.visualReview!==false }).onConflictDoNothing().returning({id:agentRuns.id});
+            // A concurrent approval may have won the insert for this turn.
+            if (!existing && !inserted.length) {
+                const [winner] = await db.select({personaId:agentRuns.personaId}).from(agentRuns).where(and(eq(agentRuns.id,id),eq(agentRuns.userId,req.user.id)));
+                if (winner?.personaId !== personaId) return res.status(409).json({error:'This turn already has a plan for a different persona.'});
+            }
             const row = await advance(id, req.user);
             return res.json({ run: publicRun(row) });
         }

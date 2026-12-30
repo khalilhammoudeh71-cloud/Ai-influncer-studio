@@ -9042,7 +9042,7 @@ async function executeMediaJob(jobId: string, userId: string, user: any, request
   // Allow the full 300s function lifetime, then require a deliberate retry.
   const avatarRender: AvatarRender | undefined = job.kind === 'avatar'
     ? parseMediaJobJson(job.result)?.avatarRender : undefined;
-  if (job.status==='running' && (job.kind==='edit' || (job.kind==='avatar' && !avatarRender?.id))) {
+  if (job.status==='running' && (job.kind==='edit' || (job.agentRunId && job.kind==='upscale') || (job.kind==='avatar' && !avatarRender?.id))) {
     await db.update(mediaJobs).set({status:'failed',stage:'Needs attention',progress:100,
       error:job.kind==='avatar' ? 'Avatar submission interrupted. Check WaveSpeed before retrying. A retry may use credits.' : 'Edit interrupted. Check your results before retrying. A retry may use credits.',
       completedAt:new Date(),updatedAt:new Date()})
@@ -9460,7 +9460,13 @@ async function meteredAgentAnalysis(run:any,model:string,credits:number,work:()=
     catch(e){await finalizeGenerationCredits(reservation,{ok:false,error:e instanceof Error?e.message:'Analysis failed'});throw e;}
   });
 }
-const advanceAgentRuns = registerAgentRuns(app, db, scheduleMediaJobExecution, readPersonasForUser, calculateGenerationQuote,undefined,{
+// Match the dedicated upscale handler only for validated single-output agent steps.
+const advanceAgentRuns = registerAgentRuns(app, db, scheduleMediaJobExecution, readPersonasForUser, async (modelId,type,count,details)=>{
+  if(type==='image' && modelId===upscaleId && count===1) {
+    return createGenerationQuote({kind:'image',category:'edit',modelId,provider:modelId.split(':')[0],providerCostUsd:0.01,quoteSource:'upscale-estimate'});
+  }
+  return calculateGenerationQuote(modelId,type,count,details);
+},undefined,{
   analyze:async(run,work,choice)=>meteredAgentAnalysis(run,frontierModel(choice)?.model || choice,3,work),
   inspect:async({run,step,outputUrl,sourceImage})=>{
     if(step.type==='generate_video')return {status:'uncertain',summary:'Video playback needs your review. Watch the saved video and accept it before this plan continues.'};

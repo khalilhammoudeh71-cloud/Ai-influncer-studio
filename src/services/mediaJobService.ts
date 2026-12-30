@@ -312,14 +312,14 @@ export async function editImageJob(
   if (!job.result?.url) throw new Error(job.error || 'Image editing failed');
   const plan=portraitPlan({sourceImage,additionalImage,maskImage,photoFrame,referenceRole,prompt});
   if(checkMode)plan.mode=checkMode;
-  return { imageUrl: await checkedImage(job.result.url,plan), model: job.result.model || modelId };
+  return { jobId:job.id, imageUrl: await checkedImage(job.result.url,plan), model: job.result.model || modelId };
 }
 
 export async function upscaleImageJob(personaClientId: string | undefined, sourceImage: string, modelId: string, targetResolution?: string) {
   const compressedSource = await compressForUpload(sourceImage);
   const job = await createAndRunMediaJob('upscale', personaClientId, { sourceImage: compressedSource, modelId, targetResolution });
   if (!job.result?.url) throw new Error(job.error || 'Image upscaling failed');
-  return { imageUrl: await checkedImage(job.result.url,{reference:sourceImage,mode:'review'}), model: job.result.model || modelId };
+  return { jobId:job.id, imageUrl: await checkedImage(job.result.url,{reference:sourceImage,mode:'review'}), model: job.result.model || modelId };
 }
 
 export async function createTalkingAvatarJob(personaClientId: string | undefined, request: Record<string, unknown>) {
@@ -344,7 +344,7 @@ export async function talkingAvatarJob(personaClientId: string | undefined, requ
   const queued = await createTalkingAvatarJob(personaClientId, request);
   const job = await runMediaJob(queued.id);
   if (!job.result?.url) throw new Error(job.error || 'Talking avatar generation failed');
-  return { videoUrl: job.result.url, model: job.result.model || String(request.model || 'Talking Avatar'),sceneImageUrl:job.result.sceneImageUrl,sceneVerified:job.result.sceneVerified };
+  return { jobId:job.id, videoUrl: job.result.url, model: job.result.model || String(request.model || 'Talking Avatar'),sceneImageUrl:job.result.sceneImageUrl,sceneVerified:job.result.sceneVerified };
 }
 
 export async function quoteSpokenImage(requestedModel: string | null, requireReferences: boolean, signal: AbortSignal) {

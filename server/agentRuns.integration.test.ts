@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { upscaleId } from '../shared/photoFrame';
 import { registerAgentRuns } from './agentRuns';
 import { agentRuns, mediaJobs } from '../shared/schema';
 import { eq } from 'drizzle-orm';
@@ -19,7 +20,7 @@ test('approved plan survives reconnect, advances once, pauses/resumes and isolat
     let analysisCalls=0, changeDuringAnalysis=false, rejectAnalysis=false;
     let analysisStarted:(()=>void)|undefined, releaseAnalysis:(()=>void)|undefined;
     let analysisGate:Promise<void>|undefined;
-    const advance = registerAgentRuns(app, db, (_id, _userId, user) => { scheduled.push(user); }, async () => [{ id: 'persona' }], async()=>({kind:'image',provider:'test',count:1,credits:3,providerCostUsd:.05,providerCostMicrousd:50000,quoteSource:'test'}), async (context:any,model:string)=>{
+    const advance = registerAgentRuns(app, db, (_id, _userId, user) => { scheduled.push(user); }, async () => [{ id: 'persona' }, {id:'another'}], async()=>({kind:'image',provider:'test',count:1,credits:3,providerCostUsd:.05,providerCostMicrousd:50000,quoteSource:'test'}), async (context:any,model:string)=>{
         analysisCalls++;
         assert.equal(context.steps[0].status,'success');
         assert.equal(context.steps[1].params.prompt,'Make the cup green');
@@ -169,6 +170,21 @@ test('approved plan survives reconnect, advances once, pauses/resumes and isolat
         assert.equal(approved.code, 200);
         const dependent = (await jobsForReview()).find(job => job.id === approved.run.steps[1].jobId)!;
         assert.equal(JSON.parse(dependent.request!).sourceImage, originalUrl);
+
+        const upscale = { ...body, messageId: 'upscale', sourceImage:originalUrl, steps: [
+            {type:'edit_image',params:{editType:'upscaler',prompt:'Upscale photo',modelId:'ignored',targetResolution:'2k'}},
+        ] };
+        await pg.exec("UPDATE users SET credits=100 WHERE id='owner'");
+        const accepted = await call('POST /api/agent-runs',upscale);
+        assert.equal(accepted.code,200);
+        assert.equal((await call('POST /api/agent-runs',{...upscale,personaId:'another'})).code,409);
+        await call('POST /api/agent-runs',upscale);
+        const generated = (await db.select().from(mediaJobs)).filter(job=>job.agentRunId===accepted.run.id);
+        assert.equal(generated.length,1);
+        assert.equal(generated[0].kind,'upscale');
+        assert.deepEqual(JSON.parse(generated[0].request!),{
+          sourceImage:originalUrl,modelId:upscaleId,targetResolution:'2k',prompt:'Upscale photo',
+        });
     }
     finally {
         if(previousSecret===undefined)delete process.env.CRON_SECRET;else process.env.CRON_SECRET=previousSecret;

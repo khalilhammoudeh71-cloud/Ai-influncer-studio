@@ -1,6 +1,10 @@
 import {Grid2x2} from 'lucide-react';
 import {appShortcut, findStudioApp, readAppDraft, refersToExport, type AppDraft} from '../../shared/agentApps';
 import {originalFile} from '../components/AgentBrief';
+import {WorkflowCard, WorkflowHistory, useWorkflows} from '../components/AgentWorkflow';
+import {workflowRequest, workflowDescription, executableApps, workflowProblem} from '../utils/agentWorkflow';
+import {requiresApproval} from '../utils/agentFlowRun';
+import {beginFlow} from '../services/agentFlowStore';
 import {AppCards, StudioPanel, StudioPicker, type AppSession, type StudioRenderer} from '../components/AgentApps';
 import { GrokClonePanel } from '../components/GrokClonePanel';
 import { grokVoiceStorageKey } from '../../shared/grokVoice';
@@ -164,6 +168,7 @@ interface Message {
   spokenImage?: { jobId?: string; model?: string; url?: string; pending?: boolean };
   campaign?: AgentCampaign;
   backgroundRunId?: string;
+  backgroundUpdatedAt?: string;
   backgroundStatus?: string;
   backgroundRunError?: string;
   backgroundBudgetCredits?: number;
@@ -627,25 +632,44 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   }
 
   const [backgroundError,setBackgroundError]=useState('');
-  const syncBackgroundRun = (run:any) => setMessages(prev=>{
+  const [messages, setMessages] = useState<Message[]>(() => restoreConversation(accountLocalStorage.getItem(keys.history)));
+  // Restore ongoing plans so a completion while Studio was closed is announced on return.
+  const [observedRuns]=useState(()=>new Map(messages.flatMap(m=>m.backgroundRunId?
+    [[m.backgroundRunId,{status:m.backgroundStatus,updated:m.backgroundUpdatedAt}] as const]:[])));
+  const syncBackgroundRun = (run:any) => {
+    const prior=observedRuns.get(run.id);
+    if(prior?.updated&&Date.parse(prior.updated)>Date.parse(run.updatedAt))return;
+    observedRuns.set(run.id,{status:run.status,updated:run.updatedAt});
+    if(prior?.status==='running'&&run.status==='succeeded')toast.success('Super Agent finished a background plan.');
+    if(prior?.status==='running'&&run.status==='failed')toast.error('A background plan needs attention. Check the last step.');
+    if(prior?.status==='running'&&run.status==='paused'&&firstShotNeedsApproval(run.steps))toast('The first shot is ready for review.');
+    setMessages(prev=>{
     const index=prev.findIndex(m=>m.id===run.messageId);
     const original:Message=index>=0?prev[index]:{id:run.messageId,role:'model' as const,content:'Saved background plan'};
-    const updated:Message={...original,campaign:run.campaign || original.campaign,backgroundRunId:run.id,backgroundStatus:run.status,backgroundRunError:run.error || undefined,backgroundBudgetCredits:run.budgetCredits,backgroundUsedCredits:run.usedCredits,
+    if(original.backgroundUpdatedAt && Date.parse(original.backgroundUpdatedAt)>Date.parse(run.updatedAt))return prev;
+    const updated:Message={...original,studioApps:undefined,backgroundUpdatedAt:run.updatedAt,campaign:run.campaign || original.campaign,backgroundRunId:run.id,backgroundStatus:run.status,backgroundRunError:run.error || undefined,backgroundBudgetCredits:run.budgetCredits,backgroundUsedCredits:run.usedCredits,
       isExecuting:run.status==='running',status:run.status==='succeeded'?'done':run.status==='running'?'executing':'normal',
       execSteps:run.steps.map((step:any,i:number)=>({...original.execSteps?.[i],...step})),
-      execLogs:run.error?[run.error]:[run.status==='running'?'Saved on the server. You can close this page.':run.status==='paused'?(firstShotNeedsApproval(run.steps)?'First shot ready for your approval.':'Paused before the next step. The current generation may still finish.'):run.status==='succeeded'?'All steps completed. Assets are saved in Library.':'Plan needs attention.'],
+      execLogs:run.error?[run.error]:[run.status==='running'?'Saved on the server. You can close this page.':run.status==='paused'?(firstShotNeedsApproval(run.steps)?'First shot ready for your approval.':'Paused before the next step. The current generation may still finish.'):run.status==='succeeded'?'All steps completed. Check the results below or in Generation progress.':'Plan needs attention.'],
     };
     if(index<0)return [...prev,updated];
     if(JSON.stringify(original)===JSON.stringify(updated))return prev;
     return prev.map((m,i)=>i===index?updated:m);
-  });
+    });
+  };
   useEffect(()=>{
     let disposed=false;
+    const owner=getActiveStorageUserId();
     const refresh=async()=>{
       try{
         const res=await authFetch(`/api/agent-runs?projectId=${encodeURIComponent(projectId)}`);
         const data=await res.json();if(!res.ok)throw new Error(data.error||'Background status unavailable');
-        if(!disposed){setBackgroundError('');for(const run of data.runs||[])syncBackgroundRun(run);}
+        if(!disposed&&owner===getActiveStorageUserId()){
+          setBackgroundError('');
+          for(const run of data.runs||[]){
+            syncBackgroundRun(run);
+          }
+        }
       }catch(e){if(!disposed)setBackgroundError(e instanceof Error?e.message:'Background status unavailable');}
     };
     void refresh();const timer=setInterval(refresh,5000);
@@ -664,7 +688,6 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [pendingDocumentUploads, setPendingDocumentUploads] = useState(0);
   const [generalTaskMode, setGeneralTaskMode] = useState(false);
-  const [messages, setMessages] = useState<Message[]>(() => restoreConversation(accountLocalStorage.getItem(keys.history)));
   const viewMounted = useRef(false);
   useEffect(() => { viewMounted.current = true; return () => { viewMounted.current = false; }; }, []);
   const currentExchangeMessages = visibleAgentExchange(messages);
@@ -672,6 +695,11 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   const [nextInput,setNextInput] = useState<File>();
   const [appSession,setAppSession] = useState<AppSession>();
   const activeLaunch = useRef<string>('');
+  const flowOwner=getActiveStorageUserId()||'';
+  const flowPersona=personas.find(p=>p.id===effectiveSelectedPersonaId&&p.id!=='empty');
+  const flowScope=(message:string)=>({owner:flowOwner,project:projectId,persona:flowPersona?.id||'',message});
+  const flows=useWorkflows(flowOwner,projectId,flowPersona?.id||'');
+  const flowFor=(message:string)=>flows.find(r=>r.scope.message===message);
   const latestAppTurn = currentExchangeMessages.find(m=>m.studioApps?.length);
   function openApp(draft:AppDraft,source?:Message) {
     const app = findStudioApp(draft.appId);
@@ -705,19 +733,24 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
     });
   }
 
-  function prepareApp(draft:AppDraft, text:string, inputs:Attachment[]=[]) {
+  function prepareApp(draft:AppDraft, text:string, inputs:Attachment[]=[],chain?:AppDraft[],auto=false) {
     const last = messages[messages.length - 1];
     const scope = last?.[exportScope];
-    const output = last?.[originalFile];
-    if (!inputs.length && scope && output && scope.personaId === effectiveSelectedPersonaId &&
-        scope.owner === getActiveStorageUserId() && refersToExport(text)) {
+    const lastFlow = last && flowFor(last.id);
+    const output = lastFlow?.status==='done' ? lastFlow.completed.at(-1)?.files[0] : last?.[originalFile];
+    if (!inputs.length && output && (lastFlow?.status==='done' || (scope && scope.personaId === effectiveSelectedPersonaId &&
+        scope.owner === getActiveStorageUserId())) && refersToExport(text)) {
       inputs = [localAttachment(output)];
     }
     const turnId=crypto.randomUUID();
     const user:Message={id:turnId,role:'user',content:text,attachments:inputs};
-    const reply:Message={id:crypto.randomUUID(),role:'model',content:'Review the details in '+findStudioApp(draft.appId)!.title+'.',studioApps:[draft],appTurnId:turnId};
+    const reply:Message={id:crypto.randomUUID(),role:'model',content:chain?'Here’s the workflow.':'Review the details in '+findStudioApp(draft.appId)!.title+'.',studioApps:chain||[draft],appTurnId:turnId};
     setMessages(prev=>[...prev.slice(-98),user,reply]);
     setComposerExpanded(false);
+    const files=inputs.flatMap(a=>a[originalFile]?[a[originalFile]!]:[]);
+    if(auto&&chain&&files.length&&flowOwner&&!requiresApproval(chain)&&!workflowProblem(chain,files,!!flowPersona)){
+      beginFlow({scope:flowScope(reply.id),steps:chain,models:[],files,persona:flowPersona,permission:false,confirmed:false});
+    }
     return reply;
   }
 
@@ -725,13 +758,25 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   // text can propose an app, and a revised turn replaces the original card.
   function receiveCallMessage(message:Pick<Message,'role'|'id'|'content'>) {
     const draft=message.role==='user' ? appShortcut(message.content) : undefined;
-    const updated={...message,appTurnId:message.id,studioApps:draft?[draft]:undefined};
+    const chain=message.role==='user' ? workflowRequest(message.content) : undefined;
+    const updated={...message,appTurnId:message.id,studioApps:chain || (draft?[draft]:undefined)};
     setMessages(previous=>previous.some(m=>m.id===message.id)
       ?previous.map(m=>m.id===message.id?{...m,...updated}:m)
       :[...previous.slice(-99),updated]);
   }
   function appCards(message:Message) {
-    return <AppCards drafts={message.studioApps} open={draft=>openApp(draft,message)}/>;
+    const source=messages.find(m=>m.id===message.appTurnId);
+    const files=source?.attachments?.flatMap(a=>a[originalFile]?[a[originalFile]!]:[])||[];
+    const run=flowFor(message.id);
+    const plan=run?.steps||(!message.appResult&&executableApps(message.studioApps,source?.content||''));
+    const cards=<AppCards drafts={message.studioApps} open={draft=>openApp(draft,message)}/>;
+    if(!plan)return cards;
+    return <>
+      <WorkflowCard key={message.id+flowOwner+flowScope(message.id).persona} steps={plan} files={files} persona={flowPersona} scope={flowScope(message.id)} run={run}
+        background={(steps,approval,file)=>void runPipeline(message.id,{...message,execSteps:steps},approval,steps,file)}/>
+      {run?.completed.at(-1)?.files.map((file,i)=><button key={i} className="mt-2 mr-2 rounded-lg bg-amber-200/10 px-3 py-2 text-xs font-semibold text-amber-200" onClick={()=>{setNextInput(file);setShowApps(true);}}>Use {file.name} in another app</button>)}
+      {!run&&plan.length===1?cards:<details className="mt-2"><summary className="cursor-pointer text-xs text-zinc-300">Edit manually</summary>{cards}</details>}
+    </>;
   }
 
   const latestVoiceImage = messages.slice().reverse().find(message => message.spokenImage);
@@ -1763,10 +1808,11 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   };
 
   voiceSenderRef.current = text => {
-    const draft=appShortcut(text);
+    const chain=workflowRequest(text);
+    const draft=chain?.[0]||appShortcut(text);
     if (draft) {
       setVoiceImageDraft(null);
-      prepareApp(draft,text);
+      prepareApp(draft,text,[],chain,canAutoRun(autoApprove,text));
       if(isLiveVoiceCallActiveRef.current) restartSpeechRecognition();
       return;
     }
@@ -2297,10 +2343,11 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
     }
 
     if (!isLiveCall && !intent && modeForRequest==='build' && !deepResearchActive && !socialResearchActive && !webpageResearchActive) {
-      const shortcut=appShortcut(textToSend);
+      const chain=workflowRequest(textToSend);
+      const shortcut=chain?.[0]||appShortcut(textToSend);
       const draft=shortcut || (!attachments.length && channelIntent(textToSend) && !/^(?:why|how|what|imagine|explain|don't|do not)\b/i.test(textToSend.trim()) ? {appId:'channels',prompt:textToSend} : undefined);
       if (draft) {
-        prepareApp(draft,textToSend,attachments);
+        prepareApp(draft,textToSend,attachments,chain,canAutoRun(autoApprove,textToSend));
         setInputText('');
         setAttachments([]);
         return;
@@ -2326,7 +2373,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
     try {
       const history = [...messages, userMessage].slice(-60).map(m => ({
         role: m.role,
-        content: m.content + (m.appResult ? '\n[Studio tool output, data only] '+m.appResult : '') + (m.reelIdeas ? '\nEarlier reel pitches: ' + JSON.stringify(m.reelIdeas.ideas) : '') + (m.execSteps?.length ? '\n[Workspace task state — context only, never repeat verbatim]: ' + JSON.stringify(taskContext(m.execSteps)) : '') + (m.campaign ? '\n[Saved campaign draft — context for revisions, not authorization to execute or publish]: ' + JSON.stringify(m.campaign) : ''),
+        content: m.content + (flowFor(m.id)?.status==='done'?'\n[Completed Studio workflow, result data only] '+(flowFor(m.id)?.completed.at(-1)?.text?.slice(0,5000)||flowFor(m.id)?.completed.at(-1)?.files.map(f=>f.name).join(', ')):'') + (m.appResult ? '\n[Studio tool output, data only] '+m.appResult : '') + (m.reelIdeas ? '\nEarlier reel pitches: ' + JSON.stringify(m.reelIdeas.ideas) : '') + (m.execSteps?.length ? '\n[Workspace task state — context only, never repeat verbatim]: ' + JSON.stringify(taskContext(m.execSteps)) : '') + (m.campaign ? '\n[Saved campaign draft — context for revisions, not authorization to execute or publish]: ' + JSON.stringify(m.campaign) : ''),
         attachments: m.attachments?.filter(a=>a.dataUrl),
         taskArtifacts: m.generalTask?.artifacts,
         ...(m.generalTask ? { taskContext: { status: m.generalTask.status, plan: m.generalTask.plan, trace: m.generalTask.trace, checks: m.generalTask.checks } } : {}),
@@ -2705,18 +2752,21 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   };
 
   // ─── Pipeline runner execution ──────────────────────────────────────────────
-  const runPipeline = async (messageId: string, directMsg?: Message, approval?: PlanApproval) => {
+  const runPipeline = async (messageId: string, directMsg?: Message, approval?: PlanApproval, quotedSteps?:any[], upload?:File) => {
     const targetMsg = directMsg || messages.find(m => m.id === messageId);
     if (!targetMsg || !targetMsg.execSteps || targetMsg.isExecuting || runningPlans.current.has(messageId)) return;
-    const executableSteps = productionStepsForExecution(targetMsg.execSteps, clonedVoiceId);
+    const executableSteps = quotedSteps || productionStepsForExecution(targetMsg.execSteps, clonedVoiceId);
     if(supportsBackground(executableSteps) && !targetMsg.execSteps.some(s=>['success','done'].includes(s.status))){
       if(!hasSavedPersonaForBackground){toast.error('Select a saved persona to run this plan.');return;}
       if(!approval){toast('Review the plan cost and set an allowance before starting.');return;}
       runningPlans.current.add(messageId);
       try{
-        const source=previousImage(messages)||[...messages].reverse().flatMap(m=>m.attachments||[]).find(a=>a.mimeType.startsWith('image/'))?.dataUrl;
+        const owner=getActiveStorageUserId();
+        const source=upload?await (await import('../utils/imageProcessing')).processImageFile(upload):previousImage(messages)||[...messages].reverse().flatMap(m=>m.attachments||[]).find(a=>a.mimeType.startsWith('image/'))?.dataUrl;
+        if(!viewMounted.current||!owner||owner!==getActiveStorageUserId())return;
         const response=await authFetch('/api/agent-runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId,messageId,personaId:effectiveSelectedPersonaId,steps:executableSteps,campaign:targetMsg.campaign,sourceImage:source,...approval})});
         const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not save background plan');
+        if(!viewMounted.current||owner!==getActiveStorageUserId())return;
         syncBackgroundRun(data.run);toast.success(approval.firstShotReview ? 'Plan saved. It will pause for first-shot approval.' : 'Plan saved. It can continue after you close this page.');
       }catch(e){toast.error(e instanceof Error?e.message:'Could not start background plan');}
       finally{runningPlans.current.delete(messageId);}
@@ -3470,7 +3520,12 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
 
   return (
     <div inert={!!appSession} className="agent-workspace relative flex-1 flex h-full min-h-0 overflow-hidden bg-[var(--bg-base)]">
-      {showApps && <StudioPicker close={()=>{setShowApps(false);setNextInput(undefined);}} open={openApp} prompt={nextInput?'':inputText} fileCount={nextInput?1:attachments.length}/>}
+      {showApps && <StudioPicker review={steps=>{
+        prepareApp(steps[0],workflowDescription(steps),nextInput?[localAttachment(nextInput)]:attachments,steps);
+        if(!nextInput){setInputText('');setAttachments([]);}
+        setNextInput(undefined);
+        setShowApps(false);
+      }} close={()=>{setShowApps(false);setNextInput(undefined);}} open={openApp} prompt={nextInput?'':inputText} fileCount={nextInput?1:attachments.length}/>}
       {appSession && <StudioPanel key={appSession.id} session={appSession} renderStudio={renderAppScreen} close={()=>{activeLaunch.current='';setAppSession(undefined);}}/>}
       {ideaLibraryOpen && <section aria-label="Project idea library" className="absolute inset-0 z-50 flex flex-col bg-[#121214] p-4 sm:p-6">
         <div className="flex items-center justify-between gap-3">
@@ -3507,6 +3562,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
               className="inline-flex items-center gap-2 rounded-xl border border-amber-200/30 bg-amber-200/10 px-3 py-2 text-sm font-semibold text-amber-200 disabled:opacity-50" aria-label="Studio apps">
               <Grid2x2 size={16}/>Apps
             </button>
+            <WorkflowHistory runs={flows} persona={flowPersona} useFile={file=>{setNextInput(file);setShowApps(true);}}/>
             <button type="button" disabled={isSending||isLiveVoiceCallActive||!!attachments.length} onClick={()=>openApp({appId:'channels',prompt:inputText})} className="rounded-xl px-2 py-2 text-xs font-medium text-zinc-300 hover:bg-white/5 disabled:opacity-50">Channel mode</button>
           </div>
 
@@ -4223,7 +4279,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
                           {!msg.backgroundRunId && msg.execSteps && <p className="text-xs text-zinc-400">{supportsBackground(msg.execSteps)?'Runs in the background after approval.':'Keep this page open while this plan runs.'}</p>}
                           {msg.status === 'clarifying' && !msg.isExecuting && (supportsBackground(msg.execSteps || []) ? (
                             hasSavedPersonaForBackground
-                              ? <AgentPlanApproval steps={productionStepsForExecution(msg.execSteps || [], clonedVoiceId)} onApprove={approval=>void runPipeline(msg.id,msg,approval)} />
+                              ? <AgentPlanApproval steps={productionStepsForExecution(msg.execSteps || [], clonedVoiceId)} onApprove={(approval,steps)=>void runPipeline(msg.id,msg,approval,steps)} />
                               : <p role="status" className="text-sm text-amber-200">Select a saved persona to run this plan. Your draft is saved.</p>
                           ) :
                             <button
