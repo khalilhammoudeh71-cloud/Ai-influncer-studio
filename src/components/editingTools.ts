@@ -6,7 +6,7 @@ export const editingTools = {
 
 export type ToolMedia = keyof typeof editingTools;
 
-const videoOnly = new Set(['video-edit', 'video-repair', 'video-retake', 'video-skin', 'extend-video', 'join', 'lip-sync', 'voice', 'viral-hooks']);
+const videoOnly = new Set(['video-edit', 'video-portraits', 'video-repair', 'video-retake', 'video-skin', 'extend-video', 'join', 'lip-sync', 'voice', 'viral-hooks']);
 
 export function editorMedia(params?: { toolMedia?: ToolMedia; initialTool?: string }): ToolMedia {
   if (params?.toolMedia === 'audio') return 'audio';

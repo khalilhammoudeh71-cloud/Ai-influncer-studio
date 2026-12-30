@@ -95,6 +95,10 @@ export function uploadDubAudio(blob:Blob) {
   return uploadWorkspaceBlob(blob,'audio/mpeg','audio');
 }
 
+export function uploadPortraitFrame(blob:Blob) {
+  return uploadWorkspaceBlob(blob,'image/jpeg','image');
+}
+
 export function uploadWorkspaceVideo(blob:Blob){
   const type=blob.type.split(';')[0];
   return uploadWorkspaceBlob(blob,type.startsWith('video/')?type:'video/mp4','video');
@@ -185,7 +189,14 @@ export async function preparePersonaMediaForStorage<T>(persona: T): Promise<T> {
 }
 
 export async function resolvePersonaMediaFromStorage<T>(persona: T): Promise<T> {
-  return await transformMediaDeep(persona, resolveMediaStringSafely) as T;
+  // Vault entries and their approval records must resolve to the identical URL,
+  // even when signing a large set of photos spans several seconds.
+  const playback = new Map<string,Promise<string>>();
+  return await transformMediaDeep(persona, value => {
+    if(!storagePathFromReference(value)) return Promise.resolve(value);
+    if(!playback.has(value)) playback.set(value,resolveMediaStringSafely(value));
+    return playback.get(value)!;
+  }) as T;
 }
 
 export async function persistMediaStringsForPlayback(values: string[]): Promise<string[]> {

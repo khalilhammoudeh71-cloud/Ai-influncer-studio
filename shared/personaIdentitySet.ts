@@ -1,6 +1,7 @@
+import {normalizeCapture,type VideoCapture} from './videoReference';
 export const IDENTITY_VIEWS = ['front','three-quarter','profile','full-body','expression','other'] as const;
 export type IdentityView = typeof IDENTITY_VIEWS[number];
-export type IdentityReference = {image:string;view:IdentityView;approved:boolean};
+export type IdentityReference = {image:string;view:IdentityView;approved:boolean;capture?:VideoCapture};
 export type IdentityPersona = {referenceImage?:string;avatar?:string;alternateReferenceImage?:string;additionalReferenceImages?:string[];identityReferences?:IdentityReference[]};
 export function normalizeIdentitySet(value:unknown,available:string[]):IdentityReference[] {
  if(!Array.isArray(value) || value.length>30)throw new Error('Identity references must be a list of up to 30 photos.');
@@ -10,7 +11,8 @@ export function normalizeIdentitySet(value:unknown,available:string[]):IdentityR
   if(!IDENTITY_VIEWS.includes(raw.view))throw new Error('Choose a valid identity reference view.');
   if(typeof raw.approved!=='boolean')throw new Error('Identity reference approval must be explicit.');
   if(seen.has(raw.image))return [];seen.add(raw.image);
-  return [{image:raw.image,view:raw.view,approved:raw.approved}];
+  const capture=normalizeCapture(raw.capture);
+  return [{image:raw.image,view:raw.view,approved:raw.approved,...(capture && {capture})}];
  });
 }
 // A profile picture is a saved photo. A side profile is a camera angle.
@@ -43,6 +45,14 @@ export function selectIdentityReferences(persona:IdentityPersona,prompt='',kind:
  const anchor=approved.find(r=>r.image===persona.referenceImage && r.view==='front') || approved.find(r=>r.view==='front') || approved.find(r=>r.image===persona.referenceImage) || approved[0];
  const shot=kind==='avatar'?'front':referenceShot(prompt);
  const matching=approved.filter(r=>r.view===shot);
+ // A captured frame can show an expression and an angle at the same time.
+ if(shot==='expression' && !matching.length) {
+  matching.push(...approved.filter(r=>(r.capture?.smile??0)>.18).sort((a,b)=>b.capture!.smile-a.capture!.smile));
+ }
+ if(shot==='three-quarter'||shot==='profile'){
+  const side=/\bleft\b/i.test(prompt)?-1:/\bright\b/i.test(prompt)?1:0;
+  if(side)matching.sort((a,b)=>side*((b.capture?.yaw??0)-(a.capture?.yaw??0)));
+ }
  const chosen=matching[0] || approved.find(r=>r.view==='front') || anchor;
  const relevant=[chosen,anchor,...matching, ...approved.filter(r=>r.view==='three-quarter')];
  return [...new Map(relevant.map(r=>[r.image,r])).values()].slice(0,3);

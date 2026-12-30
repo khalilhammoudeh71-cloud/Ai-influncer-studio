@@ -7,3 +7,6 @@ https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclas
 
 BlazeFace short-range face detector from Google MediaPipe
 https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite
+
+Face Landmarker model bundle by Google MediaPipe
+https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task

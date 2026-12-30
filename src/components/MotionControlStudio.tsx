@@ -1,3 +1,5 @@
+import { motionSample } from '../../shared/videoReference';
+import { resolvePortraitUrl } from '../services/workspaceMediaService';
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -18,7 +20,8 @@ interface MotionControlStudioProps {
 
 export default function MotionControlStudio({ isOpen, onClose, persona }: MotionControlStudioProps) {
   const [refImage, setRefImage] = useState<string | null>(persona?.referenceImage || null);
-  const [sourceTab, setSourceTab] = useState<'url' | 'upload'>('upload');
+  const savedClip=motionSample(persona?.identityReferences);
+  const [sourceTab, setSourceTab] = useState<'url' | 'upload' | 'persona'>('upload');
 
   // Custom video states
   const [customVideoUrl, setCustomVideoUrl] = useState('');
@@ -77,6 +80,7 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
     try {
       const result = await generateMotionControl({
         motionVersion,
+        ...(sourceTab==='persona' && savedClip ? {motionVideoUrl:await resolvePortraitUrl(savedClip)} : {}),
         refImage,
         ...(sourceTab === 'url' && customVideoUrl ? { motionVideoUrl: customVideoUrl } : {}),
         ...(sourceTab === 'upload' && customVideoBase64 ? { motionVideoBase64: customVideoBase64 } : {}),
@@ -98,7 +102,7 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
         id: `vid-${Date.now()}`,
         url: videoUrl,
         prompt: `Motion Control: ${
-          (sourceTab === 'upload' ? customVideoName : customVideoUrl) || 'Custom motion'
+          (sourceTab === 'persona' ? 'Saved persona movement' : sourceTab === 'upload' ? customVideoName : customVideoUrl) || 'Custom motion'
         }`,
         timestamp: Date.now(),
         model: selectedModel,
@@ -124,6 +128,7 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
 
 
   const canGenerate = !!refImage && (
+    (sourceTab === 'persona' && !!savedClip) ||
     (sourceTab === 'url' && customVideoUrl.trim()) ||
     (sourceTab === 'upload' && !!customVideoBase64)
   );
@@ -227,6 +232,7 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
                 {/* Source tabs */}
                 <div className="flex bg-white/5 rounded-xl p-1 gap-1">
                   {[
+                    ...(savedClip?[{id:'persona',label:'Persona clip',icon:Video}]:[]),
                     { id: 'url', label: '🔗 Video URL', icon: Link },
                     { id: 'upload', label: '📂 Upload', icon: Upload },
                   ].map(tab => (
@@ -244,6 +250,10 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
                   ))}
                 </div>
 
+                {sourceTab==='persona' && savedClip && <div className="space-y-2">
+                  <video className="w-full max-h-64 rounded-xl" src={savedClip} muted playsInline controls/>
+                  <p className="text-xs">Use the saved movements and expressions from {persona?.name}’s silent reference.</p>
+                </div>}
                 <AnimatePresence mode="wait">
 
                   {sourceTab === 'url' && (

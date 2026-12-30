@@ -35,6 +35,7 @@ import { buildPersonaAuthoredDirections } from '../shared/personaDialogueProfile
 import { withGenerationContext, activeGenerationContext } from './generationContext';
 import { registerAgentRuns } from './agentRuns';
 import { inspectAgentImage } from './agentVisual';
+import { performanceCue } from '../shared/videoReference';
 import { hydratePersonaReferences, resolveOwnedImageReference } from './personaReferenceResolver';
 import { resolveVideoAspectRatio } from './videoAspectRatio';
 import { frontierModel } from './frontierModels';
@@ -5282,6 +5283,7 @@ async function prepareHiggsfieldMedia(source: string, userId: string): Promise<s
   return ensureHiggsfieldMediaUrl(uploadableSource, HIGGSFIELD_CREDENTIALS);
 }
 
+const VIDEO_MANNERISMS = Symbol('video-mannerisms');
 const PERSONA_MEDIA_BOUND = Symbol('persona-media-bound');
 async function bindSavedGenerationIdentity(req: any, kind: 'image' | 'video' | 'avatar'): Promise<MediaPersonaContext[]> {
   if (kind === 'image' && req[PERSONA_MEDIA_BOUND]) return [];
@@ -5319,6 +5321,9 @@ async function bindSavedGenerationIdentity(req: any, kind: 'image' | 'video' | '
   }
   req.body.additionalImages = excludeVaultReferences(expected, req.body.additionalImages || [], req.user.id);
   req.body = bindPersonaIdentity(req.body, persona, kind);
+  if (kind==='video' && expected.length===1 && !req.body.sourceVideo && !req.body.inputVideo) {
+    req[VIDEO_MANNERISMS]=performanceCue(raw.identityReferences);
+  }
   if (kind === 'image') {
     const otherReferences = participants.filter(p => p.id !== id).map(getPersonaPrimaryReference);
     if (otherReferences.some(ref => !ref)) throw new Error('Every person in this scene needs a saved reference photo.');
@@ -6437,6 +6442,8 @@ const generateVideoHandler = async (req: any, res: any) => {
   let prompt = rawPrompt.trim();
   if (identityLock === true) prompt += ` ${identityLockTerms}`;
   if (naturalLook === true) prompt += ` ${realismTerms}`;
+  // Use movements only in the animation direction. Keep the opening image and dialogue unchanged.
+  if (req[VIDEO_MANNERISMS] && !modelId.includes('p-video-avatar')) prompt += ' '+req[VIDEO_MANNERISMS];
 
   const authReq = req as AuthenticatedRequest;
   let creditReservation: GenerationReservation | null = null;

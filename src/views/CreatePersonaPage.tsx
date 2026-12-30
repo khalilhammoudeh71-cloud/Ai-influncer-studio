@@ -1,3 +1,8 @@
+import { Film } from 'lucide-react';
+import VideoPortraits from '../components/VideoPortraits';
+import type { Portrait } from '../components/portraitExtraction';
+import { shotView } from '../components/frameSelection';
+import { resolvePortraitUrl,uploadPortraitFrame,uploadWorkspaceVideo } from '../services/workspaceMediaService';
 import { isMiniMaxClone, voiceSamplePolicy, voiceCloningModel } from '../../shared/voiceCloningModels';
 import { GrokLibrary } from '../components/GrokClonePanel';
 import CloneRecorder from '../components/CloneRecorder';
@@ -39,7 +44,7 @@ import { persistPersonaReferenceImages } from '../services/personaMediaService';
 import { supabase } from '../lib/supabase';
 import { cn } from '../utils/cn';
 import { readCloneSampleFile, cropVoiceReference, isCloneVideoFile } from '../utils/audioUtils';
-import { accountLocalStorage } from '../utils/accountStorage';
+import { accountLocalStorage, getActiveStorageUserId } from '../utils/accountStorage';
 import {
   clearPersonaDraftReferenceImages,
   getPersonaDraftReferenceImages,
@@ -344,14 +349,14 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
   const hasRestoredImageDraftRef = useRef(false);
 
   // Image State
-  const [imageTab, setImageTab] = useState<'upload' | 'ai' | 'wizard'>('upload');
+  const [imageTab, setImageTab] = useState<'upload' | 'video' | 'ai' | 'wizard'>('upload');
   const [referenceImages, setReferenceImages] = useState<string[]>([]);
   const [avatarChoice, setAvatarChoice] = useState('');
   const mainAvatar = avatarChoice || referenceImages[0] || '';
   const avatarRevision = useRef<{id:string;revision:string} | null>(null);
   const avatarPending = useRef(false);
   const initialIdentityDraft = useRef('');
-  const [identityDetails, setIdentityDetails] = useState<Record<string,{view:IdentityView;approved:boolean}>>({});
+  const [identityDetails, setIdentityDetails] = useState<Record<string,Omit<IdentityReference,'image'>>>({});
   const [angleReference, setAngleReference] = useState<{image:string;view:IdentityView}|null>(null);
   const [identityReviews, setIdentityReviews] = useState<Record<string,{checking?:boolean;message:string}>>({});
   const identityReviewTokens = useRef<Record<string,string>>({});
@@ -359,7 +364,7 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
   currentIdentityImages.current = referenceImages;
   const approveIdentityReference = async (image:string,index:number) => {
     if (identityDetails[image]?.approved) {
-      setIdentityDetails(prev=>({...prev,[image]:{view:prev[image]?.view || (index===0?'front':'other'),approved:false}}));
+      setIdentityDetails(prev=>({...prev,[image]:{...prev[image],view:prev[image]?.view || (index===0?'front':'other'),approved:false}}));
       return;
     }
     const anchor = referenceImages[0];
@@ -372,7 +377,7 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
       const review=await api.personaIdentity.review(storedAnchor,storedCandidate);
       if(identityReviewTokens.current[image]!==reviewToken || currentIdentityImages.current[0]!==anchor || !currentIdentityImages.current.includes(image))return;
       if(review.status==='passed') {
-        setIdentityDetails(prev=>({...prev,[image]:{view:prev[image]?.view || (index===0?'front':'other'),approved:true}}));
+        setIdentityDetails(prev=>({...prev,[image]:{...prev[image],view:prev[image]?.view || (index===0?'front':'other'),approved:true}}));
         setIdentityReviews(prev=>({...prev,[image]:{message:index===0?'Photo quality checked · anchor approved':'Photo quality and identity match checked · approved'}}));
       } else {
         setIdentityReviews(prev=>({...prev,[image]:{message:review.reasons?.join(' ') || 'Could not confirm this reference. Try a clearer photo.'}}));
@@ -396,6 +401,82 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
     setIdentityReviews(prev=>({...prev,[approved.image]:{message:'Rendered view checked and approved.'}}));
     toast.success('Approved angle added. Save changes to keep it.');
   };
+
+  const videoImport=useRef<AbortController|null>(null);
+  useEffect(()=>()=>videoImport.current?.abort(),[editingPersona?.id]);
+  const liveMotion=referenceImages.find(image=>identityDetails[image]?.capture?.motion);
+  const removeMotion=(image:string)=>setIdentityDetails(prev=>{
+    const item=prev[image];
+    if(!item?.capture?.motion)return prev;
+    const {motion:_,...capture}=item.capture;
+    return {...prev,[image]:{...item,capture}};
+  });
+  async function addVideoPortraits(frames:Portrait[],clip:Blob|undefined,progress:(s:string)=>void){
+    if(videoImport.current||isSaving)return;
+    const owner=getActiveStorageUserId(),existing=referenceImages[0];
+    if(!owner)throw Error('Sign in to save video references.');
+    if(existing&&!identityDetails[existing]?.approved)throw Error('Approve the current primary face before matching new frames.');
+    if(!frames.length||referenceImages.length+frames.length>30)throw Error('Select fewer frames to fit the 30-photo reference set.');
+    const controller=new AbortController();
+    videoImport.current=controller;
+    const verify=()=>{
+      controller.signal.throwIfAborted();
+      if(owner!==getActiveStorageUserId()||currentIdentityImages.current!==referenceImages)
+        throw Error('The persona or reference set changed. Check the selection and try again.');
+    };
+    setIsSaving(true);
+    try {
+      const photos:string[]=[];
+      const details:typeof identityDetails={};
+      const reviews:typeof identityReviews={};
+      const paths=new Set(referenceImages.map(url=>url.split('?')[0]));
+      let primary=existing,approvedPrimary=!!existing;
+      let take=frames[0].capture.motion;
+      for(const [index,frame] of frames.entries()){
+        verify();
+        progress('Uploading frame '+(index+1)+' of '+frames.length);
+        const image=await resolvePortraitUrl(await uploadPortraitFrame(frame.blob));
+        verify();
+        if(paths.has(image.split('?')[0]))continue;
+        paths.add(image.split('?')[0]);
+        const {motion:_,...capture}=frame.capture;
+        const isPrimary=!primary;
+        if(isPrimary)primary=image;
+        let approved=false;
+        if(isPrimary||approvedPrimary){
+          progress('Checking identity · '+(index+1)+' / '+frames.length);
+          try {
+            const review=await api.personaIdentity.review(primary,image);
+            approved=review.status==='passed';
+            if(!approved)reviews[image]={message:review.reasons?.join(' ')||'Check this frame before using it.'};
+          } catch(error){
+            reviews[image]={message:error instanceof Error?error.message:'Could not verify this frame.'};
+          }
+          if(isPrimary)approvedPrimary=approved;
+        }else reviews[image]={message:'Approve the primary face first, then check this frame.'};
+        photos.push(image);
+        details[image]={capture,view:isPrimary&&Math.abs(capture.yaw)<17?'front':shotView(capture),approved};
+      }
+      verify();
+      if(!photos.length)throw Error('These frames are already in the reference set.');
+      const matched=photos.filter(image=>details[image].approved);
+      if(take&&matched.length){
+        if(clip){
+          progress('Saving the silent motion clip…');
+          try {take={...take,clip:await resolvePortraitUrl(await uploadWorkspaceVideo(clip))};}
+          catch {toast.error('Motion clip upload failed. The photos and movement cues are still available.');}
+        }
+        verify();
+        if(liveMotion)removeMotion(liveMotion);
+        details[matched[0]].capture!.motion=take;
+      }
+      setIdentityDetails(prev=>({...prev,...details}));
+      setIdentityReviews(prev=>({...prev,...reviews}));
+      setReferenceImages(prev=>[...prev,...photos]);
+      setImageTab('upload');
+      toast.success(matched.length+' of '+photos.length+' frames approved. Save the persona to keep your changes.');
+    }finally{videoImport.current=null;setIsSaving(false);}
+  }
 
   const [aiImagePrompt, setAiImagePrompt] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -964,7 +1045,7 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
       setReferenceImages(refPhotos);
       const savedIdentityDetails = Object.fromEntries(refPhotos.map((image,index)=>{
         const saved=editingPersona.identityReferences?.find(ref=>ref.image===image);
-        return [image,{view:saved?.view || (index===0?'front':'other'),approved:saved?.approved ?? (editingPersona.identityReferences===undefined && index===0)}];
+        return [image,{...(saved?.capture&&{capture:saved.capture}),view:saved?.view || (index===0?'front':'other'),approved:saved?.approved ?? (editingPersona.identityReferences===undefined && index===0)}];
       }));
       initialIdentityDraft.current = JSON.stringify([refPhotos, savedIdentityDetails]);
       setIdentityDetails(savedIdentityDetails);
@@ -1436,6 +1517,7 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
   };
 
   const handleSave = async () => {
+    if(videoImport.current)return;
     stopDictation();
     if (!name.trim()) {
       toast.error('Please enter a persona name');
@@ -1455,7 +1537,7 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
       const avatar = persistedReferenceImages[referenceImages.indexOf(mainAvatar)] ||
         (avatarChoice ? editingPersona?.avatar || avatarChoice : primaryImg);
       const additionalImgs = persistedReferenceImages.slice(1);
-      const identityReferences = persistedReferenceImages.map((image,index)=>({image,view:identityDetails[referenceImages[index]]?.view || (index===0?'front' as const:'other' as const),approved:identityDetails[referenceImages[index]]?.approved===true}));
+      const identityReferences = persistedReferenceImages.map((image,index)=>({image,...(identityDetails[referenceImages[index]]?.capture&&{capture:identityDetails[referenceImages[index]].capture}),view:identityDetails[referenceImages[index]]?.view || (index===0?'front' as const:'other' as const),approved:identityDetails[referenceImages[index]]?.approved===true}));
 
       const defaultVoiceRule = `Deeply loyal, devoted, and open with her creator. Loves teasing, talking dirty, and fulfilling all romantic, adult, and creative desires in text and voice. ${tone}`.trim();
       const voiceRuleToSave = creatorVoiceRule.trim() || (editingPersona?.brandVoiceRules || defaultVoiceRule);
@@ -1785,6 +1867,11 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
               >
                 <Upload size={13} /> Upload Photos
               </button>
+              <button type="button" onClick={()=>setImageTab('video')} disabled={isSaving}
+                className={cn("px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap",
+                  imageTab==='video'?"bg-[#E7C477] text-[#161618]":"text-slate-400 hover:text-white")}>
+                <Film size={13}/> Upload Video
+              </button>
               <button
                 type="button"
                 onClick={() => setImageTab('ai')}
@@ -1817,6 +1904,11 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
             className="hidden"
             aria-label="Upload reference photos"
           />
+
+          {imageTab==='video' && <>
+            {liveMotion && <p className="text-sm text-slate-400">Keeping movement from a new video will replace this persona’s saved movement.</p>}
+            <VideoPortraits key={editingPersona?.id||'new'} remaining={30-referenceImages.length} disabled={isSaving} onAdd={addVideoPortraits}/>
+          </>}
 
           {imageTab === 'ai' && (
             /* AI Text Prompt Generator */
@@ -1973,6 +2065,15 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
             </div>
           )}
 
+          {liveMotion && <div className="rounded-xl border border-white/10 p-4 space-y-2 text-sm">
+            <div className="flex flex-wrap justify-between gap-2"><strong>Reference {referenceImages.indexOf(liveMotion)+1} · Movement and expressions</strong>
+              <button type="button" className="text-[#e7c477]" disabled={isSaving} onClick={()=>removeMotion(liveMotion)}>Remove movement</button>
+            </div>
+            {identityDetails[liveMotion].capture?.motion?.clip && <video src={identityDetails[liveMotion].capture?.motion?.clip} className="w-full max-h-52 rounded-lg" muted playsInline controls/>}
+            <p className="text-xs text-slate-400">{!identityDetails[liveMotion].approved?'Approve this photo to use its motion.':
+              identityDetails[liveMotion].capture?.motion?.clip?'After saving, open Copy a movement and choose Persona clip to reuse this performance.':'Future videos can use these recorded gesture cues.'}</p>
+          </div>}
+
           {/* Photo Gallery Grid */}
           {referenceImages.length > 0 && (
             <div className="persona-reference-grid">
@@ -2015,7 +2116,7 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
                     </button>
                   )}
                   <div className="persona-reference-controls">
-                    <select disabled={isSaving} aria-label={`Reference ${idx+1} photo view`} value={identityDetails[imgUrl]?.view || (idx===0?'front':'other')} onChange={e=>setIdentityDetails(prev=>({...prev,[imgUrl]:{view:e.target.value as IdentityView,approved:prev[imgUrl]?.approved===true}}))}>
+                    <select disabled={isSaving} aria-label={`Reference ${idx+1} photo view`} value={identityDetails[imgUrl]?.view || (idx===0?'front':'other')} onChange={e=>setIdentityDetails(prev=>({...prev,[imgUrl]:{...prev[imgUrl],view:e.target.value as IdentityView,approved:prev[imgUrl]?.approved===true}}))}>
                       {IDENTITY_VIEWS.map(view=><option key={view} value={view}>{({'front':'Front face','three-quarter':'Three-quarter','profile':'Side profile','full-body':'Full body','expression':'Expression','other':'Other view'})[view]}</option>)}
                     </select>
                     <button type="button" className="persona-reference-render" disabled={isSaving || identityReviews[imgUrl]?.checking}
