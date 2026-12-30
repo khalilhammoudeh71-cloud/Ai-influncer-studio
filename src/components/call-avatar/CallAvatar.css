@@ -1,0 +1,205 @@
+.avatar-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 9px;
+  color: #eed08c;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 12px;
+}
+.avatar-toggle:hover,
+.avatar-toggle[aria-pressed='true'] {
+  background: #e7c4771c;
+}
+.call-avatar {
+  position: fixed;
+  z-index: 10100;
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: clamp(23px, 2.6vw, 36px);
+  background: #030303;
+  color: white;
+  box-shadow:
+    0 8px 38px #0008,
+    0 0 0 1px #ffffff19;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.call-avatar:active {
+  cursor: grabbing;
+}
+.call-avatar.is-full {
+  border-radius: 0;
+  cursor: default;
+}
+.call-avatar canvas {
+  position: absolute;
+  top: 5%;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+  mask-image: linear-gradient(transparent, black 10%, black 79%, transparent 100%);
+}
+.call-avatar.is-full canvas {
+  top: auto;
+  width: min(100%, 72dvh);
+  max-height: 92%;
+  object-fit: contain;
+}
+.call-avatar button,
+.avatar-grip {
+  display: grid;
+  place-items: center;
+  border-radius: 100%;
+  width: 36px;
+  height: 36px;
+  cursor: pointer;
+  background: none;
+  color: inherit;
+}
+.call-avatar button:hover {
+  background-color: #ffffff35;
+}
+.call-avatar button:focus-visible,
+.avatar-grip:focus-visible,
+.avatar-toggle:focus-visible {
+  outline: 2px solid #edca7f;
+  outline-offset: 1px;
+}
+.call-avatar button svg {
+  width: 17px;
+  height: 17px;
+}
+.avatar-top {
+  position: absolute;
+  inset: 7px 7px auto;
+  display: flex;
+  justify-content: space-between;
+}
+.avatar-top button {
+  color: #fff;
+  background: #0006;
+  backdrop-filter: blur(10px);
+}
+.avatar-top button svg {
+  width: 15px;
+  height: 15px;
+}
+.avatar-controls {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  bottom: 4%;
+  padding: 3px 5px;
+  border-radius: 32px;
+  background: #e1e1e4cf;
+  backdrop-filter: blur(20px);
+  box-shadow: inset 0 0 0 1px #fff4;
+  color: #121215;
+}
+.avatar-controls button[aria-pressed='true'] {
+  background: white;
+  color: #c22f41;
+}
+.avatar-controls .avatar-end {
+  color: #cd1935;
+}
+.avatar-controls .avatar-end:hover {
+  background: #cd1935;
+  color: white;
+}
+.avatar-end svg {
+  fill: currentColor;
+}
+.avatar-grip {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  color: #fffc;
+  cursor: nesw-resize;
+  transform: scaleX(-1);
+}
+.avatar-wait {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  margin: 34px 15px 48px;
+  text-align: center;
+  color: #eee;
+  font-size: 13px;
+}
+.avatar-wait button {
+  color: #edca7f;
+  width: auto;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: #ffffff10;
+}
+@container (min-width:230px) {
+  .avatar-controls button {
+    height: 42px;
+    width: 42px;
+  }
+  .avatar-controls button svg {
+    height: 19px;
+    width: 19px;
+  }
+}
+@container (min-width:420px) {
+  .avatar-top {
+    inset: 16px 18px auto;
+  }
+  .avatar-top button,
+  .avatar-controls button {
+    height: 48px;
+    width: 48px;
+  }
+  .avatar-top button svg,
+  .avatar-controls button svg {
+    height: 21px;
+    width: 21px;
+  }
+}
+.avatar-size {
+  display: flex;
+  background: #0006;
+  backdrop-filter: blur(12px);
+  border-radius: 32px;
+}
+.avatar-size button {
+  background: none;
+  backdrop-filter: none;
+}
+.call-avatar button:disabled {
+  cursor: default;
+  opacity: 0.44;
+}
+.call-avatar button:disabled:hover {
+  background: none;
+}
+@container (max-width:190px) {
+  .avatar-top {
+    inset: 4px 4px auto;
+  }
+  .avatar-top button {
+    width: 34px;
+  }
+  .avatar-grip {
+    height: 30px;
+    width: 30px;
+  }
+  .avatar-controls {
+    bottom: 6%;
+    padding: 1px 2px;
+  }
+  .avatar-controls button {
+    width: 32px;
+  }
+}

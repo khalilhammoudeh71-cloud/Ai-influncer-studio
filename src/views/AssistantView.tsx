@@ -1,3 +1,4 @@
+import { CallAvatar } from '../components/call-avatar/CallAvatar';
 import { CallReelBar } from '../components/CallReelBar';
 import type { ReelCapture } from '../utils/reelCapture';
 import { callPortrait } from '../../shared/callPortrait';
@@ -1265,6 +1266,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         }
       });
       if (voiceSessionEpochRef.current!==sessionEpoch || (!isCallActiveRef.current && !voiceEnrollmentActiveRef.current)) { stream.getTracks().forEach(track=>track.stop()); return false; }
+      if (isCallActiveRef.current && isMutedRef.current) stream.getAudioTracks().forEach(track => { track.enabled = false; });
       vadStreamRef.current = stream;
 
       const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
@@ -2019,6 +2021,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
 
   useEffect(() => {
     isMutedRef.current = isMuted;
+    if (isCallActiveRef.current) vadStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = !isMuted; });
     if (isMuted) {
       clearPendingRealtimeTranscript();
       setLiveUserSpeech('');
@@ -2040,7 +2043,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Space' && isCallActive && isAgentSpeakingRef.current) {
         const tag = (e.target as HTMLElement)?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.closest?.('button, [role="slider"]')) return;
         e.preventDefault();
         interruptPersona();
       }
@@ -4219,6 +4222,9 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
         </header>
 
         <CallReelBar key={activePersona.id} persona={activePersona.id} direct={directCall} studio={isCallActive}
+          avatar={isCallActive && <CallAvatar speaking={callStatus==='speaking'} persona={activePersona} muted={isMuted} onMute={()=>setIsMuted(!isMuted)}
+            onEnd={handleEndCall} onInterrupt={interruptPersona}
+            output={()=>({player:audioRef.current, sources:streamingAudioSourcesRef.current})}/>}
           muted={isMuted} capture={reelCapture} mic={vadStreamRef} player={audioRef} sources={streamingAudioSourcesRef}
           hasTranscript={messages.some(m=>m.source==='voice' && m.type==='text' && m.role==='persona')}
           open={()=>nav.push({view:'intelligence',params:{toolMedia:'video',initialTool:'call-reel'}})} />

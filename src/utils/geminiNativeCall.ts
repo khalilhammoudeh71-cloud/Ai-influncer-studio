@@ -47,6 +47,7 @@ export class GeminiNativeCall {
   private muted = false;
   private suppressOutput = false;
   private sources = new Set<AudioBufferSourceNode>();
+  avatarOutput() { return { sources: this.sources }; }
   private tools = new Map<string, AbortController>();
   private toolIds = new Set<string>();
   private nextAudio = 0;

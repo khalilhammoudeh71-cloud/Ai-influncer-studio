@@ -26,6 +26,7 @@ export class OpenAINativeCall {
   private channel: RTCDataChannel | null=null;
   private stream: MediaStream | null=null;
   private audio: HTMLAudioElement | null=null;
+  avatarOutput() { return { player: this.audio }; }
   private context: AudioContext | null=null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private meter=0;

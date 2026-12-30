@@ -32,6 +32,7 @@ import CompanyModelSelect from '../components/CompanyModelSelect';
 import { visibleAgentExchange, reuseCampaignAssets } from '../utils/agentExchange';
 import { readProjectBrief, serializeProjectBrief, projectBriefContext } from '../utils/agentProjectMemory';
 import { CallClonePanel, useAgentCallClone, type CloneReceipt } from '../components/AgentCallClone';
+import { CallAvatar } from '../components/call-avatar/CallAvatar';
 import { NativeVoiceCall } from '../components/NativeVoiceCall';
 import { createStreamingSpeech } from '../utils/streamingSpeech';
 import { SpeechEnginePilot } from '../components/SpeechEnginePilot';
@@ -684,6 +685,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   const [historySaving,setHistorySaving] = useState(false);
   const [historySaveFailed,setHistorySaveFailed] = useState(false);
   const effectiveSelectedPersonaId = propSelectedPersonaId;
+  const agentFace = personas.find(p=>p.id===effectiveSelectedPersonaId);
   const hasSavedPersonaForBackground = personas.some(p => p.id === effectiveSelectedPersonaId && p.id !== 'empty');
   const [inputText, setInputText] = useState('');
   const [composerExpanded,setComposerExpanded] = useState(false);
@@ -1285,6 +1287,10 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   const lastDispatchedTextRef = useRef('');
   const liveVoiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const liveVoiceRecRef = useRef<any>(null);
+  const [callMicOff,setCallMicOff] = useState(false);
+  const micOffRef = useRef(false);
+  const energyMic = useRef<MediaStream | undefined>(undefined);
+  const resumeHandsFree = useRef(false);
   const [callDuration, setCallDuration] = useState(0);
   const [callInput, setCallInput] = useState('');
   const [microphoneStatus, setMicrophoneStatus] = useState('Connecting microphone…');
@@ -1354,6 +1360,8 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
           echoCancellation: true, noiseSuppression: true, autoGainControl: true,
         } });
         if (disposed) { stream.getTracks().forEach(track => track.stop()); return; }
+        energyMic.current=stream;
+        if (micOffRef.current) stream.getAudioTracks().forEach(t=>t.enabled=false);
         context = new AudioContext();
         await context.resume();
         if (disposed) return;
@@ -1421,6 +1429,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
       cancelAnimationFrame(frame);
       stream?.getTracks().forEach(track => track.stop());
       if (context && context.state !== 'closed') void context.close().catch(() => {});
+      energyMic.current=undefined;
       voiceEnergyUntilRef.current = 0;
       studioCapture.current = null;
       studioRecording.current?.buffer.clear();
@@ -1865,7 +1874,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   const isStartingRecRef = useRef(false);
 
   const restartSpeechRecognition = () => {
-    if (callClone.busy() || !isLiveVoiceCallActiveRef.current || isStartingRecRef.current || microphoneNeedsRetry.current) return;
+    if (micOffRef.current || callClone.busy() || !isLiveVoiceCallActiveRef.current || isStartingRecRef.current || microphoneNeedsRetry.current) return;
     isStartingRecRef.current = true;
 
     // Rate-limiting to prevent CPU lockups & rapid restart loops
@@ -2080,7 +2089,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
     setStudioVoiceState('starting');
     try {
       const buffer = await capture();
-      if (!isLiveVoiceCallActiveRef.current || studioCapture.current !== capture) return;
+      if (micOffRef.current || !isLiveVoiceCallActiveRef.current || studioCapture.current !== capture) return;
       stopAllAgentAudio();
       buffer.clear();
       studioRecording.current = { buffer, turns: new StudioVoiceTurns() };
@@ -2100,7 +2109,31 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
     setStudioVoiceState('idle');
   };
 
+  const toggleCallMic = () => {
+    const off = micOffRef.current = !micOffRef.current;
+    setCallMicOff(off);
+    energyMic.current?.getAudioTracks().forEach(track=>track.enabled=!off);
+    if (!off) {
+      if (resumeHandsFree.current) void startStudioRecording();
+      else restartSpeechRecognition();
+      return;
+    }
+    resumeHandsFree.current = !!studioRecording.current;
+    stopStudioRecording();
+    const rec = liveVoiceRecRef.current;
+    liveVoiceRecRef.current = null;
+    isStartingRecRef.current = false;
+    if (rec) {
+      rec.onend = rec.onresult = rec.onerror = null;
+      try { rec.abort(); } catch {}
+    }
+    if (speechDebounceTimerRef.current) clearTimeout(speechDebounceTimerRef.current);
+    pendingSpeechRef.current = '';
+    setIsUserSpeaking(false);
+  };
   const startLiveVoiceCall = () => {
+    micOffRef.current=false;
+    setCallMicOff(false);
     stopAllAgentAudio();
     voiceCallBusyRef.current = false;
     setIsLiveVoiceCallActive(true);
@@ -3807,10 +3840,10 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
                 >
                   <Mic size={14} /> {isListening ? 'Stop dictation' : 'Dictate'}
                 </button>
-                {!walletCalls&&<><NativeVoiceCall superAgent callClone={callClone} showSpokenImageNotice openRequest={directCallRequest} personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages}
+                {!walletCalls&&<><NativeVoiceCall superAgent agentFace={agentFace} callClone={callClone} showSpokenImageNotice openRequest={directCallRequest} personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages}
                   onMessage={receiveCallMessage}
                   onPlan={data=>setMessages(previous=>[...previous,{id:crypto.randomUUID(),role:'model',content:data.text||'Studio plan ready for review.',nativeVoicePlan:true,status:'clarifying',suggestedSteps:normalizeAgentSteps(data.suggestedSteps),execSteps:normalizeAgentSteps(data.suggestedSteps).map(step=>({...step,status:'pending' as const}))}])}/>
-                <SpeechEnginePilot callClone={callClone} personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages} model={voiceLlmModel}
+                <SpeechEnginePilot agentFace={agentFace} callClone={callClone} personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages} model={voiceLlmModel}
                   onMessage={receiveCallMessage}/>
               </>}</div>
             </details>
@@ -3947,6 +3980,11 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
             </div>
 
             {!cloningInCall && <>
+            <div className="flex items-center gap-2">
+              <CallAvatar speaking={isAgentSpeakingState} agent persona={agentFace} muted={callMicOff} onMute={toggleCallMic}
+                output={()=>({player:liveVoiceAudioRef.current})} onInterrupt={stopAllAgentAudio} onEnd={stopLiveVoiceCall}/>
+              {callMicOff && <button type="button" className="text-sm text-amber-200" onClick={toggleCallMic}>Unmute microphone</button>}
+            </div>
             {/* Pulsing Circle Indicator */}
             <div style={{ position: 'relative', width: 160, height: 160, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               {/* Ripple rings */}
@@ -4011,14 +4049,14 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
               color: isUserSpeaking ? '#22c55e' : isAgentSpeakingState ? '#E7C477' : 'rgba(255,255,255,0.35)',
               textTransform: 'uppercase',
             }}>
-              {isAgentSpeakingState ? 'Speaking…' : studioVoiceState === 'transcribing' ? 'Transcribing…' :
+              {isAgentSpeakingState ? 'Speaking…' : callMicOff ? 'Microphone muted' : studioVoiceState === 'transcribing' ? 'Transcribing…' :
                 studioVoiceState === 'listening' || isUserSpeaking ? 'Listening…' : microphoneStatus}
             </div>
 
             </>}
             <CallClonePanel clone={callClone} source="studio"/>
             {!cloningInCall && <>
-            {microphoneNeedsRetry.current && <div className="w-full max-w-sm text-center text-xs text-zinc-300">
+            {!callMicOff && microphoneNeedsRetry.current && <div className="w-full max-w-sm text-center text-xs text-zinc-300">
               {studioVoiceState === 'idle' && <p>Hands-free transcription sends each spoken turn to ElevenLabs.</p>}
               <div className="mt-2 flex items-center justify-center gap-3">
                 <button type="button" className="rounded-lg bg-white/10 px-3 py-2 text-sm" disabled={studioVoiceState === 'starting'}

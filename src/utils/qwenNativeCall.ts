@@ -28,6 +28,7 @@ export class QwenNativeCall {
   private stream?: MediaStream;
   private microphoneMuted = false;
   private audio?: HTMLAudioElement;
+  avatarOutput() { return { player: this.audio }; }
   private channel?: RTCDataChannel;
   private channels = new Set<RTCDataChannel>();
   private session?: QwenSession;

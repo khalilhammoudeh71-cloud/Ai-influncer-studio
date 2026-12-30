@@ -1,3 +1,4 @@
+import { CallAvatar } from './call-avatar/CallAvatar';
 import { CallClonePanel, type AgentCallClone } from './AgentCallClone';
 import { requestedCallClone } from '../utils/agentCallClone';
 import { callPortrait } from '../../shared/callPortrait';
@@ -34,9 +35,9 @@ import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage } from '../utils/accountStorage';
 import { summarizeVoiceMetrics } from '../utils/voiceCallMetrics';
 
-type Props = { callClone?: AgentCallClone; onPortrait?:(turn:string, current:()=>boolean)=>void; onChatCall?:(call:ChatCall|null)=>void; voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; onStudioTurbo?:()=>void; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string; timestamp?:Date|string|number }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage, callId: string): void; onPlan?(plan: any): void };
+type Props = { agentFace?:import("../types").Persona; callClone?: AgentCallClone; onPortrait?:(turn:string, current:()=>boolean)=>void; onChatCall?:(call:ChatCall|null)=>void; voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; onStudioTurbo?:()=>void; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string; timestamp?:Date|string|number }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage, callId: string): void; onPlan?(plan: any): void };
 type VoiceOptions = { verifiedClone?: boolean; voice: string; voiceName: string; voiceAccent?: string; personaName?: string; model?: string; eviVersion?: string };
-export function NativeVoiceCall({ callClone, onPortrait, onChatCall, voiceLibrary, voiceSource, personaName, studioPending, onStudioTurbo, studioSettings, onClone, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
+export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, voiceLibrary, voiceSource, personaName, studioPending, onStudioTurbo, studioSettings, onClone, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
   const [open, setOpen] = useState(false), [status, setStatus] = useState('idle'), [error, setError] = useState(''), [muted, setMuted] = useState(false);
   const [tab,setTab]=useState<CallTab>('replies');
   const [enrollQwen,setEnrollQwen]=useState(false);
@@ -366,11 +367,15 @@ export function NativeVoiceCall({ callClone, onPortrait, onChatCall, voiceLibrar
   const audioButton = status !== 'connecting' && call.current instanceof ElevenLabsCall &&
     <button type="button" title={voiceSignal ? 'Voice signal detected · Switch audio playback' : 'No sound? Switch audio playback'} aria-label="Switch audio playback" onClick={restoreCallAudio}
       className="inline-flex size-11 items-center justify-center rounded-xl hover:bg-white/10"><Volume2 size={17} className={voiceSignal ? 'text-emerald-400' : undefined}/></button>;
+  const avatar = active && status !== 'connecting' && !cloning && <CallAvatar speaking={status==='speaking'} agent={superAgent} persona={superAgent ? agentFace : voiceSource}
+    output={() => call.current?.avatarOutput()} muted={muted}
+    onMute={holdToSpeak ? undefined : () => {call.current?.mute(!muted);setMuted(!muted);}}
+    onInterrupt={() => call.current?.interrupt()} onEnd={() => {stop();setOpen(false);}}/>;
   useEffect(()=>{
     if (!inline || !onChatCall) return;
     const session=call.current;
     onChatCall({
-      muted, remoteAudio:session instanceof ElevenLabsCall ? ()=>session.remoteAudio() : undefined,
+      avatar, muted, remoteAudio:session instanceof ElevenLabsCall ? ()=>session.remoteAudio() : undefined,
       canType:provider!=='qwen', ready:status==='listening',
       send(text) {
         try { return Boolean(call.current?.sendText(text)); }
@@ -378,7 +383,7 @@ export function NativeVoiceCall({ callClone, onPortrait, onChatCall, voiceLibrar
       },
     });
     return ()=>onChatCall(null);
-  },[inline,provider,status,onChatCall,muted]);
+  },[inline,provider,status,onChatCall,muted,voiceSource,holdToSpeak]);
   const humeArabicUnavailable = provider === 'hume' && !!options && options.eviVersion !== '4-mini' && (preferences.mode !== 'english' || preferences.allowLanguageSwitching);
   const providerName = { elevenlabs: 'ElevenLabs', openai: 'OpenAI', gemini: 'Gemini', hume: 'Hume', qwen: 'Qwen Omni', grok: 'Grok' }[provider];
   const ready = allowsCall(locked, provider, options?.verifiedClone) && !(provider === 'elevenlabs' && cloneId && (!options?.verifiedClone || options.voice !== cloneId)) && (provider !== 'gemini' || catalog.includes(geminiVoice)) && !loading && !humeArabicUnavailable && (provider === 'openai' || provider === 'gemini' || (provider === 'qwen' ? !!qwenVoice : provider === 'grok' ? !!grokVoice : !!options));
@@ -486,6 +491,7 @@ export function NativeVoiceCall({ callClone, onPortrait, onChatCall, voiceLibrar
       <section className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-lg flex-col gap-3 overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 p-4 shadow-2xl sm:max-h-[calc(100dvh-3rem)] sm:p-5">
         <div className="flex shrink-0 items-center justify-between gap-2">
           <h2 id="voice-call-title" className="truncate text-xl font-semibold">{onStudioCall && !active && !checking ? 'Call settings' : personaName ? 'Call ' + personaName : 'Voice call'}</h2>
+          {avatar}
           {!active && <button ref={endButton} type="button" aria-label="Close" className="grid size-10 shrink-0 place-items-center rounded-full text-zinc-400 hover:bg-white/10" onClick={()=>{stop();setOpen(false);}}><X size={19}/></button>}
         </div>
         {tabbed && !active && !checking && <CallSettingsTabs value={tab} select={setTab}/>}

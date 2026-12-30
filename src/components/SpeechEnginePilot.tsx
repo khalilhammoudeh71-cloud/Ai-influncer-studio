@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CallAvatar } from './call-avatar/CallAvatar';
 import { createPortal } from 'react-dom';
 import { Conversation, type Conversation as ConversationSession } from '@elevenlabs/client';
 import { supabase } from '../lib/supabase';
@@ -7,11 +8,12 @@ import { SpeechEngineTranscript, type PilotChatMessage } from '../utils/speechEn
 
 type Message = { role: 'user' | 'model'; content: string };
 interface Props {
+  agentFace?:import('../types').Persona;
   callClone?: AgentCallClone;
   personaId?: string; disabled?: boolean; history: Message[]; model?: string; memories?: string[];
   onMessage(message: PilotChatMessage): void;
 }
-export function SpeechEnginePilot({callClone,personaId,disabled,history,model,memories,onMessage}: Props) {
+export function SpeechEnginePilot({agentFace,callClone,personaId,disabled,history,model,memories,onMessage}: Props) {
   const origin = import.meta.env.VITE_SPEECH_ENGINE_ORIGIN as string | undefined;
   const [status,setStatus] = useState<'idle'|'connecting'|'listening'|'speaking'>('idle');
   const [error,setError] = useState('');
@@ -118,6 +120,9 @@ export function SpeechEnginePilot({callClone,personaId,disabled,history,model,me
         <p className="mt-2 text-sm text-zinc-400">{voiceLabel}</p>
         {callClone&&!isFixture&&<CallClonePanel clone={callClone} source="pilot"/>}
         {callClone?.activeCall!=='pilot'&&<>
+        <CallAvatar agent persona={agentFace} muted={muted} onEnd={stop}
+          onMute={()=>{session.current?.setMicMuted(!muted);setMuted(!muted);}}
+          output={()=>({spectrum:()=>session.current?.getOutputByteFrequencyData?.()})}/>
         <p aria-live="polite" className="my-5">{status==='connecting'?'Connecting…':status==='speaking'?'Speaking — you can interrupt':'Listening…'}</p>
         <p className="text-sm text-zinc-400 mb-6">Say “end call,” press Escape, or use the red button to hang up. Maximum four minutes.</p>
         {liveText && <p className="text-sm mb-5" aria-live="polite">{liveText}</p>}

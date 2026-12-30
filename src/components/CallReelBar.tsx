@@ -6,6 +6,7 @@ import { Clapperboard, Circle, Square } from 'lucide-react';
 type Props = {
   direct: ChatCall | null;
   studio: boolean;
+  avatar?: React.ReactNode;
   persona: string;
   muted: boolean;
   hasTranscript: boolean;
@@ -17,6 +18,7 @@ type Props = {
 };
 export function CallReelBar({
   direct,
+  avatar,
   studio,
   persona,
   muted,
@@ -112,11 +114,11 @@ export function CallReelBar({
       warn(error instanceof Error ? error.message : 'Recording unavailable.');
     }
   }
-  if (!file && !notice && (active ? !studio && !direct?.remoteAudio : dismissed || !hasTranscript))
-    return null;
+  if (!active && !file && !notice && (dismissed || !hasTranscript)) return null;
   const link = 'inline-flex items-center gap-1 text-[#e7c477] font-semibold min-h-9 px-1';
   return (
     <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 border-b border-white/10 bg-white/[.025] px-3 py-1 text-xs text-zinc-300">
+      {active && (direct?.avatar || avatar)}
       {notice && <span role="status">{notice}</span>}
       {file ? (
         <>
@@ -150,7 +152,7 @@ export function CallReelBar({
             )
           )}
         </>
-      ) : active ? (
+      ) : active && !studio && !direct?.remoteAudio ? null : active ? (
         mode !== 'idle' ? (
           <>
             <span role="status" className="inline-flex gap-2 items-center">

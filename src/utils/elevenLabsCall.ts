@@ -2,7 +2,7 @@ import { Conversation, type PartialOptions } from '@elevenlabs/client';
 import type { NativeCallCallbacks } from './nativeVoiceCall';
 import { CallTranscript } from './callTranscript';
 
-type Session = { endSession(): Promise<void>; setMicMuted(value: boolean): void; setVolume(value: { volume: number }): void; sendUserMessage?(text: string): void; getOutputVolume?(): number };
+type Session = { endSession(): Promise<void>; setMicMuted(value: boolean): void; setVolume(value: { volume: number }): void; sendUserMessage?(text: string): void; getOutputByteFrequencyData?(): Uint8Array; getOutputVolume?(): number };
 type Connect = (options: PartialOptions) => Promise<Session>;
 export class ElevenLabsCall {
   private closed = false;
@@ -143,6 +143,13 @@ export class ElevenLabsCall {
       !this.existingAudio.has(audio) && audio.style.display === 'none' &&
       audio.srcObject instanceof MediaStream && audio.srcObject.getAudioTracks().some(track => track.readyState === 'live'));
     return players.length===1 ? players[0] : undefined;
+  }
+  avatarOutput() {
+    if (this.closed || !this.connected || this.replyMuted) return;
+    if (this.output) return this.output.context.state === 'running' ? { stream: this.remoteAudio() } : undefined;
+    const player = this.remotePlayer();
+    if (player) return { player };
+    return { spectrum: () => this.session?.getOutputByteFrequencyData?.() };
   }
   remoteAudio() {
     if (this.closed || !this.connected) return;

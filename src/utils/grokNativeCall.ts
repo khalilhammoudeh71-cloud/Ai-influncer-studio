@@ -23,6 +23,7 @@ export class GrokNativeCall {
   private capture?: AudioWorkletNode;
   private timeout?: ReturnType<typeof setTimeout>;
   private sources = new Set<AudioBufferSourceNode>();
+  avatarOutput() { return { sources: this.sources }; }
   private nextAudio = 0;
   private bass?: BiquadFilterNode;
   private treble?: BiquadFilterNode;

@@ -6,6 +6,7 @@ export class HumeAudioQueue {
   private sources=new Set<AudioBufferSourceNode>();
   private next=0;
   private decoding=0;
+  get playingSources(): ReadonlySet<AudioBufferSourceNode> { return this.sources; }
   get busy(){return this.decoding>0 || this.sources.size>0;}
   constructor(private context:AudioContext,private started:()=>void,private stopped:()=>void){}
   enqueue(data:string){
@@ -31,6 +32,7 @@ const PCM_WORKLET=`class Capture extends AudioWorkletProcessor {
   if(this.count>=sampleRate/10){const bytes=new ArrayBuffer(this.count*2),view=new DataView(bytes);let i=0;for(const frame of this.frames)for(const x of frame)view.setInt16((i++)*2,Math.round(Math.max(-1,Math.min(1,x))*(x<0?32768:32767)),true);this.port.postMessage(bytes,[bytes]);this.frames=[];this.count=0;}return true;
  }} registerProcessor('hume-pcm-capture',Capture);`;
 export class HumeNativeCall {
+ avatarOutput() { return { sources: this.queue?.playingSources }; }
  private sessionId=crypto.randomUUID();
  private closed=false;private controller=new AbortController();private socket:WebSocket|null=null;
  private context:AudioContext|null=null;private stream:MediaStream|null=null;private capture:AudioWorkletNode|null=null;private queue:HumeAudioQueue|null=null;
