@@ -30,5 +30,8 @@ export function restoreToolList(saved: unknown): string[] {
 
 export const soundShelves: Shelf[] = [...new Set(soundTools.map(tool => tool.category))].map(category => ({
   category, group: category,
-  cards: soundTools.filter(tool => tool.category === category).map(tool => [tool.id, tool.title, tool.summary, '']),
+  cards: soundTools.filter(tool => tool.category === category).map(tool => [
+    tool.id, tool.title, tool.summary, '',
+    tool.id === 'voice-studio' ? '/assets/create-hub/voice-audio.jpg' : `/toolkit/sound/${tool.id}.webp`,
+  ]),
 }));

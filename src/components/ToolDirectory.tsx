@@ -32,7 +32,7 @@ export default function ToolDirectory({media, entries, favorites, recent, toggle
   const groups = filter === 'Favorites' || filter === 'Recent'
     ? [{category: filter, group: filter, cards: (filter === 'Favorites' ? favorites : recent).flatMap(id => all.filter(card => card[0] === id))}]
     : visible.filter(s => filter === 'All' || filter === s.category);
-  return <div className="studio-directory">
+  return <div className="studio-directory" data-media={media}>
     <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
       <h1 className="text-2xl font-semibold tracking-tight">{media ? editingTools[media].label : 'Creative toolkit'}</h1>
       <div className="directory-actions">

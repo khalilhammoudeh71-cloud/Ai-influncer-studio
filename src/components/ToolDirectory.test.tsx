@@ -109,6 +109,24 @@ test('sound shortcuts are scoped to audio, including favorites and recent tools'
   assert.doesNotMatch(render('All','video') + render('All','image'), /data-tool="voice-clone"/);
 });
 
+test('every sound app has a distinct cover that follows it to favorites and recent tools', () => {
+  const ids = soundTools.map(tool => tool.id);
+  const covers = (filter: string) => {
+    const html = renderToStaticMarkup(<ToolDirectory media="audio" entries={soundTools} filter={filter}
+      open={idle} favorites={ids} recent={ids} toggle={idle} change={idle}/>);
+    return html.split('<article').slice(1).map((card, i) => {
+      assert.ok(card.includes('data-tool="' + ids[i] + '"'));
+      const src = card.match(/<img [^>]*src="([^"]+)"/)?.[1];
+      assert.ok(src && existsSync('public' + src), ids[i]);
+      return src;
+    });
+  };
+  const all = covers('All');
+  assert.equal(new Set(all).size, ids.length);
+  assert.deepEqual(covers('Favorites'), all);
+  assert.deepEqual(covers('Recent'), all);
+});
+
 test('Sound apps list one card per workflow and carry over old favorites and recents', () => {
   const html = renderToStaticMarkup(<ToolDirectory media="audio" entries={soundTools} filter="All"
     open={idle} favorites={[]} recent={[]} toggle={idle} change={idle}/>);

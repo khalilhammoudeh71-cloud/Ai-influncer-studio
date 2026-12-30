@@ -302,12 +302,12 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
   const openTool = (toolId: string, direct=false) => {
     const navigate=direct?nav.replace:nav.push;
     if (toolId) {
-      setRecentTools(previous => {
-        const cardId = soundCardId(toolId);
-        const next = [cardId, ...previous.filter(id => id !== cardId)].slice(0, 6);
-        accountLocalStorage.setItem('ai_toolbox_recent', JSON.stringify(next));
-        return next;
-      });
+      // Navigating into a sound app can unmount the directory before a state updater runs.
+      const cardId = soundCardId(toolId);
+      const next = [cardId, ...recentTools.filter(id => id !== cardId)].slice(0, 6);
+      setRecentTools(next);
+      try { accountLocalStorage.setItem('ai_toolbox_recent', JSON.stringify(next)); }
+      catch { /* Keep the tool usable when browser storage is full. */ }
     }
     const sound = soundDestination(toolId);
     if (sound) return navigate({ view: 'create', subView: 'voice', params: { voiceTool: sound } });

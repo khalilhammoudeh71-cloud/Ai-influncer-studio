@@ -27,6 +27,19 @@
 .directory-photo>span {position:relative;flex:1;min-width:0}
 .directory-photo>span+span {border-left:1px solid #ffffff99}
 .directory-photo img {display:block;width:100%;height:100%;object-fit:cover;object-position:50% 35%}
+@container (min-width:560px) {
+  .studio-directory[data-media=audio] .directory-categories {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+.studio-directory[data-media=audio] .directory-photo {height:auto;aspect-ratio:16/9}
+.studio-directory[data-media=audio] .directory-photo img {object-position:center}
+.studio-directory[data-media=audio] .directory-card {align-self:stretch}
+.studio-directory[data-media=audio] .directory-open {height:100%;display:flex;flex-direction:column}
+@container (min-width:890px) {
+  .studio-directory[data-media=audio] .directory-grid:has(> :nth-child(2)) {grid-template-columns:repeat(auto-fit,minmax(245px,1fr))}
+}
+@container (min-width:890px) and (max-width:1021px) {
+  .studio-directory[data-media=audio] .directory-grid:has(> :nth-child(4):last-child) {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 .directory-badge {position:absolute;bottom:10px;left:10px;font-size:12px;font-weight:650;color:white;background:#101012d9;padding:4px 9px;border-radius:6px}
 .directory-photo>span+span .directory-badge {left:auto;right:10px;background:#e7c477;color:#161411}
 .directory-title {display:flex;align-items:center;gap:10px;font-size:17px;font-weight:650;line-height:1.3;margin:15px 16px 5px}
