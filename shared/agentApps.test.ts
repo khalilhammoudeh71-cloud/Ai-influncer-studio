@@ -145,3 +145,21 @@ test('only previews are serializable and editor parameters follow the brief', ()
   assert.equal(requestedCount('capture 9 frames in 2K', 'frames', 6), 9);
   assert.equal(requestedCount('4k', 'frames', 6), 6);
 });
+
+test('merged Sound apps preserve agent shortcuts and previously stored mode-specific drafts', () => {
+  for (const [label, legacy, parent, destination] of [
+    ['Voice Remix', 'voice-remix', 'voice-changer', 'remix'],
+    ['Voice Remixer', 'voice-remix', 'voice-changer', 'remix'],
+    ['Clone with Grok', 'voice-grok', 'voice-clone', 'grok'],
+    ['Professional Clone', 'voice-professional', 'voice-clone', 'professional'],
+    ['Professional Voice Clone', 'voice-professional', 'voice-clone', 'professional'],
+  ]) {
+    assert.equal(appShortcut('Open ' + label)?.appId, legacy, label);
+    assert.equal(readAppDraft({appId: legacy})?.appId, legacy);
+    assert.equal(findStudioApp(legacy)?.entry.params.voiceTool, destination);
+    assert.equal(searchApps(label)[0].id, parent);
+    assert.ok(!studioApps.some((app) => app.id === legacy));
+  }
+  assert.equal(appShortcut('Open Voice Changer')?.appId, 'voice-changer');
+  assert.equal(appShortcut('Open Instant Voice Clone')?.appId, 'voice-clone');
+});

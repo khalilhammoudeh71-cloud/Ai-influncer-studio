@@ -1,5 +1,4 @@
 import { VOICE_TOOL_NAME } from './voiceIsolation';
-import { SPOKEN_MODEL_CHOICES } from './voiceModelChoices';
 
 // Each entry gives a recognizable action, its outcome, then an example for the expandable guide.
 export type ToolCard = readonly [id: string, title: string, summary: string, example: string, image?: string];
@@ -94,9 +93,7 @@ export const soundApps = [
   { id: 'voice-studio', destination: 'write', category: 'Speech',
     title: 'Voice Studio', summary: 'Write a script, choose a voice and export the audio.' },
   { id: 'voice-clone', destination: 'clone', category: 'Speech',
-    title: 'Clone a voice', summary: `Choose from ${SPOKEN_MODEL_CHOICES.length} models, including ElevenLabs, MiniMax, Qwen and Fish Audio.` },
-  { id: 'voice-grok', destination: 'grok', category: 'Speech',
-    title: 'Clone with Grok', summary: 'Create a custom Grok voice or choose a saved one.' },
+    title: 'Clone a Voice', summary: 'Make an instant clone from a short sample or train a professional clone of your own voice.' },
   { id: 'voice-dub', destination: 'dub', category: 'Audio',
     title: 'Dubbing', summary: 'Translate speech into multiple languages and export audio, video or subtitles.' },
   { id: 'voice-song', destination: 'song', category: 'Audio',
@@ -104,15 +101,22 @@ export const soundApps = [
   { id: 'voice-isolate', destination: 'isolate', category: 'Audio',
     title: VOICE_TOOL_NAME, summary: 'Clean audio or video, isolate the main speaker and balance the volume.' },
   { id: 'voice-changer', destination: 'changer', category: 'Audio',
-    title: 'Voice Changer', summary: 'Convert a recording to a selected ElevenLabs voice.' },
-  { id: 'voice-remix', destination: 'remix', category: 'Audio',
-    title: 'Voice Remix', summary: 'Adjust the sound of an existing ElevenLabs voice.' },
+    title: 'Voice Changer and Remixer', summary: 'Change the speaker in a recording or remix a voice’s accent and style.' },
   { id: 'voice-design', destination: 'design', category: 'Voices',
-    title: 'Voice Design', summary: 'Describe a new voice and compare ElevenLabs previews.' },
+    title: 'Voice Design', summary: 'Describe a new voice and compare audio previews.' },
   { id: 'voice-library', destination: 'library', category: 'Voices',
-    title: 'Voice Library', summary: 'Search community voices on ElevenLabs.' },
-  { id: 'voice-professional', destination: 'professional', category: 'Voices',
-    title: 'Professional Clone', summary: 'Train a verified ElevenLabs clone with longer recordings.' },
+    title: 'Voice Library', summary: 'Find and preview community voices.' },
   { id: 'voice-dictionaries', destination: 'dictionaries', category: 'Voices',
-    title: 'Pronunciation dictionaries', summary: 'Set how ElevenLabs pronounces names and special terms.' },
+    title: 'Pronunciation dictionaries', summary: 'Set the pronunciation of names and special terms.' },
 ] as const;
+
+// Old bookmarks and agent drafts still point to a specific mode in the merged app.
+export const soundShortcuts = [
+  { id: 'voice-grok', parent: 'voice-clone', destination: 'grok', names: ['Clone with Grok', 'Grok voice clone', 'Clone voice with Grok', 'Clone a voice with Grok'] },
+  { id: 'voice-professional', parent: 'voice-clone', destination: 'professional', names: ['Professional Clone', 'Professional Voice Clone', 'Professional voice cloning'] },
+  { id: 'voice-remix', parent: 'voice-changer', destination: 'remix', names: ['Voice Remix', 'Voice Remixer', 'Remix voice', 'Remix a voice'] },
+] as const;
+
+export function soundCardId(id: string) {
+  return soundShortcuts.find(shortcut => shortcut.id === id)?.parent ?? id;
+}

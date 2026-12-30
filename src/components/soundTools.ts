@@ -1,5 +1,5 @@
-import { soundApps } from '../../shared/studioCatalog';
-import { AudioLines, BookOpen, Languages, Music2, Library, Mic, MicVocal, SlidersHorizontal, Sparkles, Volume2, Waves, Wand2 } from 'lucide-react';
+import { soundApps, soundCardId, soundShortcuts } from '../../shared/studioCatalog';
+import { AudioLines, BookOpen, Languages, Music2, Library, Mic, Volume2, Waves, Wand2 } from 'lucide-react';
 import type { VoicePanel } from './ElevenLabsVoiceTools';
 import type { Shelf } from './toolCatalog';
 
@@ -8,18 +8,25 @@ export type VoiceDestination = 'write' | 'clone' | 'grok' | 'song' | 'dub' | Voi
 const icons = {
   'voice-studio': Volume2,
   'voice-clone': Mic,
-  'voice-grok': MicVocal,
   'voice-dub': Languages,
   'voice-song': Music2,
   'voice-isolate': Waves,
   'voice-changer': AudioLines,
-  'voice-remix': SlidersHorizontal,
   'voice-design': Wand2,
   'voice-library': Library,
-  'voice-professional': Sparkles,
   'voice-dictionaries': BookOpen,
 };
 export const soundTools = soundApps.map(app => ({ ...app, icon: icons[app.id] })) satisfies readonly {id:string; destination: VoiceDestination; icon: typeof Mic}[];
+
+export function soundDestination(id: string): VoiceDestination | undefined {
+  return soundShortcuts.find(tool => tool.id === id)?.destination
+    ?? soundTools.find(tool => tool.id === id)?.destination;
+}
+
+export function restoreToolList(saved: unknown): string[] {
+  if (!Array.isArray(saved)) return [];
+  return [...new Set(saved.filter(id => typeof id === 'string').map(soundCardId))];
+}
 
 export const soundShelves: Shelf[] = [...new Set(soundTools.map(tool => tool.category))].map(category => ({
   category, group: category,

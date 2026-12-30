@@ -11,7 +11,7 @@ const wiro = (model: string, name: string, description: string) => pending('Wiro
 
 export const VOICE_CLONING_CATALOG: VoiceCatalogEntry[] = [
   ...VOICE_CLONING_MODELS,
-  pending('ElevenLabs', 'professional', 'ElevenLabs Professional Voice Clone', 'A trained clone with speaker verification and plan requirements. Existing completed account voices can be selected in My ElevenLabs Voices.', 'https://elevenlabs.io/docs/overview/capabilities/voices', 'Create at provider · import account voice'),
+  pending('ElevenLabs', 'professional', 'ElevenLabs Professional Voice Clone', 'A trained clone with speaker verification and plan requirements. Existing completed account voices can be selected in My ElevenLabs Voices.', 'https://elevenlabs.io/docs/overview/capabilities/voices', 'Train in Sound apps → Clone a Voice → Professional Voice Clone'),
   fal('fal-ai/zonos', 'Zonos'),
   fal('fal-ai/dia-tts/voice-clone', 'Dia TTS Voice Clone', 'Reference-based dialogue voice cloning.'),
   fal('fal-ai/kling-video/create-voice', 'Kling Create Voice', 'Creates voices for Kling video voice control, not standalone persona calls.'),

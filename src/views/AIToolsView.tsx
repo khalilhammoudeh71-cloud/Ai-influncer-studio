@@ -13,7 +13,8 @@ import CreativeLab,{labIds} from '../components/CreativeLab';
 import '../components/ToolDirectory.css';
 import type { ToolMedia } from '../components/editingTools';
 import { shelves } from '../components/toolCatalog';
-import { soundTools } from '../components/soundTools';
+import { soundCardId } from '../../shared/studioCatalog';
+import { restoreToolList, soundDestination, soundTools } from '../components/soundTools';
 import ToolDirectory from '../components/ToolDirectory';
 import {lazy as loadEditor, Suspense as EditorLoading} from 'react';
 const CallReel=loadEditor(()=>import('../components/CallReel'));
@@ -282,10 +283,10 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
     returnTo.current = '';
   },[activeTool, desk]);
   const [favoriteTools, setFavoriteTools] = useState<string[]>(() => {
-    try { return JSON.parse(accountLocalStorage.getItem('ai_toolbox_favorites') || '[]'); } catch { return []; }
+    try { return restoreToolList(JSON.parse(accountLocalStorage.getItem('ai_toolbox_favorites') || '[]')); } catch { return []; }
   });
   const [recentTools, setRecentTools] = useState<string[]>(() => {
-    try { return JSON.parse(accountLocalStorage.getItem('ai_toolbox_recent') || '[]'); } catch { return []; }
+    try { return restoreToolList(JSON.parse(accountLocalStorage.getItem('ai_toolbox_recent') || '[]')); } catch { return []; }
   });
 
   // Deep links and directory clicks must enter the same desk, modal, studio or editor.
@@ -302,13 +303,14 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
     const navigate=direct?nav.replace:nav.push;
     if (toolId) {
       setRecentTools(previous => {
-        const next = [toolId, ...previous.filter(id => id !== toolId)].slice(0, 6);
+        const cardId = soundCardId(toolId);
+        const next = [cardId, ...previous.filter(id => id !== cardId)].slice(0, 6);
         accountLocalStorage.setItem('ai_toolbox_recent', JSON.stringify(next));
         return next;
       });
     }
-    const sound = soundTools.find(tool => tool.id === toolId);
-    if (sound) return navigate({ view: 'create', subView: 'voice', params: { voiceTool: sound.destination } });
+    const sound = soundDestination(toolId);
+    if (sound) return navigate({ view: 'create', subView: 'voice', params: { voiceTool: sound } });
     if (toolId === 'conversation' || toolId === 'call-reel') {
       returnTo.current = toolId;
       return setActiveTool(toolId);

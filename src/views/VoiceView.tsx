@@ -1,5 +1,6 @@
 import { isMiniMaxClone, voiceCloningModel } from '../../shared/voiceCloningModels';
 import { SampleCloneForm } from '../components/AvatarVoiceClone';
+import { CloneModes, type CloneMode } from '../components/VoiceModes';
 import { SpokenModelPicker } from '../components/SpokenModels';
 import { spokenModelItems, SPOKEN_MODEL_CHOICES } from '../../shared/voiceModelChoices';
 import { cloneFields, cloneSpeech, savedSpokenClone, type SpokenClone } from '../services/spokenClones';
@@ -141,7 +142,7 @@ const QWEN_VOICES = [
 ];
 
 export default function VoiceView({ persona, personas, onSelectPersona, nav, billingInfo, initialTool = 'write' }: VoiceViewProps) {
-  const linkedPanel = initialTool === 'write' || initialTool === 'clone' || initialTool === 'grok' ? undefined : initialTool;
+  const linkedPanel = initialTool === 'write' || initialTool === 'clone' || initialTool === 'grok' || initialTool === 'professional' ? undefined : initialTool;
   const [isPro, togglePro] = useProMode();
   const [studioStage, setStudioStage] = useState<'write' | 'voice' | 'listen'>(initialTool === 'write' ? 'write' : 'voice');
   const [topic, setTopic] = useState('');
@@ -225,13 +226,18 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
 
 
   // Voice Cloning & Sync States
-  const [showClonePanel, setShowClonePanel] = useState(initialTool === 'clone');
+  const [showClonePanel, setShowClonePanel] = useState(['clone', 'grok', 'professional'].includes(initialTool));
+  const [cloneMode, setCloneMode] = useState<CloneMode>(initialTool === 'professional' ? 'professional' : 'instant');
+  const [trainingBusy, setTrainingBusy] = useState(false);
+  const cloning = showClonePanel && (needsSample || voiceEngine === 'grok-tts' || voiceEngine === 'elevenlabs');
+  const professional = cloning && cloneMode === 'professional';
   const [cloneName, setCloneName] = useState('');
   const [cloneDesc, setCloneDesc] = useState('');
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [cloningAudioBase64, setCloningAudioBase64] = useState<string | null>(null);
-  const [cloningAudioUrl, setCloningAudioUrl] = useState<string | null>(null);
+  const [readingSample, setReadingSample] = useState(false);
+  const voiceWorkspace = useRef<HTMLElement>(null);
   const [isCloning, setIsCloning] = useState(false);
   const [isSavingDefaultVoice, setIsSavingDefaultVoice] = useState(false);
   const saveDefaultBusy = useRef(false);
@@ -300,7 +306,17 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
     setShowClonePanel(false);
   };
   const recordingTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const recordingChunksRef = useRef<Blob[]>([]);
+  const captureRequest = useRef(0);
+  useEffect(() => () => {
+    captureRequest.current++;
+    if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
+    const recorder = mediaRecorderRef.current;
+    if (recorder) {
+      recorder.onstop = null;
+      if (recorder.state !== 'inactive') recorder.stop();
+      recorder.stream.getTracks().forEach(track => track.stop());
+    }
+  }, []);
 
   // Sync voice selection with active persona's voice settings
   useEffect(() => {
@@ -340,29 +356,32 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
   }, [initialTool, persona?.id]);
 
   const startRecording = async () => {
+    const request = ++captureRequest.current;
+    let stream: MediaStream | undefined;
+    setReadingSample(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      recordingChunksRef.current = [];
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (request !== captureRequest.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      const chunks: Blob[] = [];
       const mediaRecorder = new MediaRecorder(stream);
       mediaRecorderRef.current = mediaRecorder;
-      
-      mediaRecorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) {
-          recordingChunksRef.current.push(e.data);
-        }
-      };
-
+      mediaRecorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
       mediaRecorder.onstop = () => {
-        const audioBlob = new Blob(recordingChunksRef.current, { type: 'audio/wav' });
+        mediaRecorder.stream.getTracks().forEach(track => track.stop());
+        if (request !== captureRequest.current) return;
+        if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
+        setIsRecording(false);
+        const type = mediaRecorder.mimeType.split(';')[0] || 'audio/webm';
         const reader = new FileReader();
-        reader.onloadend = () => {
-          setCloningAudioBase64(reader.result as string);
-        };
-        reader.readAsDataURL(audioBlob);
-        setCloningAudioUrl(URL.createObjectURL(audioBlob));
-        stream.getTracks().forEach(track => track.stop());
+        reader.onload = () => setCloningAudioBase64(reader.result as string);
+        reader.onerror = () => toast.error('Could not read the recording. Please try again.');
+        reader.onloadend = () => setReadingSample(false);
+        setReadingSample(true);
+        reader.readAsDataURL(new Blob(chunks, { type }));
       };
-
       mediaRecorder.start();
       setIsRecording(true);
       setRecordingSeconds(0);
@@ -370,19 +389,16 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
         setRecordingSeconds(prev => prev + 1);
       }, 1000);
     } catch (err) {
+      stream?.getTracks().forEach(track => track.stop());
       console.error('[Voice Recording] Error:', err);
       toast.error('Could not access microphone');
+    } finally {
+      if (request === captureRequest.current) setReadingSample(false);
     }
   };
 
   const stopRecording = () => {
-    if (mediaRecorderRef.current && isRecording) {
-      mediaRecorderRef.current.stop();
-      setIsRecording(false);
-      if (recordingTimerRef.current) {
-        clearInterval(recordingTimerRef.current);
-      }
-    }
+    if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
   };
 
   const handleCloningAudioUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -396,14 +412,14 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
     }
 
     try {
+      setReadingSample(true);
       const sample = await readCloneSampleFile(file);
       setCloningAudioBase64(sample.base64);
-      setCloningAudioUrl(URL.createObjectURL(file));
       toast.success(`Voice sample loaded: ${file.name}`);
     } catch (err) {
       console.error('[Cloning Audio Upload Error]:', err);
       toast.error('Could not process audio/video sample');
-    }
+    } finally { setReadingSample(false); }
   };
 
   const handleSaveDefaultVoice = async () => {
@@ -798,8 +814,17 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
     );
   }
 
-  const voiceTools = (
-    <ElevenLabsVoiceTools key={persona.id} initialPanel={linkedPanel} voiceId={selectedELVoiceId}
+  function openCloning() {
+    setShowClonePanel(true);
+    setCloneMode('instant');
+    requestAnimationFrame(() => document.getElementById('choose-voice-heading')?.focus());
+  }
+
+  const renderTools = (panel: typeof linkedPanel | 'professional') => (
+    <ElevenLabsVoiceTools key={persona.id} initialPanel={panel} voiceId={selectedELVoiceId}
+      voices={elevenLabsVoices} onChangeVoice={setSelectedELVoiceId} defaultLanguage={persona.elevenLabsLanguageOverride || 'ar'}
+      onBusy={panel === 'professional' ? setTrainingBusy : undefined}
+      voiceStatusMessage={isLoadingVoices ? 'Loading voices…' : voicesError || (!elevenLabsVoices.length && !selectedELVoiceId ? 'No voices available. Add a voice from the Voice Library.' : '')}
       voiceName={persona.name || 'Character'} dictionaries={dictionaries} onDictionaries={setDictionaries}
       onSelect={async voice => {
         setSelectedELVoiceId(voice.voiceId);
@@ -808,8 +833,22 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
       }} />
   );
 
+  const connectionNotice = !hasElevenLabsKey && (
+    <p role="status" className="text-sm text-amber-200">Connect ElevenLabs in Settings to use this option.</p>
+  );
+  if (linkedPanel === 'changer' || linkedPanel === 'remix') {
+    return (
+      <section className="glass-card mx-auto w-full min-w-0 max-w-2xl space-y-4 rounded-2xl p-4 sm:p-6">
+        <h2 className="text-xl font-bold">Voice Changer and Remixer</h2>
+        {connectionNotice || renderTools(linkedPanel)}
+      </section>
+    );
+  }
+  const voiceTools = renderTools(linkedPanel);
+
   function chooseEngine(engine: string) {
     previewPlayer.current.stop();
+    voiceWorkspace.current?.querySelectorAll('audio').forEach(player => player.pause());
     setPreviewingVoice(null);
     if (engine === 'grok-tts') {
       setSelectedVoice(persona?.voiceEngine === engine ? persona.voiceId || '' : '');
@@ -826,7 +865,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
     {id: 'qwen-tts', name: 'Qwen Standard TTS', provider: 'WaveSpeed'},
   ];
   if (!engineItems.some(m => m.id === voiceEngine)) engineItems.push({id: voiceEngine, name: voiceEngine, provider: 'Saved provider'});
-  const engineLocked = preparingClone || isCloning || isRecording || isSavingDefaultVoice || isGeneratingVoice;
+  const engineLocked = readingSample || trainingBusy || preparingClone || isCloning || isRecording || isSavingDefaultVoice || isGeneratingVoice;
   const EngineToggle = () => (
     <div className="relative w-full min-w-0 sm:w-auto">
       <CompanyModelSelect aria-label="Voice engine" value={voiceEngine} items={engineItems} disabled={engineLocked}
@@ -1007,7 +1046,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
   return (
     <div className="w-full min-w-0 pb-20 max-w-7xl mx-auto p-3 sm:p-4 md:p-8 space-y-8 select-none">
       {/* Clean Header Bar */}
-      <header className="mb-6 pb-2 border-b border-[#E7C477]/10">
+      <header hidden={cloning} className="mb-6 pb-2 border-b border-[#E7C477]/10">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h1 className="text-3xl md:text-4xl font-serif text-[#F5F1E8] tracking-tight flex items-center gap-3">
@@ -1039,7 +1078,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
           </div>
         </div>
       </header>
-      <nav aria-label="Voice studio steps" className="flex flex-wrap gap-2">
+      <nav aria-label="Voice studio steps" className={cloning ? 'hidden' : 'flex flex-wrap gap-2'}>
         {(['write', 'voice', 'listen'] as const).map(stage => <button key={stage} type="button" aria-pressed={studioStage === stage} onClick={() => setStudioStage(stage)} className={cn('rounded-xl px-4 py-2 text-sm font-semibold', studioStage === stage ? 'bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]' : 'text-[var(--text-muted)] hover:text-white')}>{stage === 'write' ? '1. Write' : stage === 'voice' ? '2. Choose a voice' : '3. Listen & export'}</button>)}
       </nav>
 
@@ -1132,16 +1171,39 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
         {studioStage === 'write' && <div className="lg:col-span-12"><button type="button" onClick={() => setStudioStage('voice')} className="btn-gold-primary px-5 py-2.5 text-sm">Choose a voice</button></div>}
         {/* Right Column: Control Panel (5/12) */}
         <div hidden={studioStage !== 'voice'} className="lg:col-span-12 space-y-6">
-          <section className="glass-card mx-auto max-w-2xl space-y-4 rounded-2xl p-4 sm:p-6" aria-labelledby="choose-voice-heading">
-            {voiceEngine === 'elevenlabs' && !hasElevenLabsKey &&
-              <p role="status" className="text-sm text-amber-200">Connect ElevenLabs in Settings to use this tool.</p>}
-            {voiceEngine === 'elevenlabs' && linkedPanel && hasElevenLabsKey && voiceTools}
-            <h2 id="choose-voice-heading" className="text-xl font-bold">Choose a voice</h2>
+          <section ref={voiceWorkspace} className="glass-card mx-auto max-w-2xl space-y-4 rounded-2xl p-4 sm:p-6" aria-labelledby="choose-voice-heading">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="choose-voice-heading" tabIndex={-1} className="text-xl font-bold">{cloning ? 'Clone a Voice' : 'Choose a voice'}</h2>
+              {cloning && <button type="button" disabled={engineLocked}
+                className="min-h-10 rounded-lg border border-white/15 px-3 text-sm hover:bg-white/5"
+                onClick={() => setShowClonePanel(false)}>Voice Studio</button>}
+            </div>
+            {cloning && <>
+              <CloneModes engine={voiceEngine} value={cloneMode} disabled={engineLocked}
+                onChange={mode => {
+                  previewPlayer.current.stop();
+                  setPreviewingVoice(null);
+                  voiceWorkspace.current?.querySelectorAll('audio').forEach(player => player.pause());
+                  setCloneMode(mode);
+                }}/>
+              <div hidden={!professional}>
+                {connectionNotice || renderTools('professional')}
+              </div>
+            </>}
+            <div hidden={professional} className="space-y-4">
+            {voiceEngine === 'elevenlabs' && !cloning && connectionNotice}
+            {voiceEngine === 'elevenlabs' && !cloning && linkedPanel && hasElevenLabsKey && voiceTools}
             <div className="space-y-3">
               {(needsSample || voiceEngine === 'grok-tts' || (showClonePanel && voiceEngine === 'elevenlabs')) &&
                 <div className="space-y-1">
-                  <p className="text-sm font-medium">Cloning models ({SPOKEN_MODEL_CHOICES.length})</p>
-                  <SpokenModelPicker engine={voiceEngine} disabled={engineLocked} onChange={id=>{setShowClonePanel(true);chooseEngine(id);}}/>
+                  <div className="flex flex-wrap items-center justify-between gap-x-3">
+                    <p className="text-sm font-medium">Cloning models ({SPOKEN_MODEL_CHOICES.length})</p>
+                    {cloning && voiceEngine !== 'grok-tts' && <button type="button" disabled={engineLocked}
+                      className="min-h-10 text-sm text-[#E7C477] underline underline-offset-4"
+                      onClick={() => chooseEngine('grok-tts')}>Use Grok</button>}
+                  </div>
+                  <SpokenModelPicker engine={voiceEngine} disabled={engineLocked} onChange={id=>{setShowClonePanel(true);setCloneMode('instant');chooseEngine(id);}}/>
+                  {cloning && voiceEngine === 'elevenlabs' && connectionNotice}
                 </div>}
               {needsSample ? <>
                 <SampleCloneForm key={persona.id + voiceEngine} engine={voiceEngine} defaultName={persona.name}
@@ -1153,7 +1215,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
                     disabled={engineLocked} onClick={handleSaveDefaultVoice}>Save as default</button>}
                 </div>}
               </> : voiceEngine === 'grok-tts' ? <div className="space-y-3">
-                <GrokClonePanel key={persona?.id} defaultName={persona?.name} disabled={isSavingDefaultVoice || isGeneratingVoice} selected={selectedVoice}
+                <GrokClonePanel onBusy={setPreparingClone} key={persona?.id} defaultName={persona?.name} disabled={isSavingDefaultVoice || isGeneratingVoice} selected={selectedVoice}
                   onReady={voice=>{previewPlayer.current.stop();setPreviewingVoice(null);setSelectedVoice(voice.id);setGrokName(voice.name);}}/>
                 {selectedVoice && <div className="flex flex-wrap gap-2 text-sm">
                   <button type="button" className="min-h-11 rounded-lg border border-white/20 px-3" onClick={()=>handleVoicePreview(selectedVoice)}>{previewingVoice===selectedVoice?'Stop preview':'Preview voice'}</button>
@@ -1164,15 +1226,12 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
                   {/* Clone a voice Panel */}
                   {showClonePanel && (
                     <section id="voice-cloning-form" aria-label="Clone a voice" className="p-4 rounded-2xl bg-gradient-to-b from-[#E7C477]/5 to-black/20 border border-[#E7C477]/20 space-y-4 shadow-xl mb-4">
-                      <div className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                        <Mic size={14} className="text-[#E7C477]" /> Clone Custom Voice
-                      </div>
-                      
                       <div className="space-y-3">
                         <div className="space-y-1">
-                          <label className="text-[9px] font-bold text-[var(--text-muted)] uppercase tracking-wider block">Voice Name</label>
+                          <label htmlFor="instant-clone-name" className="block text-sm">Voice name</label>
                           <input
                             type="text"
+                            id="instant-clone-name"
                             value={cloneName}
                             onChange={(e) => setCloneName(e.target.value)}
                             placeholder="e.g. My Cloned Voice"
@@ -1181,9 +1240,10 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
                         </div>
                         
                         <div className="space-y-1">
-                          <label className="text-[9px] font-bold text-[var(--text-muted)] uppercase tracking-wider block">Description (Optional)</label>
+                          <label htmlFor="instant-clone-description" className="block text-sm">Description (optional)</label>
                           <input
                             type="text"
+                            id="instant-clone-description"
                             value={cloneDesc}
                             onChange={(e) => setCloneDesc(e.target.value)}
                             placeholder="e.g. Energetic podcast style"
@@ -1193,7 +1253,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
 
                         {/* Custom webcam avatar creation alternative */}
                         <div className="p-3 bg-[var(--bg-elevated)] rounded-xl border border-emerald-500/20 space-y-2">
-                          <span className="text-[10px] font-bold text-white block">Create a HeyGen avatar and choose a voice model</span>
+                          <span className="text-[10px] font-bold text-white block">Create an avatar and choose a voice model</span>
                           <button
                             type="button"
                             onClick={() => {
@@ -1213,20 +1273,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
                         <div className="p-3 bg-[var(--bg-elevated)] rounded-xl border border-[var(--border-default)] space-y-3">
                           <div className="flex justify-between items-center">
                             <span className="text-[10px] font-bold text-white">Voice Sample Audio</span>
-                            {cloningAudioUrl && (
-                              <button
-                                onClick={() => {
-                                  const audio = new Audio(cloningAudioUrl);
-                                  audio.play().catch(err => {
-                                    console.warn('Audio playback error:', err);
-                                    toast.error('Playback failed. Please ensure file is valid.');
-                                  });
-                                }}
-                                className="text-[9px] font-bold text-[var(--accent-primary)] hover:text-[var(--accent-primary)] transition-colors uppercase tracking-wider"
-                              >
-                                Play Sample
-                              </button>
-                            )}
+                            {readingSample && <span role="status" className="text-xs">Preparing sample…</span>}
                           </div>
                           
                           <div className="flex gap-2">
@@ -1240,7 +1287,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
                               </button>
                             ) : (
                               <button
-                                onClick={startRecording}
+                                disabled={engineLocked} onClick={startRecording}
                                 className="flex-1 py-2 rounded-lg bg-[#E7C477]/25 hover:bg-[#E7C477]/30 text-white font-bold text-xs border border-[#E7C477]/35 flex items-center justify-center gap-1.5"
                               >
                                 <Mic size={12} />
@@ -1251,7 +1298,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
                             <div className="relative flex-1">
                               <button
                                 type="button"
-                                onClick={() => setCloningAudioUploadMenuOpen(!cloningAudioUploadMenuOpen)}
+                                disabled={engineLocked} onClick={() => setCloningAudioUploadMenuOpen(!cloningAudioUploadMenuOpen)}
                                 className="w-full py-2 rounded-lg bg-white/5 hover:bg-white/10 text-white border border-white/10 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer text-center"
                               >
                                 <Download size={12} className="rotate-180" />
@@ -1305,11 +1352,8 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
                             </div>
                           </div>
 
-                          {cloningAudioUrl && (
-                            <div className="text-[9px] text-emerald-400 font-bold flex items-center gap-1">
-                              <Check size={10} /> Sample ready to clone
-                            </div>
-                          )}
+                          {cloningAudioBase64 && <audio controls className="w-full" aria-label="Voice sample preview"
+                            src={cloningAudioBase64}/>}
                         </div>
 
                         {persona.id === 'empty' ? (
@@ -1358,7 +1402,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
                       {!cloneResult && <p className="text-xs text-[var(--text-muted)]">{!cloneName.trim() ? 'Name your new voice.' : !cloningAudioBase64 ? 'Upload or record a clear voice sample.' : !speakerAuthorized ? 'Confirm speaker permission to start cloning.' : 'Ready to clone your voice.'}</p>}
                       <button
                         onClick={() => handleCloneVoiceSubmit()}
-                        disabled={isCloning || !cloneName || !cloningAudioBase64 || !speakerAuthorized || Boolean(cloneResult)}
+                        disabled={engineLocked || !cloneName || !cloningAudioBase64 || !speakerAuthorized || Boolean(cloneResult)}
                         className="w-full py-2.5 bg-gradient-to-r from-[#8D7040] to-[#E7C477] hover:brightness-110 text-white rounded-xl text-xs font-bold transition-all disabled:opacity-40 flex items-center justify-center gap-1.5"
                       >
                         {isCloning ? <Loader2 size={12} className="animate-spin" /> : <Crown size={12} />}
@@ -1415,12 +1459,11 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
                   </div>
 
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" aria-expanded={showClonePanel} aria-controls={showClonePanel ? 'voice-cloning-form' : undefined}
-                      onClick={() => setShowClonePanel(!showClonePanel)}
+                    {!showClonePanel && <button type="button" disabled={engineLocked} onClick={openCloning}
                       className="min-h-10 rounded-lg border border-white/15 px-3 text-sm hover:bg-white/5">
-                      {showClonePanel ? 'Close cloning' : 'Clone a voice'}
-                    </button>
-                    {selectedELVoiceId && persona.id !== 'empty' && (
+                      Clone a Voice
+                    </button>}
+                    {selectedELVoiceId && (!showClonePanel || cloneResult?.voiceId === selectedELVoiceId) && persona.id !== 'empty' && (
                       <button type="button" onClick={handleSaveDefaultVoice} disabled={isSavingDefaultVoice || isCloning}
                         className="min-h-10 rounded-lg border border-white/15 px-3 text-sm hover:bg-white/5 disabled:opacity-50">
                         Save as persona default
@@ -1462,6 +1505,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
               )}
             </div>
 
+            {!cloning && <>
             {persona.id !== 'empty' && !!persona.savedVoices?.length && (
               <details className="rounded-xl border border-white/10 p-3">
                 <summary className="cursor-pointer text-sm font-semibold">Saved persona voices</summary>
@@ -1497,6 +1541,8 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
               {isGeneratingVoice ? <Loader2 size={17} className="animate-spin" /> : <Volume2 size={17} />}
               {isGeneratingVoice ? 'Generating audio…' : 'Generate audio'}
             </button>
+            </>}
+            </div>
           </section>
         </div>
       </div>

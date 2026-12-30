@@ -41,7 +41,8 @@ export function GrokLibrary({ onReady, disabled, selected }: Props) {
   </div>;
 }
 
-export function GrokClonePanel({ onReady, selected, disabled, defaultName = '', source, hideLibrary }: Props & {
+export function GrokClonePanel({ onReady, selected, disabled, defaultName = '', source, hideLibrary, onBusy }: Props & {
+  onBusy?: (busy: boolean) => void;
   hideLibrary?: boolean; defaultName?: string; source?: { name: string; base64: string };
 }) {
   const [name, setName] = useState(defaultName);
@@ -55,6 +56,8 @@ export function GrokClonePanel({ onReady, selected, disabled, defaultName = '', 
   const pending = useRef(false);
   const epoch = useRef(0);
   useEffect(() => () => { epoch.current++; }, []);
+  useEffect(() => { onBusy?.(busy || recording); }, [busy, recording, onBusy]);
+  useEffect(() => () => onBusy?.(false), [onBusy]);
   const check = result && result.status !== 'failed' && result.status !== 'ready';
 
   async function create() {

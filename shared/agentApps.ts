@@ -1,4 +1,4 @@
-import { shelves, soundApps } from './studioCatalog';
+import { shelves, soundApps, soundShortcuts } from './studioCatalog';
 import { blocksAgentExecution } from './agentPlanIntent';
 import type { NavEntry } from '../src/types';
 
@@ -110,6 +110,10 @@ export const studioApps: StudioApp[] = [
   ),
 ];
 const byId = new Map(studioApps.map((app) => [app.id, app]));
+for (const { id, parent, destination } of soundShortcuts) {
+  const app = byId.get(parent)!;
+  byId.set(id, { ...app, id, entry: { ...app.entry, params: { voiceTool: destination } } });
+}
 export const findStudioApp = (id: string) => byId.get(id);
 
 // The planner can propose an editor and plain text. Navigation, permissions,
@@ -144,9 +148,9 @@ const phrases: Record<string, string[]> = {
     'backing track',
   ],
   'voice-library': ['community voices', 'browse voices'],
-  'voice-grok': ['grok voice clone', 'clone voice with grok', 'clone a voice with grok'],
+  'voice-changer': ['voice changer', 'change voice', 'change a voice', 'voice changer and remix'],
   'voice-studio': ['voiceover', 'text to speech', 'tts studio'],
-  'voice-clone': ['voice cloning', 'voice clone', 'clone my voice'],
+  'voice-clone': ['voice cloning', 'voice clone', 'clone my voice', 'instant voice clone'],
   'voice-design': ['design a voice'],
   'video-portraits': [
     'extract frames',
@@ -217,7 +221,8 @@ const clean = (s: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 const index = studioApps.map((app) => {
-  const names = [app.title, ...(phrases[app.id] || [])].map(clean);
+  const modes = soundShortcuts.filter(s => s.parent === app.id).flatMap(s => [...s.names]);
+  const names = [app.title, ...(phrases[app.id] || []), ...modes].map(clean);
   return { app, names, words: clean([app.id, ...names, app.summary, app.category].join(' ')).split(' ') };
 });
 
@@ -284,8 +289,11 @@ export function appShortcut(text: string): AppDraft | undefined {
           (name.includes(' ') ||
             ['dub', 'upscale', 'crop', 'dubbing', 'repurpose', 'lipsync'].includes(name)))
     )
-    .sort((a, b) => b.name.length - a.name.length)[0]?.app;
-  let appId = match?.id;
+    .sort((a, b) => b.name.length - a.name.length)[0];
+  const mode = soundShortcuts.find(
+    (s) => s.parent === match?.app.id && s.names.some((name) => clean(name) === match.name)
+  );
+  let appId = mode?.id ?? match?.app.id;
   if (
     /^(?:remove|clean|clean up|reduce|filter out|isolate|enhance|fix|denoise)\b.*\b(?:noises?|noise|audio|vocals?|voices?|speaker|hiss|hum)\b/i.test(
       arg

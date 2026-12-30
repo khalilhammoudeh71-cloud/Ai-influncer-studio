@@ -1,4 +1,5 @@
-import {soundTools} from './soundTools';
+import { CloneModes, ChangeModes } from './VoiceModes';
+import {restoreToolList, soundDestination, soundTools} from './soundTools';
 import { Star } from 'lucide-react';
 import React from 'react';
 import {test} from 'node:test';
@@ -106,4 +107,30 @@ test('sound shortcuts are scoped to audio, including favorites and recent tools'
   assert.deepEqual(tools('Favorites'), ['voice-clone']);
   assert.deepEqual(tools('Recent'), ['voice-isolate']);
   assert.doesNotMatch(render('All','video') + render('All','image'), /data-tool="voice-clone"/);
+});
+
+test('Sound apps list one card per workflow and carry over old favorites and recents', () => {
+  const html = renderToStaticMarkup(<ToolDirectory media="audio" entries={soundTools} filter="All"
+    open={idle} favorites={[]} recent={[]} toggle={idle} change={idle}/>);
+  assert.doesNotMatch(html, /ElevenLabs|Grok|MiniMax|Fish Audio|Qwen|voice-professional|voice-remix/i);
+  assert.match(html, /aria-label="Clone a Voice"/);
+  assert.match(html, /aria-label="Voice Changer and Remixer"/);
+  assert.deepEqual(restoreToolList(['voice-remix','voice-professional','voice-clone','voice-grok','crop','voice-changer']),
+    ['voice-changer','voice-clone','crop']);
+  assert.deepEqual(restoreToolList(null), []);
+  assert.equal(soundDestination('voice-grok'), 'grok');
+  assert.equal(soundDestination('voice-remix'), 'remix');
+  assert.equal(soundDestination('voice-professional'), 'professional');
+});
+
+test('clone and voice editing modes announce their selection and recording requirements', () => {
+  const clone = (engine: string) => renderToStaticMarkup(<CloneModes engine={engine} value="professional" onChange={idle}/>);
+  assert.match(clone('elevenlabs'), /1–2 min/);
+  assert.match(clone('grok-tts'), /90–120 seconds/);
+  assert.match(clone('wavespeed:qwen3-clone'), /3–15 sec/);
+  assert.match(clone('elevenlabs'), /30\+ min.*verification/);
+  assert.match(clone('elevenlabs'), /aria-pressed="true"[^>]*aria-label="Professional Voice Clone"/);
+  const editor = renderToStaticMarkup(<ChangeModes value="remix" onChange={idle}/>);
+  assert.match(editor, /aria-pressed="false"[^>]*aria-label="Voice Changer"/);
+  assert.match(editor, /aria-pressed="true"[^>]*aria-label="Voice Remixer"/);
 });

@@ -11,7 +11,8 @@ function rejectedBeforeSubmission(error: unknown) {
 }
 
 type Preview = { generatedVoiceId: string; audioUrl: string };
-export default function VoiceRemix({ voiceId: sourceVoiceId, voiceName, disabled, expanded=false, mode='remix', onApply }: {
+export default function VoiceRemix({ voiceId: sourceVoiceId, voiceName, disabled, expanded=false, mode='remix', onApply, onBusy, active = true }: {
+  onBusy?: (busy: boolean) => void; active?: boolean;
   voiceId?: string; voiceName: string; disabled?: boolean; expanded?:boolean; mode?:'remix'|'design';
   onApply(voice: { voiceId: string; name: string }): Promise<void>;
 }) {
@@ -35,6 +36,9 @@ export default function VoiceRemix({ voiceId: sourceVoiceId, voiceName, disabled
   const lock = useRef(false);
   const audio = useRef<HTMLAudioElement[]>([]);
   const revision = useRef(0);
+  useEffect(() => { onBusy?.(busy || dictating); }, [busy, dictating, onBusy]);
+  useEffect(() => () => onBusy?.(false), [onBusy]);
+  useEffect(() => { if (!active) audio.current.forEach(player => player?.pause()); }, [active]);
   useEffect(() => { revision.current++; audio.current.forEach(a => a?.pause()); setPreviews([]); setSaved(null); setOperationId(''); setPending(null); setNotice(''); setError(''); setName(`${voiceName} · Levantine`);
     try { const recovery = JSON.parse(accountLocalStorage.getItem(`voice-remix:${voiceId}`) || 'null'); if (recovery?.operationId) {setOperationId(recovery.operationId);setPending(recovery.pending || 'preview');setPreviewDescription(recovery.description || '');setDescription(recovery.description || description);setName(recovery.name || `${voiceName} · Levantine`);if(typeof recovery.text==='string')setText(recovery.text);} } catch {}
   }, [voiceId]);
@@ -102,14 +106,14 @@ export default function VoiceRemix({ voiceId: sourceVoiceId, voiceName, disabled
   return <details open={expanded||undefined} className="rounded-xl border border-[#E7C477]/25 p-3">
     <summary className="cursor-pointer text-sm font-medium text-[#E7C477]"><Wand2 size={15} className="mr-2 inline"/>{mode==='design'?'Design a new voice':'Remix voice · accent & style'}</summary>
     <div className="mt-3 space-y-3">
-      <p className="text-xs leading-relaxed text-zinc-400">{mode==='design'?'Describe the new character’s voice, accent, age and delivery.':'Describe changes to '+voiceName+'.'} Compare previews before saving. Generation uses ElevenLabs credits.</p>
+      <p className="text-xs leading-relaxed text-zinc-400">{mode==='design'?'Describe the new character’s voice, accent, age and delivery.':'Describe changes to '+voiceName+'.'} Compare previews before saving. Generation uses credits.</p>
       {mode==='design' && <div className="space-y-3">
         <label className="block text-sm">Design model<CompanyModelSelect value={designModel} onChange={e=>setDesignModel(e.target.value as typeof designModel)} disabled={busy || !!pending} className="mt-1 w-full rounded-xl bg-[#151515] p-3"><option value="eleven_ttv_v3">Voice Design v3</option><option value="eleven_multilingual_ttv_v2">Voice Design v2</option></CompanyModelSelect></label>
         <label className="block text-sm">Prompt guidance · {guidanceScale}<input type="range" min="0" max="100" value={guidanceScale} disabled={busy || !!pending} onChange={e=>setGuidanceScale(Number(e.target.value))} className="w-full"/></label>
         <label className="block text-sm">Loudness · {loudness.toFixed(1)}<input type="range" min="-1" max="1" step="0.1" value={loudness} disabled={busy || !!pending} onChange={e=>setLoudness(Number(e.target.value))} className="w-full"/></label>
         <label className="flex gap-2 text-sm"><input type="checkbox" checked={enhance} disabled={busy || !!pending} onChange={e=>setEnhance(e.target.checked)}/>Enhance the description</label>
       </div>}
-      {!voiceId && <p className="text-xs text-amber-300">Select an ElevenLabs voice first.</p>}
+      {!voiceId && <p className="text-xs text-amber-300">Select a voice first.</p>}
       {disabled && <p className="text-xs text-amber-300">End the current call before changing its voice.</p>}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2"><label className="block text-sm">Accent & style <span className="text-xs text-zinc-400">At least 20 characters</span><textarea aria-label="Remix accent and style" value={description} onChange={e=>setDescription(e.target.value)} disabled={busy || !!pending} maxLength={1000} rows={3} className="mt-1 w-full rounded-xl border border-white/10 bg-[#151515] p-3 text-sm"/></label><PronunciationMicrophone key={`${voiceId}-style`} fieldLabel="accent and style" maxLength={1000} disabled={busy || !!pending || disabled || dictating} onBusy={setDictating} onText={setDescription}/></div>
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2"><label className="block text-sm">Sample text <span className="text-xs text-zinc-400">Optional · 100–1000 characters · correct sentences only</span><textarea aria-label="Remix sample text" value={text} onChange={e=>setText(e.target.value)} disabled={busy || !!pending} maxLength={1000} rows={2} placeholder="Leave empty for an automatically generated sample." className="mt-1 w-full rounded-xl border border-white/10 bg-[#151515] p-3 text-sm"/></label><PronunciationMicrophone key={`${voiceId}-sample`} fieldLabel="sample text" maxLength={1000} disabled={busy || !!pending || disabled || dictating} onBusy={setDictating} onText={setText}/></div>
