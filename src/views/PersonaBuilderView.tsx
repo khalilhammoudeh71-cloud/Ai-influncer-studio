@@ -1,4 +1,5 @@
-import { GrokClonePanel } from '../components/GrokClonePanel';
+import AvatarVoiceClone from '../components/AvatarVoiceClone';
+import { cloneFields } from '../services/spokenClones';
 import {readMode} from '../components/StudioRouting';
 import {automatic} from '../../shared/studioRouting';
 import { DEFAULT_IMAGE_MODEL_ID } from '../../shared/mediaDefaults';
@@ -32,7 +33,6 @@ export default function PersonaBuilderView({ persona: initialPersona, onChange, 
   useEffect(() => setMounted(true), []);
   const [isPro, togglePro] = useProMode();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const voiceInputRef = useRef<HTMLInputElement>(null);
   const [persona, setPersona] = useState<Persona>(initialPersona);
   const [selectedType, setSelectedType] = useState(() => {
     const type = PERSONA_TYPES.find(t => initialPersona.niche?.toLowerCase().includes(t.id));
@@ -197,25 +197,6 @@ export default function PersonaBuilderView({ persona: initialPersona, onChange, 
     };
     setPersona(updated);
     if (onChange) onChange(updated);
-    e.target.value = '';
-  };
-
-  const handleVoiceUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = reader.result as string;
-      const updated = {
-        ...persona,
-        voiceId: '', voiceName: '', voiceSampleUrl: dataUrl,
-        voiceEngine: 'omnivoice'
-      };
-      setPersona(updated);
-      if (onChange) onChange(updated);
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
   };
 
@@ -482,72 +463,23 @@ export default function PersonaBuilderView({ persona: initialPersona, onChange, 
                 <Volume2 className="text-violet-400" size={16} /> Persona Voice Clone & Audio
               </h3>
               <div className="flex items-center gap-2 text-[#94A3B8] text-[10px] font-bold bg-[#111827]/60 px-2 py-0.5 rounded-lg border border-[#334155]/40 select-none">
-                <span className={persona.voiceSampleUrl ? 'text-[#00F5C2]' : 'text-amber-400'}>
-                  {persona.voiceEngine === 'grok-tts' ? 'Grok · ' + persona.voiceName : persona.voiceSampleUrl ? '✓ Voice Sample Attached' : 'Optional (Default: Nova)'}
-                </span>
+                <span>{persona.voiceName || (persona.voiceSampleUrl ? 'Voice attached' : 'Optional')}</span>
               </div>
             </div>
-
-            <p className="text-[10px] text-[#94A3B8] font-medium mb-3 relative z-10">
-              Upload a 5+ second speaking sample (audio or video clip) to clone this persona's exact voice for calls, voiceovers, and videos.
-            </p>
-
-            <details className="relative z-10 mb-3 rounded-lg border border-white/10 p-3 text-sm">
-              <summary className="cursor-pointer">Clone with Grok</summary>
-              <GrokClonePanel key={persona.id} defaultName={persona.name} selected={persona.voiceEngine === 'grok-tts' ? persona.voiceId : undefined}
-                onReady={voice=>{
-                  const updated = {...persona,voiceId:voice.id,voiceName:voice.name,voiceEngine:'grok-tts',voiceSampleUrl:'',audioSamples:[]};
+            <div className="relative z-10">
+              <AvatarVoiceClone key={persona.id} onReady={voice=>{
+                const updated = {...persona, ...cloneFields(voice)};
+                setPersona(updated);
+                onChange?.(updated);
+              }}/>
+              {(persona.voiceSampleUrl || persona.voiceId) && <button type="button" className="mt-2 text-sm underline"
+                onClick={()=>{
+                  const updated = {...persona, voiceId:'',voiceName:'',voiceEngine:'',voiceReferenceText:'',voiceSampleUrl:'',audioSamples:[]};
                   setPersona(updated);
                   onChange?.(updated);
-                }}/>
-            </details>
-            <input
-              type="file"
-              ref={voiceInputRef}
-              accept="audio/*,video/*"
-              onChange={handleVoiceUpload}
-              className="hidden"
-            />
-
-            <div
-              onClick={() => voiceInputRef.current?.click()}
-              className="border-2 border-dashed border-[#334155]/60 hover:border-violet-400/50 bg-[#0B0F17]/40 rounded-xl p-3 flex flex-col items-center justify-center cursor-pointer transition-all duration-300 group relative z-10 hover:bg-[#111827]/40 min-h-[84px]"
-            >
-              {persona.voiceSampleUrl ? (
-                <div className="flex items-center justify-between w-full px-3 py-1">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-violet-500/20 border border-violet-500/30 flex items-center justify-center text-violet-300">
-                      <Mic size={18} />
-                    </div>
-                    <div className="text-left">
-                      <p className="text-xs font-bold text-white">Cloned Voice Reference Attached</p>
-                      <p className="text-[9px] text-[#00F5C2] font-semibold">Engine: Wavespeed OmniVoice</p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      updateField('voiceSampleUrl', undefined);
-                      updateField('voiceEngine', undefined);
-                    }}
-                    className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 text-xs font-bold transition-all"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <div className="w-8 h-8 rounded-xl bg-[#111827] border border-[#334155]/60 flex items-center justify-center mb-1 group-hover:scale-105 group-hover:border-violet-400/50 transition-all">
-                    <Mic size={15} className="text-violet-400" />
-                  </div>
-                  <p className="text-xs text-white font-extrabold mb-0.5">Upload audio or video clip to clone voice</p>
-                  <p className="text-[9px] text-[#64748B] font-bold">MP3, WAV, MP4, MOV (min 5s clip)</p>
-                </>
-              )}
+                }}>Remove voice</button>}
             </div>
           </div>
-
-
         </div>
 
         {/* RIGHT COLUMN */}

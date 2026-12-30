@@ -1,6 +1,6 @@
 import ToolPreview from './ToolPreview';
 import React from 'react';
-import { Camera, Wand2, Shirt, Clapperboard, UserRound, PenLine, Briefcase, LayoutGrid, History, Calculator, Star, type LucideIcon } from 'lucide-react';
+import { Camera, Wand2, Shirt, Clapperboard, UserRound, PenLine, Briefcase, LayoutGrid, History, Calculator, Star, AudioLines, Mic, Library, type LucideIcon } from 'lucide-react';
 import { shelves, shelvesForMedia } from './toolCatalog';
 import { editingTools, type ToolMedia } from './editingTools';
 
@@ -21,6 +21,7 @@ type Props = {
 const categoryIcons: Record<string, LucideIcon> = {
   All: LayoutGrid, Photography: Camera, 'Photo editing': Wand2, Style: Shirt,
   'Video & voice': Clapperboard, Persona: UserRound, Content: PenLine, Business: Briefcase,
+  Speech: Mic, Audio: AudioLines, Voices: Library,
 };
 
 export default function ToolDirectory({media, entries, favorites, recent, toggle, open, filter, change}: Props) {

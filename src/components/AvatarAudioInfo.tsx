@@ -1,5 +1,5 @@
+import { isMiniMaxClone, voiceSamplePolicy, type VoiceCloningModel } from '../../shared/voiceCloningModels';
 import { Clock3, FileAudio, Mic, MicOff } from 'lucide-react';
-import {voiceSamplePolicy, type VoiceCloningModel} from '../../shared/voiceCloningModels';
 import { avatarAudioPolicy } from '../../shared/avatarModels';
 
 export function canRecordAudio() {
@@ -16,7 +16,7 @@ export default function AvatarAudioInfo({id}: {id: string}) {
 export function CloneAudioInfo({model}: {model: VoiceCloningModel}) {
   const {files, seconds, label} = voiceSamplePolicy(model);
   if (!files) return <>{label}</>;
-  const duration = model.id === 'minimax-clone' ? '10–300s' : `≤ ${seconds}s${files > 1 ? ' total' : ''}`;
+  const duration = isMiniMaxClone(model.id) ? '10–300s' : `≤ ${seconds}s${files > 1 ? ' total' : ''}`;
   return <AudioInfo files={files} duration={duration} detail={label + '. Longer samples are trimmed to ' + seconds + ' seconds.'} recording/>;
 }
 

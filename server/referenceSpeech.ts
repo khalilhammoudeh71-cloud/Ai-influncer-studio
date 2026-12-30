@@ -9,11 +9,25 @@ export function buildReferenceSpeechInput(engine:string,text:string,options:Refe
  if(!selected || selected.kind==='unavailable')throw new SelectedSpeechError(`${selected?.name || engine} has no configured speech integration.`,422);
  const {reference,referenceText='',voiceId,speed=1,exaggeration=.3,voicePrompt=''}=options;
  if(selected.kind==='reference'&&!reference)throw new SelectedSpeechError('Choose a primary voice recording first.',422);
- if(selected.transcriptRequired&&!referenceText.trim())throw new SelectedSpeechError('Fish Audio needs the exact transcript of the reference recording.',422);
+ if(selected.transcriptRequired&&!referenceText.trim())throw new SelectedSpeechError(`${selected.name} needs the exact transcript of the reference recording.`,422);
  const arabic=/[\u0600-\u06ff]/.test(text);
  const input:Record<string,unknown>={};
  if(selected.provider==='Wiro') {
   Object.assign(input,{prompt:text,inputAudio:reference});
+  if(selected.model==='humeai/tada-3b-ml'){
+   if(arabic && !referenceText.trim())throw new SelectedSpeechError('Include the recording transcript for Arabic TADA speech.',422);
+   Object.assign(input,{language:arabic?'ar':'en',...(referenceText?{referenceText}:{})});
+  }
+  if(selected.model==='nineninesix/kani-tts-2-en')input.languageTag='en_us';
+  if(selected.model==='resemble-ai/chatterbox-turbo')Object.assign(input,{exaggeration,cfg_weight:.5,temperature:.8});
+  if(selected.model==='openmoss/moss-ttsd') {
+   delete input.prompt;
+   delete input.inputAudio;
+   Object.assign(input,{dialogue:'[S1] '+text,inputAudio1:reference,inputText1:referenceText});
+  }
+  if(selected.model==='openmoss/moss-tts-realtime') { delete input.prompt; input.text=text; }
+  if(selected.model==='openbmb/voxcpm')Object.assign(input,{cfgValue:2,referencePrompt:referenceText});
+  if(selected.model==='wiro/voice-clone')Object.assign(input,{language:arabic?'ar':'en',temp:.75});
   if(selected.model==='fishaudio/s2-pro')Object.assign(input,{prompt:`<|speaker:0|>${text}`,referenceText});
   if(selected.model==='k2-fsa/omnivoice')Object.assign(input,{referenceText,speed,language:arabic?'arb':'None'});
   if(selected.model==='openmoss/moss-tts-v1-5')input.language=arabic?'Arabic':'None';
@@ -22,8 +36,22 @@ export function buildReferenceSpeechInput(engine:string,text:string,options:Refe
  } else if(selected.provider==='Fal') {
   if(selected.id==='fal:zonos2') Object.assign(input,{reference_audio_url:reference,text});
   else if(selected.id==='fal:chatterbox-multilingual') Object.assign(input,{text,audio_url:reference,custom_audio_language:arabic?'arabic':'english',exaggeration,temperature:.8,cfg_scale:.5});
-  else Object.assign(input,{gen_text:text,ref_audio_url:reference,ref_text:referenceText,model_type:'F5-TTS',remove_silence:false});
+  else if(selected.id==='fal:minimax-clone' && voiceId)
+   Object.assign(input,{prompt:text,voice_setting:{voice_id:voiceId,speed},output_format:'url'});
+  else if(selected.id==='fal:qwen-1.7b'||selected.id==='fal:qwen-0.6b')
+   Object.assign(input,{audio_url:reference,...(referenceText.trim()?{reference_text:referenceText}:{})});
+  else if(['fal:chatterbox','fal:chatterbox-turbo','fal:chatterbox-hd'].includes(selected.id))
+   Object.assign(input,{text,audio_url:reference});
+  else if(selected.id==='fal:index-tts-2') Object.assign(input,{prompt:text,audio_url:reference});
+  else if(selected.id==='fal:tada-3b'||selected.id==='fal:tada-1b')
+   Object.assign(input,{prompt:text,audio_url:reference,...(referenceText.trim()?{transcript:referenceText}:{})});
+  else if(selected.id==='fal:vibevoice'||selected.id==='fal:vibevoice-7b')
+   Object.assign(input,{script:`Speaker 0: ${text}`,speakers:[{audio_url:reference}]});
+  else if(selected.id==='fal:f5-tts'||selected.id==='fal:e2-tts')
+   Object.assign(input,{gen_text:text,ref_audio_url:reference,ref_text:referenceText,model_type:selected.id==='fal:e2-tts'?'E2-TTS':'F5-TTS',remove_silence:false});
+  else throw new SelectedSpeechError('This Fal voice has no configured speech integration.',422);
  }
+ else if(selected.id==='wavespeed:seed-audio')Object.assign(input,{prompt:text,audios:[reference],duration:Math.max(10,Math.min(120,Math.ceil(text.length/10))),speed,output_format:'mp3'});
  else if(selected.id==='wavespeed:zonos2')Object.assign(input,{audio:reference,text,clean_speaker_background:false});
  else if(selected.id==='wavespeed:qwen3-clone')Object.assign(input,{audio:reference,text,reference_text:referenceText,language:'auto'});
  else if(selected.id==='wavespeed:omnivoice')Object.assign(input,{audio:reference,text,reference_text:referenceText,speed});
@@ -32,7 +60,7 @@ export function buildReferenceSpeechInput(engine:string,text:string,options:Refe
  else if(selected.id==='qwen-tts')Object.assign(input,{text,voice:voiceId||'Vivian',language:'auto'});
  else if(selected.id==='minimax-clone'&&voiceId)Object.assign(input,{text,voice_id:voiceId,speed});
  else throw new SelectedSpeechError(`${selected.name} requires its voice creation flow before speech.`,422);
- return {provider:selected.provider,model:selected.id==='minimax-clone'?'minimax/speech-2.6-hd':selected.model!,input};
+ return {provider:selected.provider,model:selected.id==='fal:minimax-clone'?'fal-ai/minimax/speech-2.6-hd':selected.id==='minimax-clone'?'minimax/speech-2.6-hd':selected.model!,input};
 }
 function audioUrl(value:any):string|undefined {
  if(typeof value==='string'&&/^https:\/\//.test(value))return value;
@@ -72,6 +100,12 @@ export function validateReferenceAudio(reference:unknown) {
  const size=match?Buffer.from(match[2],'base64').length:0;
  if(!match||size<100||size>20*1024*1024)throw new SelectedSpeechError('Use a valid audio recording under 20 MB.',422);
 }
+export async function prepareWaveSpeech(input: Record<string,unknown>,env: Record<string,string|undefined>,fetcher: typeof fetch,signal: AbortSignal) {
+ const field='reference_audio' in input?'reference_audio':'audio';
+ if(input[field])input[field]=await waveReference(String(input[field]),env,fetcher,signal);
+ if(Array.isArray(input.audios))input.audios=await Promise.all(input.audios.map(audio=>waveReference(audio,env,fetcher,signal)));
+}
+
 export async function renderReferenceSpeech(engine:string,text:string,options:ReferenceSpeechOptions,dependencies:Dependencies={}) {
  const request=buildReferenceSpeechInput(engine,text,options);
  if(options.reference)validateReferenceAudio(options.reference);
@@ -80,8 +114,7 @@ export async function renderReferenceSpeech(engine:string,text:string,options:Re
  const pause=async()=>{signal.throwIfAborted();await new Promise(resolve=>setTimeout(resolve,dependencies.pollMs??1200));signal.throwIfAborted();};
  if(request.provider==='WaveSpeed') {
   if(!env.WAVESPEED_API_KEY)throw new SelectedSpeechError('Connect your WaveSpeed API key in Settings.',503);
-  const field='reference_audio' in request.input?'reference_audio':'audio';
-  if(request.input[field])request.input[field]=await waveReference(String(request.input[field]),env,fetcher,signal);
+  await prepareWaveSpeech(request.input,env,fetcher,signal);
   let task=await waveRequest(request.model,request.input,env,fetcher,signal);
   while(task.status!=='completed'){
    if(!task.id)throw new SelectedSpeechError('WaveSpeed returned no prediction ID.',502);
@@ -91,7 +124,15 @@ export async function renderReferenceSpeech(engine:string,text:string,options:Re
  }
  if(request.provider==='Fal'){
   const key=env.FAL_KEY||env.FAL_API_KEY;if(!key)throw new SelectedSpeechError('Connect your Fal API key in Settings.',503);
-  const response=await fetcher(`https://fal.run/${request.model}`,{method:'POST',headers:{Authorization:`Key ${key}`,'Content-Type':'application/json'},body:JSON.stringify(request.input),signal});
+  const post=(model:string,input:Record<string,unknown>)=>fetcher(`https://fal.run/${model}`,{method:'POST',headers:{Authorization:`Key ${key}`,'Content-Type':'application/json'},body:JSON.stringify(input),signal});
+  if(request.model.startsWith('fal-ai/qwen-3-tts/clone-voice/')){
+   const cloned=await post(request.model,request.input);
+   const embedding=audioUrl((await cloned.json()).speaker_embedding);
+   if(!cloned.ok||!embedding)throw new SelectedSpeechError('Fal did not return a Qwen speaker embedding.',502);
+   request.model=request.model.replace('/clone-voice/','/text-to-speech/');
+   request.input={text,speaker_voice_embedding_file_url:embedding,reference_text:request.input.reference_text};
+  }
+  const response=await post(request.model,request.input);
   const data=await response.json();const output=audioUrl(data.audio_url)||audioUrl(data.audio)||audioUrl(data.output);
   if(!response.ok||!output)throw new SelectedSpeechError(`Fal speech synthesis failed (HTTP ${response.status}).`,502);return output;
  }
@@ -99,7 +140,7 @@ export async function renderReferenceSpeech(engine:string,text:string,options:Re
  const headers=()=>{const nonce=Date.now().toString();return {'x-api-key':env.WIRO_API_KEY!,'x-nonce':nonce,...(env.WIRO_API_SECRET?{'x-signature':createHmac('sha256',env.WIRO_API_KEY!).update(env.WIRO_API_SECRET+nonce).digest('hex')}:{})};};
  const form=new FormData();
  for(const [key,value] of Object.entries(request.input)){
-  if(key==='inputAudio'&&typeof value==='string'&&value.startsWith('data:')){
+  if((key==='inputAudio'||key==='inputAudio1')&&typeof value==='string'&&value.startsWith('data:')){
    const match=value.match(/^data:(audio\/[\w.+-]+);base64,([A-Za-z0-9+/=]+)$/);if(!match)throw new SelectedSpeechError('Choose a supported audio recording.',422);
    const bytes=Buffer.from(match[2],'base64');if(bytes.length>20*1024*1024)throw new SelectedSpeechError('Audio must be under 20 MB.',422);
    form.append(key,new Blob([bytes],{type:match[1]}),'reference.'+(match[1].includes('wav')?'wav':'mp3'));

@@ -1,6 +1,7 @@
+import { CloneModelOptions } from './SpokenModels';
 import {useState} from 'react';
 import {ChevronRight, Mic} from 'lucide-react';
-import {VOICE_CLONING_MODELS} from '../../shared/voiceCloningModels';
+import {SPOKEN_CLONE_MODELS as cloning} from '../../shared/voiceCloningModels';
 
 const tabs = [
   ['replies','Replies','How should the call work?'],
@@ -25,7 +26,6 @@ export function CallSettingsTabs({value,select}:{value:CallTab;select:(tab:CallT
 
 export function tabQuestion(tab:CallTab){return tabs.find(([id])=>id===tab)?.[2];}
 
-const cloning=VOICE_CLONING_MODELS.filter(m=>m.kind==='reference'||m.kind==='enrollment');
 export function CloneOptions({choose,allowQwen,direct}:{direct:boolean;choose:(id:string)=>void;allowQwen:boolean}){
   const [model,setModel]=useState('elevenlabs');
   const choice=cloning.find(m=>m.id===model);
@@ -34,13 +34,7 @@ export function CloneOptions({choose,allowQwen,direct}:{direct:boolean;choose:(i
     <div className="mt-3 space-y-3">
       <label className="block">Cloning model
         <select className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-white/15 bg-zinc-800 px-2 text-base text-white sm:text-sm" value={model} onChange={e=>setModel(e.target.value)}>
-          <optgroup label="Reusable voice">
-            {cloning.filter(m=>m.kind==='enrollment').map(m=><option key={m.id} value={m.id}>{m.name}</option>)}
-            {allowQwen && <option value="qwen">Qwen Omni · direct calls</option>}
-          </optgroup>
-          <optgroup label="Use a reference recording">
-            {cloning.filter(m=>m.kind==='reference').map(m=><option key={m.id} value={m.id}>{m.provider} · {m.name}</option>)}
-          </optgroup>
+          <CloneModelOptions allowQwen={allowQwen} />
         </select>
       </label>
       <p className="text-xs leading-5 text-zinc-300">{choice?.description || 'Switch to Qwen Omni to enroll a voice for direct speech-to-speech calls.'}</p>

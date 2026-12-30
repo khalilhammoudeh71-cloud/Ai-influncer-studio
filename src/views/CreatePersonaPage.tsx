@@ -1,3 +1,4 @@
+import { isMiniMaxClone, voiceSamplePolicy, voiceCloningModel } from '../../shared/voiceCloningModels';
 import { GrokLibrary } from '../components/GrokClonePanel';
 import CloneRecorder from '../components/CloneRecorder';
 import {readMode} from '../components/StudioRouting';
@@ -15,9 +16,7 @@ import VoiceRemix from '../components/VoiceRemix';
 import { cloneRequirements, voiceActionRequirements, type VoiceRequirement } from '../utils/voiceSetupReadiness';
 import { voiceTuning } from '../../shared/stockVoices';
 import { videoThumbnail, type VoiceSample } from '../utils/voiceThumbnail';
-import { voiceSamplePolicy } from '../../shared/voiceCloningModels';
 import { ARABIC_DIALECTS, recognitionLanguage, type ArabicDialect } from '../../shared/personaLanguage';
-import { voiceCloningModel } from '../../shared/voiceCloningModels';
 import { LatestVoicePreview, VoiceDraftGuard, type CloneResult } from '../../shared/personaVoiceLifecycle';
 import { restoreSavedVoice, type SavedPersonaVoice } from '../../shared/personaVoiceLibrary';
 import SavedPersonaVoices from '../components/SavedPersonaVoices';
@@ -1339,7 +1338,8 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
         const cap = policy.seconds / (cloneChoice.id === 'elevenlabs' ? selected.length : 1);
         const prepared = await Promise.all(selected.map(sample => cropVoiceReference(voiceSampleCaps.current.get(sample.base64) === cap ? sample : originalVoiceSamples.current.get(sample.base64) || sample, cap).then(prepared => ({ ...prepared, thumbnail: sample.thumbnail }))));
         if (!voiceDraftGuard.current.isCurrent(draft)) return;
-        if (cloneChoice.id === 'minimax-clone' && prepared[0]?.duration < 10) throw new Error('MiniMax needs at least 10 seconds of reference audio.');
+        if (cloneChoice.id === 'wiro-voice:resemble-ai/chatterbox-turbo' && prepared[0]?.duration <= 5) throw new Error('Use more than 5 seconds of speech for Chatterbox Turbo.');
+        if (isMiniMaxClone(cloneChoice.id) && prepared[0]?.duration < 10) throw new Error('MiniMax needs at least 10 seconds of reference audio.');
         prepared.forEach((sample, index) => originalVoiceSamples.current.set(sample.base64, originalVoiceSamples.current.get(selected[index].base64) || selected[index]));
         prepared.forEach(sample => voiceSampleCaps.current.set(sample.base64, cap));
         preparedSamples = prepared;

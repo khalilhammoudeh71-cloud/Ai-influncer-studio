@@ -1,3 +1,4 @@
+import { cloneFields, cloneSpeech, savedSpokenClone, type SpokenClone } from '../services/spokenClones';
 import { LIP_SYNC_ACCEPT, lipSyncVideo } from '../utils/lipSyncUpload';
 import { uploadWorkspaceVideo, resolvePortraitUrl } from '../services/workspaceMediaService';
 import { mediaJobLibraryEntry } from '../utils/mediaJobLibrary';
@@ -82,6 +83,7 @@ import { AssetPickerModal } from '../components/AssetPickerModal';
 import { Persona, GeneratedImage, NavActions, Tab, NavEntry } from '../types';
 import PlannerView from './PlannerView';
 import VoiceView from './VoiceView';
+import type { VoiceDestination } from '../components/soundTools';
 import AIToolsView from './AIToolsView';
 import WebcamAvatarCreator from '../components/WebcamAvatarCreator';
 import VideoSamplePreview from '../components/VideoSamplePreview';
@@ -195,6 +197,7 @@ interface CreateViewProps {
   onSelectPersona: (id: string) => void;
   subView?: string;
   initialBrief?: CreationBrief;
+  voiceTool?: VoiceDestination;
   nav: NavActions;
   billingInfo?: any;
 }
@@ -308,7 +311,7 @@ const RESOLUTION_OPTIONS: Record<string, { value: 'standard' | 'hd'; label: stri
   default:   [{ value: 'standard', label: 'Standard' }, { value: 'hd', label: 'HD' }],
 };
 
-export default function CreateView({ persona, personas, setPersonas, onSelectPersona, subView, initialBrief, nav, billingInfo }: CreateViewProps) {
+export default function CreateView({ persona, personas, setPersonas, onSelectPersona, subView, initialBrief, voiceTool, nav, billingInfo }: CreateViewProps) {
   const [isPro] = useProMode();
   const initialPersona = persona && persona.id !== 'empty' ? persona : null;
   const audioPreviewRef = useRef<HTMLAudioElement | null>(null);
@@ -642,7 +645,36 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   // Talking Avatar specific state
   const [avatarScript, setAvatarScript] = useState('');
   const [selectedAvatarVoice, setSelectedAvatarVoice] = useState(TTS_VOICES[3].id); // Kore default
-  const [allVoices, setAllVoices] = useState<TTSVoice[]>(TTS_VOICES);
+  const [providerVoices, setAllVoices] = useState<TTSVoice[]>(TTS_VOICES);
+  const [localClone, setLocalClone] = useState<{personaId: string; voice: SpokenClone}>();
+  const storedClone = savedSpokenClone(activePersona);
+  const customVoice = localClone?.personaId === activePersona.id ? localClone.voice : storedClone;
+  type AvatarVoice = TTSVoice | {id: string; engine: 'clone'; name: string; previewUrl?: string; clone: SpokenClone};
+  const allVoices: AvatarVoice[] = [...providerVoices];
+  if (customVoice && !['grok-tts','elevenlabs'].includes(customVoice.engine)) {
+    allVoices.push({id: 'clone:' + activePersona.id, engine: 'clone', name: customVoice.name,
+      previewUrl: customVoice.previewUrl, clone: customVoice});
+  }
+
+  function selectAvatarClone(voice: SpokenClone) {
+    const {engine} = voice;
+    if (engine === 'elevenlabs' || engine === 'grok-tts') {
+      const id = engine === 'grok-tts' ? 'grok:' + voice.id : voice.id;
+      setAllVoices(current => current.some(item => item.id === id) ? current : [
+        ...current, {name: voice.name, id, engine, gender: '', desc: 'Cloned voice'},
+      ]);
+      setSelectedAvatarVoice(id);
+    } else {
+      setLocalClone({personaId:activePersona.id, voice});
+      setSelectedAvatarVoice('clone:' + activePersona.id);
+    }
+  }
+
+  function renderAvatarSpeech(voice: AvatarVoice, text: string, isPreview = false) {
+    if (voice.engine === 'clone') return api.voice.generateSpeech({...cloneSpeech(voice.clone), text, isPreview});
+    return textToSpeech({text, voiceName:voice.id, engine:voice.engine,
+      voiceId:voice.engine === 'grok-tts' ? voice.id.slice(5) : voice.id});
+  }
   const [playingPreviewId, setPlayingPreviewId] = useState<string | null>(null);
 
   // Talking Avatar Engine/Quality states
@@ -655,12 +687,8 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
   // Separate result state for talking avatar to keep it independent of standard video tab
   const [talkingAvatarResult, setTalkingAvatarResult] = useState<{ videoUrl: string; model: string; sceneImageUrl?: string; sceneVerified?: boolean; legacyClip?: GeneratedImage } | null>(null);
   const [isWebcamCreatorOpen, setIsWebcamCreatorOpen] = useState(false);
-  const handleWebcamCreatorComplete = async (avatarId: string, voiceId?: string, portraitBase64?: string, voiceEngine: 'grok-tts' | 'elevenlabs' = 'elevenlabs') => {
-    if (voiceId) {
-      const id = voiceEngine === 'grok-tts' ? 'grok:' + voiceId : voiceId;
-      setAllVoices(current => current.some(v => v.id === id) ? current : [...current, {id, name:'Webcam voice', engine:voiceEngine, gender:'', desc:'Webcam voice'}]);
-      setSelectedAvatarVoice(id);
-    }
+  const handleWebcamCreatorComplete = async (avatarId: string, voice?: SpokenClone, portraitBase64?: string) => {
+    if (voice) selectAvatarClone(voice);
     if (portraitBase64) {
       setUploadedAvatarImage(portraitBase64);
       setSelectedAvatarSource(portraitBase64);
@@ -670,7 +698,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
       heygenAvatarId: avatarId,
       avatar: portraitBase64 || activePersona.avatar,
       referenceImage: portraitBase64 || activePersona.referenceImage,
-      ...(voiceId ? { voiceId, voiceEngine, voiceName: 'Webcam voice', voiceSampleUrl: '', audioSamples: [] } : {}),
+      ...(voice ? cloneFields(voice) : {}),
     };
     try {
       await api.updatePersonaInVault(updated as any);
@@ -721,7 +749,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
     });
   }, []);
 
-  const handleVoicePreview = async (e: React.MouseEvent, voice: TTSVoice) => {
+  const handleVoicePreview = async (e: React.MouseEvent, voice: AvatarVoice) => {
     e.stopPropagation();
 
     const token = ++previewToken.current;
@@ -770,12 +798,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
       const t = toast.loading(`Generating preview for ${voice.name}...`);
       try {
         setPlayingPreviewId(voice.id);
-        const { audioUrl } = await textToSpeech({
-          text: `Hi, I'm ${voice.name}. This is my voice.`,
-          voiceName: voice.id,
-          engine: voice.engine,
-          voiceId: voice.engine === 'grok-tts' ? voice.id.slice(5) : voice.id
-        });
+        const { audioUrl } = await renderAvatarSpeech(voice, `Hi, I'm ${voice.name}. This is my voice.`, true);
         toast.dismiss(t);
         playAudio(audioUrl);
       } catch (err) {
@@ -843,12 +866,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         toast.loading('Generating voice from script...', { id: t });
         const voiceObj = allVoices.find(v => v.id === selectedAvatarVoice);
         if (!voiceObj) throw new Error('Choose an available voice.');
-        const ttsRes = await textToSpeech({
-          text: avatarScript,
-          voiceName: selectedAvatarVoice,
-          engine: voiceObj.engine,
-          voiceId: voiceObj.engine === 'grok-tts' ? selectedAvatarVoice.slice(5) : selectedAvatarVoice
-        });
+        const ttsRes = await renderAvatarSpeech(voiceObj, avatarScript);
         audioUrl = ttsRes.audioUrl;
       }
 
@@ -2989,13 +3007,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
               </>
             )}
             {!audioMode && <div>
-                <AvatarVoiceClone onReady={voice => {
-                  const id = voice.engine === 'grok-tts' ? 'grok:' + voice.id : voice.id;
-                  setAllVoices(current => current.some(item => item.id === id) ? current : [
-                    ...current, { ...voice, id, gender: '', desc: 'Cloned voice' },
-                  ]);
-                  setSelectedAvatarVoice(id);
-                }} />
+                <AvatarVoiceClone key={activePersona.id} onReady={selectAvatarClone} />
             </div>}
           </section>
 
@@ -3137,7 +3149,7 @@ export default function CreateView({ persona, personas, setPersonas, onSelectPer
         {mode === 'image' && renderImageMode()}
         {mode === 'video' && renderVideoMode()}
         {mode === 'talking-avatar' && renderTalkingAvatarMode()}
-        {mode === 'voice' && <VoiceView persona={activePersona} personas={personas} onSelectPersona={onSelectPersona} nav={nav} billingInfo={billingInfo} />}
+        {mode === 'voice' && <VoiceView key={voiceTool} initialTool={voiceTool} persona={activePersona} personas={personas} onSelectPersona={onSelectPersona} nav={nav} billingInfo={billingInfo} />}
         {mode === 'stitcher' && <VideoStitcher persona={activePersona} personas={personas} onSelectPersona={onSelectPersona} onUpdatePersonas={setPersonas} />}
       </div>
 

@@ -1,5 +1,8 @@
+import { voiceCloningModel } from '../../shared/voiceCloningModels';
 import { GrokClonePanel, GrokLibrary } from './GrokClonePanel';
-import CompanyModelSelect from './CompanyModelSelect';
+import { SpokenModelPicker } from './SpokenModels';
+import { SampleCloneForm } from './AvatarVoiceClone';
+import type { SpokenClone } from '../services/spokenClones';
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -38,6 +41,7 @@ export type SavedVoice = SavedVoiceItem;
 interface VoiceCloneStudioModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onUseSessionVoice: (voice: SpokenClone) => void;
   onVoiceCloned: (voiceDetails: { voiceId: string; name: string; model: string }) => void;
 }
 
@@ -61,7 +65,7 @@ interface ProviderVoice {
 export default function VoiceCloneStudioModal({
   isOpen,
   onClose,
-  onVoiceCloned,
+  onVoiceCloned, onUseSessionVoice,
 }: VoiceCloneStudioModalProps) {
   const [existingVoices, setExistingVoices] = useState<ProviderVoice[]>([]);
   const [selectedExistingVoiceId, setSelectedExistingVoiceId] = useState('');
@@ -86,6 +90,8 @@ export default function VoiceCloneStudioModal({
   const [speakerAuthorized, setSpeakerAuthorized] = useState(false);
   const [voiceName, setVoiceName] = useState('My Cloned Voice');
   const [voiceDescription, setVoiceDescription] = useState('');
+  const [sessionVoice, setSessionVoice] = useState<SpokenClone>();
+  const [preparing, setPreparing] = useState(false);
   const [selectedModel, setSelectedModel] = useState('elevenlabs-v3');
   const [samples, setSamples] = useState<SampleItem[]>([]);
   
@@ -518,30 +524,7 @@ export default function VoiceCloneStudioModal({
     }
   };
 
-  const getModelLabel = (id: string) => {
-    switch (id) {
-      case 'omnivoice':
-        return 'OmniVoice (Wavespeed / ByteDance)';
-      case 'qwen3-clone':
-        return 'Qwen 3.0 Voice Clone (Alibaba / Wavespeed)';
-      case 'seed-speech':
-        return 'ByteDance Seed-Speech 2.0 (Wavespeed)';
-      case 'elevenlabs-v3':
-        return 'ElevenLabs v3 (Multilingual v2)';
-      case 'elevenlabs-v2':
-        return 'ElevenLabs v2 (Turbo v2.5)';
-      case 'minimax-clone':
-        return 'MiniMax Voice Clone';
-      case 'chatterbox':
-        return 'ChatterBox TTS';
-      case 'mureka-vocal':
-        return 'Mureka Vocal & Singing Clone';
-      case 'openai-tts':
-        return 'OpenAI TTS-1 HD';
-      default:
-        return 'OmniVoice';
-    }
-  };
+  const getModelLabel = (id: string) => voiceCloningModel(id)?.name || id;
 
   const toggleTestPlay = () => {
     if (!testAudioRef.current) return;
@@ -631,7 +614,7 @@ export default function VoiceCloneStudioModal({
           <div className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar">
 
             {/* Persistent Error Banner */}
-            {activeTab === 'clone' && selectedModel !== 'grok-tts' && <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-zinc-300"><input type="checkbox" checked={speakerAuthorized} onChange={e => setSpeakerAuthorized(e.target.checked)} />I am the speaker or have permission to clone and use this voice.</label>}
+            {activeTab === 'clone' && selectedModel === 'elevenlabs-v3' && <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-zinc-300"><input type="checkbox" checked={speakerAuthorized} onChange={e => setSpeakerAuthorized(e.target.checked)} />I am the speaker or have permission to clone and use this voice.</label>}
           {modalError && (
               <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-200 text-xs flex items-start justify-between gap-3 shadow-md">
                 <div className="flex items-start gap-2.5">
@@ -880,82 +863,23 @@ export default function VoiceCloneStudioModal({
 
                   </label>
 
-                  <CompanyModelSelect aria-label="Voice cloning model" value={selectedModel} disabled={isCloning} onChange={e=>{testAudioRef.current?.pause();setTestAudioUrl(null);setSelectedModel(e.target.value);setModalError(null);}} items={[
-                      {id:'grok-tts',title:'Grok Custom Voice',subtitle:'xAI',badge:'Grok · Enterprise API',desc:'Clone a recording or select a saved Grok voice.'},
-                      {
-                        id: 'omnivoice',
-                        title: 'OmniVoice (Wavespeed)',
-                        subtitle: 'Official Wavespeed API',
-                        badge: 'Recommended',
-                        desc: 'Official Wavespeed voice clone matching Wavespeed.ai web app',
-                      },
-                      {
-                        id: 'qwen3-clone',
-                        title: 'Qwen 3.0 Voice Clone',
-                        subtitle: 'Alibaba / Wavespeed',
-                        badge: 'Exact Accent',
-                        desc: 'High-precision neural clone with multi-lingual zero-shot accuracy',
-                      },
-                      {
-                        id: 'seed-speech',
-                        title: 'Seed-Speech 2.0',
-                        subtitle: 'ByteDance / Wavespeed',
-                        badge: 'Accent Transfer',
-                        desc: 'ByteDance neural voice synthesis with multi-reference audio support',
-                      },
-                      {
-                        id: 'elevenlabs-v3',
-                        title: 'ElevenLabs v3',
-                        subtitle: 'Multilingual v2 Flagship',
-                        badge: 'ElevenLabs',
-                        desc: 'Hyper-realistic zero-shot cloning with accent & emotion preservation',
-                      },
-                      {
-                        id: 'elevenlabs-v2',
-                        title: 'ElevenLabs v2',
-                        subtitle: 'English Turbo v2.5',
-                        badge: 'Fast',
-                        desc: 'Ultra low-latency English neural voice clone',
-                      },
-                      {
-                        id: 'minimax-clone',
-                        title: 'MiniMax Voice Clone',
-                        subtitle: 'MiniMax / Wavespeed',
-                        badge: 'Wavespeed GPU',
-                        desc: 'Zero-shot clone with natural speech breathing & cadence',
-                      },
-                      {
-                        id: 'chatterbox',
-                        title: 'ChatterBox TTS',
-                        subtitle: 'ChatterBox / Wavespeed',
-                        badge: 'Conversational',
-                        desc: 'Expressive conversational speech and vocal converter',
-                      },
-                      {
-                        id: 'mureka-vocal',
-                        title: 'Mureka Vocal Clone',
-                        subtitle: 'Mureka AI / Wavespeed',
-                        badge: 'Singing & Vocal',
-                        desc: 'Specialized in musical vocal cloning and melodic voice tracks',
-                      },
-                      {
-                        id: 'zonos2',
-                        title: 'Zyphra Zonos v2',
-                        subtitle: 'Zyphra / Wavespeed',
-                        badge: 'Ultra-Realism',
-                        desc: 'Advanced neural cloning with emotion & speech rate control',
-                      },
-                      {
-                        id: 'openai-tts',
-                        title: 'OpenAI TTS-1 HD',
-                        subtitle: 'OpenAI Neural',
-                        badge: 'Neural HD',
-                        desc: 'Studio quality neutral speech synthesis (Shimmer / Nova / Alloy)',
-                      },
-                    ].map(m=>({id:m.id,name:m.title,provider:m.subtitle,description:m.desc,detail:m.badge}))}/>
+                  <SpokenModelPicker engine={selectedModel === 'elevenlabs-v3' ? 'elevenlabs' : selectedModel}
+                    disabled={isCloning || preparing} onChange={id=>{
+                      testAudioRef.current?.pause();
+                      setTestAudioUrl(null);
+                      setSessionVoice(undefined);
+                      setSelectedModel(id === 'elevenlabs' ? 'elevenlabs-v3' : id);
+                      setModalError(null);
+                    }}/>
                 </div>
 
-                {selectedModel === 'grok-tts' ? <GrokClonePanel defaultName={voiceName}
+                {selectedModel !== 'elevenlabs-v3' && selectedModel !== 'grok-tts' ? <>
+                  <SampleCloneForm key={selectedModel} engine={selectedModel} defaultName={voiceName}
+                    onBusy={setPreparing} onReady={setSessionVoice}/>
+                  <p className="text-xs text-zinc-300">Use this voice for Super Agent replies in this session. To keep it with a persona, save it in Voice Studio.</p>
+                  {sessionVoice && <button type="button" className="btn-gold-primary px-3 py-2" disabled={preparing}
+                    onClick={()=>{onUseSessionVoice(sessionVoice);onClose();}}>Use {sessionVoice.name} for this session</button>}
+                </> : selectedModel === 'grok-tts' ? <GrokClonePanel defaultName={voiceName}
                   onReady={voice=>{onVoiceCloned({voiceId:voice.id, name:voice.name, model:'grok-tts'});onClose();}}/> : <>
                 {/* Step 1: Upload Reference Samples */}
                 <div className="space-y-2">
@@ -1218,7 +1142,7 @@ export default function VoiceCloneStudioModal({
 
           {/* Modal Footer Buttons */}
           <div className="p-4 border-t border-white/10 bg-black/50 flex items-center justify-between gap-3">
-            {activeTab === 'clone' && selectedModel === 'grok-tts' ? <button type="button" onClick={onClose}>Close</button> : activeTab === 'clone' ? (
+            {activeTab === 'clone' && selectedModel !== 'elevenlabs-v3' ? <button type="button" onClick={onClose}>Close</button> : activeTab === 'clone' ? (
               <>
                 <div className="flex items-center gap-2">
                   <button

@@ -1,6 +1,6 @@
 import {claimPaidJob,type ReserveJob,type FinishJob} from './jobHold';
 import { createHash } from 'node:crypto';
-import { buildReferenceSpeechInput, waveReference, waveRequest } from './referenceSpeech';
+import { buildReferenceSpeechInput, prepareWaveSpeech, waveRequest } from './referenceSpeech';
 import { voiceCloningModel } from '../shared/voiceCloningModels';
 import { SelectedSpeechError } from './selectedSpeech';
 type Store = { get(owner:string,key:string):Promise<any>; put(owner:string,key:string,value:any):Promise<any>; claim(owner:string,key:string,value:any):Promise<boolean> };
@@ -19,8 +19,7 @@ export class VoicePreviewJobs {
   let submitted=false;
   try {
    const signal=AbortSignal.timeout(45000);
-   const field='reference_audio' in request.input?'reference_audio':'audio';
-   if(request.input[field])request.input[field]=await waveReference(String(request.input[field]),this.env,this.fetcher,signal);
+   await prepareWaveSpeech(request.input,this.env,this.fetcher,signal);
    submitted=true;
    const task=await waveRequest(request.model,request.input,this.env,this.fetcher,signal);
    if(!task.id)throw new Error('The provider returned no job ID.');

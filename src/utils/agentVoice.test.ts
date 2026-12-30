@@ -26,3 +26,13 @@ test('rejects wrong voice/provider and empty audio before playback', () => {
   assert.throws(() => validateAgentSpeechResponse(request, {}), /audio/i);
   assert.equal(validateAgentSpeechResponse(request, { audioUrl: 'fixture.mp3', engine: 'elevenlabs', voiceId: 'fixturevoice123456789' }), 'fixture.mp3');
 });
+
+test('the transcript belongs to the active voice and never leaks to another persona', () => {
+  const source = {voiceEngine:'wiro-voice:fishaudio/s2-pro',voiceReferenceText:'Sample',voiceSampleUrl:'clip'};
+  const speech = buildAgentSpeechRequest('Hello',undefined,source);
+  assert.equal(speech.voiceReference,'clip');
+  assert.equal(speech.voiceReferenceText,'Sample');
+  const saved = buildAgentSpeechRequest('Hello',{voiceEngine:'elevenlabs',voiceId:'voice'},source);
+  assert.equal(saved.voiceReferenceText,undefined);
+  assert.equal(saved.voiceReference,undefined);
+});

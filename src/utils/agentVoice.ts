@@ -1,5 +1,5 @@
 type Voice = {
-  id?: string; name?: string; voiceId?: string; voiceSampleUrl?: string; voiceEngine?: string;
+  id?: string; name?: string; voiceId?: string; voiceSampleUrl?: string; voiceEngine?: string; voiceReferenceText?: string;
   voiceStability?: number; voiceLikeness?: number; voiceStyleExaggeration?: number; voiceSpeakingSpeed?: number;
 };
 
@@ -16,6 +16,7 @@ export function buildAgentSpeechRequest(text: string, persona: Voice | undefined
     voiceId: source.voiceId,
     // An existing ElevenLabs voice must not be zero-shot cloned from its old sample.
     voiceReference: directElevenVoice || engine === 'grok-tts' ? undefined : source.voiceSampleUrl,
+    ...(source.voiceReferenceText && !directElevenVoice && engine !== 'grok-tts' ? {voiceReferenceText: source.voiceReferenceText} : {}),
     engine,
     voiceSettings: {
       stability: source.voiceStability === undefined ? undefined : source.voiceStability / 100,

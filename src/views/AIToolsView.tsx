@@ -12,6 +12,7 @@ import CreativeLab,{labIds} from '../components/CreativeLab';
 import '../components/ToolDirectory.css';
 import type { ToolMedia } from '../components/editingTools';
 import { shelves } from '../components/toolCatalog';
+import { soundTools } from '../components/soundTools';
 import ToolDirectory from '../components/ToolDirectory';
 import {lazy as loadEditor, Suspense as EditorLoading} from 'react';
 const VideoSkin=loadEditor(()=>import('../components/VideoSkin'));
@@ -296,6 +297,8 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
         return next;
       });
     }
+    const sound = soundTools.find(tool => tool.id === toolId);
+    if (sound) return nav.push({ view: 'create', subView: 'voice', params: { voiceTool: sound.destination } });
     if (toolId === 'lip-sync') return nav.push({
       view: 'create', subView: 'talking-avatar',
       params: { brief: { kind: 'talking-avatar', initialTool: 'lip-sync', title: 'Lip-sync video', description: 'Replace dialogue', prompt: '' } },
@@ -1574,7 +1577,7 @@ export default function AIToolsView({ toolMedia, marketing = [], marketingRecent
   if (!activeTool) {
     return (
       <>
-      <ToolDirectory media={toolMedia} entries={[...TOOLS, ...marketing]} favorites={favoriteTools}
+      <ToolDirectory media={toolMedia} entries={toolMedia === 'audio' ? soundTools : [...TOOLS, ...marketing]} favorites={favoriteTools}
         recent={Array.from(new Set([...recentTools, ...marketingRecent])).slice(0, 6)}
         toggle={toggleFavoriteTool} open={openTool} filter={filter} change={changeFilter} />
 

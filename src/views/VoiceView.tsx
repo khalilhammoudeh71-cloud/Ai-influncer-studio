@@ -1,3 +1,7 @@
+import { isMiniMaxClone, voiceCloningModel } from '../../shared/voiceCloningModels';
+import { SampleCloneForm } from '../components/AvatarVoiceClone';
+import { SpokenModelPicker, spokenModelItems } from '../components/SpokenModels';
+import { cloneFields, cloneSpeech, savedSpokenClone, type SpokenClone } from '../services/spokenClones';
 import { GrokClonePanel } from '../components/GrokClonePanel';
 import { VeniceSpeech } from '../components/VeniceSpeech';
 import { parseVeniceSelection } from '../../shared/veniceSpeech';
@@ -6,6 +10,7 @@ import { LatestVoicePreview, VoiceDraftGuard, type CloneResult } from '../../sha
 import { restoreSavedVoice, type SavedPersonaVoice } from '../../shared/personaVoiceLibrary';
 import SavedPersonaVoices from '../components/SavedPersonaVoices';
 import ElevenLabsVoiceTools from '../components/ElevenLabsVoiceTools';
+import type { VoiceDestination } from '../components/soundTools';
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { RotatingHeroImages } from '../components/RotatingHeroImages';
@@ -54,6 +59,7 @@ import toast from 'react-hot-toast';
 import WebcamAvatarCreator from '../components/WebcamAvatarCreator';
 
 interface VoiceViewProps {
+  initialTool?: VoiceDestination;
   persona: Persona | null;
   personas: Persona[];
   onSelectPersona: (id: string) => void;
@@ -126,23 +132,16 @@ const FALLBACK_VIDEO_MODELS: ModelInfo[] = [
   { id: 'wavespeed-i2v:wavespeed-ai/wan-2.2-i2v-720p', name: 'Wan 2.2 I2V 720p', price: 0, provider: 'Wavespeed', type: 'image-to-video', description: 'Next-gen, improved realism', hasEditVariant: false },
 ];
 
-const OMNIVOICE_VOICES = [
-  { id: 'persona-clone', name: 'Persona Cloned Voice', desc: 'Zero-shot clone using persona audio reference', gender: 'Dynamic' },
-  { id: 'preset-luna', name: 'Luna Presets Clone', desc: 'Feminine, professional, and clear', gender: 'Female' },
-  { id: 'preset-alex', name: 'Alex Presets Clone', desc: 'Masculine, deep, and conversational', gender: 'Male' },
-];
-
 const QWEN_VOICES = [
   { id: 'qwen-female', name: 'Qwen Female', desc: 'Warm, expressive female voice', gender: 'Female' },
   { id: 'qwen-male', name: 'Qwen Male', desc: 'Deep, conversational male voice', gender: 'Male' },
   { id: 'qwen-neutral', name: 'Qwen Neutral', desc: 'Clear, informative neutral voice', gender: 'Neutral' },
 ];
 
-type VoiceEngine = 'grok-tts' | 'venice' | 'elevenlabs' | 'openai' | 'gemini' | 'omnivoice' | 'minimax-clone' | 'qwen3-clone' | 'seed-speech' | 'chatterbox' | 'mureka-vocal' | 'qwen-tts';
-
-export default function VoiceView({ persona, personas, onSelectPersona, nav, billingInfo }: VoiceViewProps) {
+export default function VoiceView({ persona, personas, onSelectPersona, nav, billingInfo, initialTool = 'write' }: VoiceViewProps) {
+  const linkedPanel = initialTool === 'write' || initialTool === 'clone' || initialTool === 'grok' ? undefined : initialTool;
   const [isPro, togglePro] = useProMode();
-  const [studioStage, setStudioStage] = useState<'write' | 'voice' | 'listen'>('write');
+  const [studioStage, setStudioStage] = useState<'write' | 'voice' | 'listen'>(initialTool === 'write' ? 'write' : 'voice');
   const [topic, setTopic] = useState('');
   const [script, setScript] = useState('');
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
@@ -177,22 +176,24 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
 
   // ElevenLabs state
   const [veniceVoice,setVeniceVoice]=useState('');
-  const [voiceEngine, setVoiceEngine] = useState<VoiceEngine>('elevenlabs');
+  const [voiceEngine, setVoiceEngine] = useState('elevenlabs');
   const [elevenLabsVoices, setElevenLabsVoices] = useState<ElevenLabsVoice[]>([]);
   const [isLoadingVoices, setIsLoadingVoices] = useState(false);
   const [voicesError, setVoicesError] = useState<string | null>(null);
   const [selectedELVoiceId, setSelectedELVoiceId] = useState<string>('');
   const [voiceSearch, setVoiceSearch] = useState('');
 
-  // OmniVoice Reference File States
-  const [omnivoiceRefBase64, setOmnivoiceRefBase64] = useState<string | null>(null);
-  const [omnivoiceRefUrl, setOmnivoiceRefUrl] = useState<string | null>(null);
-  const [omnivoiceRefName, setOmnivoiceRefName] = useState<string | null>(null);
+  const [draftClone, setDraftClone] = useState<{personaId: string; voice: SpokenClone}>();
+  const [preparingClone, setPreparingClone] = useState(false);
+  const cloneModel = voiceCloningModel(voiceEngine);
+  const needsSample = cloneModel?.kind === 'reference' || isMiniMaxClone(voiceEngine);
+  const currentClone = draftClone && draftClone.personaId === persona?.id && draftClone.voice.engine === voiceEngine
+    ? draftClone.voice : savedSpokenClone(persona);
+  const readyClone = needsSample && currentClone?.engine === voiceEngine ? currentClone : undefined;
 
   const activeVoices = useMemo(() => {
     if (voiceEngine === 'gemini') return GEMINI_VOICES;
     if (voiceEngine === 'openai') return OPENAI_VOICES;
-    if (voiceEngine === 'omnivoice') return OMNIVOICE_VOICES;
     if (voiceEngine === 'qwen-tts') return QWEN_VOICES;
     return [];
   }, [voiceEngine]);
@@ -219,12 +220,9 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
   const cloningAudioFilesInputRef = useRef<HTMLInputElement>(null);
   const [cloningAudioUploadMenuOpen, setCloningAudioUploadMenuOpen] = useState(false);
 
-  const omnivoiceRefLibraryInputRef = useRef<HTMLInputElement>(null);
-  const omnivoiceRefFilesInputRef = useRef<HTMLInputElement>(null);
-  const [omnivoiceRefUploadMenuOpen, setOmnivoiceRefUploadMenuOpen] = useState(false);
 
   // Voice Cloning & Sync States
-  const [showClonePanel, setShowClonePanel] = useState(false);
+  const [showClonePanel, setShowClonePanel] = useState(initialTool === 'clone');
   const [cloneName, setCloneName] = useState('');
   const [cloneDesc, setCloneDesc] = useState('');
   const [isRecording, setIsRecording] = useState(false);
@@ -264,15 +262,18 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
     }
   };
 
-  const handleWebcamCreatorComplete = async (avatarId: string, voiceId?: string, portraitBase64?: string, voiceEngine: 'grok-tts' | 'elevenlabs' = 'elevenlabs') => {
-    if (voiceId && voiceEngine === 'grok-tts') {
-      setVoiceEngine(voiceEngine);
-      setSelectedVoice(voiceId);
-      setGrokName('Webcam voice');
-    } else if (voiceId) {
-      await fetchVoices();
-      setSelectedELVoiceId(voiceId);
-      setVoiceEngine('elevenlabs');
+  const handleWebcamCreatorComplete = async (avatarId: string, voice?: SpokenClone, portraitBase64?: string) => {
+    if (voice) {
+      setVoiceEngine(voice.engine);
+      if (voice.engine === 'grok-tts') {
+        setSelectedVoice(voice.id);
+        setGrokName(voice.name);
+      } else if (voice.engine === 'elevenlabs') {
+        await fetchVoices();
+        setSelectedELVoiceId(voice.id);
+      } else {
+        if (persona) setDraftClone({personaId: persona.id, voice});
+      }
     }
     if (persona) {
       const updated = {
@@ -280,7 +281,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
         heygenAvatarId: avatarId,
         avatar: portraitBase64 || persona.avatar,
         referenceImage: portraitBase64 || persona.referenceImage,
-        ...(voiceId ? { voiceId, voiceEngine, voiceName: 'Webcam voice', voiceSampleUrl: '', audioSamples: [] } : {}),
+        ...(voice ? cloneFields(voice) : {}),
       };
       try {
         await api.updatePersonaInVault(updated as any);
@@ -316,12 +317,24 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
         setVoiceEngine('openai');
         setSelectedVoice(persona.voiceId);
       } else if (persona.voiceEngine) {
-        setVoiceEngine(persona.voiceEngine as VoiceEngine);
+        const saved = voiceCloningModel(persona.voiceEngine);
+        setVoiceEngine(saved?.kind === 'reference' ? saved.id : persona.voiceEngine);
         if (persona.voiceEngine === 'grok-tts') setGrokName(persona.voiceName || '');
         setSelectedVoice(persona.voiceId || '');
       }
     }
   }, [persona?.id, persona?.voiceEngine, persona?.voiceId, persona?.voiceRevision, persona?.voiceStability, persona?.voiceLikeness, persona?.voiceStyleExaggeration, persona?.elevenLabsSpeechModel, persona?.elevenLabsLanguageOverride, persona?.elevenLabsSpeakerBoost, persona?.elevenLabsPronunciationDictionaries, persona?.voiceSpeakingSpeed]);
+
+  // A tool shortcut selects the working engine only. It never saves a new persona default.
+  useEffect(() => {
+    if (initialTool === 'write') return;
+    if (initialTool === 'grok') {
+      setVoiceEngine('grok-tts');
+      setSelectedVoice(persona?.voiceEngine === 'grok-tts' ? persona.voiceId || '' : '');
+    } else {
+      setVoiceEngine('elevenlabs');
+    }
+  }, [initialTool, persona?.id]);
 
   const startRecording = async () => {
     try {
@@ -390,42 +403,29 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
     }
   };
 
-  const handleOmnivoiceRefUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    
-    setOmnivoiceRefName(file.name);
-    try {
-      const sample = await processVoiceSampleFile(file);
-      setOmnivoiceRefBase64(sample.base64);
-      setOmnivoiceRefUrl(URL.createObjectURL(file));
-    } catch (err) {
-      console.error('[Omnivoice Ref Upload Error]:', err);
-      toast.error('Could not process reference file');
-    }
-  };
-
   const handleSaveDefaultVoice = async () => {
     if (!persona || saveDefaultBusy.current) return;
     saveDefaultBusy.current = true; setIsSavingDefaultVoice(true);
     try {
       const activeVoiceId = voiceEngine === 'elevenlabs' ? selectedELVoiceId : selectedVoice;
-      if (!activeVoiceId) {
+      if (needsSample ? !readyClone : !activeVoiceId) {
         toast.error('Please select a voice first');
         return;
       }
       const updatedPersona = {
         ...persona,
+        ...(readyClone ? cloneFields(readyClone) : {
         voiceEngine,
         voiceId: activeVoiceId,
         voiceName: voiceEngine === 'grok-tts' ? grokName || 'Grok custom voice' : elevenLabsVoices.find(v => v.voice_id === activeVoiceId)?.name || activeVoices.find(v => v.id === activeVoiceId)?.name || (cloneResult?.voiceId === activeVoiceId ? cloneResult.name : '') || 'Selected voice',
+        }),
         voiceStability: stability * 100, voiceLikeness: clarity * 100, voiceStyleExaggeration: style * 100,
         voiceSpeakingSpeed: speakingSpeed,
         ...(voiceEngine === 'elevenlabs' ? {elevenLabsSpeechModel:speechModel,elevenLabsLanguageOverride:languageOverride,elevenLabsSpeakerBoost:speakerBoost,elevenLabsPronunciationDictionaries:dictionaries} : {}),
-        ...(voiceEngine === 'elevenlabs' && cloneResult?.voiceId === activeVoiceId && cloningAudioBase64 ? {
+        ...(readyClone ? {} : voiceEngine === 'elevenlabs' && cloneResult?.voiceId === activeVoiceId && cloningAudioBase64 ? {
           voiceSampleUrl: cloningAudioBase64,
           audioSamples: [{ name: cloneResult.name, base64: cloningAudioBase64 }],
-        } : activeVoiceId !== persona.voiceId || voiceEngine !== persona.voiceEngine ? { voiceSampleUrl: '', audioSamples: [] } : {}),
+        } : activeVoiceId !== persona.voiceId || voiceEngine !== persona.voiceEngine ? { voiceSampleUrl: '', voiceReferenceText: '', audioSamples: [] } : {}),
       };
       await api.updatePersonaInVault(updatedPersona);
       toast.success(`Voice attached as default for ${persona.name}!`);
@@ -477,8 +477,8 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
   useEffect(() => {
     api.getConfigStatus().then(config => {
       setHasElevenLabsKey(!!config.elevenlabs);
-      if (!config.elevenlabs) {
-        setVoiceEngine('openai');
+      if (!config.elevenlabs && initialTool === 'write') {
+        setVoiceEngine(engine => engine === 'elevenlabs' ? 'openai' : engine);
       }
     }).catch(() => {});
   }, []);
@@ -497,8 +497,6 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
       setSelectedVoice(GEMINI_VOICES[0].id);
     } else if (voiceEngine === 'openai') {
       setSelectedVoice(OPENAI_VOICES[0].id);
-    } else if (voiceEngine === 'omnivoice') {
-      setSelectedVoice(OMNIVOICE_VOICES[0].id);
     } else if (voiceEngine === 'qwen-tts') {
       setSelectedVoice(QWEN_VOICES[0].id);
     }
@@ -603,7 +601,10 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
         engine: voiceEngine,
       };
 
-      if (voiceEngine === 'elevenlabs') {
+      if (needsSample) {
+        if (!readyClone) throw new Error('Prepare the selected voice first.');
+        Object.assign(speechParams, cloneSpeech(readyClone));
+      } else if (voiceEngine === 'elevenlabs') {
         speechParams.speechModel = speechModel;
         speechParams.activePersona = {...persona, elevenLabsSpeechModel:speechModel, elevenLabsLanguageOverride:languageOverride,elevenLabsSpeakerBoost:speakerBoost,elevenLabsPronunciationDictionaries:dictionaries};
         speechParams.voiceId = selectedELVoiceId;
@@ -618,9 +619,6 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
         speechParams.voiceId = selectedVoice;
       } else {
         speechParams.voice = selectedVoice;
-        if (voiceEngine === 'omnivoice' && selectedVoice === 'persona-clone' && omnivoiceRefBase64) {
-          speechParams.voiceReference = omnivoiceRefBase64;
-        }
       }
 
       const res = await api.voice.generateSpeech(voiceEngine==='venice'?{text:script,engine:veniceVoice}:speechParams);
@@ -797,40 +795,41 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
     );
   }
 
+  const voiceTools = (
+    <ElevenLabsVoiceTools key={persona.id} initialPanel={linkedPanel} voiceId={selectedELVoiceId}
+      voiceName={persona.name || 'Character'} dictionaries={dictionaries} onDictionaries={setDictionaries}
+      onSelect={async voice => {
+        setSelectedELVoiceId(voice.voiceId);
+        setVoiceEngine('elevenlabs');
+        await fetchVoices();
+      }} />
+  );
+
+  function chooseEngine(engine: string) {
+    previewPlayer.current.stop();
+    setPreviewingVoice(null);
+    if (engine === 'grok-tts') {
+      setSelectedVoice(persona?.voiceEngine === engine ? persona.voiceId || '' : '');
+      setGrokName(persona?.voiceEngine === engine ? persona.voiceName || '' : '');
+    }
+    setVoiceEngine(engine);
+  }
+  const engineItems = [
+    ...spokenModelItems,
+    {id: 'venice', name: 'Venice · preset voices', provider: 'Venice'},
+    {id: 'seed-speech', name: 'ByteDance Seed Speech 2.0', provider: 'WaveSpeed'},
+    {id: 'openai', name: 'OpenAI TTS-1 HD', provider: 'OpenAI'},
+    {id: 'gemini', name: 'Gemini 2.5 TTS', provider: 'Google'},
+    {id: 'qwen-tts', name: 'Qwen Standard TTS', provider: 'WaveSpeed'},
+  ];
+  if (!engineItems.some(m => m.id === voiceEngine)) engineItems.push({id: voiceEngine, name: voiceEngine, provider: 'Saved provider'});
+  const engineLocked = preparingClone || isCloning || isRecording || isSavingDefaultVoice || isGeneratingVoice;
   const EngineToggle = () => (
     <div className="relative w-full min-w-0 sm:w-auto">
-      <CompanyModelSelect
-        value={voiceEngine}
-        onChange={(e) => {
-          const val = e.target.value as VoiceEngine;
-          if (val === 'elevenlabs' && !hasElevenLabsKey) {
-            toast.error('ElevenLabs API key is not configured.');
-            return;
-          }
-          if (val === 'grok-tts') {
-            setSelectedVoice(persona?.voiceEngine === 'grok-tts' ? persona.voiceId || '' : '');
-            setGrokName(persona?.voiceEngine === 'grok-tts' ? persona.voiceName || '' : '');
-          }
-          setVoiceEngine(val);
-        }}
-        className="w-full max-w-full min-w-0 bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs font-bold text-[var(--text-primary)] hover:border-[var(--accent-primary)]/30 focus:border-[var(--accent-primary)]/50 outline-none transition-all cursor-pointer appearance-none pr-8 sm:w-auto sm:min-w-[160px]"
-      >
-        {!['grok-tts','elevenlabs','omnivoice','minimax-clone','qwen3-clone','seed-speech','chatterbox','mureka-vocal','qwen-tts','openai','gemini','venice'].includes(voiceEngine) && <option value={voiceEngine}>{voiceEngine} (saved provider)</option>}
-        <option value="grok-tts">Grok · xAI voice cloning</option>
-        <option value="venice">Venice · preset voices</option>
-        <option value="elevenlabs" disabled={!hasElevenLabsKey} className="bg-[#0f0f12] text-white">
-          🎙️ ElevenLabs v3 / v2 (Multilingual & English Turbo) {!hasElevenLabsKey ? '(Unavailable)' : ''}
-        </option>
-        <option value="omnivoice" className="bg-[#0f0f12] text-white">✨ Wavespeed OmniVoice Zonos2</option>
-        <option value="minimax-clone" className="bg-[#0f0f12] text-white">⚡ MiniMax Voice Clone (Wavespeed)</option>
-        <option value="qwen3-clone" className="bg-[#0f0f12] text-white">🧠 Qwen 3.0 Voice Clone (Alibaba / Wavespeed)</option>
-        <option value="seed-speech" className="bg-[#0f0f12] text-white">🌱 ByteDance Seed-Speech 2.0 (Wavespeed)</option>
-        <option value="chatterbox" className="bg-[#0f0f12] text-white">💬 ChatterBox Voice Converter (Wavespeed)</option>
-        <option value="mureka-vocal" className="bg-[#0f0f12] text-white">🎵 Mureka Vocal & Singing Clone (Wavespeed)</option>
-        <option value="openai" className="bg-[#0f0f12] text-white">🤖 OpenAI TTS-1 HD</option>
-        <option value="gemini" className="bg-[#0f0f12] text-white">♊ Gemini 2.5 TTS</option>
-        <option value="qwen-tts" className="bg-[#0f0f12] text-white">Qwen Standard TTS</option>
-      </CompanyModelSelect>
+      <CompanyModelSelect aria-label="Voice engine" value={voiceEngine} items={engineItems} disabled={engineLocked}
+        onChange={e => chooseEngine(e.target.value)}
+        className="w-full max-w-full min-w-0 bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs font-bold text-[var(--text-primary)] hover:border-[var(--accent-primary)]/30 focus:border-[var(--accent-primary)]/50 outline-none transition-all cursor-pointer appearance-none pr-8 sm:w-auto sm:min-w-[160px]"/>
+
       <div className="absolute inset-y-0 right-3 flex items-center pointer-events-none text-[var(--text-muted)]">
         <ChevronDown size={14} />
       </div>
@@ -1131,9 +1130,26 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
         {/* Right Column: Control Panel (5/12) */}
         <div hidden={studioStage !== 'voice'} className="lg:col-span-12 space-y-6">
           <section className="glass-card mx-auto max-w-2xl space-y-4 rounded-2xl p-4 sm:p-6" aria-labelledby="choose-voice-heading">
+            {voiceEngine === 'elevenlabs' && !hasElevenLabsKey &&
+              <p role="status" className="text-sm text-amber-200">Connect ElevenLabs in Settings to use this tool.</p>}
+            {voiceEngine === 'elevenlabs' && linkedPanel && hasElevenLabsKey && voiceTools}
             <h2 id="choose-voice-heading" className="text-xl font-bold">Choose a voice</h2>
             <div className="space-y-3">
-              {voiceEngine === 'grok-tts' ? <div className="space-y-3">
+              {(needsSample || voiceEngine === 'grok-tts' || (showClonePanel && voiceEngine === 'elevenlabs')) &&
+                <div className="space-y-1">
+                  <p className="text-sm font-medium">Cloning model · {spokenModelItems.length} options</p>
+                  <SpokenModelPicker engine={voiceEngine} disabled={engineLocked} onChange={id=>{setShowClonePanel(true);chooseEngine(id);}}/>
+                </div>}
+              {needsSample ? <>
+                <SampleCloneForm key={persona.id + voiceEngine} engine={voiceEngine} defaultName={persona.name}
+                  disabled={isGeneratingVoice || isSavingDefaultVoice} onBusy={setPreparingClone}
+                  onReady={voice=>setDraftClone({personaId:persona.id, voice})}/>
+                {readyClone && <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span>Selected · {readyClone.name}</span>
+                  {persona.id !== 'empty' && <button type="button" className="btn-gold-primary min-h-11 px-3"
+                    disabled={engineLocked} onClick={handleSaveDefaultVoice}>Save as default</button>}
+                </div>}
+              </> : voiceEngine === 'grok-tts' ? <div className="space-y-3">
                 <GrokClonePanel key={persona?.id} defaultName={persona?.name} disabled={isSavingDefaultVoice || isGeneratingVoice} selected={selectedVoice}
                   onReady={voice=>{previewPlayer.current.stop();setPreviewingVoice(null);setSelectedVoice(voice.id);setGrokName(voice.name);}}/>
                 {selectedVoice && <div className="flex flex-wrap gap-2 text-sm">
@@ -1148,7 +1164,6 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
                       <div className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
                         <Mic size={14} className="text-[#E7C477]" /> Clone Custom Voice
                       </div>
-                      <button type="button" disabled={isCloning} className="text-sm text-[#E7C477] underline" onClick={()=>{setSelectedVoice('');setGrokName('');setVoiceEngine('grok-tts');}}>Clone with Grok</button>
                       
                       <div className="space-y-3">
                         <div className="space-y-1">
@@ -1175,7 +1190,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
 
                         {/* Custom webcam avatar creation alternative */}
                         <div className="p-3 bg-[var(--bg-elevated)] rounded-xl border border-emerald-500/20 space-y-2">
-                          <span className="text-[10px] font-bold text-white block">Create Avatar & Voice (HeyGen/ElevenLabs)</span>
+                          <span className="text-[10px] font-bold text-white block">Create a HeyGen avatar and choose a voice model</span>
                           <button
                             type="button"
                             onClick={() => {
@@ -1440,89 +1455,6 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
                     )}
                   </div>
 
-                  {/* Custom Reference Voice Upload for OmniVoice 'persona-clone' */}
-                  {voiceEngine === 'omnivoice' && selectedVoice === 'persona-clone' && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      className="p-4 rounded-2xl bg-gradient-to-b from-[var(--accent-primary)]/5 to-black/20 border border-[var(--accent-primary)]/20 space-y-3 shadow-xl"
-                    >
-                      <div className="flex justify-between items-center">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-[var(--accent-primary)]">OmniVoice Reference Sample</span>
-                        {omnivoiceRefUrl && (
-                          <button
-                            onClick={() => {
-                              const audio = new Audio(omnivoiceRefUrl);
-                              audio.play().catch(() => {});
-                            }}
-                            className="text-[9px] font-bold text-[var(--accent-primary)] hover:text-[var(--accent-primary)] transition-colors uppercase tracking-widest"
-                          >
-                            Play Sample
-                          </button>
-                        )}
-                      </div>
-                      
-                       <div className="relative w-full">
-                        <button
-                          type="button"
-                          onClick={() => setOmnivoiceRefUploadMenuOpen(!omnivoiceRefUploadMenuOpen)}
-                          className="w-full py-2.5 rounded-xl bg-[var(--accent-primary)]/10 hover:bg-[var(--accent-primary)]/20 text-[var(--accent-primary)] border border-[var(--accent-primary)]/20 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer text-center transition-all select-none"
-                        >
-                          <Download size={12} className="rotate-180" />
-                          <span>{omnivoiceRefName ? `Uploaded: ${omnivoiceRefName.substring(0, 24)}...` : 'Upload Audio or Video'}</span>
-                        </button>
-                        
-                        {omnivoiceRefUploadMenuOpen && (
-                          <>
-                            <div className="fixed inset-0 z-20" onClick={() => setOmnivoiceRefUploadMenuOpen(false)} />
-                            <div className="absolute left-0 right-0 top-full mt-1.5 rounded-xl border border-white/10 bg-[var(--bg-input)] p-1.5 shadow-2xl z-30 space-y-1 select-none text-left">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOmnivoiceRefUploadMenuOpen(false);
-                                  omnivoiceRefLibraryInputRef.current?.click();
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-white/5 hover:text-white flex items-center gap-2 font-bold transition-all"
-                              >
-                                <Film size={13} className="text-pink-400" />
-                                Photo/Video Library
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOmnivoiceRefUploadMenuOpen(false);
-                                  omnivoiceRefFilesInputRef.current?.click();
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-white/5 hover:text-white flex items-center gap-2 font-bold transition-all"
-                              >
-                                <FolderOpen size={13} className="text-[var(--accent-primary)]" />
-                                Browse Files (MP3, WAV, etc.)
-                              </button>
-                            </div>
-                          </>
-                        )}
-                        
-                        <input
-                          ref={omnivoiceRefLibraryInputRef}
-                          type="file"
-                          accept="audio/mp3,audio/mpeg,audio/wav,audio/x-wav,audio/ogg,audio/m4a,audio/x-m4a,video/mp4,video/quicktime,video/webm,.mp3,.wav,.m4a,.ogg,.mp4,.mov,.webm"
-                          className="hidden"
-                          onChange={handleOmnivoiceRefUpload}
-                        />
-                        <input
-                          ref={omnivoiceRefFilesInputRef}
-                          type="file"
-                          accept="audio/mp3,audio/mpeg,audio/wav,audio/x-wav,audio/ogg,audio/m4a,audio/x-m4a,video/mp4,video/quicktime,video/webm,.mp3,.wav,.m4a,.ogg,.mp4,.mov,.webm"
-                          className="hidden"
-                          onChange={handleOmnivoiceRefUpload}
-                        />
-                      </div>
-                      <p className="text-[9px] text-[var(--text-muted)] font-medium pl-0.5 leading-relaxed">
-                        Upload any audio or video reference. The voice clone engine will automatically extract reference characteristics to match your target script.
-                      </p>
-                    </motion.div>
-                  )}
                 </div>
               )}
             </div>
@@ -1549,7 +1481,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
                 {voiceEngine === 'elevenlabs' && (
                   <>
                   <VoiceSettingsPanel />
-                  <ElevenLabsVoiceTools key={persona?.id || 'studio'} voiceId={selectedELVoiceId} voiceName={persona?.name || 'Character'} dictionaries={dictionaries} onDictionaries={setDictionaries} onSelect={async voice=>{setSelectedELVoiceId(voice.voiceId);setVoiceEngine('elevenlabs');await fetchVoices();}}/>
+                  {!linkedPanel && voiceTools}
                   </>
                 )}
               </div>
@@ -1557,7 +1489,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
             {!script.trim() && <p className="text-xs text-[var(--text-muted)]">Add a script before rendering audio.</p>}
             {voiceEngine === 'elevenlabs' && !selectedELVoiceId && <p className="text-xs text-[var(--text-muted)]">Choose a voice to render audio.</p>}
             <button type="button" onClick={handleGenerateVoice}
-              disabled={isGeneratingVoice || (voiceEngine==='grok-tts'&&!selectedVoice) || (voiceEngine==='venice'&&!parseVeniceSelection(veniceVoice)) || !script.trim() || (voiceEngine === 'elevenlabs' && !selectedELVoiceId)}
+              disabled={preparingClone || (needsSample && !readyClone) || isGeneratingVoice || (voiceEngine==='grok-tts'&&!selectedVoice) || (voiceEngine==='venice'&&!parseVeniceSelection(veniceVoice)) || !script.trim() || (voiceEngine === 'elevenlabs' && !selectedELVoiceId)}
               className="btn-gold-primary flex min-h-11 w-full items-center justify-center gap-2 px-4 text-sm disabled:opacity-50 sm:w-auto">
               {isGeneratingVoice ? <Loader2 size={17} className="animate-spin" /> : <Volume2 size={17} />}
               {isGeneratingVoice ? 'Generating audio…' : 'Generate audio'}
@@ -1798,7 +1730,7 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
       </div>
         </>
 
-      {persona && (
+      {persona && isWebcamCreatorOpen && (
         <WebcamAvatarCreator
           isOpen={isWebcamCreatorOpen}
           onClose={() => setIsWebcamCreatorOpen(false)}

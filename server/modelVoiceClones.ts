@@ -1,6 +1,6 @@
 import {claimPaidJob,type ReserveJob,type FinishJob} from './jobHold';
 import {createHash} from 'node:crypto';
-import {voiceCloningModel} from '../shared/voiceCloningModels';
+import {isMiniMaxClone,voiceCloningModel} from '../shared/voiceCloningModels';
 import {permanentVoiceReference} from '../shared/personaVoiceLibrary';
 import {SelectedSpeechError} from './selectedSpeech';
 import {validateReferenceAudio,waveReference,waveRequest} from './referenceSpeech';
@@ -12,11 +12,13 @@ export class ModelVoiceClones {
  async create(owner:string,input:any,reserve?:ReserveJob){
   if(input.speakerAuthorized!==true)throw new SelectedSpeechError('Confirm you have the speaker’s permission first.',400);
   const model=voiceCloningModel(input.engine);
-  if(!model||!['minimax-clone','mureka-vocal'].includes(model.id))throw new SelectedSpeechError('Choose a supported hosted clone model.',422);
-  if(!this.env.WAVESPEED_API_KEY)throw new SelectedSpeechError('Connect your WaveSpeed API key in Settings.',503);
+  if(!model||(!isMiniMaxClone(model.id)&&model.id!=='mureka-vocal'))throw new SelectedSpeechError('Choose a supported hosted clone model.',422);
+  const fal=model.provider==='Fal';
+  const apiKey=fal?this.env.FAL_KEY||this.env.FAL_API_KEY:this.env.WAVESPEED_API_KEY;
+  if(!apiKey)throw new SelectedSpeechError(`Connect your ${model.provider} API key in Settings.`,503);
   if(typeof input.reference!=='string'||!input.reference||input.reference.length>28*1024*1024)throw new SelectedSpeechError('Choose one recording under 20 MB.',400);
   validateReferenceAudio(input.reference);
-  const account=hash(this.env.WAVESPEED_API_KEY),id=hash(JSON.stringify([owner,model.id,permanentVoiceReference(input.reference)]));
+  const account=hash(apiKey),id=hash(JSON.stringify([owner,model.id,permanentVoiceReference(input.reference)]));
   const key=`model-clone:${id}`;
   const op:any={id,owner,account,engine:model.id,name:String(input.name||'My voice').slice(0,120),status:'submitting',assetKind:model.kind==='singing'?'singing':'speech',authorizedAt:new Date().toISOString(),voiceId:model.id==='minimax-clone'?`studioV${id.slice(0,28)}`:undefined};
   const previous=await this.store.get(owner,key);
@@ -28,6 +30,24 @@ export class ModelVoiceClones {
   let submitted=false;
   try{
    const signal=AbortSignal.timeout(45000);
+   if(fal){
+    submitted=true;
+    const response=await this.fetcher(`https://fal.run/${model.model}`,{
+     method:'POST',headers:{Authorization:`Key ${apiKey}`,'Content-Type':'application/json'},signal,
+     body:JSON.stringify({audio_url:input.reference,text:String(input.text||'Hello. This is my voice preview.').slice(0,1000)}),
+    });
+    if(!response.ok)throw Object.assign(new SelectedSpeechError(`Fal voice cloning failed (HTTP ${response.status}).`,502),
+      {rejected:response.status>=400&&response.status<500&&response.status!==408});
+    const data=await response.json();
+    if(typeof data.custom_voice_id!=='string'||!data.custom_voice_id.trim())throw new Error('Missing voice ID');
+    op.voiceId=data.custom_voice_id;
+    op.audioUrl=data.audio?.url;
+    op.status='ready';
+    op.message='MiniMax voice created through fal.';
+    await this.store.put(owner,`model-voice:${op.engine}:${op.voiceId}`,{owner,account,engine:op.engine,voiceId:op.voiceId,status:'ready'});
+    await this.store.put(owner,key,op);
+    return this.settle(op);
+   }
    const audio=await waveReference(input.reference,this.env,this.fetcher,signal);
    const payload=model.id==='minimax-clone'?{audio,custom_voice_id:op.voiceId,model:'speech-2.6-hd',text:String(input.text||'Hello. This is my voice preview.').slice(0,2000)}:{audio};
    submitted=true;const task=await waveRequest(model.model!,payload,this.env,this.fetcher,signal);
@@ -39,7 +59,9 @@ export class ModelVoiceClones {
  async status(owner:string,id:string){
   const key=`model-clone:${id}`,op=await this.store.get(owner,key);
   if(!op||op.owner!==owner)throw new SelectedSpeechError('This clone is not available in your account.',404);
-  if(op.account!==hash(this.env.WAVESPEED_API_KEY||''))throw new SelectedSpeechError('Reconnect the WaveSpeed account used to create this clone.',409);
+  const fal=op.engine==='fal:minimax-clone';
+  const apiKey=fal?this.env.FAL_KEY||this.env.FAL_API_KEY:this.env.WAVESPEED_API_KEY;
+  if(op.account!==hash(apiKey||''))throw new SelectedSpeechError(`Reconnect the ${fal?'Fal':'WaveSpeed'} account used to create this clone.`,409);
   if(!op.taskId||op.status==='ready'||op.status==='failed')return this.settle(op);
   try{
    const task=await waveRequest(`predictions/${encodeURIComponent(op.taskId)}/result`,undefined,this.env,this.fetcher,AbortSignal.timeout(20000));
@@ -70,8 +92,9 @@ export class ModelVoiceClones {
   if(op.hold&&(op.status==='ready'||op.status==='failed'))await this.finish(op.hold,{ok:op.status==='ready'});
   return result(op);
  }
- async authorize(owner:string,voiceId:string){
-  const voice=await this.store.get(owner,`model-voice:minimax-clone:${voiceId}`);
-  if(!voice||voice.owner!==owner||voice.status!=='ready'||voice.account!==hash(this.env.WAVESPEED_API_KEY||''))throw new SelectedSpeechError('This MiniMax voice is not available in your account. Select a ready clone from this account.',403);
+ async authorize(owner:string,voiceId:string,engine='minimax-clone'){
+  const key=engine==='fal:minimax-clone'?this.env.FAL_KEY||this.env.FAL_API_KEY:this.env.WAVESPEED_API_KEY;
+  const voice=await this.store.get(owner,`model-voice:${engine}:${voiceId}`);
+  if(!isMiniMaxClone(engine)||!key||!voice||voice.owner!==owner||voice.status!=='ready'||voice.account!==hash(key))throw new SelectedSpeechError('This MiniMax voice is not available in your account. Select a ready clone from this account.',403);
  }
 }

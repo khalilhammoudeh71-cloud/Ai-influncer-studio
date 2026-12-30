@@ -1,3 +1,4 @@
+import {soundTools} from './soundTools';
 import { Star } from 'lucide-react';
 import React from 'react';
 import {test} from 'node:test';
@@ -88,4 +89,17 @@ test('image retake and inpaint remain separate from video retake',()=>{
   assert.match(videos,/data-tool="video-retake"/);
   assert.match(videos,/data-tool="video-repair"/);
   assert.doesNotMatch(photos,/data-tool="video-repair"/);
+});
+
+test('sound shortcuts are scoped to audio, including favorites and recent tools', () => {
+  assert.equal(editorMedia({toolMedia:'audio'}), 'audio');
+  const audio = (filter:string) => renderToStaticMarkup(<ToolDirectory media="audio" entries={soundTools}
+    open={idle} favorites={['voice-clone','join']} recent={['voice-isolate','crop']} toggle={idle} change={idle} filter={filter}/>);
+  const tools = (filter:string) => [...audio(filter).matchAll(/data-tool="([^"]+)"/g)].map(m => m[1]);
+  assert.match(audio('All'), /Sound and Voice tools/);
+  assert.deepEqual(tools('All'), soundTools.map(tool => tool.id));
+  assert.equal(new Set(soundTools.map(tool=>tool.destination)).size, soundTools.length);
+  assert.deepEqual(tools('Favorites'), ['voice-clone']);
+  assert.deepEqual(tools('Recent'), ['voice-isolate']);
+  assert.doesNotMatch(render('All','video') + render('All','image'), /data-tool="voice-clone"/);
 });

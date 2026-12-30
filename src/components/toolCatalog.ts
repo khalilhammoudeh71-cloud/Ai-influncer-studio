@@ -1,4 +1,5 @@
 import { supportsMedia, type ToolMedia } from './editingTools';
+import { soundShelves } from './soundTools';
 
 // Each entry gives a recognizable action, its outcome, then an example for the expandable guide.
 export type ToolCard = readonly [id: string, title: string, summary: string, example: string, image?: string];
@@ -87,6 +88,7 @@ export const shelves: Shelf[] = [
 ];
 
 export function shelvesForMedia(media: ToolMedia): Shelf[] {
+  if (media === 'audio') return soundShelves;
   const first = media === 'image' ? 'Photo editing' : 'Video & voice';
   return shelves
     .map(shelf => ({ ...shelf, cards: shelf.cards.filter(([id]) => supportsMedia(id, media)) }))

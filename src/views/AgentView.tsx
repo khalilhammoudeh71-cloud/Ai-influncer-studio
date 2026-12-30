@@ -98,7 +98,9 @@ import { generatePersonaPlan } from '../utils/personaEngine';
 import { generateImage, upscaleImage, authFetch, faceSwap, virtualTryOn, removeBackground } from '../services/imageService';
 import { editImageJob, talkingAvatarJob, requestPersonaMediaJob, quoteSpokenImage, startSpokenPersonaImage, waitForMediaJob } from '../services/mediaJobService';
 import { cn } from '../utils/cn';
-import { trimAudioBase64To10Sec } from '../utils/audioUtils';
+import { SampleCloneForm } from '../components/AvatarVoiceClone';
+import { SpokenModelPicker } from '../components/SpokenModels';
+import { cloneFields, cloneSpeech, type SpokenClone } from '../services/spokenClones';
 import { canAutoRun, restoreConversation, imagePersona, requireOutput, previousImage, taskContext } from '../utils/agentWorkspace';
 import { readVoiceSetting, saveVoiceSetting, temporaryVoiceNotice } from '../utils/browserPreferences';
 import { accountLocalStorage, getActiveStorageUserId } from '../utils/accountStorage';
@@ -840,7 +842,9 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   
   // Clone & Talking Avatar Studio states
   const [studioScript, setStudioScript] = useState('');
-  const [studioVoiceFile, setStudioVoiceFile] = useState<Attachment | null>(null);
+  const [studioClone, setStudioClone] = useState<SpokenClone>();
+  const [sessionVoice, setSessionVoice] = useState<SpokenClone>();
+  const [isCloningVoice, setIsCloningVoice] = useState(false);
   const [studioAvatarImage, setStudioAvatarImage] = useState<Attachment | null>(null);
   const [isStudioLoading, setIsStudioLoading] = useState<boolean>(false);
   const [studioResultAudioUrl, setStudioResultAudioUrl] = useState<string | null>(null);
@@ -848,8 +852,10 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
 
   // Voice engine states
   const [studioGrokVoice, setStudioGrokVoice] = useState('');
-  const [voiceEngine, setVoiceEngine] = useState<string>('omnivoice');
+  const [voiceEngine, setVoiceEngine] = useState('wavespeed:omnivoice');
   const grokStudio = voiceEngine === 'grok-tts';
+  const selectedStudioClone = studioClone?.engine === voiceEngine ? studioClone : undefined;
+  const canRenderVoice = !isStudioLoading && !isCloningVoice && !!studioScript.trim() && (grokStudio ? !!studioGrokVoice : !!selectedStudioClone);
   const grokAgent = () => accountLocalStorage.getItem('superagent_cloned_voice_engine') === 'grok-tts';
   const grokSpeech = async (voiceId:string, text:string) => {
     if (!voiceId) throw new Error('Select a Grok voice first.');
@@ -857,8 +863,6 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     if (!result.audioUrl) throw new Error('Grok did not return speech.');
     return result.audioUrl;
   };
-  const [voiceNameInput, setVoiceNameInput] = useState('Sofia Voice');
-  const [voiceDescInput, setVoiceDescInput] = useState('Voice clone of Sofia reference clip');
   const [clonedVoiceId, setClonedVoiceId] = useState<string | null>(() => {
     return accountLocalStorage.getItem('superagent_cloned_voice_id') || accountLocalStorage.getItem('agent_default_voice_id') || null;
   });
@@ -965,7 +969,6 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const swapFileInputRef = useRef<HTMLInputElement>(null);
-  const studioVoiceRef = useRef<HTMLInputElement>(null);
   const studioAvatarRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<any>(null);
 
@@ -999,7 +1002,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     },
     {
       title: "🎙️ Voice & Avatar Cloning Studio",
-      desc: "Switch here to clone voice tracks from as short as a 5-second video/audio sample using Wavespeed OmniVoice or ElevenLabs, and generate talking photos."
+      desc: "Choose a cloning model, record or upload a sample, then render speech or a talking avatar.",
     },
     {
       title: "📲 Reels & TikTok Downloader",
@@ -1061,56 +1064,13 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     });
   }
   const [isVoiceCloneModalOpen, setIsVoiceCloneModalOpen] = useState(false);
-  const [isCloningVoice, setIsCloningVoice] = useState(false);
-  const voiceUploadInputRef = useRef<HTMLInputElement | null>(null);
-
-  const handleVoiceCloneUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setIsCloningVoice(true);
-    const toastId = toast.loading("Analyzing media & extracting 16kHz audio sample for Voice Clone...");
-
-    const reader = new FileReader();
-    reader.onload = async (ev) => {
-      const rawDataUrl = ev.target?.result as string;
-      const dataUrl = await trimAudioBase64To10Sec(rawDataUrl);
-      try {
-        const res = await authFetch('/api/agent/set-default-voice', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ voiceReference: dataUrl })
-        });
-        const data = await res.json();
-        if (data.success) {
-          setClonedVoiceRef('active');
-          if (data.voiceId) {
-            setClonedVoiceId(data.voiceId);
-            accountLocalStorage.setItem('superagent_cloned_voice_engine','elevenlabs');
-            accountLocalStorage.setItem('superagent_cloned_voice_id', data.voiceId);
-          }
-          try {
-            accountLocalStorage.setItem('superagent_cloned_voice', 'active');
-            accountLocalStorage.setItem('superagent_cloned_voice_audio', dataUrl);
-          } catch (e) {
-            console.warn('[LocalStorage Note]:', e);
-          }
-          toast.success("Voice Cloned & Set as Default! Super Agent will now speak using this voice.", { id: toastId });
-        } else {
-          toast.error(data.error || "Failed to process voice sample.", { id: toastId });
-        }
-      } catch (err) {
-        console.error('[Voice Upload Exception]:', err);
-        toast.error("Failed to upload voice sample to server.", { id: toastId });
-      } finally {
-        setIsCloningVoice(false);
-        if (voiceUploadInputRef.current) voiceUploadInputRef.current.value = '';
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
   const clearClonedVoice = async () => {
+    if (sessionVoice) {
+      sampleAudioRef.current?.pause();
+      setIsPlayingVoiceSample(false);
+      setSessionVoice(undefined);
+      return;
+    }
     setClonedVoiceRef(null);
     setClonedVoiceId(null);
     accountLocalStorage.removeItem('superagent_cloned_voice');
@@ -1143,7 +1103,9 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     const toastId = toast.loading("Synthesizing active voice sample...");
     try {
       const savedAudio = accountLocalStorage.getItem('superagent_cloned_voice_audio') || accountLocalStorage.getItem('voice_sample_1');
-      let targetAudioUrl = grokAgent() ? await grokSpeech(clonedVoiceId || '', 'Hi, this is your selected Grok voice.') : savedAudio;
+      let targetAudioUrl = sessionVoice
+        ? (await api.voice.generateSpeech({...cloneSpeech(sessionVoice), text: 'Hi, this is your selected voice.', isPreview: true})).audioUrl
+        : grokAgent() ? await grokSpeech(clonedVoiceId || '', 'Hi, this is your selected Grok voice.') : savedAudio;
 
       if (!targetAudioUrl) {
         const res = await authFetch('/api/agent/test-voice-clone', {
@@ -1580,14 +1542,14 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     const savedAgentVoiceId = accountLocalStorage.getItem('superagent_cloned_voice_id') || undefined;
     let savedAgentSettings: any = {};
     try { savedAgentSettings = JSON.parse(accountLocalStorage.getItem('superagent_voice_settings') || '{}'); } catch {}
-    const turnSpeechRequest = buildAgentSpeechRequest('', turnPersona, {
+    const turnSpeechRequest = buildAgentSpeechRequest('', turnPersona, sessionVoice ? cloneFields(sessionVoice) : {
         voiceId: savedAgentVoiceId,
         voiceStability: savedAgentSettings.stability === undefined ? undefined : savedAgentSettings.stability * 100,
         voiceLikeness: savedAgentSettings.similarityBoost === undefined ? undefined : savedAgentSettings.similarityBoost * 100,
         voiceStyleExaggeration: savedAgentSettings.styleExaggeration === undefined ? undefined : savedAgentSettings.styleExaggeration * 100,
         voiceSpeakingSpeed: savedAgentSettings.speechSpeed,
         voiceSampleUrl: accountLocalStorage.getItem('superagent_cloned_voice_audio') || undefined,
-        voiceEngine: savedAgentVoiceId ? (grokAgent() ? 'grok-tts' : 'elevenlabs') : (grokStudio ? 'omnivoice' : voiceEngine || undefined),
+        voiceEngine: savedAgentVoiceId ? (grokAgent() ? 'grok-tts' : 'elevenlabs') : 'omnivoice',
       });
 
     let voiceFailureReported = false;
@@ -2519,58 +2481,6 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
   };
 
   // ─── Wavespeed Clone & Talking Avatar Studio Handlers ───────────────────────
-  const handleStudioVoiceSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.type.startsWith('video/')) {
-      const loadingToastId = toast.loading('🎬 Extracting high-quality audio track from video reference...');
-      const fileReader = new FileReader();
-      
-      fileReader.onload = async () => {
-        try {
-          const arrayBuffer = fileReader.result as ArrayBuffer;
-          const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-          const audioCtx = new AudioContextClass();
-          
-          audioCtx.decodeAudioData(arrayBuffer, async (audioBuffer) => {
-            try {
-              const wavBlob = audioBufferToWav(audioBuffer);
-              const wavReader = new FileReader();
-              wavReader.onload = () => {
-                setStudioVoiceFile({
-                  name: file.name.replace(/\.[^/.]+$/, "") + '.wav',
-                  dataUrl: wavReader.result as string,
-                  mimeType: 'audio/wav'
-                });
-                toast.success('🔊 High-quality voice track successfully extracted!', { id: loadingToastId });
-              };
-              wavReader.readAsDataURL(wavBlob);
-            } catch (encodeErr: any) {
-              toast.error('Failed to encode audio: ' + encodeErr.message, { id: loadingToastId });
-            }
-          }, (err) => {
-            toast.error('Video audio track decoding failed. Please use a standard audio file.', { id: loadingToastId });
-          });
-        } catch (e: any) {
-          toast.error('Failed to process video: ' + e.message, { id: loadingToastId });
-        }
-      };
-      fileReader.onerror = () => toast.error('Failed to read video file', { id: loadingToastId });
-      fileReader.readAsArrayBuffer(file);
-    } else {
-      const reader = new FileReader();
-      reader.onload = () => {
-        setStudioVoiceFile({
-          name: file.name,
-          dataUrl: reader.result as string,
-          mimeType: file.type
-        });
-      };
-      reader.readAsDataURL(file);
-    }
-  };
-
   const handleStudioAvatarSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -2585,13 +2495,19 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     reader.readAsDataURL(file);
   };
 
-  const renderGrokStudio = async (avatar:boolean) => {
-    if (!studioScript.trim() || !studioGrokVoice || (avatar && !studioAvatarImage)) return;
+  const renderStudioVoice = async (text: string) => {
+    if (grokStudio) return grokSpeech(studioGrokVoice, text);
+    if (!selectedStudioClone) throw new Error('Prepare a voice before rendering.');
+    return (await api.voice.generateSpeech({...cloneSpeech(selectedStudioClone), text})).audioUrl;
+  };
+
+  const renderStudio = async (avatar:boolean) => {
+    if (!canRenderVoice || (avatar && !studioAvatarImage)) return;
     setIsStudioLoading(true);
     setStudioResultAudioUrl(null);
     setStudioResultVideoUrl(null);
     try {
-      const audioUrl = await grokSpeech(studioGrokVoice,studioScript);
+      const audioUrl = await renderStudioVoice(studioScript);
       setStudioResultAudioUrl(audioUrl);
       if (avatar && studioAvatarImage) {
         const data = await talkingAvatarJob(undefined, {portraitImage:studioAvatarImage.dataUrl,audioUrl,model:'wavespeed-ai/infinitetalk'});
@@ -2600,119 +2516,6 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Generation failed.');
     } finally { setIsStudioLoading(false); }
-  };
-
-  const executeVoiceCloneOnly = async () => {
-    if (grokStudio) return renderGrokStudio(false);
-    if (!studioScript.trim() || !studioVoiceFile) {
-      toast.error('Script and Voice Reference file are required.');
-      return;
-    }
-
-    setIsStudioLoading(true);
-    setStudioResultAudioUrl(null);
-    setStudioResultVideoUrl(null);
-
-    if (voiceEngine === 'elevenlabs') {
-      toast.loading(`Cloning voice '${voiceNameInput}' via ElevenLabs...`, { id: 'studio-job' });
-      try {
-        const cloneRes = await authFetch('/api/elevenlabs-clone-voice', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: voiceNameInput,
-            description: voiceDescInput,
-            sampleBase64: studioVoiceFile.dataUrl
-          })
-        });
-
-        const cloneData = await cloneRes.json();
-        if (!cloneRes.ok) throw new Error(cloneData.error || 'ElevenLabs cloning failed');
-
-        const voiceId = cloneData.voiceId;
-        setClonedVoiceId(voiceId);
-        
-        toast.loading(`Synthesizing test speech with cloned voice ID...`, { id: 'studio-job' });
-        
-        const speechRes = await authFetch('/api/generate-speech', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text: studioScript,
-            voiceId: voiceId,
-            engine: 'elevenlabs'
-          })
-        });
-
-        const speechData = await speechRes.json();
-        if (!speechRes.ok) throw new Error(speechData.error || 'Speech generation failed');
-
-        setStudioResultAudioUrl(speechData.audioUrl);
-        toast.success(`Voice cloned & narration generated! (Voice ID: ${voiceId})`, { id: 'studio-job' });
-      } catch (err: any) {
-        toast.error(err.message || 'ElevenLabs pipeline failed', { id: 'studio-job' });
-      } finally {
-        setIsStudioLoading(false);
-      }
-    } else {
-      toast.loading('Cloning voice via OmniVoice API...', { id: 'studio-job' });
-      try {
-        const res = await authFetch('/api/voice-clone', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            audio: studioVoiceFile.dataUrl,
-            text: studioScript
-          })
-        });
-
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Voice cloning failed');
-
-        setStudioResultAudioUrl(data.audioUrl);
-        toast.success('Voice narration cloned successfully!', { id: 'studio-job' });
-      } catch (err: any) {
-        toast.error(err.message || 'OmniVoice clone failed', { id: 'studio-job' });
-      } finally {
-        setIsStudioLoading(false);
-      }
-    }
-  };
-
-  const executeTalkingAvatar = async () => {
-    if (grokStudio) return renderGrokStudio(true);
-    if (!studioScript.trim() || !studioVoiceFile || !studioAvatarImage) {
-      toast.error('Script, Voice Reference file, and Avatar Image are required.');
-      return;
-    }
-
-    setIsStudioLoading(true);
-    setStudioResultAudioUrl(null);
-    setStudioResultVideoUrl(null);
-    toast.loading('Creating Talking Avatar (OmniVoice + InfiniteTalk)...', { id: 'studio-job' });
-
-    try {
-      const res = await authFetch('/api/talking-avatar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          image: studioAvatarImage.dataUrl,
-          audio: studioVoiceFile.dataUrl,
-          text: studioScript
-        })
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Talking avatar failed');
-
-      setStudioResultAudioUrl(data.audioUrl);
-      setStudioResultVideoUrl(data.videoUrl);
-      toast.success('Talking avatar lip-sync video created successfully!', { id: 'studio-job' });
-    } catch (err: any) {
-      toast.error(err.message || 'InfiniteTalk pipeline failed', { id: 'studio-job' });
-    } finally {
-      setIsStudioLoading(false);
-    }
   };
 
   // ─── Brand Voice Chat Sandbox Handlers ─────────────────────────────────────
@@ -2753,19 +2556,18 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
     setPersonaChatMessages(prev => prev.map((m, idx) => idx === msgIdx ? { ...m, isReading: true } : m));
 
     try {
-      if (grokStudio) {
-        const voiceUrl = await grokSpeech(studioGrokVoice,text);
+      if (grokStudio || selectedStudioClone) {
+        const voiceUrl = await renderStudioVoice(text);
         setPersonaChatMessages(prev=>prev.map((m,idx)=>idx===msgIdx?{...m,voiceUrl,isReading:false}:m));
         return;
       }
-      const res = await authFetch(studioVoiceFile ? '/api/voice-clone' : '/api/generate-speech', {
+      const res = await authFetch('/api/generate-speech', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text,
           voiceId: 'Aoede',
           engine: 'gemini',
-          audio: studioVoiceFile?.dataUrl || undefined
         })
       });
 
@@ -3750,7 +3552,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
             </div>
 
             {/* Agent's Voice Button */}
-            {clonedVoiceRef ? (
+            {clonedVoiceRef || sessionVoice ? (
               <div className="order-1 flex items-center gap-2 rounded-xl border border-[#E7C477]/35 bg-[#E7C477]/10 px-3 py-2.5 text-xs font-bold text-[#F2D58D] shadow-sm">
                 <button
                   type="button"
@@ -3775,7 +3577,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                   title="Configure Agent's Voice & Vocal Parameters"
                 >
                   <Mic size={13} className="text-amber-400" />
-                  <span>Choose or clone voice · Active</span>
+                  <span>Choose or clone voice · {sessionVoice ? sessionVoice.name + ' (session)' : 'Active'}</span>
                 </button>
                 <button
                   type="button"
@@ -4801,82 +4603,15 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                       <div className="space-y-1.5">
                         <span className="text-[9px] font-black uppercase text-zinc-500 tracking-wider font-bold">
                           Voice Engine
-                          <span className="text-zinc-500 cursor-help font-bold" title="Wavespeed clones voice instantly from video/audio references in 5 seconds. ElevenLabs runs high-fidelity cloning."> ℹ️</span>
                         </span>
-                        <CompanyModelSelect
-                          value={voiceEngine}
-                          onChange={(e) => setVoiceEngine(e.target.value as any)}
-                          className="w-full bg-white/5 border border-white/5 rounded-xl px-3 py-2 text-xs text-white focus:border-amber-500/30 outline-none"
-                        >
-                          <option value="grok-tts">Grok · xAI voice cloning</option>
-                          <option value="omnivoice">✨ Wavespeed OmniVoice Zonos2 (Instant, pitch/speed control)</option>
-                          <option value="minimax-clone">⚡ MiniMax Voice Clone (Wavespeed GPU)</option>
-                          <option value="qwen3-clone">🧠 Qwen 3.0 Voice Clone (Alibaba / Wavespeed)</option>
-                          <option value="seed-speech">🌱 ByteDance Seed-Speech 2.0 (Wavespeed)</option>
-                          <option value="chatterbox">💬 ChatterBox Voice Converter (Wavespeed)</option>
-                          <option value="mureka-vocal">🎵 Mureka Vocal Clone (Wavespeed)</option>
-                          <option value="zonos2">🌊 Zyphra Zonos v2 (Wavespeed)</option>
-                          <option value="elevenlabs">🎙️ ElevenLabs v3 Multilingual (Flagship Accent Clone)</option>
-                          <option value="openai-tts">🤖 OpenAI TTS-1 HD (Neural)</option>
-                        </CompanyModelSelect>
+                        <SpokenModelPicker engine={voiceEngine} disabled={isStudioLoading || isCloningVoice}
+                          onChange={id=>{setVoiceEngine(id);setStudioClone(undefined);setStudioResultAudioUrl(null);setStudioResultVideoUrl(null);}}/>
                       </div>
 
-                      {/* ElevenLabs inputs */}
-                      {voiceEngine === 'elevenlabs' && (
-                        <div className="grid grid-cols-2 gap-3 pt-1">
-                          <div>
-                            <span className="text-[9px] font-black uppercase text-zinc-500 tracking-wider font-bold">Voice Name</span>
-                            <input
-                              type="text"
-                              value={voiceNameInput}
-                              onChange={(e) => setVoiceNameInput(e.target.value)}
-                              className="w-full bg-white/5 border border-white/5 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-500/30"
-                            />
-                          </div>
-                          <div>
-                            <span className="text-[9px] font-black uppercase text-zinc-500 tracking-wider font-bold">Description</span>
-                            <input
-                              type="text"
-                              value={voiceDescInput}
-                              onChange={(e) => setVoiceDescInput(e.target.value)}
-                              className="w-full bg-white/5 border border-white/5 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-500/30"
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Reference Voice upload */}
                       {grokStudio ? <GrokClonePanel disabled={isStudioLoading} selected={studioGrokVoice}
                         onReady={voice=>setStudioGrokVoice(voice.id)} /> :
-                      <div className="space-y-1.5">
-                        <span className="text-[9px] font-black uppercase text-zinc-500 tracking-wider font-bold">
-                          1. Reference Voice (Audio/Video file)
-                          <span className="text-zinc-500 cursor-help font-bold" title="Upload audio or video clip. If video is selected, the audio track is extracted natively in the browser via Web Audio API."> ℹ️</span>
-                        </span>
-                        <input
-                          type="file"
-                          ref={studioVoiceRef}
-                          accept="audio/*,video/*"
-                          onChange={handleStudioVoiceSelected}
-                          className="hidden"
-                        />
-                        <div 
-                          onClick={() => studioVoiceRef.current?.click()}
-                          className="h-20 border border-dashed border-white/10 hover:border-amber-500/20 rounded-xl flex flex-col items-center justify-center bg-white/[0.01] hover:bg-white/[0.02] cursor-pointer transition-all p-3 text-center"
-                        >
-                          {studioVoiceFile ? (
-                            <div className="space-y-0.5">
-                              <div className="text-xs font-bold text-amber-300 truncate max-w-[280px]">🔊 {studioVoiceFile.name}</div>
-                              <div className="text-[8px] font-black text-zinc-500 uppercase">{studioVoiceFile.mimeType}</div>
-                            </div>
-                          ) : (
-                            <>
-                              <Volume2 className="w-5 h-5 text-zinc-500 mb-1" />
-                              <span className="text-[10px] text-zinc-400 font-bold">Select audio or video voice clip (min 5s)</span>
-                            </>
-                          )}
-                        </div>
-                      </div>}
+                        <SampleCloneForm engine={voiceEngine} key={voiceEngine} disabled={isStudioLoading}
+                          onBusy={setIsCloningVoice} defaultName="Studio voice" onReady={setStudioClone}/>}
 
                       {/* Avatar Portrait image upload */}
                       <div className="space-y-1.5">
@@ -4923,18 +4658,17 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                       {/* Action buttons */}
                       <div className="grid grid-cols-2 gap-3 pt-2">
                         <button
-                          onClick={executeVoiceCloneOnly}
-                          disabled={isStudioLoading || !studioScript.trim() || (grokStudio ? !studioGrokVoice : !studioVoiceFile)}
+                          onClick={()=>void renderStudio(false)}
+                          disabled={!canRenderVoice}
                           className="py-2.5 rounded-xl border border-white/5 bg-gradient-to-r from-amber-500/20 to-amber-500/20 hover:from-amber-500/30 hover:to-amber-500/30 font-black text-[10px] uppercase tracking-wider text-amber-300 flex items-center justify-center gap-1 transition-all disabled:opacity-40"
                         >
                           {isStudioLoading && !studioResultVideoUrl ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Volume2 className="w-3.5 h-3.5" />}
-                          {grokStudio ? 'Render speech' : 'Clone Voice'}
+                          Render speech
                         </button>
                         <button
-                          onClick={executeTalkingAvatar}
-                          disabled={isStudioLoading || !studioScript.trim() || (grokStudio ? !studioGrokVoice : !studioVoiceFile) || !studioAvatarImage || voiceEngine === 'elevenlabs'}
+                          onClick={()=>void renderStudio(true)}
+                          disabled={!canRenderVoice || !studioAvatarImage}
                           className="py-2.5 rounded-xl border border-amber-500/10 bg-gradient-to-r from-amber-500/20 to-amber-500/20 hover:from-amber-500/30 hover:to-amber-500/30 font-black text-[10px] uppercase tracking-wider text-amber-300 flex items-center justify-center gap-1 transition-all disabled:opacity-40"
-                          title={voiceEngine === 'elevenlabs' ? 'Talking Avatars currently require OmniVoice engine' : ''}
                         >
                           {isStudioLoading && studioResultVideoUrl === null ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <VideoIcon className="w-3.5 h-3.5" />}
                           Talking Avatar
@@ -4947,7 +4681,7 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
                       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm rounded-2xl flex flex-col items-center justify-center space-y-2 text-center p-6 z-10">
                         <Loader2 className="w-8 h-8 animate-spin text-amber-500" />
                         <div className="text-xs font-black uppercase text-white tracking-widest">Generating Studio Asset...</div>
-                        <p className="text-[10px] text-zinc-400 max-w-[200px]">Wavespeed is cloning voice and generating talking photo. This takes a few seconds.</p>
+                        <p className="text-[10px] text-zinc-400 max-w-[200px]">Rendering with the selected voice. This may take a moment.</p>
                       </div>
                     )}
 
@@ -5758,7 +5492,13 @@ function AgentProjectView({ personas, setPersonas, selectedPersonaId: propSelect
       <VoiceCloneStudioModal
         isOpen={isVoiceCloneModalOpen}
         onClose={() => setIsVoiceCloneModalOpen(false)}
+        onUseSessionVoice={voice=>{
+          sampleAudioRef.current?.pause();
+          setIsPlayingVoiceSample(false);
+          setSessionVoice(voice);
+        }}
         onVoiceCloned={({ voiceId, name, model }) => {
+          setSessionVoice(undefined);
           setClonedVoiceRef('active');
           if (voiceId) {
             setClonedVoiceId(voiceId);

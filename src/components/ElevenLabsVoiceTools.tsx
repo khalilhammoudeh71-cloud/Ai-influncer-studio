@@ -4,8 +4,9 @@ import {accountLocalStorage} from '../utils/accountStorage';
 import VoiceRemix from './VoiceRemix';
 
 const panels = {design:'Voice Design',remix:'Remix',changer:'Voice Changer',isolate:'Clean audio',library:'Voice Library',professional:'Professional Clone',dictionaries:'Dictionaries',account:'Account'};
-export default function ElevenLabsVoiceTools({voiceId,voiceName,onSelect,dictionaries,onDictionaries}:{voiceId:string;voiceName:string;onSelect(voice:{voiceId:string;name:string}):Promise<void>;dictionaries:Array<{pronunciation_dictionary_id:string;version_id:string}>;onDictionaries(value:Array<{pronunciation_dictionary_id:string;version_id:string}>):void}) {
-  const [panel,setPanel]=useState<keyof typeof panels>('design');
+export type VoicePanel = keyof typeof panels;
+export default function ElevenLabsVoiceTools({initialPanel='design',voiceId,voiceName,onSelect,dictionaries,onDictionaries}:{initialPanel?:VoicePanel;voiceId:string;voiceName:string;onSelect(voice:{voiceId:string;name:string}):Promise<void>;dictionaries:Array<{pronunciation_dictionary_id:string;version_id:string}>;onDictionaries(value:Array<{pronunciation_dictionary_id:string;version_id:string}>):void}) {
+  const [panel,setPanel]=useState<VoicePanel>(initialPanel);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState<any>(null);
   const [name,setName]=useState(`${voiceName} voice`),[audio,setAudio]=useState<string[]>([]),[fileNames,setFileNames]=useState<string[]>([]);
   const [removeNoise,setRemoveNoise]=useState(false),[ownVoice,setOwnVoice]=useState(false),[pvcId,setPvcId]=useState('');

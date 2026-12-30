@@ -1,3 +1,4 @@
+import { isMiniMaxClone, voiceCloningModel } from '../shared/voiceCloningModels';
 import {studioTurn} from './studioTurn';
 import {voiceReservation,recoverVoiceJobs} from './voiceJobBilling';
 import {finalizeGenerationCredits} from './creditBilling';
@@ -47,7 +48,6 @@ import { dispatchSelectedSpeech, SelectedSpeechError } from './selectedSpeech';
 import { renderReferenceSpeech } from './referenceSpeech';
 import { ModelVoiceClones } from './modelVoiceClones';
 import { claimVoiceState, replaceVoiceState } from './personaVoiceStore';
-import { voiceCloningModel } from '../shared/voiceCloningModels';
 import { buildCreatorPhotoContext } from '../shared/creatorPhotoContext';
 import { buildPersonaAuthoredDirections } from '../shared/personaDialogueProfile';
 import { mergeVoiceDraft } from '../shared/personaVoiceLifecycle';
@@ -687,7 +687,7 @@ async function verifyPersonaVoice(req: AuthenticatedRequest, voice: Record<strin
     await verifyGrokClone(grokVoiceKey(req.user.id), voice.voiceId);
     return;
   }
-  if(voice.voiceEngine==='minimax-clone'){await modelVoiceClones.authorize(req.user.id,String(voice.voiceId||''));return;}
+  if(isMiniMaxClone(voice.voiceEngine)){await modelVoiceClones.authorize(req.user.id,String(voice.voiceId||''), voice.voiceEngine);return;}
   if (!isElevenLabsVoiceEngine(voice.voiceEngine) && voice.voiceEngine !== 'elevenlabs') return;
   if (!isDirectElevenLabsVoiceId(voice.voiceId)) return; // Legacy preset identifiers keep their existing routing.
   await assertVoiceAccess(req, voice.voiceId);
@@ -1972,7 +1972,7 @@ const handleGenerateSpeech = async (req: AuthenticatedRequest, res: Response) =>
         }));
       },
       clone: async (engine, reference) => {
-        if(engine==='minimax-clone')await modelVoiceClones.authorize(req.user.id,String(body.voiceId||body.voice||''));
+        if(isMiniMaxClone(engine))await modelVoiceClones.authorize(req.user.id,String(body.voiceId||body.voice||''), engine);
         return renderReferenceSpeech(engine, body.text, {
         reference, referenceText: body.voiceReferenceText ?? body.activePersona?.voiceReferenceText,
         voiceId: body.voiceId || body.voice, voicePrompt: body.voicePrompt || body.activePersona?.voicePrompt,

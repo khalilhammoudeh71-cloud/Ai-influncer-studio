@@ -1,3 +1,4 @@
+import { isMiniMaxClone, voiceCloningModel } from '../shared/voiceCloningModels';
 export class SelectedSpeechError extends Error {
   constructor(message: string, public status = 409) { super(message); }
 }
@@ -33,7 +34,7 @@ export async function dispatchSelectedSpeech(body: SpeechSelection, providers: S
     if (!audioUrl) throw new SelectedSpeechError('The selected clone engine is unavailable. Your saved voice is unchanged.', 503);
     return { audioUrl, engine, isCloned: true };
   }
-  if (model?.kind === 'preset' || (model?.id === 'minimax-clone' && voiceId)) {
+  if (model?.kind === 'preset' || (model && isMiniMaxClone(model.id) && voiceId)) {
     const audioUrl = await providers.clone(engine, '');
     if (!audioUrl) throw new SelectedSpeechError('The selected speech model returned no audio.', 502);
     return { audioUrl, engine, voiceId, isCloned: model.kind === 'enrollment' };
@@ -41,4 +42,3 @@ export async function dispatchSelectedSpeech(body: SpeechSelection, providers: S
   if (model?.kind === 'singing') throw new SelectedSpeechError('Mureka vocal IDs are for music generation, not spoken calls.', 422);
   throw new SelectedSpeechError('The selected speech provider is not configured for this endpoint. Choose a supported voice in Voice Studio.', 422);
 }
-import { voiceCloningModel } from '../shared/voiceCloningModels';

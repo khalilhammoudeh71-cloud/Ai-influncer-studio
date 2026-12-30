@@ -1,16 +1,39 @@
+import { isMiniMaxClone, SPOKEN_CLONE_MODELS, voiceSamplePolicy } from '../../shared/voiceCloningModels';
+import { CloneModelOptions } from './SpokenModels';
 import CloneRecorder from './CloneRecorder';
 import { Upload } from 'lucide-react';
 import { GrokClonePanel } from './GrokClonePanel';
-import { useRef, useState, type FormEvent } from 'react';
+import { checkSpokenClone, prepareSpokenClone, type SpokenClone } from '../services/spokenClones';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CloneResult } from '../../shared/personaVoiceLifecycle';
-import { api } from '../services/apiService';
 import { readCloneSampleFile } from '../utils/audioUtils';
 
-export default function AvatarVoiceClone({ onReady }: {
-  onReady: (voice: { id: string; name: string; engine: 'elevenlabs' | 'grok-tts' }) => void;
-}) {
+type CloneProps = { onReady: (voice: SpokenClone) => void };
+
+export default function AvatarVoiceClone({onReady}: CloneProps) {
   const [engine, setEngine] = useState('elevenlabs');
-  const [name, setName] = useState('');
+  const [locked, setLocked] = useState(false);
+  return (
+    <details className="rounded-xl border border-white/15 p-3">
+      <summary className="cursor-pointer text-sm font-semibold">Clone a voice</summary>
+      <label className="my-3 block text-sm">Cloning provider
+        <select value={engine} disabled={locked} onChange={e => setEngine(e.target.value)} className="mt-1 block min-h-11 w-full rounded-lg border border-white/15 bg-zinc-800 px-2 text-white">
+          <CloneModelOptions />
+        </select>
+      </label>
+      {engine === 'grok-tts' ? <GrokClonePanel onReady={voice => onReady({...voice, engine: 'grok-tts'})} /> :
+        <SampleCloneForm key={engine} engine={engine} onReady={onReady} onBusy={setLocked}/>}
+    </details>
+  );
+}
+
+export function SampleCloneForm({engine, onReady, onBusy, defaultName = '', disabled = false}: CloneProps & {
+  engine: string; defaultName?: string; disabled?: boolean; onBusy?: (busy: boolean) => void;
+}) {
+  const model = SPOKEN_CLONE_MODELS.find(m => m.id === engine)!;
+  const policy = voiceSamplePolicy(model);
+  const [transcript, setTranscript] = useState('');
+  const [name, setName] = useState(defaultName.slice(0,80));
   const [sample, setSample] = useState<{ name: string; base64: string }>();
   const [recording,setRecording] = useState(false);
   const [authorized, setAuthorized] = useState(false);
@@ -20,6 +43,13 @@ export default function AvatarVoiceClone({ onReady }: {
   const pending = useRef(false);
   const sampleInput = useRef<HTMLInputElement>(null);
 
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; onBusy?.(false); };
+  }, [onBusy]);
+  useEffect(() => { onBusy?.(busy || recording); }, [busy, recording, onBusy]);
+
   async function run(action: 'clone' | 'check' | 'retry') {
     if (pending.current || recording || (action === 'check' ? !result : !sample || !name.trim() || !authorized)) return;
     pending.current = true;
@@ -27,10 +57,11 @@ export default function AvatarVoiceClone({ onReady }: {
     setError('');
     try {
       const next = action === 'check' && result
-        ? await api.voice.cloneStatus(result.id)
-        : await api.voice.cloneVoice(name.trim(), 'Talking Avatar voice', sample!.base64, authorized, action === 'retry');
-      setResult(next);
-      if (next.status === 'ready' && next.voiceId) onReady({ id: next.voiceId, name: next.name, engine: 'elevenlabs' });
+        ? await checkSpokenClone(engine, result.id)
+        : await prepareSpokenClone(engine, name.trim(), sample!, authorized, transcript, action === 'retry');
+      if (!mounted.current) return;
+      setResult(next.result);
+      if (next.voice) onReady(next.voice);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not clone this voice.');
     } finally {
@@ -45,17 +76,10 @@ export default function AvatarVoiceClone({ onReady }: {
   }
 
   return (
-    <details className="rounded-xl border border-white/15 p-3">
-      <summary className="cursor-pointer text-sm font-semibold">Clone a voice</summary>
-      <label className="my-3 block text-sm">Cloning provider
-        <select value={engine} disabled={busy || recording} onChange={e => setEngine(e.target.value)} className="mt-1 block min-h-11 w-full rounded-lg border border-white/15 bg-zinc-800 px-2 text-white">
-          <option value="elevenlabs">ElevenLabs</option>
-          <option value="grok-tts">Grok · xAI</option>
-        </select>
-      </label>
-      {engine === 'grok-tts' ? <GrokClonePanel onReady={voice => onReady({...voice, engine: 'grok-tts'})} /> :
-      <form onSubmit={submit} className="mt-3 space-y-3 text-sm">
-        <fieldset disabled={busy || Boolean(result)} className="min-w-0 space-y-3">
+    <form onSubmit={submit} className="mt-3 space-y-3 text-sm">
+        <p className="text-xs leading-5 text-zinc-300">{model.description} {model.kind === 'reference' && 'This voice uses the recording for each render.'}</p>
+        <p className="text-xs text-zinc-400">One recording · {isMiniMaxClone(engine) ? '10–300 seconds' : `first ${policy.seconds} seconds`}</p>
+        <fieldset disabled={disabled || busy || Boolean(result)} className="min-w-0 space-y-3">
           <label className="block">Voice name
             <input required maxLength={80} value={name} onChange={event => setName(event.target.value)}
               className="mt-1 w-full rounded-lg border border-white/15 bg-black/20 p-2" />
@@ -67,10 +91,10 @@ export default function AvatarVoiceClone({ onReady }: {
               <Upload size={16} aria-hidden="true" />
               {sample ? "Replace audio or video" : "Upload audio or video"}
             </button>
-            <CloneRecorder label="Record a voice sample" disabled={busy || !!result} onStart={()=>setError('')} onActiveChange={setRecording}
+            <CloneRecorder limit={policy.seconds} label="Record a voice sample" disabled={busy || !!result} onStart={()=>setError('')} onActiveChange={setRecording}
               onUse={async file=>{
                 try {
-                  setSample(await readCloneSampleFile(file));setAuthorized(false);return true;
+                  setSample(await readCloneSampleFile(file));setTranscript('');setAuthorized(false);return true;
                 } catch {setError('Could not read the recording. Please try again.');return false;}
               }}/>
             <input ref={sampleInput} type="file" hidden accept="audio/*,video/*,.mp3,.wav,.m4a,.mp4,.mov,.webm"
@@ -84,7 +108,7 @@ export default function AvatarVoiceClone({ onReady }: {
                 setSample(undefined);
                 setError('');
                 try {
-                  setSample(await readCloneSampleFile(file));
+                  setSample(await readCloneSampleFile(file));setTranscript('');
                 } catch (failure) {
                   setError(failure instanceof Error ? failure.message : 'Could not read the voice sample.');
                 } finally {
@@ -95,6 +119,11 @@ export default function AvatarVoiceClone({ onReady }: {
             <p className="text-xs text-[var(--text-secondary)]">For video, the studio uses the audio track.</p>
           </div>
           {sample && <p className="break-words">{sample.name}</p>}
+          {model.kind === 'reference' && <label className="block">Recording transcript {model.transcriptRequired ? '(required)' : '(optional)'}
+            <textarea rows={2} maxLength={5000} required={model.transcriptRequired} value={transcript}
+              onChange={e=>setTranscript(e.target.value)} placeholder="Exact words spoken in the recording"
+              className="mt-1 block w-full rounded-lg border border-white/15 bg-black/20 p-2"/>
+          </label>}
           <label className="flex items-start gap-2">
             <input type="checkbox" checked={authorized} onChange={event => setAuthorized(event.target.checked)} />
             I am the speaker or have permission to clone and use this voice.
@@ -102,22 +131,24 @@ export default function AvatarVoiceClone({ onReady }: {
         </fieldset>
         {error && <p role="alert" className="text-rose-300">{error}</p>}
         {result && <p role="status">{result.status === 'ready' ? 'Voice ready and selected.' : result.message || result.status}</p>}
+        {result?.audioUrl && <audio controls src={result.audioUrl} className="w-full" />}
         {!result && <button type="submit" className="btn-gold-primary px-3 py-2 disabled:opacity-50"
-          disabled={busy || recording || !name.trim() || !sample || !authorized}>Create voice clone</button>}
+          disabled={disabled || busy || recording || !name.trim() || !sample || !authorized || (model.transcriptRequired && !transcript.trim())}>
+          {busy ? 'Preparing voice…' : model.kind === 'reference' ? 'Generate voice preview' : 'Create voice clone'}</button>}
         {result && result.status !== 'ready' && <button type="button" disabled={busy} className="underline"
           onClick={() => void run('check')}>Check status</button>}
         {result?.status === 'failed' && <button type="button" disabled={busy} className="block underline"
           onClick={() => void run('retry')}>Retry clone</button>}
-        {result?.status === 'verification_required' && <a className="block underline" href="https://elevenlabs.io/app/voices"
+        {engine === 'elevenlabs' && result?.status === 'verification_required' && <a className="block underline" href="https://elevenlabs.io/app/voices"
           target="_blank" rel="noreferrer">Verify speaker in ElevenLabs</a>}
         {result && <button type="button" disabled={busy} className="block underline" onClick={() => {
           setResult(undefined);
           setSample(undefined);
           setAuthorized(false);
-          setName('');
+          setTranscript('');
+          setName(defaultName.slice(0,80));
           setError('');
         }}>Start a new clone</button>}
-      </form>}
-    </details>
+    </form>
   );
 }

@@ -1,3 +1,5 @@
+import { SPOKEN_CLONE_MODELS } from '../shared/voiceCloningModels';
+import { VOICE_CLONING_CATALOG } from '../shared/voiceCloningCatalog';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildReferenceSpeechInput, renderReferenceSpeech } from './referenceSpeech';
@@ -72,4 +74,90 @@ test('a terminal provider failure is surfaced without retry or fallback',async()
  let calls=0;
  await assert.rejects(()=>renderReferenceSpeech('wavespeed:omnivoice','Hello',{reference:'https://example.com/a.wav'},{env:{WAVESPEED_API_KEY:'key'},pollMs:0,fetchImpl:async()=>{calls++;return Response.json({code:200,data:{status:'failed',error:'Reference too short'}});}}),/Reference too short/);
  assert.equal(calls,1);
+});
+
+test('every selectable spoken clone is connected and every reference goes to its declared model',()=>{
+ const ids = new Set(SPOKEN_CLONE_MODELS.map(model=>model.id));
+ assert.equal(ids.size, SPOKEN_CLONE_MODELS.length);
+ assert.deepEqual(VOICE_CLONING_CATALOG.filter(m=>['reference','enrollment'].includes(m.kind)),SPOKEN_CLONE_MODELS);
+ const reference='https://example.com/sample.wav';
+ for(const model of SPOKEN_CLONE_MODELS) {
+  if(model.kind==='enrollment'){
+   assert.ok(['elevenlabs','grok-tts','minimax-clone','fal:minimax-clone'].includes(model.id));
+   continue;
+  }
+  assert.equal(model.kind,'reference');
+  assert.throws(()=>buildReferenceSpeechInput(model.id,'Hello',{}),/recording/);
+  if(model.transcriptRequired)assert.throws(()=>buildReferenceSpeechInput(model.id,'Hello',{reference}),/transcript/);
+  const request=buildReferenceSpeechInput(model.id,'Hello',{reference,referenceText:'My sample'});
+  assert.equal(request.model,model.model);
+  assert.equal(request.provider,model.provider);
+  assert.ok(JSON.stringify(request.input).includes(reference),model.id);
+  if(model.transcriptRequired)assert.ok(JSON.stringify(request.input).includes('My sample'),model.id);
+ }
+});
+
+test('fal reference models use the exact endpoint payload including speaker roles and variants',()=>{
+ const reference='https://example.com/sample.wav';
+ const build=(model:string)=>buildReferenceSpeechInput('fal:'+model,'Hello',{reference,referenceText:'Sample'}).input;
+ for(const model of ['chatterbox','chatterbox-turbo','chatterbox-hd'])assert.deepEqual(build(model),{audio_url:reference,text:'Hello'});
+ for(const model of ['tada-3b','tada-1b'])assert.deepEqual(build(model),{audio_url:reference,prompt:'Hello',transcript:'Sample'});
+ for(const model of ['vibevoice','vibevoice-7b'])assert.deepEqual(build(model),{script:'Speaker 0: Hello',speakers:[{audio_url:reference}]});
+ assert.deepEqual(build('index-tts-2'),{audio_url:reference,prompt:'Hello'});
+ assert.equal(build('e2-tts').model_type,'E2-TTS');
+ assert.equal(build('f5-tts').model_type,'F5-TTS');
+});
+
+test('Qwen renders using the speaker embedding from the same size, never a preset',async()=>{
+ for(const size of ['1.7b','0.6b']){
+  const urls:string[]=[];
+  const reference='https://example.com/reference.wav', embedding='https://fal.example/speaker';
+  const result=await renderReferenceSpeech('fal:qwen-'+size,'Hello',{reference,referenceText:'Sample'},{
+   env:{FAL_KEY:'test'},fetchImpl:async (url,init)=>{
+    urls.push(String(url));
+    const data=JSON.parse(String(init?.body));
+    if(urls.length===1){
+     assert.deepEqual(data,{audio_url:reference,reference_text:'Sample'});
+     return Response.json({speaker_embedding:{url:embedding}});
+    }
+    assert.deepEqual(data,{text:'Hello',reference_text:'Sample',speaker_voice_embedding_file_url:embedding});
+    return Response.json({audio:{url:'https://fal.example/output.wav'}});
+   },
+  });
+  assert.equal(result,'https://fal.example/output.wav');
+  assert.deepEqual(urls,['clone-voice','text-to-speech'].map(stage=>'https://fal.run/fal-ai/qwen-3-tts/'+stage+'/'+size));
+ }
+ let calls=0;
+ await assert.rejects(renderReferenceSpeech('fal:qwen-1.7b','Hello',{reference:'https://example.com/audio.wav'},{
+  env:{FAL_KEY:'test'},fetchImpl:async()=>{calls++;return Response.json({});}
+ }),/embedding/);
+ assert.equal(calls,1);
+});
+
+test('Wiro adapters use the correct speaker, text and transcription fields',()=>{
+ const reference='https://example.com/reference.wav';
+ const build=(model:string)=>buildReferenceSpeechInput('wiro-voice:'+model,'Hello',{reference,referenceText:'Sample'}).input;
+ assert.deepEqual(build('openmoss/moss-ttsd'),{dialogue:'[S1] Hello',inputAudio1:reference,inputText1:'Sample'});
+ assert.equal(build('openbmb/voxcpm').referencePrompt,'Sample');
+ assert.deepEqual(build('openmoss/moss-tts-realtime'),{text:'Hello',inputAudio:reference});
+ assert.equal(build('humeai/tada-3b-ml').referenceText,'Sample');
+ assert.equal(build('wiro/voice-clone').language,'en');
+ assert.equal(build('nineninesix/kani-tts-2-en').languageTag,'en_us');
+ assert.equal(build('resemble-ai/chatterbox-turbo').inputAudio,reference);
+});
+
+test('Seed Audio uploads reference audio before sending the audios array to WaveSpeed',async()=>{
+ const urls:string[]=[];
+ const result=await renderReferenceSpeech('wavespeed:seed-audio','Hello',{reference:'data:audio/wav;base64,'+Buffer.alloc(120).toString('base64')},{
+   env:{WAVESPEED_API_KEY:'test'},fetchImpl:async (url,init)=>{
+    urls.push(String(url));
+    if(urls.length===1)return Response.json({data:{download_url:'https://cdn.wavespeed.ai/sample.wav'}});
+    const data=JSON.parse(String(init?.body));
+    assert.deepEqual(data.audios,['https://cdn.wavespeed.ai/sample.wav']);
+    assert.equal(data.prompt,'Hello');
+    return Response.json({data:{status:'completed',outputs:['https://cdn.wavespeed.ai/audio.mp3']}});
+   },
+ });
+ assert.equal(result,'https://cdn.wavespeed.ai/audio.mp3');
+ assert.equal(urls[1],'https://api.wavespeed.ai/api/v3/bytedance/seed-audio-1.0');
 });

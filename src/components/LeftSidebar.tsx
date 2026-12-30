@@ -13,6 +13,7 @@ import {
   Sparkles,
   Users,
   Clapperboard,
+  AudioLines,
   X,
 } from 'lucide-react';
 import { Tab } from '../types';
@@ -45,6 +46,7 @@ const primaryItems: NavigationItem[] = [
   { id: 'create', label: 'Create content', description: 'Make photos, videos, and audio', icon: Sparkles, tabTarget: 'create' },
   { id: 'image-tools', ...editingTools.image, icon: ImagePlus, tabTarget: 'intelligence', toolMedia: 'image' },
   { id: 'video-tools', ...editingTools.video, icon: Clapperboard, tabTarget: 'intelligence', toolMedia: 'video' },
+  { id: 'audio-tools', ...editingTools.audio, icon: AudioLines, tabTarget: 'intelligence', toolMedia: 'audio' },
   { id: 'channels', label: 'Create a channel', description: 'Automate social posts', icon: Radio, tabTarget: 'channels' },
   { id: 'library', label: 'Library', description: 'Find and download your creations', icon: Images, tabTarget: 'gallery' },
   { id: 'planner', label: 'Content planner', description: 'Plan and schedule content', icon: CalendarDays, tabTarget: 'planner' },
