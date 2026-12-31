@@ -15,7 +15,7 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
   const automatic = preference;
   const [videoAtZero, chooseVideo] = useState(false);
   const picture = !automatic && (manual < 0 || (manual === 0 && videoAtZero));
-  const ms = automatic ? autoDelay ?? Math.max(speechLeadIn, manual) : Math.abs(manual);
+  const ms = automatic ? autoDelay ?? speechLeadIn : Math.abs(manual);
   const maximum = picture ? maxPictureDelay : maxDelay;
   const track = picture ? 'video' : 'voice';
   const [open, setOpen] = useState(false);

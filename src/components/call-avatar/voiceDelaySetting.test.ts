@@ -82,3 +82,15 @@ test('a fresh automatic call buffers one frame while manual zero, voice and pict
   assert.equal(playbackDelay(), 40);
   assert.equal(readPictureDelay(), 0);
 });
+
+test('a previous large manual correction cannot pin automatic playback behind the picture', async () => {
+  const { playbackDelay, readDelay, saveDelay, saveAutoSync } = await import('./voiceDelaySetting');
+  const { setActiveStorageUserId } = await import('../../utils/accountStorage');
+  setActiveStorageUserId('manual-then-auto');
+  saveDelay(500);
+  saveAutoSync(true);
+  assert.equal(playbackDelay(), 40);
+  assert.equal(readDelay(), 500);
+  saveAutoSync(false);
+  assert.equal(playbackDelay(), 500);
+});

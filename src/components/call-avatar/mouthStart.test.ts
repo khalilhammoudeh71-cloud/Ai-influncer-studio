@@ -19,6 +19,7 @@ test('buffer speech until visible motion even when sound arrives 700 ms before t
   gate.sample(200, .1);
   gate.frame(400, .3);
   gate.frame(440, .12);
+  for (const t of [500, 600, 700, 800]) gate.frame(t, .12);
   gate.sample(870, .1);
   assert.equal(delay(), maxDelay);
   gate.frame(900, .21);
@@ -29,7 +30,7 @@ test('buffer speech until visible motion even when sound arrives 700 ms before t
   assert.notEqual(delay(), maxDelay);
 });
 
-test('a frozen mouth has a bounded wait and manual adjustment cancels the hold', () => {
+test('a throttled timer preserves the first buffered word and manual adjustment cancels the hold', () => {
   const { gate, delay } = setup();
   gate.arm(120);
   gate.sample(200, .01);
@@ -64,4 +65,13 @@ test('measure the first visible change against device playout and wait for confi
   gate.frame(1060, .24);
   gate.sample(1070, .1, 1245);
   assert.ok(Number(target) >= 645 && Number(target) <= 690);
+});
+
+test('a missing opening frame cannot make the entire phrase more than a second late', () => {
+  const {gate, delay} = setup();
+  gate.arm(140);
+  gate.sample(200, .1);
+  for (let time = 220; time <= 1500; time += 20) gate.sample(time, .1);
+  assert.ok(delay() <= 300);
+  assert.equal(gate.waiting, false);
 });

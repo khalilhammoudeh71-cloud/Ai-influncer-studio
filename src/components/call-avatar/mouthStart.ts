@@ -43,7 +43,10 @@ export class MouthStart {
     }
     if (this.start === undefined) return;
     const elapsed = now - this.start;
-    if (this.motion === undefined && elapsed < 1200) return;
+    // A missing frame is not a measurement of lip lag. Release buffered
+    // speech promptly if the picture stops, then settle at the next pause.
+    const stale = now - this.lastFrame > 210;
+    if (this.motion === undefined && !stale && elapsed < 1200) return;
     // Include the 30 ms RMS window and one polling interval as pre-roll.
     // The audio clock itself bounds the wait even in a throttled tab.
     const initial = Math.min(maxDelay, Math.ceil((elapsed + 65) / 5) * 5);
@@ -53,7 +56,7 @@ export class MouthStart {
       ? Math.max(0, Math.ceil((this.motion - this.presented + 25) / 5) * 5) : undefined;
     this.cancel();
     this.set(initial);
-    if (offset !== undefined && offset < initial) this.settle?.(offset);
+    if (offset === undefined || offset < initial) this.settle?.(offset ?? 0);
   }
   cancel() {
     this.baseline = this.start = this.previous = undefined;

@@ -69,6 +69,7 @@ export async function previewPhoto(
   let initial = 0, changed = false, closed = false;
   const automatic = readAutoSync();
   let firstDelay: number | undefined;
+  let stalls = 0;
   let detectedOpening: number | undefined;
   const gate = new MouthStart(ms => {
     if (changed || !session) return;
@@ -114,11 +115,17 @@ export async function previewPhoto(
     const sources = new Set<AudioBufferSourceNode>();
     const reply = { sources };
     const route = meter = new ReplyMeter();
-    await new Promise<void>((resolve, reject) => {
+    const interrupted = await new Promise<boolean>((resolve, reject) => {
       let heard = false, moving = false, sent = false;
+      // Preserve a usable local replay if the service drops before its
+      // final acknowledgement. Explicit cancellation still discards it.
+      const disconnected = (message: string) => {
+        if (sent && heard && moving && replay) resolve(true);
+        else reject(Error(message));
+      };
       abort = () => reject(Error('Preview cancelled'));
       signal.addEventListener('abort', abort, { once: true });
-      timeout = window.setTimeout(() => reject(Error('Preview timed out')), 46000 + speech.duration * 1000);
+      timeout = window.setTimeout(() => disconnected('Preview timed out'), 46000 + speech.duration * 1000);
       session = startVideo({
         photo: image, video, previewContext: ctx, meter: route, output: () => reply,
         ready() {
@@ -127,7 +134,13 @@ export async function previewPhoto(
             const path = session?.path();
             if (!path) throw Error('Preview playback unavailable');
             observer = observeAudio(path.input, path.output, (time, level) => {
+              if (session && session.stalls !== stalls) {
+                stalls = session.stalls;
+                sync.beginReply();
+                detectedOpening = undefined;
+              }
               gate.sample(performance.now(), level, time);
+              if (session?.stalled) return;
               sync.level(time, level);
             });
             replay = bufferGreeting(session!.stream);
@@ -171,26 +184,36 @@ export async function previewPhoto(
           window.clearTimeout(finish);
           if (sent && !active) {
             finish = window.setTimeout(() => {
-              if (!sources.size && heard && moving) resolve();
+              if (!sources.size && heard && moving) resolve(false);
               else if (!sources.size) reject(Error('Missing sound or video'));
             }, 800 + Math.max(session?.delay() ?? 0, readPictureDelay()));
           }
         },
-        error: () => reject(Error('Preview unavailable')),
+        error: disconnected,
       });
     });
+    check();
     const report = changed ? 'Timing changed during playback'
       : readPictureDelay() ? session?.pictureReport()
       : (automatic ? 'Initial ' : '') + delayReport(observer?.measured(), firstDelay ?? initial);
     const clip = replay?.finish();
     session?.close();
+    if (interrupted) {
+      const recorded = await clip;
+      check();
+      if (!recorded) throw Error('No replay available');
+      return { interrupted: true, greeting: { clip: recorded }, report: 'You can replay the captured portion for free.' };
+    }
     const onset = new URLSearchParams(location.search).get('avatarTiming') === '1' && probe?.timing.result();
-    const result = probe && !changed ? sync.result() : undefined;
+    // Missing video cannot establish a reusable voice offset.
+    const result = probe && !changed && !stalls ? sync.result() : undefined;
     const recorded = await clip;
-    const estimatedDelay = result?.suggested ?? (!changed ? detectedOpening : undefined);
+    check();
+    const estimatedDelay = result?.suggested ?? (!changed && !stalls ? detectedOpening : undefined);
+    const delivery = stalls ? (stalls === 1 ? '1 video stall' : stalls + ' video stalls') + ' detected' : undefined;
     return {
       greeting: recorded ? { clip: recorded, estimatedDelay } : undefined,
-      report: [report, onset].filter(Boolean).join(' · '),
+      report: [report, delivery, onset].filter(Boolean).join(' · '),
       sync: long ? result : undefined,
     };
   } finally {

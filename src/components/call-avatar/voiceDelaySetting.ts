@@ -48,7 +48,7 @@ export function readDelay() {
 }
 
 export function playbackDelay() {
-  return readAutoSync() ? Math.max(speechLeadIn, readDelay()) : readDelay();
+  return readAutoSync() ? speechLeadIn : readDelay();
 }
 
 export function readPictureDelay() {

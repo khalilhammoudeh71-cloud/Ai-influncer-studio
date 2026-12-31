@@ -4,7 +4,7 @@ import { onVideoAdvancing } from './videoReady';
 
 function fakeVideo() {
   const video = Object.assign(new EventTarget(), {
-    videoWidth: 320, videoHeight: 480, readyState: 2, currentTime: 0,
+    videoWidth: 320, videoHeight: 480, clientWidth: 320, clientHeight: 480, readyState: 2, currentTime: 0,
   });
   return video as unknown as HTMLVideoElement;
 }
@@ -71,4 +71,62 @@ test('legacy browsers require loaded video with dimensions and an advancing cloc
   cancel();
   tick(0.6);
   tick(0.7);
+});
+
+test('a stalled picture requests less data and resumes without restarting the room', async () => {
+  const { watchVideoDelivery } = await import('./videoReady');
+  const { video, present, callbacks } = frameVideo();
+  let now = 0;
+  const requests: string[] = [];
+  const delivery = watchVideoDelivery(video, {
+    quality: q => requests.push(q),
+    enabled: value => requests.push(value ? 'resume' : 'pause'),
+  }, () => now);
+  present(0);
+  now = 60;
+  present(.06);
+  now = 700;
+  delivery.check();
+  assert.deepEqual(requests, ['medium', 'low']);
+  assert.equal(delivery.stalls, 1);
+  now = 1500;
+  delivery.check();
+  assert.equal(requests.at(-1), 'pause');
+  now = 1750;
+  delivery.check();
+  assert.equal(requests.at(-1), 'resume');
+  now = 3300;
+  delivery.check();
+  assert.equal(requests.length, 4);
+  for (let i = 0; i < 400; i++) {
+    now += 40;
+    present(now / 1000);
+    if (i % 5 === 0) delivery.check();
+  }
+  assert.equal(requests.at(-1), 'medium');
+  assert.equal(delivery.stalls, 1);
+  delivery.close();
+  assert.equal(callbacks.size, 0);
+});
+
+test('large windows can receive full quality and hidden tabs do not trigger a video restart', async () => {
+  const { watchVideoDelivery } = await import('./videoReady');
+  const { video, present } = frameVideo();
+  let now = 0;
+  const doc = {hidden: false};
+  Object.assign(video, {clientHeight: 760, ownerDocument: doc});
+  const requests: string[] = [];
+  const delivery = watchVideoDelivery(video, {
+    quality: q => requests.push(q), enabled: () => assert.fail('unexpected reset'),
+  }, () => now);
+  present(.1);
+  doc.hidden = true;
+  now = 3000;
+  delivery.check();
+  doc.hidden = false;
+  now = 5000;
+  delivery.check();
+  assert.deepEqual(requests, ['high']);
+  assert.equal(delivery.stalls, 0);
+  delivery.close();
 });

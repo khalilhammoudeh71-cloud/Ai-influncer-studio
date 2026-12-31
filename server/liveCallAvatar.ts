@@ -67,7 +67,7 @@ export async function startAvatar(
     signal: AbortSignal.timeout(20000),
     body: JSON.stringify({
       transport_type: 'websocket-livekit',
-      livekit_properties: { livekit_url: config.url, livekit_token: renderer },
+      livekit_properties: { livekit_url: config.url, livekit_token: renderer, simulcast: true },
       agent_image_base64: frame.image,
       aspect_ratio: frame.aspect,
       edit_image: false,

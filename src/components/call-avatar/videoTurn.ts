@@ -1,5 +1,6 @@
 // One worklet packet = 80 ms. Keep a short lead-in for initial consonants.
-// Coalesce brief speech gaps. Never send a continuous stream of silence.
+// A playing file or scheduled PCM buffer has a real end. Preserve its
+// internal pauses. Continuous remote streams need a silence threshold.
 export class VideoTurn {
   private previous?: ArrayBuffer;
   private quiet = 0;
@@ -19,13 +20,14 @@ export class VideoTurn {
       encoding: 'PCM16',
     });
   }
-  read(bytes: ArrayBuffer, peak: number) {
+  read(bytes: ArrayBuffer, peak: number, sourceActive?: boolean) {
     if (peak < 0.003) {
       if (!this.transmitting) {
         this.previous = bytes;
         return;
       }
-      if (++this.quiet >= 4) {
+      if (sourceActive) this.quiet = 0;
+      else if (++this.quiet >= (sourceActive === false ? 4 : 10)) {
         this.transmitting = false;
         this.send({ command: 'audio_end' });
         this.lastEnd = performance.now();

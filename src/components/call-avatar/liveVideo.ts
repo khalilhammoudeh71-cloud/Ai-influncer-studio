@@ -1,7 +1,7 @@
-import { Room, RoomEvent } from 'livekit-client';
+import { Room, RoomEvent, VideoQuality, type RemoteTrackPublication } from 'livekit-client';
 import { getAuthHeaders } from '../../services/apiService';
 import type { ReplyAudio, ReplyMeter } from './replyAudio';
-import { onVideoAdvancing } from './videoReady';
+import { onVideoAdvancing, watchVideoDelivery } from './videoReady';
 import { avatarSpeaker } from './voiceDelay';
 import { delayPicture } from './pictureDelay';
 import { playbackDelay, readPictureDelay, watchDelay } from './voiceDelaySetting';
@@ -50,11 +50,17 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
   let alive = performance.now();
   const timeout = window.setTimeout(() => fail('Live video took too long to start.'), 35000);
   let monitor: number | undefined;
+  let videoPublication: RemoteTrackPublication | undefined;
+  let delivery: ReturnType<typeof watchVideoDelivery> | undefined;
+  let warmupStalls = 0;
+  let healthTimer: number | undefined;
   function close() {
     if (closed) return;
     closed = true;
     window.clearTimeout(timeout);
     window.clearInterval(monitor);
+    window.clearInterval(healthTimer);
+    delivery?.close();
     window.removeEventListener('pagehide', close);
     cancelFrames?.();
     picture.close();
@@ -129,12 +135,23 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
       await Promise.all([decoder.play(), video.play()]);
       if (closed) return;
       cancelFrames = onVideoAdvancing(video, activate);
+      const publication = videoPublication;
+      if (publication) {
+        const layers = { low: VideoQuality.LOW, medium: VideoQuality.MEDIUM, high: VideoQuality.HIGH };
+        delivery = watchVideoDelivery(video, {
+          quality: tier => publication.setVideoQuality(layers[tier]),
+          enabled: active => publication.setEnabled(active),
+        });
+        healthTimer = window.setInterval(delivery.check, 200);
+      }
     } catch {
       fail('Could not start live video playback.');
     }
   }
   function activate() {
     if (closed) return;
+    // Recover slow starts too, but only count gaps during actual playback.
+    warmupStalls = delivery?.stalls ?? 0;
     try {
       const reply = output();
       if (!reply) throw Error('Call playback is unavailable.');
@@ -150,7 +167,13 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
       updateTiming();
       stopWatching = watchDelay(updateTiming);
       relay!.port.onmessage = ({ data }) => {
-        if (!closed) turn.read(data.bytes, data.peak);
+        if (closed) return;
+        const reply = output();
+        const player = reply?.player;
+        const continuous = reply?.stream || player?.srcObject;
+        const sourceActive = continuous ? undefined
+          : !!reply?.sources?.size || !!(player && !player.paused && !player.ended);
+        turn.read(data.bytes, data.peak, sourceActive);
       };
       clearTimeout(timeout);
       ready();
@@ -193,10 +216,8 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
       alive = performance.now();
       monitor = window.setInterval(() => {
         const now = performance.now();
-        if (now - alive > 22000 || turn.stalled(now)) {
-          fail();
-          return;
-        }
+        if (now - alive > 22000) return fail('The avatar connection timed out.');
+        if (turn.stalled(now)) return fail('The avatar did not confirm the end of the reply.');
         send({ command: 'heartbeat', timestamp: Date.now() });
       }, 5000);
       void attach();
@@ -216,8 +237,9 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
     if (closed) return;
     room.on(RoomEvent.Disconnected, () => fail());
     room.on(RoomEvent.TrackUnsubscribed, () => fail());
-    room.on(RoomEvent.TrackSubscribed, (track, _, participant) => {
+    room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
       if (closed || participant.identity !== 'performer') return;
+      if (track.mediaStreamTrack.kind === 'video') videoPublication = publication;
       stream.addTrack(track.mediaStreamTrack);
       void attach();
     });
@@ -231,6 +253,8 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
     onReply(fn?: () => void) { onReply = fn; },
     delay: () => speaker?.applied() ?? 0,
     pictureReport: picture.report,
+    get stalls() { return (delivery?.stalls ?? 0) - warmupStalls; },
+    get stalled() { return !!delivery?.stalled; },
     path: () => speaker?.path(),
     adjust(ms: number) { if (!closed) speaker?.set(ms); },
   };

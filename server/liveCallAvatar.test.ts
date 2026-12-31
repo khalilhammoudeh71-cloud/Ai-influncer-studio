@@ -33,6 +33,7 @@ test('live video disables reframing and issues separate room grants without retu
       return Response.json({ websocket_address: 'wss://test.invalid', session_id: 'session-id' });
     });
   const result = await run();
+  assert.equal(request.livekit_properties.simulcast, true);
   assert.equal(request.edit_image, false);
   for (const prompt of [request.agent_prompt, request.agent_idle_prompt]) {
     assert.match(prompt, /original outfit, camera distance and framing/);

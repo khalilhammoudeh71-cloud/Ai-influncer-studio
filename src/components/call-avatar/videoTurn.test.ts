@@ -49,7 +49,7 @@ test('audio packets include lead-in, finish once after speech, and remain interr
     (packet) => packets.push(packet),
     (x) => activity.push(x),
   );
-  const packet = (peak = 0) => turn.read(new ArrayBuffer(2560), peak);
+  const packet = (peak = 0) => turn.read(new ArrayBuffer(2560), peak, false);
   for (let n = 0; n < 8; n++) packet();
   assert.equal(packets.length, 0);
   packet(0.2);
@@ -117,4 +117,33 @@ test('a remote voice keeps its original volume when video closes', () => {
   assert.equal(interrupted, 1);
   assert.equal(player.volume, 0.77);
   assert.ok(player.muted);
+});
+
+test('a single playing clip keeps its pauses and needs just one completion', () => {
+  const commands: string[] = [];
+  const activity: boolean[] = [];
+  const turn = new VideoTurn(packet => commands.push((packet as {command:string}).command), state => activity.push(state));
+  const tick = (peak: number, active: boolean) => turn.read(new ArrayBuffer(2560), peak, active);
+  for (let phrase = 0; phrase < 7; phrase++) {
+    tick(.3, true);
+    for (let i = 0; i < 12; i++) tick(0, true);
+  }
+  assert.deepEqual(commands, Array(91).fill('audio'));
+  for (let i = 0; i < 12; i++) tick(0, false);
+  assert.deepEqual(commands.filter(c => c === 'audio_end'), ['audio_end']);
+  turn.finished();
+  assert.deepEqual(activity, [true, false]);
+  assert.equal(turn.stalled(performance.now() + 15000), false);
+});
+
+test('continuous hosted audio spans a short hesitation and still finishes in silence', () => {
+  const commands: string[] = [];
+  const turn = new VideoTurn(packet => commands.push((packet as {command:string}).command), () => {});
+  const tick = (peak = 0) => turn.read(new ArrayBuffer(2560), peak);
+  tick(.1);
+  for (let i = 0; i < 7; i++) tick();
+  tick(.1);
+  assert.ok(!commands.includes('audio_end'));
+  for (let i = 0; i < 10; i++) tick();
+  assert.equal(commands.at(-1), 'audio_end');
 });

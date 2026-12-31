@@ -18,6 +18,7 @@ export function followSpeech(
   let connected: AudioNode | undefined;
   let interval: number | undefined;
   let sync: LipSyncCheck;
+  let stalls = session.stalls;
   function adjust(ms: number) {
     session.adjust(Math.max(playbackDelay(), ms));
     update(session.delay());
@@ -43,7 +44,12 @@ export function followSpeech(
       connected = path.input;
       sync = new LipSyncCheck({ leadIn: speechLeadIn, current: session.delay, apply: ms => { if (!gate.waiting) adjust(ms); } });
       observer = observeAudio(path.input, path.output, (time, rms) => {
+        if (stalls !== session.stalls) {
+          stalls = session.stalls;
+          sync.beginReply();
+        }
         gate.sample(performance.now(), rms, time);
+        if (session.stalled) return;
         sync.level(time, rms);
       });
     }

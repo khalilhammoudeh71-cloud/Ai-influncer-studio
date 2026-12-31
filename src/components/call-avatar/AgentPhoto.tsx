@@ -184,7 +184,8 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
       });
       if (current(signal)) {
         setGreeting(timing.greeting);
-        complete(timing);
+        if (timing.interrupted) setResult('Preview interrupted. ' + timing.report);
+        else complete(timing);
       }
     } catch (err) {
       if (current(signal)) setError(replay ? 'Couldn’t replay this greeting. No new credits were used.' : err instanceof PreviewVoiceError
