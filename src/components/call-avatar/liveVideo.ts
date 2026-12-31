@@ -176,6 +176,7 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
           quality: tier => publication.setVideoQuality(layers[tier]),
           enabled: active => publication.setEnabled(active),
         });
+        delivery.setHD(true);
         healthTimer = window.setInterval(delivery.check, 100);
       }
     } catch {
@@ -307,6 +308,8 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
   void connect().catch(() => fail('Could not connect live video.'));
   return {
     close, interrupt, sync, stream,
+    setHD: (enabled: boolean) => delivery?.setHD(enabled),
+    videoStats: () => delivery && ({ ...delivery.stats(), connection: room.localParticipant.connectionQuality }),
     onReply(fn?: () => void) { onReply = fn; },
     delay: () => (speaker?.applied() ?? 0) - picture.applied(),
     pictureReport: picture.report,

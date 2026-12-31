@@ -1,4 +1,5 @@
-import { useId, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useState, useSyncExternalStore } from 'react';
+import type { startVideo } from './liveVideo';
 import { SlidersHorizontal } from 'lucide-react';
 import { maxDelay, speechLeadIn } from './voiceDelay';
 import { maxPictureDelay } from './pictureDelay';
@@ -7,9 +8,10 @@ import './CallAvatar.css';
 
 const step = 5;
 
-type Props = { testing?: boolean; floating?: boolean; onAdjust?: () => void; autoDelay?: number };
+type LiveQuality = Pick<ReturnType<typeof startVideo>, 'videoStats' | 'setHD'>;
+type Props = { quality?: LiveQuality; testing?: boolean; floating?: boolean; onAdjust?: () => void; autoDelay?: number };
 
-export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDelay }: Props) {
+export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDelay, quality }: Props) {
   const manual = useSyncExternalStore(watchDelay, readOffset);
   const mode = useSyncExternalStore(watchDelay, readSyncMode);
   const automatic = mode === 'adaptive';
@@ -17,6 +19,15 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
   const offset = original ? 0 : automatic ? autoDelay ?? speechLeadIn : manual;
   const label = offset < 0 ? 'Video delay' : 'Voice delay';
   const [open, setOpen] = useState(false);
+  const [details, setDetails] = useState(false);
+  const [stats, setStats] = useState(() => quality?.videoStats());
+  useEffect(() => {
+    if (!quality || !details) return;
+    const refresh = () => setStats(quality.videoStats());
+    refresh();
+    const timer = window.setInterval(refresh, 1000);
+    return () => window.clearInterval(timer);
+  }, [details, quality]);
   const id = useId();
   function adjust(value: number) {
     saveDelay(value);
@@ -37,6 +48,26 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
   }
   return (
     <div className={floating ? 'voice-delay floating' : 'voice-delay'}>
+      {details && quality && stats && (
+        <div className="voice-delay-panel video-quality-panel">
+          <strong>Video quality</strong>
+          <div className="sync-track" role="group" aria-label="Video preference">
+            {([true,false] as const).map(hd => (
+              <button key={String(hd)} type="button" aria-pressed={stats.hd === hd} onClick={() => {
+                quality.setHD(hd);
+                setStats(quality.videoStats());
+              }}>{hd ? 'Prefer HD' : 'Auto'}</button>
+            ))}
+          </div>
+          <dl>
+            <div><dt>Received</dt><dd>{stats.width} × {stats.height}</dd></div>
+            <div><dt>Frame rate</dt><dd>{stats.fps == null ? 'Measuring…' : stats.fps + ' fps'}</dd></div>
+            <div><dt>Connection</dt><dd>{stats.connection || 'Checking…'}</dd></div>
+          </dl>
+          <p>{stats.recovering ? 'Restoring quality as the connection stabilizes.' :
+            stats.hd ? 'Requests the sharpest stream available.' : 'Matches the window and screen density.'}</p>
+        </div>
+      )}
       {(!floating || open) && (
         <div className="voice-delay-panel">
           <div className="sync-track" role="group" aria-label="Shift timing by 40 milliseconds">
@@ -71,9 +102,15 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
         </div>
       )}
       {floating && (
-        <button type="button" aria-expanded={open} aria-label="Adjust lip sync" onClick={() => setOpen(!open)}>
-          <SlidersHorizontal aria-hidden /> {open ? 'Done' : 'Sync'}
-        </button>
+        <div className="avatar-video-tools">
+          {quality && <button type="button" aria-label="Video quality and connection" aria-expanded={details}
+            onClick={() => { setOpen(false); setDetails(!details); }}>
+            {details ? 'Done' : 'Quality'}
+          </button>}
+          <button type="button" aria-expanded={open} aria-label="Adjust lip sync" onClick={() => { setDetails(false); setOpen(!open); }}>
+            <SlidersHorizontal aria-hidden /> {open ? 'Done' : 'Sync'}
+          </button>
+        </div>
       )}
     </div>
   );

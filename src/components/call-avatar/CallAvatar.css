@@ -470,3 +470,17 @@
   .avatar-zoom { left: 5px; }
   .call-avatar .avatar-zoom button { width: 31px; height: 31px; }
 }
+
+.avatar-video-tools { display: flex; gap: 5px; }
+.call-avatar .voice-delay.floating { max-height: calc(100% - 119px); grid-template-rows: minmax(0, auto) auto; }
+.call-avatar .voice-delay-panel { overflow-y: auto; touch-action: pan-y; }
+.call-avatar .video-quality-panel { width: min(220px, 100%); }
+.video-quality-panel dl { margin: 8px 0; font-variant-numeric: tabular-nums; }
+.video-quality-panel dl div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 3px; padding: 3px 0; }
+.video-quality-panel dd { color: white; text-transform: capitalize; }
+.video-quality-panel .sync-track { margin-top: 8px; }
+.call-avatar .video-quality-panel .sync-track button[aria-pressed='true'] { background: #edca7f; color: #141418; }
+@container (max-width: 200px) {
+  .call-avatar .avatar-video-tools button { padding-inline: 6px; }
+  .call-avatar .voice-delay.floating { max-height: calc(100% - 98px); }
+}

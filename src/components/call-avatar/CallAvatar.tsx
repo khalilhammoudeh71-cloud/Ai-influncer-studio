@@ -346,7 +346,7 @@ function AvatarWindow({
           </button>
         </div>
       )}
-      {live && !message && <VoiceDelayControl floating autoDelay={autoDelay} />}
+      {live && !message && <VoiceDelayControl floating quality={session.current} autoDelay={autoDelay} />}
       {screenNotice && <div className="avatar-call-status" role="status">{screenNotice}</div>}
       {live && !message && !screenNotice && callStatus && (
         <div className="avatar-call-status" role="status">{callStatus}</div>

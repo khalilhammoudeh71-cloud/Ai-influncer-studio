@@ -153,3 +153,46 @@ test('request a smaller layer before a half-second freeze, without counting a br
   assert.equal(requests.at(-1), 'medium');
   delivery.close();
 });
+
+test('HD follows the display, recovers in stages and reports actual frames rather than the requested layer', async () => {
+  const {watchVideoDelivery} = await import('./videoReady');
+  const {video,present} = frameVideo();
+  const tiers:string[] = [];
+  let ms = 0;
+  const d = watchVideoDelivery(video,{quality:q=>tiers.push(q),enabled:()=>{}},()=>ms);
+  const frame = () => { present(ms/1000); d.check(); };
+  frame();
+  Object.assign(video,{ownerDocument:{defaultView:{devicePixelRatio:2}}});
+  ms=50; frame();
+  assert.deepEqual(tiers,['medium','high']);
+  Object.assign(video,{ownerDocument:{defaultView:{devicePixelRatio:1}}});
+  ms=100; frame();
+  assert.equal(tiers.at(-1),'medium');
+  d.setHD(true);
+  assert.equal(tiers.at(-1),'high');
+  for(ms=150;ms<=1050;ms+=50) frame();
+  assert.equal(d.stats().fps,20);
+  assert.equal(d.stats().width,320);
+  ms=1450; d.check();
+  assert.equal(tiers.at(-1),'low');
+  Object.assign(video,{clientWidth:820,clientHeight:1100});
+  for(ms=1500;ms<=2400;ms+=50) frame();
+  assert.equal(tiers.at(-1),'low');
+  for(;ms<=3100;ms+=50) frame();
+  assert.equal(tiers.at(-1),'medium');
+  for(;ms<=4200;ms+=50) frame();
+  assert.equal(tiers.at(-1),'high');
+  d.close();
+});
+
+test('enlarging the window raises the quality ceiling on the next check', async()=>{
+  const {watchVideoDelivery} = await import('./videoReady');
+  const {video,present} = frameVideo();
+  const tiers:string[] = [];
+  const d=watchVideoDelivery(video,{quality:q=>tiers.push(q),enabled:()=>{}},()=>0);
+  present(0);
+  Object.assign(video,{clientHeight:900});
+  d.check();
+  assert.deepEqual(tiers,['medium','high']);
+  d.close();
+});

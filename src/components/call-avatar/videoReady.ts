@@ -46,7 +46,11 @@ export function watchVideoDelivery(
   subscription: Subscription,
   now = () => performance.now(),
 ) {
-  const preferred = () => Math.max(video.clientWidth, video.clientHeight) > 480 ? 'high' : 'medium';
+  let hd = false;
+  const preferred = () => {
+    const density = video.ownerDocument?.defaultView?.devicePixelRatio || 1;
+    return hd || Math.max(video.clientWidth, video.clientHeight) * density > 480 ? 'high' : 'medium';
+  };
   let quality: Quality = preferred();
   subscription.quality(quality);
   let last = now(), stableSince = last, lastMedia = -1;
@@ -54,6 +58,10 @@ export function watchVideoDelivery(
   let pausedAt: number | undefined;
   let stalls = 0, stalled = false, refreshed = false, hidden = false;
   let lastRefresh = -Infinity;
+  let recovering = false, lastDrop = -Infinity, recoveryMs = 1200;
+  let sampleStart = last, sampleFrames = 0, presented = 0;
+  let fps: number | undefined;
+  let frameBase: number | undefined;
   function select(next: Quality) {
     if (quality === next) return;
     subscription.quality(next);
@@ -63,10 +71,14 @@ export function watchVideoDelivery(
     if (stamp === lastMedia) return;
     lastMedia = stamp;
     last = now();
-    if (stalled) stableSince = last;
+    if (stalled || stableSince === Infinity) stableSince = last;
     stalled = refreshed = false;
   }
-  const frame: VideoFrameRequestCallback = (_, { mediaTime }) => {
+  const frame: VideoFrameRequestCallback = (_, { mediaTime, presentedFrames }) => {
+    if (presentedFrames != null) {
+      frameBase ??= presentedFrames;
+      presented = presentedFrames - frameBase;
+    } else if (lastMedia >= 0 && mediaTime !== lastMedia) presented++;
     advance(mediaTime);
     handle = video.requestVideoFrameCallback(frame);
   };
@@ -86,24 +98,44 @@ export function watchVideoDelivery(
       return;
     }
     if (hidden) {
-      last = stableSince = time;
+      sampleStart = last = stableSince = time;
+      sampleFrames = presented;
+      fps = undefined;
       hidden = stalled = refreshed = false;
     }
     if (handle === undefined) {
       const stats = video.getVideoPlaybackQuality?.();
-      if (!stats) return;
-      advance(stats.totalVideoFrames - stats.droppedVideoFrames);
+      if (!stats) { if (!recovering) select(preferred()); return; }
+      const total = stats.totalVideoFrames - stats.droppedVideoFrames;
+      frameBase ??= total;
+      presented = total - frameBase;
+      advance(total);
+    }
+    if (time - sampleStart >= 1000) {
+      fps = Math.max(0, Math.round(1000 * (presented - sampleFrames) / (time - sampleStart)));
+      sampleStart = time;
+      sampleFrames = presented;
     }
     const gap = time - last;
     // Ask for a smaller layer while there is still time to recover before
     // the half-second reporting threshold. Don't reset the stream here.
     if (gap >= 320 && quality !== 'low') {
-      stableSince = time;
+      // Count stable frames from the first frame that actually returns.
+      // Back off when the link keeps dropping instead of oscillating.
+      recoveryMs = time - lastDrop < 10000 ? Math.min(recoveryMs * 2, 4800) : 1200;
+      lastDrop = time;
+      recovering = true;
+      stableSince = Infinity;
       select('low');
     }
     if (gap < 500) {
-      if (time - stableSince >= 12000 || (quality === 'high' && preferred() === 'medium')) {
-        select(preferred());
+      if (gap < 320) {
+        if (!recovering) select(preferred());
+        else if (time - stableSince >= recoveryMs) {
+          select(quality === 'low' ? 'medium' : preferred());
+          stableSince = time;
+          recovering = quality !== preferred();
+        }
       }
       return;
     }
@@ -121,6 +153,11 @@ export function watchVideoDelivery(
   }
   return {
     check,
+    setHD(value: boolean) {
+      hd = value;
+      if (!recovering) select(preferred());
+    },
+    stats: () => ({ hd, width: video.videoWidth, height: video.videoHeight, fps, quality, recovering }),
     get stalls() { return stalls; },
     get stalled() { return stalled; },
     close() {
