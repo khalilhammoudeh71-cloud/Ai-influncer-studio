@@ -195,3 +195,22 @@ test('when video comes back during silence, clear the previous hold before the n
   for (let t = 200; t < 500; t += 20) sync.level(t, 0);
   assert.equal(current, speechLeadIn);
 });
+
+test('a brief stall preserves a confirmed correction but a long outage starts fresh', () => {
+  for (const gap of [800, 9000]) {
+    let current = 40;
+    const sync = new LipSyncCheck({leadIn: speechLeadIn, current: () => current, apply: ms => { current = ms; }});
+    const {sound, mouth} = greeting(-200);
+    let i = 0;
+    for (const [time, level] of sound) {
+      while (i < mouth.length && mouth[i][0] <= time) sync.opening(...mouth[i++]);
+      sync.level(time, level);
+    }
+    const previous = current;
+    assert.ok(previous < -120);
+    sync.afterStall();
+    for (let t = 5800; t < 6800; t += 16) sync.level(t + gap, 0);
+    assert.equal(current, gap === 800 ? previous : speechLeadIn);
+    assert.equal(sync.result().suggested, gap === 800 ? undefined : speechLeadIn);
+  }
+});

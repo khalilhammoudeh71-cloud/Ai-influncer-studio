@@ -101,6 +101,8 @@ export class LipSyncCheck {
   private applied?: number;
   private anchor?: number;
   private openingExpires?: number;
+  private confirmedAt = -Infinity;
+  private resumeUntil?: number;
   private queue: number[] = [];
   private initialQueue?: number;
   private shift = 0;
@@ -114,14 +116,21 @@ export class LipSyncCheck {
     this.lastVoice = -Infinity;
     this.nextCheck = 0;
     this.previous = this.anchor = this.applied = this.openingExpires = undefined;
+    this.confirmedAt = -Infinity;
+    this.resumeUntil = undefined;
     this.queue = [];
     this.initialQueue = undefined;
     this.shift = 0;
   }
 
   afterStall() {
+    // Clear the samples across the gap. A correction already in use and
+    // confirmed on consecutive checks can survive a brief interruption.
+    const aligned = this.anchor !== undefined && this.adjustment &&
+      Math.abs(this.adjustment.current() - this.delayAtPlayout(this.anchor)) < 30;
+    const confirmedAt = this.confirmedAt;
     this.beginReply();
-    this.anchor = this.adjustment?.leadIn ?? 0;
+    this.resumeUntil = aligned ? confirmedAt + 4000 : -Infinity;
   }
 
   settleOpening(ms: number) {
@@ -152,6 +161,10 @@ export class LipSyncCheck {
   level = (time: number, value: number) => {
     this.sound.push([time, value]);
     if (!this.adjustment) return;
+    if (this.resumeUntil !== undefined) {
+      if (time > this.resumeUntil) this.anchor = this.adjustment.leadIn ?? 0;
+      this.resumeUntil = undefined;
+    }
     if (value >= .003) this.lastVoice = time;
     if (time >= this.nextCheck) {
       this.nextCheck = time + 800;
@@ -172,6 +185,7 @@ export class LipSyncCheck {
       if (estimate !== undefined && this.previous !== undefined &&
         Math.abs(this.previous - estimate) <= 50) {
         this.anchor = estimate;
+        this.confirmedAt = time;
         this.openingExpires = undefined;
       }
       this.previous = estimate;
