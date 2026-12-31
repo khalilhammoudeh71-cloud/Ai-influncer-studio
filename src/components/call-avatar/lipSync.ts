@@ -56,7 +56,7 @@ export function estimateDelay(sound: Sample[], mouth: Sample[]) {
   return Math.max(0, best.lag);
 }
 
-type Adjustment = { current: () => number; apply: (ms: number) => void };
+type Adjustment = { current: () => number; apply: (ms: number) => void; observed?: (ms: number) => void };
 
 export class LipSyncCheck {
   private sound: Sample[] = [];
@@ -81,6 +81,7 @@ export class LipSyncCheck {
       this.sound = this.sound.filter(([t]) => t > time - 10000);
       this.mouth = this.mouth.filter(([t]) => t > time - 10000);
       const estimate = time - this.lastVoice < 2000 ? estimateDelay(this.sound, this.mouth) : undefined;
+      if (estimate !== undefined) this.adjustment.observed?.(estimate);
       this.target = estimate !== undefined && this.previous !== undefined &&
         Math.abs(this.previous - estimate) <= 50 ? estimate : undefined;
       this.previous = estimate;

@@ -93,6 +93,29 @@ test('interruption drops buffered speech and teardown cannot reactivate the spea
   assert.equal(links.size, 0);
 });
 
+test('the native player only has a sound track during fallback', () => {
+  const { ctx } = setup();
+  const track = {};
+  const tracks = new Set<object>();
+  const camera = { muted: false, srcObject: {
+    getAudioTracks: () => [...tracks],
+    addTrack: (t: object) => tracks.add(t),
+    removeTrack: (t: object) => tracks.delete(t),
+  } };
+  const speaker = avatarSpeaker(camera as unknown as HTMLVideoElement,
+    { getAudioTracks: () => [track] } as unknown as MediaStream, ctx as unknown as AudioContext);
+  speaker.set(500);
+  assert.equal(tracks.size, 0);
+  ctx.state = 'suspended';
+  ctx.dispatchEvent(new Event('statechange'));
+  assert.ok(tracks.has(track));
+  ctx.state = 'running';
+  ctx.dispatchEvent(new Event('statechange'));
+  assert.equal(tracks.size, 0);
+  assert.equal(speaker.applied(), 500);
+  speaker.close();
+});
+
 test('suspension and routing failure restore direct video sound', () => {
   const { speaker, ctx, video, links } = setup();
   speaker.set(120);

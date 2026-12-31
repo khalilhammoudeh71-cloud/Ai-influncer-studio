@@ -39,6 +39,7 @@ export async function previewPhoto(
   signal: AbortSignal,
   onLive: () => void,
   long = false,
+  progress?: (message: string, ms: number) => void,
 ) {
   const check = () => {
     signal.throwIfAborted();
@@ -66,7 +67,20 @@ export async function previewPhoto(
   let initial = 0, changed = false;
   const sync = long ? new LipSyncCheck({
     current: () => session?.delay() ?? initial,
-    apply: ms => { if (!changed) session?.adjust(ms); },
+    apply: ms => {
+      if (!changed) {
+        session?.adjust(ms);
+        progress?.('Auto sync adjusted', ms);
+      }
+    },
+    observed: estimate => {
+      if (!changed && session) {
+        const difference = estimate - session.delay();
+        const label = Math.abs(difference) < 30 ? 'Estimated gap under 30 ms'
+          : 'Voice ~' + Math.abs(difference) + ' ms ' + (difference > 0 ? 'early' : 'late');
+        progress?.(label, session.delay());
+      }
+    },
   }) : undefined;
   try {
     await ctx.resume();
@@ -92,7 +106,7 @@ export async function previewPhoto(
             const path = session?.path();
             if (!path) throw Error('Preview playback unavailable');
             observer = observeAudio(path.input, path.output, sync?.level);
-            replay = bufferGreeting(video.srcObject as MediaStream);
+            replay = bufferGreeting(session!.stream);
             initial = readDelay();
             stopWatching = watchDelay(() => { if (readDelay() !== initial) changed = true; });
             probe?.start();

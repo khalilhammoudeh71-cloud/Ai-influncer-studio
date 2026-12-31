@@ -7,6 +7,7 @@ import type { Persona } from '../../types';
 import { savedPreviewVoice, sampleVoice, PreviewVoiceError } from './previewVoice';
 import { VoiceDelayControl } from './VoiceDelayControl';
 import { saveDelay } from './voiceDelaySetting';
+import { portraitKey } from '../../utils/avatarPortrait';
 
 const key = 'super_agent_call_photo';
 const changed = 'super-agent-photo-change';
@@ -78,12 +79,14 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
   const [showVideo, setShowVideo] = useState(false);
   const [greeting, setGreeting] = useState<Blob>();
   const [suggested, setSuggested] = useState<number>();
+  const [liveDelay, setLiveDelay] = useState<number>();
   const [playback, setPlayback] = useState(0);
+  const photoId = portraitKey(draft || photo || '');
   useEffect(() => {
     setGreeting(undefined);
     setSuggested(undefined);
     setResult('');
-  }, [owner, photo, draft, voice.voiceId, voice.model, voice.language]);
+  }, [owner, face?.id, photoId, voice.voiceId, voice.model, voice.language]);
   useEffect(() => {
     if (!owner) return;
     const controller = new AbortController();
@@ -149,6 +152,7 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
     setError('');
     setResult('');
     setSuggested(undefined);
+    setLiveDelay(undefined);
     setTesting(true);
     setBusy(replay ? (checkSync ? 'Checking lip sync…' : 'Replaying · ' + voice.label) : 'Connecting to live video…');
     function complete({ report, sync }: { report: string; sync?: { message: string; suggested?: number } }) {
@@ -172,7 +176,11 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
         video.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
         setShowVideo(true);
         setBusy((checkSync ? 'Checking lip sync · ' : 'Playing · ') + voice.label);
-      }, checkSync);
+      }, checkSync, (message, ms) => {
+        if (!current(signal)) return;
+        setLiveDelay(ms);
+        setBusy(message + ' · ' + voice.label);
+      });
       if (current(signal)) {
         setGreeting(timing.clip);
         complete(timing);
@@ -252,7 +260,12 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
         <button type="button" disabled={!!busy} onClick={() => void choose()}
           className="mt-2 min-h-10 w-full text-sm font-medium text-zinc-300 hover:text-white">Try sample photo</button>}
       {canPreview && (draft || photo) && <div className="mt-2 text-center">
-        <VoiceDelayControl onAdjust={() => { setResult(''); setSuggested(undefined); }} />
+        <VoiceDelayControl autoDelay={testing ? liveDelay : undefined} onAdjust={() => {
+          setResult('');
+          setSuggested(undefined);
+          setLiveDelay(undefined);
+          if (testing) setBusy('Manual timing · ' + voice.label);
+        }} />
         {savedVoice ? <label className="flex min-h-10 items-center gap-3 text-sm text-zinc-300">
           Preview voice
           <select value={voice === sampleVoice ? 'sample' : 'saved'} disabled={!!busy} onChange={event => {

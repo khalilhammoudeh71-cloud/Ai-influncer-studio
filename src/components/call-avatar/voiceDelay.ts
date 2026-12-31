@@ -13,6 +13,18 @@ export function avatarSpeaker(
   let requested = 0;
   let source: MediaStreamAudioSourceNode | undefined;
   let delay: DelayNode | undefined;
+  function nativeAudio(enabled: boolean) {
+    // Only reconnect the native track for the audio fallback. Never stop
+    // the remote track, which belongs to the LiveKit session.
+    const picture = video.srcObject as MediaStream | null;
+    if (picture && picture !== stream) {
+      for (const track of stream.getAudioTracks()) {
+        if (enabled && !picture.getAudioTracks().includes(track)) picture.addTrack(track);
+        if (!enabled && picture.getAudioTracks().includes(track)) picture.removeTrack(track);
+      }
+    }
+    video.muted = enabled ? originalMute : true;
+  }
   function disconnect() {
     source?.disconnect();
     delay?.disconnect();
@@ -28,7 +40,7 @@ export function avatarSpeaker(
           delay = context.createDelay(maxDelay / 1000);
           delay.delayTime.value = requested / 1000;
           source.connect(delay);
-          video.muted = true;
+          nativeAudio(false);
           delay.connect(context.destination);
         } else {
           delay.delayTime.value = requested / 1000;
@@ -36,14 +48,14 @@ export function avatarSpeaker(
         return;
       } catch (error) {
         disconnect();
-        video.muted = originalMute;
         if (preview) throw error;
+        nativeAudio(true);
         // Keep an ordinary call audible if the device cannot apply the delay.
         return;
       }
     }
     disconnect();
-    video.muted = originalMute;
+    nativeAudio(true);
   }
   if (!preview) context.addEventListener('statechange', route);
   return {

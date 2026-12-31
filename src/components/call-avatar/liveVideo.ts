@@ -32,6 +32,11 @@ type Settings = {
 export function startVideo({ photo, video, previewContext, meter, output, ready, playing, error }: Settings) {
   const room = new Room({ adaptiveStream: false });
   const stream = new MediaStream();
+  // Chromium can stop decoding a remote WebRTC audio track unless a media
+  // element consumes it. This element stays silent for its entire lifetime.
+  const decoder = new Audio();
+  decoder.muted = true;
+  decoder.volume = 0;
   let closed = false,
     connected = false,
     ws: WebSocket | undefined,
@@ -52,6 +57,8 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
     cancelFrames?.();
     video.pause();
     video.srcObject = null;
+    decoder.pause();
+    decoder.srcObject = null;
     stopWatching?.();
     speaker?.close();
     release?.();
@@ -107,8 +114,11 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
       return;
     starting = true;
     try {
-      video.srcObject = stream;
-      await video.play();
+      // The element only gets picture. Audio reaches the device through the
+      // delay node, including on browsers that reset mute during playback.
+      video.srcObject = new MediaStream(stream.getVideoTracks());
+      decoder.srcObject = new MediaStream(stream.getAudioTracks());
+      await Promise.all([decoder.play(), video.play()]);
       if (closed) return;
       cancelFrames = onVideoAdvancing(video, activate);
     } catch {
@@ -205,7 +215,7 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
   window.addEventListener('pagehide', close);
   void connect().catch(() => fail('Could not connect live video.'));
   return {
-    close, interrupt, sync,
+    close, interrupt, sync, stream,
     delay: () => speaker?.applied() ?? 0,
     path: () => speaker?.path(),
     adjust(ms: number) { if (!closed) speaker?.set(ms); },
