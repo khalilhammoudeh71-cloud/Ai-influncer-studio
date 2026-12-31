@@ -3,7 +3,8 @@ import { getAuthHeaders } from '../../services/apiService';
 import type { ReplyAudio, ReplyMeter } from './replyAudio';
 import { onVideoAdvancing } from './videoReady';
 import { avatarSpeaker } from './voiceDelay';
-import { readDelay, watchDelay } from './voiceDelaySetting';
+import { delayPicture } from './pictureDelay';
+import { readDelay, readPictureDelay, watchDelay } from './voiceDelaySetting';
 import { frameGeometry, VideoTurn } from './videoTurn';
 
 function photoFrame(photo: HTMLCanvasElement) {
@@ -32,6 +33,7 @@ type Settings = {
 export function startVideo({ photo, video, previewContext, meter, output, ready, playing, error }: Settings) {
   const room = new Room({ adaptiveStream: false });
   const stream = new MediaStream();
+  const picture = delayPicture(video);
   // Chromium can stop decoding a remote WebRTC audio track unless a media
   // element consumes it. This element stays silent for its entire lifetime.
   const decoder = new Audio();
@@ -55,6 +57,7 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
     window.clearInterval(monitor);
     window.removeEventListener('pagehide', close);
     cancelFrames?.();
+    picture.close();
     video.pause();
     video.srcObject = null;
     decoder.pause();
@@ -90,6 +93,7 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
   });
   function interrupt() {
     if (!release || closed) return;
+    picture.flush();
     speaker?.flush();
     relay?.port.postMessage('clear');
     turn.interrupt();
@@ -139,8 +143,12 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
       // context. Neither output connects back to the avatar input.
       speaker = avatarSpeaker(video, stream, previewContext ?? relay!.context as AudioContext,
         previewContext ? 'preview' : 'call');
-      speaker.set(readDelay());
-      stopWatching = watchDelay(() => speaker?.set(readDelay()));
+      const updateTiming = () => {
+        speaker?.set(readDelay());
+        picture.set(readPictureDelay());
+      };
+      updateTiming();
+      stopWatching = watchDelay(updateTiming);
       relay!.port.onmessage = ({ data }) => {
         if (!closed) turn.read(data.bytes, data.peak);
       };
@@ -222,6 +230,7 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
     close, interrupt, sync, stream,
     onReply(fn?: () => void) { onReply = fn; },
     delay: () => speaker?.applied() ?? 0,
+    pictureReport: picture.report,
     path: () => speaker?.path(),
     adjust(ms: number) { if (!closed) speaker?.set(ms); },
   };

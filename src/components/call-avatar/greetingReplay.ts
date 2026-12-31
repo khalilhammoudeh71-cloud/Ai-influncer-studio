@@ -1,5 +1,6 @@
 import { delayReport, observeAudio } from './previewAudio';
-import { readAutoSync, readDelay, watchDelay } from './voiceDelaySetting';
+import { delayPicture } from './pictureDelay';
+import { readAutoSync, readDelay, readPictureDelay, watchDelay } from './voiceDelaySetting';
 import { onVideoAdvancing } from './videoReady';
 import { maxDelay } from './voiceDelay';
 import { LipSyncCheck } from './lipSync';
@@ -58,6 +59,7 @@ export async function replayGreeting(
   const sync = checkSync ? new LipSyncCheck() : undefined;
   let probe: Awaited<ReturnType<typeof previewTiming>>;
   const cleanup = new AbortController();
+  const picture = delayPicture(video);
   try {
     if (sync) {
       void ctx.resume().catch(() => {});
@@ -67,14 +69,16 @@ export async function replayGreeting(
     const input = ctx.createMediaElementSource(video);
     const output = ctx.createDelay(maxDelay / 1000);
     const initial = replayDelay(readDelay(), readAutoSync(), estimatedDelay);
-    onDelay?.(initial);
+    const videoDelay = readPictureDelay();
+    if (readAutoSync()) onDelay?.(initial);
     let changed = false, heard = false, moving = false;
     output.delayTime.value = initial / 1000;
     input.connect(output).connect(ctx.destination);
     observer = observeAudio(input, output, sync?.level);
     stopWatching = watchDelay(() => {
       const ms = readDelay();
-      if (ms !== initial) changed = true;
+      if (ms !== initial || readPictureDelay() !== videoDelay) changed = true;
+      picture.set(readPictureDelay());
       output.delayTime.value = ms / 1000;
     });
     const finished = new Promise<void>((resolve, reject) => {
@@ -82,7 +86,7 @@ export async function replayGreeting(
       signal.addEventListener('abort', () => reject(signal.reason), opts);
       video.addEventListener('error', () => reject(Error('Replay unavailable')), opts);
       video.addEventListener('ended', () => {
-        tail = window.setTimeout(resolve, output.delayTime.value * 1000 + 80);
+        tail = window.setTimeout(resolve, Math.max(output.delayTime.value * 1000, readPictureDelay()) + 80);
       }, opts);
       timer = window.setTimeout(() => reject(Error('Replay timed out')), 90000);
     });
@@ -90,11 +94,13 @@ export async function replayGreeting(
       if (observer?.sample() !== undefined) heard = true;
     }, 16);
     video.src = url;
+    picture.set(videoDelay);
     probe?.start();
     stopFrames = onVideoAdvancing(video, () => { moving = true; });
     await Promise.all([ctx.resume(), video.play(), finished]);
     if (!heard || !moving) throw Error('Missing replay sound or video');
-    const report = changed ? 'Timing changed · Replay to measure' : delayReport(observer.measured(), initial);
+    const report = changed ? 'Timing changed · Replay to measure'
+      : videoDelay ? picture.report() : delayReport(observer.measured(), initial);
     return { report, sync: !changed ? sync?.result() : undefined };
   } finally {
     window.clearTimeout(timer);
@@ -105,6 +111,7 @@ export async function replayGreeting(
     stopFrames?.();
     probe?.close();
     observer?.close();
+    picture.close();
     video.pause();
     video.removeAttribute('src');
     video.load();

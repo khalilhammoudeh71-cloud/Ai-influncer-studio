@@ -341,7 +341,9 @@ function AvatarWindow({
             if (display) restore();
             else if (canvas.current) {
               expand(false);
-              void popOut(live && video.current ? video.current : canvas.current, rect.width, rect.height);
+              const delayed = panel.current?.querySelector<HTMLCanvasElement>('[data-delayed-picture]');
+              const picture = live && video.current ? delayed ?? video.current : canvas.current;
+              void popOut(picture, rect.width, rect.height);
             }
           }}
         >

@@ -45,3 +45,23 @@ test('free replay keeps the detected offset for this clip until the listener ove
   assert.equal(replayDelay(500, false, 810), 500);
   assert.equal(replayDelay(0, false, 810), 0);
 });
+
+test('audio and picture offsets are mutually exclusive and reset does not turn on auto', async () => {
+  const { readDelay, readPictureDelay, saveDelay, readAutoSync, saveAutoSync } = await import('./voiceDelaySetting');
+  const { setActiveStorageUserId } = await import('../../utils/accountStorage');
+  setActiveStorageUserId('first');
+  saveDelay(-35);
+  assert.equal(readPictureDelay(), 35);
+  assert.equal(readDelay(), 0);
+  saveAutoSync(true);
+  assert.equal(readPictureDelay(), 0);
+  assert.equal(readDelay(), 0);
+  saveAutoSync(false);
+  assert.equal(readPictureDelay(), 35);
+  saveDelay(20);
+  assert.equal(readPictureDelay(), 0);
+  assert.equal(readDelay(), 20);
+  saveDelay(0);
+  assert.equal(readAutoSync(), false);
+  assert.equal(readDelay() + readPictureDelay(), 0);
+});

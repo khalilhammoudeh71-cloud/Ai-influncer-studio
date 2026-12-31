@@ -10,7 +10,7 @@ import { LipSyncCheck } from './lipSync';
 import { MouthStart } from './mouthStart';
 import { bufferGreeting } from './greetingReplay';
 import { observeAudio, delayReport } from './previewAudio';
-import { readDelay, watchDelay, readAutoSync } from './voiceDelaySetting';
+import { readDelay, watchDelay, readAutoSync, readPictureDelay } from './voiceDelaySetting';
 import { checkedPreviewAudio, PreviewVoiceError, type PreviewVoice } from './previewVoice';
 
 async function greeting(voice: PreviewVoice, signal: AbortSignal, long: boolean) {
@@ -171,14 +171,15 @@ export async function previewPhoto(
             finish = window.setTimeout(() => {
               if (!sources.size && heard && moving) resolve();
               else if (!sources.size) reject(Error('Missing sound or video'));
-            }, 800 + (session?.delay() ?? 0));
+            }, 800 + Math.max(session?.delay() ?? 0, readPictureDelay()));
           }
         },
         error: () => reject(Error('Preview unavailable')),
       });
     });
-    const report = changed ? 'Timing changed during playback' :
-      'Initial ' + delayReport(observer?.measured(), firstDelay ?? initial);
+    const report = changed ? 'Timing changed during playback'
+      : readPictureDelay() ? session?.pictureReport()
+      : (automatic ? 'Initial ' : '') + delayReport(observer?.measured(), firstDelay ?? initial);
     const clip = replay?.finish();
     session?.close();
     const onset = new URLSearchParams(location.search).get('avatarTiming') === '1' && probe?.timing.result();

@@ -330,21 +330,33 @@
 .voice-delay-steps button:disabled {
   opacity: .45;
 }
-.call-avatar .voice-delay-panel > button {
-  width: 100%;
-  justify-content: center;
-  font-size: 11px;
+.voice-delay-panel :is(.sync-track,.sync-actions) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 6px;
 }
-.voice-delay-panel > button[aria-pressed] {
-  margin-bottom: 5px;
-  padding: 5px 10px;
+.voice-delay-panel .sync-actions { grid-template-columns: minmax(0, 1fr) auto; }
+.voice-delay-panel :is(.sync-track,.sync-actions) button {
+  justify-content: center;
+  padding: 4px;
+  min-height: 28px;
   border-radius: 8px;
   background: #303038;
-}
-.voice-delay-panel > span { display: block; }
-.voice-delay-panel > button[aria-pressed='true'] {
-  background: #126b48;
   color: white;
+  font-size: 12px;
+}
+.voice-delay-panel .sync-actions button:last-child { padding-inline: 9px; }
+.voice-delay-panel > span { display: block; }
+.voice-delay-panel .sync-track button[aria-pressed='true'] { background: #edca7f; color: #141418; }
+.voice-delay-panel .sync-actions button[aria-pressed='true'] { background: #126b48; }
+@container (max-width:240px) {
+  .call-avatar .voice-delay-panel :is(.sync-track,.sync-actions) button {
+    padding: 2px;
+    font-size: 10px;
+  }
+  .call-avatar .voice-delay-panel label { font-size: 11px; }
+  .call-avatar .voice-delay.floating { bottom: 50px; }
 }
 @container (max-width:200px) {
   .call-avatar .voice-delay-panel {

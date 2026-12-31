@@ -1,4 +1,5 @@
 import { accountLocalStorage, getActiveStorageUserId } from '../../utils/accountStorage';
+import { maxPictureDelay } from './pictureDelay';
 import { voiceDelay } from './voiceDelay';
 
 // Local to this browser and account. Headphone timing can differ across devices.
@@ -27,17 +28,31 @@ export function saveAutoSync(automatic: boolean) {
   window.dispatchEvent(new Event(changed));
 }
 
-export function readDelay() {
+// Store the two directions in one signed setting. Positive delays the
+// speaker, negative delays the display. Old audio preferences still work.
+function offset(ms: number) {
+  return ms < 0 && ms >= -maxPictureDelay ? ms : voiceDelay(ms);
+}
+
+export function readOffset() {
   if (temporary && temporary.user === getActiveStorageUserId()) return temporary.value;
   try {
-    return voiceDelay(Number(accountLocalStorage.getItem(key)));
+    return offset(Number(accountLocalStorage.getItem(key)));
   } catch {
     return 0;
   }
 }
 
+export function readDelay() {
+  return Math.max(0, readOffset());
+}
+
+export function readPictureDelay() {
+  return readAutoSync() ? 0 : Math.max(0, -readOffset());
+}
+
 export function saveDelay(ms: number) {
-  const value = voiceDelay(ms);
+  const value = offset(ms);
   const user = getActiveStorageUserId();
   temporary = { user, value };
   try {
