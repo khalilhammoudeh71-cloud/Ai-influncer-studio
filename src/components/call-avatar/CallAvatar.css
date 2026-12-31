@@ -239,6 +239,18 @@
   text-align: left;
   font: 12px/1.35 system-ui, sans-serif;
 }
+.voice-delay-panel.sync-default {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sync-default button {
+  min-height: 32px;
+  padding-inline: 8px;
+  color: #edca7f;
+  white-space: nowrap;
+}
 .voice-delay-panel label {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -348,7 +360,8 @@
 }
 .voice-delay-panel .sync-actions button:last-child { padding-inline: 9px; }
 .voice-delay-panel > span { display: block; }
-.voice-delay-panel .sync-track button[aria-pressed='true'] { background: #edca7f; color: #141418; }
+.voice-delay-panel .sync-track button:active { background: #edca7f; color: #141418; }
+.voice-delay-panel .sync-track button:disabled { opacity: .45; }
 .voice-delay-panel .sync-actions button[aria-pressed='true'] { background: #126b48; }
 @container (max-width:240px) {
   .call-avatar .voice-delay-panel :is(.sync-track,.sync-actions) button {

@@ -2,7 +2,7 @@ import { useRef, useState, useEffect, type RefObject } from 'react';
 import { ReplyMeter, type ReplyAudio } from './replyAudio';
 import type { startVideo } from './liveVideo';
 import type { AvatarClock } from './avatarClock';
-import { watchDelay, playbackDelay, readAutoSync, saveAutoSync } from './voiceDelaySetting';
+import { watchDelay, playbackDelay, readAutoSync } from './voiceDelaySetting';
 
 type Session = ReturnType<typeof startVideo>;
 
@@ -112,10 +112,5 @@ export function useLiveVideo(
   return {
     session, video, live, playing, failure, autoDelay,
     retry() { warn(''); retry(value => value + 1); },
-    toggleAuto() {
-      const enable = !readAutoSync();
-      saveAutoSync(enable);
-      setAutoDelay(enable ? session.current?.delay() : undefined);
-    },
   };
 }

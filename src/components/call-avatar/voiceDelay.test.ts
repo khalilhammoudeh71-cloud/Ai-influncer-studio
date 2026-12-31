@@ -130,3 +130,37 @@ test('suspension and routing failure restore direct video sound', () => {
   assert.equal(speaker.applied(), 0);
   speaker.close();
 });
+
+for (const mode of ['preview', 'call'] as const) {
+  test(mode + ' keeps the returned tracks together until explicitly adjusted, even after a pause', () => {
+    const { ctx, links, nodes } = setup();
+    const track = {};
+    const tracks = new Set([track]);
+    const camera = { muted: false, srcObject: {
+      getAudioTracks: () => [...tracks],
+      addTrack: (t: object) => tracks.add(t),
+      removeTrack: (t: object) => tracks.delete(t),
+    } };
+    const speaker = avatarSpeaker(camera as unknown as HTMLVideoElement,
+      { getAudioTracks: () => [track] } as unknown as MediaStream, ctx as unknown as AudioContext, mode);
+    speaker.original();
+    for (const state of ['suspended', 'running']) {
+      ctx.state = state;
+      ctx.dispatchEvent(new Event('statechange'));
+      speaker.flush();
+      assert.equal(camera.muted, false);
+      assert.equal(nodes.length, 0);
+      assert.ok(tracks.has(track));
+    }
+    speaker.set(40);
+    assert.equal(camera.muted, true);
+    assert.equal(tracks.size, 0);
+    assert.equal(speaker.applied(), 40);
+    speaker.original();
+    assert.equal(camera.muted, false);
+    assert.ok(tracks.has(track));
+    assert.equal(speaker.path(), undefined);
+    assert.equal(links.size, 0);
+    speaker.close();
+  });
+}

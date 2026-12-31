@@ -1,8 +1,8 @@
 export const maxDelay = 1500;
 
-// One 25 fps video frame. Give the visible articulation a small head start
+// Two 25 fps video frames. Give the visible articulation a small head start
 // when aligning energy peaks. Manual offsets are always literal.
-export const speechLeadIn = 40;
+export const speechLeadIn = 80;
 export function voiceDelay(ms: number) {
   return Number.isFinite(ms) && ms >= 0 && ms <= maxDelay ? ms : 0;
 }
@@ -14,11 +14,12 @@ export function avatarSpeaker(
 ) {
   const originalMute = video.muted;
   const preview = mode === 'preview';
+  let paired = true;
   let requested = 0;
   let source: MediaStreamAudioSourceNode | undefined;
   let delay: DelayNode | undefined;
   function nativeAudio(enabled: boolean) {
-    // Only reconnect the native track for the audio fallback. Never stop
+    // Keep the remote stream intact when changing playback modes. Never stop
     // the remote track, which belongs to the LiveKit session.
     const picture = video.srcObject as MediaStream | null;
     if (picture && picture !== stream) {
@@ -35,8 +36,12 @@ export function avatarSpeaker(
     source = delay = undefined;
   }
   function route() {
-    // Switching to native playout at zero also changes WebRTC buffering.
-    // Keep calls and previews on the same clock across slider adjustments.
+    if (paired) {
+      disconnect();
+      nativeAudio(true);
+      return;
+    }
+    // An explicit adjustment keeps the same audio clock across slider changes.
     if (preview || (context.state === 'running' && !originalMute)) {
       try {
         if (!delay) {
@@ -63,7 +68,12 @@ export function avatarSpeaker(
   }
   if (!preview) context.addEventListener('statechange', route);
   return {
+    original() {
+      paired = true;
+      route();
+    },
     set(ms: number) {
+      paired = false;
       requested = voiceDelay(ms);
       route();
     },

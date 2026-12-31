@@ -14,21 +14,21 @@ test('manual timing sticks across previews and calls, stays account-local and ca
   Object.defineProperty(globalThis, 'window', { value: new EventTarget(), configurable: true });
   for (const key of ['localStorage', 'sessionStorage'])
     Object.defineProperty(globalThis, key, { value: memory(), configurable: true });
-  const { readDelay, saveDelay, readAutoSync, saveAutoSync, watchDelay } = await import('./voiceDelaySetting');
+  const { readDelay, saveDelay, readAutoSync, saveSyncMode, watchDelay } = await import('./voiceDelaySetting');
   const { setActiveStorageUserId } = await import('../../utils/accountStorage');
   setActiveStorageUserId('first');
-  assert.equal(readAutoSync(), true);
+  assert.equal(readAutoSync(), false);
   const modes: boolean[] = [];
   const off = watchDelay(() => modes.push(readAutoSync()));
   saveDelay(500);
   assert.equal(readAutoSync(), false);
   assert.equal(readDelay(), 500);
   setActiveStorageUserId('other');
-  assert.equal(readAutoSync(), true);
+  assert.equal(readAutoSync(), false);
   assert.equal(readDelay(), 0);
   setActiveStorageUserId('first');
   assert.equal(readAutoSync(), false);
-  saveAutoSync(true);
+  saveSyncMode('adaptive');
   assert.equal(readDelay(), 500);
   assert.equal(readAutoSync(), true);
   saveDelay(0);
@@ -49,16 +49,16 @@ test('free replay keeps the detected offset for this clip until the listener ove
 });
 
 test('audio and picture offsets are mutually exclusive and reset does not turn on auto', async () => {
-  const { readDelay, readPictureDelay, saveDelay, readAutoSync, saveAutoSync } = await import('./voiceDelaySetting');
+  const { readDelay, readPictureDelay, saveDelay, readAutoSync, saveSyncMode } = await import('./voiceDelaySetting');
   const { setActiveStorageUserId } = await import('../../utils/accountStorage');
   setActiveStorageUserId('first');
   saveDelay(-35);
   assert.equal(readPictureDelay(), 35);
   assert.equal(readDelay(), 0);
-  saveAutoSync(true);
+  saveSyncMode('adaptive');
   assert.equal(readPictureDelay(), 0);
   assert.equal(readDelay(), 0);
-  saveAutoSync(false);
+  saveSyncMode('fixed');
   assert.equal(readPictureDelay(), 35);
   saveDelay(20);
   assert.equal(readPictureDelay(), 0);
@@ -68,11 +68,12 @@ test('audio and picture offsets are mutually exclusive and reset does not turn o
   assert.equal(readDelay() + readPictureDelay(), 0);
 });
 
-test('a fresh automatic call buffers one frame while manual zero, voice and picture are exact', async () => {
-  const { playbackDelay, readPictureDelay, saveDelay, saveAutoSync } = await import('./voiceDelaySetting');
+test('opt-in lip tracking buffers two 25 fps frames while manual zero, voice and picture are exact', async () => {
+  const { playbackDelay, readPictureDelay, saveDelay, saveSyncMode } = await import('./voiceDelaySetting');
   const { setActiveStorageUserId } = await import('../../utils/accountStorage');
   setActiveStorageUserId('fresh');
-  assert.equal(playbackDelay(), 40);
+  saveSyncMode('adaptive');
+  assert.equal(playbackDelay(), 80);
   saveDelay(0);
   assert.equal(playbackDelay(), 0);
   saveDelay(15);
@@ -80,19 +81,54 @@ test('a fresh automatic call buffers one frame while manual zero, voice and pict
   saveDelay(-15);
   assert.equal(playbackDelay(), 0);
   assert.equal(readPictureDelay(), 15);
-  saveAutoSync(true);
-  assert.equal(playbackDelay(), 40);
+  saveSyncMode('adaptive');
+  assert.equal(playbackDelay(), 80);
   assert.equal(readPictureDelay(), 0);
 });
 
 test('a previous large manual correction cannot pin automatic playback behind the picture', async () => {
-  const { playbackDelay, readDelay, saveDelay, saveAutoSync } = await import('./voiceDelaySetting');
+  const { playbackDelay, readDelay, saveDelay, saveSyncMode } = await import('./voiceDelaySetting');
   const { setActiveStorageUserId } = await import('../../utils/accountStorage');
   setActiveStorageUserId('manual-then-auto');
   saveDelay(500);
-  saveAutoSync(true);
-  assert.equal(playbackDelay(), 40);
+  saveSyncMode('adaptive');
+  assert.equal(playbackDelay(), 80);
   assert.equal(readDelay(), 500);
-  saveAutoSync(false);
+  saveSyncMode('fixed');
   assert.equal(playbackDelay(), 500);
+});
+
+test('Voice later always moves the speaker later relative to the picture, including across zero', async () => {
+  const { nudgeOffset, saveDelay, readOffset, playbackDelay, readPictureDelay, readAutoSync } = await import('./voiceDelaySetting');
+  const { setActiveStorageUserId } = await import('../../utils/accountStorage');
+  setActiveStorageUserId('relative-timing');
+  for (const ms of [-500, -120, -20, 0, 80, 440, 1495]) {
+    saveDelay(nudgeOffset(ms, 40));
+    assert.equal(readOffset(), Math.min(ms + 40, 1500));
+    assert.equal(playbackDelay() - readPictureDelay(), readOffset());
+    assert.equal(readAutoSync(), false);
+    saveDelay(nudgeOffset(ms, -40));
+    assert.equal(readOffset(), Math.max(ms - 40, -500));
+  }
+});
+
+test('original timing replaces the legacy tracker and ignores old voice and picture corrections', async () => {
+  const { readSyncMode, readAutoSync, saveSyncMode, playbackDelay, readPictureDelay, saveDelay } = await import('./voiceDelaySetting');
+  const { accountLocalStorage, setActiveStorageUserId } = await import('../../utils/accountStorage');
+  setActiveStorageUserId('native');
+  assert.equal(readSyncMode(), 'original');
+  for (const ms of [-200, 440]) {
+    saveDelay(ms);
+    assert.equal(readSyncMode(), 'fixed');
+    accountLocalStorage.setItem('live-avatar-sync-mode', 'auto');
+    assert.equal(readSyncMode(), 'original');
+    assert.equal(readAutoSync(), false);
+    assert.equal(playbackDelay(), 0);
+    assert.equal(readPictureDelay(), 0);
+    saveSyncMode('adaptive');
+    assert.ok(readAutoSync());
+    saveSyncMode('original');
+    assert.equal(playbackDelay() + readPictureDelay(), 0);
+    assert.equal(readSyncMode(), 'original');
+  }
 });

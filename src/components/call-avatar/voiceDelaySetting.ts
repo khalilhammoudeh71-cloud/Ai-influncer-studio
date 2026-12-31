@@ -1,6 +1,6 @@
 import { accountLocalStorage, getActiveStorageUserId } from '../../utils/accountStorage';
 import { maxPictureDelay } from './pictureDelay';
-import { speechLeadIn, voiceDelay } from './voiceDelay';
+import { maxDelay, speechLeadIn, voiceDelay } from './voiceDelay';
 
 // Local to this browser and account. Headphone timing can differ across devices.
 const key = 'live-avatar-voice-delay-ms';
@@ -8,20 +8,28 @@ const modeKey = 'live-avatar-sync-mode';
 const changed = 'live-avatar-voice-delay-change';
 let temporary: { user: string | null; value: number } | undefined;
 
-let mode: { user: string | null; automatic: boolean } | undefined;
+type SyncMode = 'original' | 'adaptive' | 'fixed';
+let mode: { user: string | null; value: SyncMode } | undefined;
 
-export function readAutoSync() {
-  if (mode && mode.user === getActiveStorageUserId()) return mode.automatic;
-  try { return accountLocalStorage.getItem(modeKey) !== 'fixed'; }
-  catch { return true; }
+export function readSyncMode(): SyncMode {
+  if (mode && mode.user === getActiveStorageUserId()) return mode.value;
+  try {
+    const saved = accountLocalStorage.getItem(modeKey);
+    // Legacy 'auto' was the default, not a request to split the tracks.
+    return saved === 'adaptive' || saved === 'fixed' ? saved : 'original';
+  } catch { return 'original'; }
 }
 
-export function saveAutoSync(automatic: boolean) {
+export function readAutoSync() {
+  return readSyncMode() === 'adaptive';
+}
+
+export function saveSyncMode(value: SyncMode) {
   const user = getActiveStorageUserId();
-  mode = { user, automatic };
+  mode = { user, value };
   if (user) {
     try {
-      accountLocalStorage.setItem(modeKey, automatic ? 'auto' : 'fixed');
+      accountLocalStorage.setItem(modeKey, value);
       mode = undefined;
     } catch { /* Keep this session usable without storage. */ }
   }
@@ -32,6 +40,12 @@ export function saveAutoSync(automatic: boolean) {
 // speaker, negative delays the display. Old audio preferences still work.
 function offset(ms: number) {
   return ms < 0 && ms >= -maxPictureDelay ? ms : voiceDelay(ms);
+}
+
+// Use the active offset, including a correction made by the automatic
+// tracker. Undo a hold on the opposite track before adding a new one.
+export function nudgeOffset(current: number, delta: number) {
+  return Math.max(-maxPictureDelay, Math.min(maxDelay, current + delta));
 }
 
 export function readOffset() {
@@ -48,11 +62,12 @@ export function readDelay() {
 }
 
 export function playbackDelay() {
-  return readAutoSync() ? speechLeadIn : readDelay();
+  const current = readSyncMode();
+  return current === 'original' ? 0 : current === 'adaptive' ? speechLeadIn : readDelay();
 }
 
 export function readPictureDelay() {
-  return readAutoSync() ? 0 : Math.max(0, -readOffset());
+  return readSyncMode() === 'fixed' ? Math.max(0, -readOffset()) : 0;
 }
 
 export function saveDelay(ms: number) {
@@ -67,7 +82,7 @@ export function saveDelay(ms: number) {
   } catch {
     // Keep the adjustment usable when site storage is unavailable.
   }
-  saveAutoSync(false);
+  saveSyncMode('fixed');
 }
 
 export function watchDelay(update: () => void) {

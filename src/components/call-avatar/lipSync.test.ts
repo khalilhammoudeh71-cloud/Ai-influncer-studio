@@ -120,7 +120,7 @@ test('follow a growing video queue across pauses without treating one late frame
   assert.ok(Math.abs(delay - 680) < 20);
 });
 
-test('auto sync holds back speech by one frame across a 35-second reply without accumulating delay', () => {
+test('auto sync holds back speech across a 35-second reply without accumulating delay', () => {
   let current = speechLeadIn;
   const check = new LipSyncCheck({
     leadIn: speechLeadIn,
@@ -157,7 +157,7 @@ test('a consistently late voice removes the old audio hold, then delays only the
     sync.level(time, level);
   }
   assert.ok(steps.every(ms => ms < 235));
-  assert.ok(Math.abs(current + 160) <= 15, 'Expected a picture delay, got ' + current);
+  assert.ok(Math.abs(current - (-200 + speechLeadIn)) <= 15, 'Expected a picture delay, got ' + current);
   assert.match(sync.result().message, /video delay/);
 });
 
@@ -207,10 +207,38 @@ test('a brief stall preserves a confirmed correction but a long outage starts fr
       sync.level(time, level);
     }
     const previous = current;
-    assert.ok(previous < -120);
+    assert.ok(Math.abs(previous - (-200 + speechLeadIn)) <= 15);
     sync.afterStall();
     for (let t = 5800; t < 6800; t += 16) sync.level(t + gap, 0);
     assert.equal(current, gap === 800 ? previous : speechLeadIn);
     assert.equal(sync.result().suggested, gap === 800 ? undefined : speechLeadIn);
   }
+});
+
+test('a shrinking receive queue alone cannot put the voice ahead of the lips', () => {
+  let current = 300;
+  const sync = new LipSyncCheck({ leadIn: speechLeadIn, current: () => current, apply: ms => { current = ms; } });
+  for (let t = 0; t <= 5000; t += 20) {
+    sync.opening(t, .05, t < 600 ? 300 : 45);
+    if (t === 300) sync.settleOpening(130);
+    sync.level(t, t < 650 || (t > 1800 && t < 3600) ? .1 : 0);
+    assert.ok(current >= speechLeadIn, 'unconfirmed offset ' + current + ' at ' + t);
+  }
+  assert.equal(current, speechLeadIn);
+});
+
+test('a queue drop at the end of speech cannot reverse a confirmed voice delay on stale samples', () => {
+  const { sound, mouth } = greeting(40);
+  let current = speechLeadIn, i = 0;
+  const sync = new LipSyncCheck({leadIn: speechLeadIn, current: () => current, apply: ms => { current = ms; }});
+  for (const [t, level] of sound) {
+    while (i < mouth.length && mouth[i][0] <= t) {
+      const [time, aperture] = mouth[i++];
+      sync.opening(time, aperture, time < 4400 ? 300 : 45);
+    }
+    sync.level(t, level);
+    if (t === 4320) assert.ok(current > speechLeadIn);
+    assert.ok(current >= speechLeadIn, 'offset reversed at ' + t + ' to ' + current);
+  }
+  assert.ok((sync.result().suggested ?? 0) >= speechLeadIn);
 });

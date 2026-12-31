@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MouthStart } from './mouthStart';
-import { maxDelay } from './voiceDelay';
+import { maxDelay, speechLeadIn } from './voiceDelay';
 
 function setup() {
   let delay = 0;
@@ -64,7 +64,39 @@ test('measure the first visible change against device playout and wait for confi
   assert.equal(target, undefined);
   gate.frame(1060, .24);
   gate.sample(1070, .1, 1245);
-  assert.ok(Number(target) >= 645 && Number(target) <= 690);
+  assert.equal(target, 1020 - 375 + speechLeadIn);
+});
+
+test('a stale frame or a device timestamp ahead of the first opening cannot discard the voice hold', () => {
+  for (const visible of [true, false]) {
+    let current = speechLeadIn;
+    let settled: number | undefined;
+    const gate = new MouthStart(ms => { current = ms; }, ms => { settled = ms; });
+    for (const t of [20, 60, 100]) gate.frame(t, .1);
+    gate.arm(130);
+    gate.sample(180, .1, 365);
+    if (visible) {
+      gate.frame(225, .18);
+      gate.frame(265, .23);
+    }
+    gate.sample(330, .1, 515);
+    assert.equal(gate.waiting, false);
+    assert.ok(current >= speechLeadIn);
+    assert.equal(settled, speechLeadIn);
+  }
+});
+
+test('a quick opening still uses the entire requested head start, once', () => {
+  let first = 0, settled = 0;
+  const gate = new MouthStart(ms => { first = ms; }, ms => { settled = ms; });
+  for (const t of [20, 60, 100]) gate.frame(t, .1);
+  gate.arm(110);
+  gate.sample(200, .1, 185);
+  gate.frame(300, .2);
+  gate.frame(335, .19);
+  gate.sample(340, .09);
+  assert.equal(settled, 115 + speechLeadIn);
+  assert.ok(first >= settled);
 });
 
 test('a missing opening frame cannot make the entire phrase more than a second late', () => {

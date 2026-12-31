@@ -11,7 +11,7 @@ import { LipSyncCheck, offsetLabel } from './lipSync';
 import { MouthStart } from './mouthStart';
 import { bufferGreeting } from './greetingReplay';
 import { observeAudio, delayReport } from './previewAudio';
-import { playbackDelay, watchDelay, readAutoSync, readPictureDelay } from './voiceDelaySetting';
+import { playbackDelay, watchDelay, readSyncMode, readPictureDelay } from './voiceDelaySetting';
 import { checkedPreviewAudio, PreviewVoiceError, type PreviewVoice } from './previewVoice';
 
 async function greeting(voice: PreviewVoice, signal: AbortSignal, long: boolean) {
@@ -67,7 +67,8 @@ export async function previewPhoto(
   let observer: ReturnType<typeof observeAudio> | undefined;
   let stopWatching: (() => void) | undefined;
   let initial = 0, changed = false, closed = false;
-  const automatic = readAutoSync();
+  const mode = readSyncMode();
+  const automatic = mode === 'adaptive';
   let firstDelay: number | undefined;
   let stalls = 0;
   let detectedOpening: number | undefined;
@@ -132,8 +133,10 @@ export async function previewPhoto(
           try {
             check();
             const path = session?.path();
-            if (!path) throw Error('Preview playback unavailable');
-            observer = observeAudio(path.input, path.output, (time, level) => {
+            // On original timing the video already plays the audio. This
+            // passive meter checks for speech without a second speaker.
+            const input = path?.input ?? ctx.createMediaStreamSource(session!.stream);
+            observer = observeAudio(input, path?.output ?? input, (time, level) => {
               if (session && session.stalls !== stalls) {
                 stalls = session.stalls;
                 sync.afterStall();
@@ -194,6 +197,7 @@ export async function previewPhoto(
     });
     check();
     const report = changed ? 'Timing changed during playback'
+      : mode === 'original' ? 'Original timing'
       : readPictureDelay() ? session?.pictureReport()
       : (automatic ? 'Initial ' : '') + delayReport(observer?.measured(), firstDelay ?? initial);
     const clip = replay?.finish();

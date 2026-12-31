@@ -1,4 +1,4 @@
-import { maxDelay } from './voiceDelay';
+import { maxDelay, speechLeadIn } from './voiceDelay';
 
 // Prime the existing speaker delay before a new reply. Shorten the buffer
 // only while its read head is still in silence, preserving the first sound.
@@ -49,14 +49,17 @@ export class MouthStart {
     if (this.motion === undefined && !stale && elapsed < 1200) return;
     // Include the 30 ms RMS window and one polling interval as pre-roll.
     // The audio clock itself bounds the wait even in a throttled tab.
-    const initial = Math.min(maxDelay, Math.ceil((elapsed + 65) / 5) * 5);
+    const preroll = Math.ceil((elapsed + 65) / 5) * 5;
     // The first frame is the observed onset. The confirmation frame and
     // queued device audio should only delay the start, not the whole turn.
-    const offset = this.motion !== undefined && this.presented !== undefined
-      ? Math.max(0, Math.ceil((this.motion - this.presented + 25) / 5) * 5) : undefined;
+    // Missing motion and a future output timestamp are not proof the
+    // picture needs delaying. Keep the margin until speech confirms a lag.
+    const gap = this.motion !== undefined && this.presented !== undefined
+      ? Math.max(0, this.motion - this.presented) : 0;
+    const offset = Math.min(maxDelay, Math.ceil(gap / 5) * 5 + speechLeadIn);
     this.cancel();
-    this.set(initial);
-    if (offset === undefined || offset < initial) this.settle?.(offset ?? 0);
+    this.set(Math.min(maxDelay, Math.max(preroll, offset)));
+    this.settle?.(offset);
   }
   cancel() {
     this.baseline = this.start = this.previous = undefined;

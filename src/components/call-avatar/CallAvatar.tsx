@@ -130,7 +130,7 @@ function AvatarWindow({
   const close = useRef<HTMLButtonElement>(null);
   const latest = useRef(output);
   latest.current = output;
-  const { session, video, live, playing, failure, retry, autoDelay, toggleAuto } =
+  const { session, video, live, playing, failure, retry, autoDelay } =
     useLiveVideo(latest, image, clock, callVideo.settle, setPhotoAspect);
   useEffect(() => {
     if (failure && display === 'video') restore();
@@ -313,7 +313,7 @@ function AvatarWindow({
           </button>
         </div>
       )}
-      {live && !message && <VoiceDelayControl floating autoDelay={autoDelay} toggleAuto={toggleAuto} />}
+      {live && !message && <VoiceDelayControl floating autoDelay={autoDelay} />}
       {live && !message && callStatus && (
         <div className="avatar-call-status" role="status">{callStatus}</div>
       )}

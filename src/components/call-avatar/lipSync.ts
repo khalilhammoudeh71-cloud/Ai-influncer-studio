@@ -95,6 +95,7 @@ export function quietAdjustment(samples: Sample[], time: number, current: number
 export class LipSyncCheck {
   private sound: Sample[] = [];
   private mouth: Sample[] = [];
+  private displayed: Sample[] = [];
   private lastVoice = -Infinity;
   private nextCheck = 0;
   private previous?: number;
@@ -102,6 +103,7 @@ export class LipSyncCheck {
   private anchor?: number;
   private openingExpires?: number;
   private confirmedAt = -Infinity;
+  private confirmedFloor?: number;
   private resumeUntil?: number;
   private queue: number[] = [];
   private initialQueue?: number;
@@ -113,10 +115,12 @@ export class LipSyncCheck {
   beginReply() {
     this.sound = [];
     this.mouth = [];
+    this.displayed = [];
     this.lastVoice = -Infinity;
     this.nextCheck = 0;
     this.previous = this.anchor = this.applied = this.openingExpires = undefined;
     this.confirmedAt = -Infinity;
+    this.confirmedFloor = undefined;
     this.resumeUntil = undefined;
     this.queue = [];
     this.initialQueue = undefined;
@@ -134,6 +138,7 @@ export class LipSyncCheck {
   }
 
   settleOpening(ms: number) {
+    this.confirmedFloor = undefined;
     this.anchor = ms - this.shift;
     // One movement may be a smile or a breath. Require speech evidence
     // before carrying an opening adjustment beyond the first phrase.
@@ -153,11 +158,25 @@ export class LipSyncCheck {
         this.shift = Math.round((depth - this.initialQueue) / 5) * 5;
       }
     }
+    if (this.adjustment) {
+      this.displayed.push([time, value]);
+      if (this.displayed.length > 900) this.displayed.splice(0, 100);
+    }
     const normalized = time - this.shift;
     if (this.mouth.length && normalized <= this.mouth[this.mouth.length - 1][0]) return;
     this.mouth.push([normalized, value]);
     if (this.adjustment && this.mouth.length > 900) this.mouth.splice(0, 100);
   };
+  private estimate(samples: Sample[]) {
+    const normalized = estimateDelay(samples, this.mouth, true);
+    if (normalized === undefined || !this.shift || normalized + this.shift >= 0) return normalized;
+    // The latest packet queue can shrink *after* the words were shown.
+    // Before advancing audio, require agreement from the actual frame times,
+    // independent of the projection onto the current queue depth.
+    const seen = estimateDelay(samples, this.displayed, true);
+    if (seen === undefined || seen >= 0 || Math.abs(seen - (normalized + this.shift)) > 50) return;
+    return normalized;
+  }
   level = (time: number, value: number) => {
     this.sound.push([time, value]);
     if (!this.adjustment) return;
@@ -170,25 +189,28 @@ export class LipSyncCheck {
       this.nextCheck = time + 800;
       this.sound = this.sound.filter(([t]) => t > time - 10000);
       this.mouth = this.mouth.filter(([t]) => t > time - 10000);
+      this.displayed = this.displayed.filter(([t]) => t > time - 10000);
       // Prefer the latest phrase when the stream drifts. Give the newest
       // audio time to appear on video, then fall back to the longer sample
       // for sparse speech or an unusually large offset.
       let estimate: number | undefined;
       if (time - this.lastVoice < 2000) {
         const recent = this.sound.filter(([t]) => t > time - 4800 && t < time - 600);
-        estimate = estimateDelay(recent, this.mouth, true) ?? estimateDelay(this.sound, this.mouth, true);
+        estimate = this.estimate(recent) ?? this.estimate(this.sound);
       }
       // Apply the margin once to measured peaks. Startup and queue changes
       // already use absolute delays, so never accumulate it across pauses.
       if (estimate !== undefined) estimate += this.adjustment.leadIn ?? 0;
-      if (estimate !== undefined) this.adjustment.observed?.(this.delayAtPlayout(estimate));
-      if (estimate !== undefined && this.previous !== undefined &&
-        Math.abs(this.previous - estimate) <= 50) {
+      const projected = estimate === undefined ? undefined : this.delayAtPlayout(estimate);
+      if (projected !== undefined) this.adjustment.observed?.(projected);
+      if (estimate !== undefined && projected !== undefined && this.previous !== undefined &&
+        Math.abs(this.previous - projected) <= 50) {
         this.anchor = estimate;
         this.confirmedAt = time;
+        this.confirmedFloor = Math.min(this.adjustment.leadIn ?? 0, Math.max(this.previous, projected));
         this.openingExpires = undefined;
       }
-      this.previous = estimate;
+      this.previous = projected;
     }
     const current = this.adjustment.current();
     if (this.openingExpires !== undefined && time >= this.openingExpires) {
@@ -198,7 +220,9 @@ export class LipSyncCheck {
     // A post-stall reset can use verified silence even before speech resumes.
     if (this.anchor === undefined ||
       (this.lastVoice !== -Infinity && time - this.lastVoice > maxDelay + 100)) return;
-    const target = this.delayAtPlayout(this.anchor);
+    // A smaller receive queue can remove excess buffering, but only two
+    // matching speech measurements can move playback below the margin.
+    const target = Math.max(this.confirmedFloor ?? this.adjustment.leadIn ?? 0, this.delayAtPlayout(this.anchor));
     if (Math.abs(current - target) < 20) return;
     const next = quietAdjustment(this.sound, time, current, target);
     if (Math.abs(current - next) >= 20) {
@@ -214,7 +238,7 @@ export class LipSyncCheck {
     return Math.max(-maxPictureDelay, Math.min(maxDelay, ms + this.shift));
   }
   result() {
-    const raw = estimateDelay(this.sound, this.mouth, true);
+    const raw = this.estimate(this.sound);
     const suggested = raw === undefined ? undefined : this.delayAtPlayout(raw + (this.adjustment?.leadIn ?? 0));
     if (this.applied !== undefined) {
       return { suggested: this.applied, message: 'Auto sync adjusted the ' + offsetLabel(this.applied) };

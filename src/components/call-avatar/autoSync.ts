@@ -23,7 +23,12 @@ export function followSpeech(
     session.adjust(ms);
     update(session.delay());
   }
-  const gate = new MouthStart(adjust, ms => sync?.settleOpening(ms));
+  const gate = new MouthStart(ms => {
+    // A temporary hold while waiting for the first frame is not a manual
+    // calibration value. Keep the last usable offset on the controls.
+    if (gate.waiting) session.adjust(ms);
+    else adjust(ms);
+  }, ms => sync?.settleOpening(ms));
   const stop = () => {
     stopped = true;
     session.onReply(undefined);

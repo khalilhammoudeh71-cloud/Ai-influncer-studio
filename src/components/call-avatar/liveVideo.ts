@@ -4,7 +4,7 @@ import type { ReplyAudio, ReplyMeter } from './replyAudio';
 import { onVideoAdvancing, watchVideoDelivery } from './videoReady';
 import { avatarSpeaker } from './voiceDelay';
 import { delayPicture } from './pictureDelay';
-import { playbackDelay, readPictureDelay, watchDelay } from './voiceDelaySetting';
+import { playbackDelay, readAutoSync, readPictureDelay, readSyncMode, watchDelay } from './voiceDelaySetting';
 import { frameGeometry, VideoTurn } from './videoTurn';
 
 function photoFrame(photo: HTMLCanvasElement) {
@@ -34,11 +34,26 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
   const room = new Room({ adaptiveStream: false });
   const stream = new MediaStream();
   const picture = delayPicture(video);
-  // Chromium can stop decoding a remote WebRTC audio track unless a media
-  // element consumes it. This element stays silent for its entire lifetime.
-  const decoder = new Audio();
-  decoder.muted = true;
-  decoder.volume = 0;
+  // Only the split Web Audio path needs a silent WebRTC decoder in Chromium.
+  let decoder: HTMLAudioElement | undefined;
+  let autoplayBlocked = false;
+  const paired = () => !autoplayBlocked && readSyncMode() === 'original';
+  function stopDecoder() {
+    if (!decoder) return;
+    decoder.pause();
+    decoder.srcObject = null;
+    decoder = undefined;
+  }
+  function startDecoder() {
+    if (decoder) return;
+    const player = decoder = new Audio();
+    player.muted = true;
+    player.volume = 0;
+    player.srcObject = new MediaStream(stream.getAudioTracks());
+    void player.play().catch(() => {
+      if (player === decoder) fail('Could not start avatar audio.');
+    });
+  }
   let closed = false,
     connected = false,
     ws: WebSocket | undefined,
@@ -66,8 +81,7 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
     picture.close();
     video.pause();
     video.srcObject = null;
-    decoder.pause();
-    decoder.srcObject = null;
+    stopDecoder();
     stopWatching?.();
     speaker?.close();
     release?.();
@@ -128,11 +142,26 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
       return;
     starting = true;
     try {
-      // The element only gets picture. Audio reaches the device through the
-      // delay node, including on browsers that reset mute during playback.
-      video.srcObject = new MediaStream(stream.getVideoTracks());
-      decoder.srcObject = new MediaStream(stream.getAudioTracks());
-      await Promise.all([decoder.play(), video.play()]);
+      // Keep the performer's two original tracks on one media element.
+      // Use a separate container so manual adjustments never mutate the
+      // source used for the preview recorder and the room subscription.
+      if (paired()) {
+        video.srcObject = new MediaStream(stream.getTracks());
+        try {
+          await video.play();
+        } catch (err) {
+          if (closed) return;
+          if (!(err instanceof DOMException && err.name === 'NotAllowedError')) throw err;
+          // A browser can block unmuted autoplay after session negotiation.
+          // Use the already unlocked call context with no added delay.
+          autoplayBlocked = true;
+        }
+      }
+      if (!closed && !paired()) {
+        startDecoder();
+        video.srcObject = new MediaStream(stream.getVideoTracks());
+        await video.play();
+      }
       if (closed) return;
       cancelFrames = onVideoAdvancing(video, activate);
       const publication = videoPublication;
@@ -161,8 +190,15 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
       speaker = avatarSpeaker(video, stream, previewContext ?? relay!.context as AudioContext,
         previewContext ? 'preview' : 'call');
       const updateTiming = () => {
-        speaker?.set(playbackDelay());
-        picture.set(readPictureDelay());
+        if (paired()) {
+          picture.set(0);
+          speaker?.original();
+          stopDecoder();
+        } else {
+          startDecoder();
+          speaker?.set(playbackDelay());
+          picture.set(readPictureDelay());
+        }
       };
       updateTiming();
       stopWatching = watchDelay(updateTiming);
@@ -257,7 +293,8 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
     get stalled() { return !!delivery?.stalled; },
     path: () => speaker?.path(),
     adjust(ms: number) {
-      if (closed) return;
+      // Ignore delayed callbacks after the user restored original timing.
+      if (closed || !readAutoSync()) return;
       speaker?.set(Math.max(0, ms));
       picture.set(Math.max(0, -ms));
     },
