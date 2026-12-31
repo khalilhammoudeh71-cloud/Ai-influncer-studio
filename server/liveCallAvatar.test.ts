@@ -1,4 +1,5 @@
-import { changeReaction, reactionTicket } from './avatarReaction';
+import { reactions } from '../shared/avatarReaction';
+import { changeReaction, directions, reactionTicket } from './avatarReaction';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TokenVerifier } from 'livekit-server-sdk';
@@ -95,4 +96,34 @@ test('control tickets are short lived, signed and locked to the same account and
     assert.doesNotMatch(JSON.stringify(call), /private transcript/);
   }
   assert.equal(await changeReaction(config,body,async()=>{throw Error('outage')}),503);
+});
+
+test('no persistent speaking, listening or reset direction holds a hand near the head', () => {
+  for (const cue of reactions) {
+    for (const prompt of Object.values(directions(cue))) {
+      assert.doesNotMatch(prompt, /\b(?:hair|tuck|ear|ears)\b/i);
+      assert.match(prompt, /hands (?:resting )?low/i);
+      assert.match(prompt, /original outfit, camera distance and framing/);
+    }
+  }
+});
+
+test('alarming news changes both prompts from a startled look to attentive concern', async () => {
+  const config = avatarConfig('test-1',env)!;
+  const events: Record<string,string>[] = [];
+  const status = await changeReaction(config, {
+    reaction: 'alarmed', reactionTicket: reactionTicket(config,'session-1'),
+  }, async (_, options) => {
+    events.push(JSON.parse(String(options?.body)));
+    return new Response(null, {status:204});
+  });
+  assert.equal(status,204);
+  assert.equal(events.length,2);
+  const idle = events.find(e => e.idle_prompt)!.idle_prompt;
+  const speaking = events.find(e => e.agent_prompt)!.agent_prompt;
+  assert.match(idle, /eyes widen/i);
+  for (const prompt of [idle,speaking]) {
+    assert.match(prompt,/unsmiling/i);
+    assert.match(prompt,/concern/i);
+  }
 });

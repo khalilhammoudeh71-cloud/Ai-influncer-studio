@@ -99,3 +99,69 @@ test('prefetch stays off screen and a control service outage does not stop deliv
   assert.equal(control.reply('Okay.'),'neutral');
   control.enable(false);
 });
+
+test('a present threat takes priority over earlier laughter in Arabic and English', () => {
+  for (const phrase of [
+    'الشرطة بدوروا علي هلأ أوكي', 'الشّرطة عم يدوّروا عليّ هلّق', 'الشرطه بتدور عليا',
+    'ههههه بس البوليس عم يفتش علي', 'الشرطة بتلاحقني', 'في حدا عم يلحقني',
+    'The police are looking for me right now', 'LOL the cops are after me', 'Someone is following me',
+  ]) assert.equal(reactionFor(phrase), 'alarmed', phrase);
+  for (const phrase of ['الشرطة بتنظّم السير', 'الشرطة ما عم يدوروا علي', 'The police are not looking for me', 'the police are looking for my phone']) {
+    assert.equal(reactionFor(phrase),'neutral',phrase);
+  }
+  for (const phrase of ['عندي خبر مش منيح', 'صار معي حادث', 'خبر مو حلو', 'مش فرحان', 'أنا بالمستشفى']) {
+    assert.equal(reactionFor(phrase),'concerned',phrase);
+  }
+});
+
+test('alarm interrupts a smile while listening and a light reply cannot override the concern', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const call = createCallReactions();
+  const sent: string[] = [];
+  call.enable(true);
+  call.attach(async cue => { sent.push(cue); });
+  call.listen('ضحكتني');
+  await tick();
+  call.preview('الشرطة بدوروا علي هلأ');
+  t.mock.timers.tick(250);
+  await tick();
+  call.listen('الشرطة بدوروا علي هلأ أوكي');
+  assert.equal(call.reply('شو صار؟'), 'comforting');
+  assert.equal(call.reply('يا سلام'), 'comforting');
+  call.playback(true);
+  t.mock.timers.tick(14000);
+  await tick();
+  assert.deepEqual(sent,['amused','alarmed']);
+  call.playback(false);
+  t.mock.timers.tick(2000);
+  await tick();
+  call.listen('خبر حلو، نجحت');
+  await tick();
+  assert.deepEqual(sent,['amused','alarmed','neutral','excited']);
+  call.enable(false);
+});
+
+test('context from the reply model covers implicit loss and overrides a stray laugh or congratulations', async () => {
+  const call = createCallReactions();
+  call.enable(true);
+  const events:string[] = [];
+  call.attach(async cue => { events.push(cue); });
+  call.listen('اليوم أول عيد في كرسي فاضي عالسفرة');
+  call.interpret('sad');
+  assert.equal(call.reply('شو صار؟'),'comforting');
+  assert.equal(call.reply('Thank you for telling me.'),'comforting');
+  await tick();
+  assert.equal(events.at(-1),'sad');
+  call.listen('What a great day, they just gave my desk to someone else, lol');
+  call.interpret('concerned');
+  assert.equal(call.reply('That must have been hard.'),'comforting');
+  await tick();
+  assert.equal(events.at(-1),'concerned');
+  call.listen('الشرطة بدوروا علي');
+  call.interpret('excited');
+  assert.equal(call.reply('Great news!'),'comforting');
+  call.listen('I got the job');
+  call.interpret('unknown');
+  assert.equal(call.reply('Well done!'),'excited');
+  call.enable(false);
+});

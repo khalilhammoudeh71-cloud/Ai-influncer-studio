@@ -1,5 +1,5 @@
 export const reactions = [
-  'neutral', 'warm', 'amused', 'playful', 'surprised', 'excited', 'curious', 'concerned', 'sad', 'serious',
+  'neutral', 'warm', 'amused', 'playful', 'surprised', 'excited', 'curious', 'alarmed', 'concerned', 'sad', 'serious',
 ] as const;
 export type Reaction = typeof reactions[number];
 export function isReaction(value: unknown): value is Reaction {

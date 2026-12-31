@@ -517,6 +517,7 @@ export interface SpokenDialogueStream {
 }
 
 export interface SpokenDialogueStreamOptions {
+  onFirstPhrase?: (raw: string) => void;
   deferUntilFlush?: boolean;
   maxSentences?: number;
   maxWords?: number;
@@ -657,7 +658,12 @@ export function createSpokenDialogueStream(
   const spokenParts: string[] = [];
   const deferredParts: string[] = [];
 
+  let onFirstPhrase = options.onFirstPhrase;
   const emit = (rawPart: string) => {
+    if (onFirstPhrase && rawPart.trim()) {
+      onFirstPhrase(rawPart);
+      onFirstPhrase = undefined;
+    }
     const safePart = transformPart(sanitizeSpokenDialogue(rawPart)).trim();
     if (!safePart) return;
     if (options.deferUntilFlush) {

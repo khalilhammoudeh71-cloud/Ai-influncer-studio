@@ -1813,6 +1813,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
           messages: workspaceBrief.trim() ? [{role:'user',content:projectBriefContext(workspaceBrief)}, ...history] : history,
           allowNsfw,
           voiceLlmModel,
+          videoCall: callVideo.reactions.active(),
           activePersona: activePersonaObj
         })
       });
@@ -1835,7 +1836,9 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
           lastIndex = sentenceRegex.lastIndex;
         }
         if (lastIndex > 0) buffer = buffer.substring(lastIndex);
-      }, turn.signal);
+      }, turn.signal, cue => {
+        if (isCurrentTurn()) callVideo.reactions.interpret(cue);
+      });
       if (!isCurrentTurn()) return;
 
       // Finish remaining buffer

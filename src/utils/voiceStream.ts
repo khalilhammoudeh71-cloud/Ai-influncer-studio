@@ -1,3 +1,4 @@
+import { isReaction, type Reaction } from '../../shared/avatarReaction';
 import { drainSseData } from './voiceStability';
 
 /** Read framed server text independently of arbitrary network/UTF-8 boundaries. */
@@ -5,6 +6,7 @@ export async function readVoiceTextStream(
   stream: ReadableStream<Uint8Array>,
   onText: (text: string) => void,
   signal: AbortSignal,
+  onReaction?: (cue: Reaction) => void,
 ): Promise<void> {
   signal.throwIfAborted();
   const reader = stream.getReader();
@@ -22,11 +24,14 @@ export async function readVoiceTextStream(
       for (const data of frames.data) {
         signal.throwIfAborted();
         if (data === '[DONE]') return;
-        let frame: { error?: string; done?: boolean; text?: string };
+        let frame: { reaction?: unknown; error?: string; done?: boolean; text?: string };
         try { frame = JSON.parse(data); } catch { throw new Error('Invalid voice stream response'); }
         if (frame.error) throw new Error(frame.error);
         if (frame.done) return;
-        if (typeof frame.text === 'string') onText(frame.text);
+        if (typeof frame.text === 'string') {
+          if (isReaction(frame.reaction)) onReaction?.(frame.reaction);
+          onText(frame.text);
+        }
       }
       if (done) return;
     }

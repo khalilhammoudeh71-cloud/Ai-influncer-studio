@@ -2739,6 +2739,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           activePersona,
+          videoCall: callVideo.reactions.active(),
           creatorProfile: creator,
           userName: creator.name || getStoredUserName(),
           attachedImage: sentCallAttachment?.type === 'image' ? sentCallAttachment.base64 : undefined,
@@ -2773,9 +2774,11 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       const decoder = new TextDecoder();
       let eventBuffer = '';
       const processVoiceStreamPayload = (payloadText: string) => {
+        if (controller.signal.aborted || callTurnId !== callTurnIdRef.current || !isCallActiveRef.current) return;
         const payload = JSON.parse(payloadText);
         if (payload.error) throw new Error(payload.error);
         if (payload.text && !payload.done) {
+          if (payload.reaction) callVideo.reactions.interpret(payload.reaction);
           if (turnTiming.firstTextAt === undefined) {
             turnTiming.firstTextAt = performance.now();
           }

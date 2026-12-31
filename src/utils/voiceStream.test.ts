@@ -47,3 +47,9 @@ test('a replacement turn invalidates old callbacks and aborts old requests', () 
   assert.equal(current.isCurrent(), false);
   assert.equal(current.signal.aborted, true);
 });
+
+test('sends only a recognized expression to the video handler before queuing speech', async () => {
+  const received: string[] = [];
+  await readVoiceTextStream(byteStream('data: {"text":"شو صار؟","reaction":"concerned"}\n\ndata: {"text":" Hi","reaction":"untrusted"}\n\n'), t => received.push(t), new AbortController().signal, cue => received.push(cue));
+  assert.deepEqual(received, ['concerned','شو صار؟',' Hi']);
+});

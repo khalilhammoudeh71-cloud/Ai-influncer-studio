@@ -1,3 +1,4 @@
+import { createVideoReplyCue } from './videoReplyCue';
 import { isMiniMaxClone, voiceCloningModel } from '../shared/voiceCloningModels';
 import {studioTurn} from './studioTurn';
 import {voiceReservation,recoverVoiceJobs} from './voiceJobBilling';
@@ -3240,6 +3241,7 @@ router.post('/agent/voice-chat-stream', studioTurn(async (req: AuthenticatedRequ
   // generating. Cap ordinary call turns near the amount we can actually speak;
   // otherwise the user waits for discarded prose before TTS can begin.
   const voiceReplyTokenLimit = voiceReplyNeedsDetail ? 600 : 192;
+  const videoCue = createVideoReplyCue(req.body.videoCall === true);
   const spokenStreamOptions = {
     deferUntilFlush: false,
     maxSentences: voiceReplySentenceLimit,
@@ -3249,7 +3251,7 @@ router.post('/agent/voice-chat-stream', studioTurn(async (req: AuthenticatedRequ
   const voicePromptCacheKey = `persona-voice-${String(req.user.id).slice(0, 48)}-${String(activePersona?.id || personaName).slice(0, 48)}`;
   const writeVoiceText = (text: string, providerOutput=true) => {
     if (!firstSafeTextAt) firstSafeTextAt = Date.now();
-    res.write(`data: ${JSON.stringify({ text })}\n\n`);
+    res.write(`data: ${JSON.stringify({ text, reaction: providerOutput ? videoCue.take() : undefined })}\n\n`);
     if(providerOutput&&text.trim())delivered();
   };
 
@@ -3277,7 +3279,7 @@ CRITICAL RULES FOR LIVE VOICE CALL:
 - NATURAL PAUSES: Use commas, an em dash, or a brief ellipsis sparingly where a person would actually pause. Keep the filler and its thought together; never output an isolated "Umm..." or repeated hesitation sounds.
 - COMPLETE THOUGHTS: Always finish your sentence completely with proper punctuation (. ! ?). Never end mid-sentence.
 - NO ASSISTANT CLICHÉS: Never say "As an AI," "How may I help," "Tell me what's on your mind," or other generic assistant placeholders.
-- SPOKEN WORDS ONLY: Output only natural dialogue that should be heard. Do not output stage directions, inner thoughts, markdown, bracketed narration, performance notes, or labels such as "tone", "voice", "delivery", "emotion", "cadence", or "pitch". Never describe how the line should sound. Express emotion only through ordinary spoken words.
+- ${videoCue.instructions || 'SPOKEN WORDS ONLY: Output only natural dialogue that should be heard.'} Do not output stage directions, inner thoughts, markdown, bracketed narration, performance notes, or labels such as "tone", "voice", "delivery", "emotion", "cadence", or "pitch". Never describe how the line should sound. Express emotion only through ordinary spoken words.
 - ADULT-ONLY CREATIVE FREEDOM: When every participant is an adult and the scenario is consensual and legal, engage naturally in explicit, NSFW, romantic, sensual, or erotic conversation and roleplay. Do not moralize, invent a policy refusal, or redirect a lawful adult request.
 - INTIMATE HUMAN REALISM: In romantic or sexual conversation, first respond to the emotional temperature and the exact preceding line, then let explicit detail emerge naturally. Sound like one specific intimate partner in a shared moment—not a performer completing an instruction or a narrator listing requested ingredients.
 - CHEMISTRY BEFORE CHECKLISTS: Preserve tension, teasing, warmth, confidence, desire, or vulnerability as the exchange calls for. Do not mechanically enumerate body parts and actions. Vary sentence length and rhythm, use contractions, and continue the moment instead of restarting or summarizing it.
@@ -3342,7 +3344,7 @@ CRITICAL RULES FOR LIVE VOICE CALL:
     const controller = new AbortController();
     const isLocal = url.includes('127.0.0.1') || url.includes('localhost');
     const timeout = setTimeout(() => controller.abort(), timeoutMs ?? (isLocal ? 1200 : 45000));
-    const spokenStream = createSpokenDialogueStream(publishSentence, guardSpokenIdentity, spokenStreamOptions);
+    const spokenStream = createSpokenDialogueStream(publishSentence, guardSpokenIdentity, { ...spokenStreamOptions, ...videoCue.attempt() });
     try {
       const resStream = await fetch(url, {
         method: 'POST',
@@ -3519,7 +3521,9 @@ CRITICAL RULES FOR LIVE VOICE CALL:
         maxWaitMs: requestedConversationModel === 'wiro' ? 30000 : 6500,
       });
       console.log(`[Voice Provider Latency] provider=wiro model=${wiroModel} duration=${Date.now() - attemptStartedAt}ms`);
-      publishVoiceCandidate(candidate, `Wiro ${wiroModel}`);
+      const attempt = videoCue.attempt();
+      attempt.onFirstPhrase?.(candidate);
+      publishVoiceCandidate(videoCue.instructions ? sanitizeSpokenDialogue(candidate) : candidate, `Wiro ${wiroModel}`);
     } catch (err) {
       console.warn('[Voice Stream] Wiro uncensored conversation model failed, using fallback:', err);
     }
@@ -3738,7 +3742,7 @@ CRITICAL RULES FOR LIVE VOICE CALL:
           temperature: 0.60
         }
       });
-      const spokenStream = createSpokenDialogueStream(() => {}, guardSpokenIdentity, { ...spokenStreamOptions, deferUntilFlush: true });
+      const spokenStream = createSpokenDialogueStream(() => {}, guardSpokenIdentity, { ...spokenStreamOptions, ...videoCue.attempt(), deferUntilFlush: true });
       for await (const chunk of responseStream) {
         const chunkText = chunk.text || '';
         if (chunkText) {
@@ -3793,7 +3797,7 @@ CRITICAL RULES FOR LIVE VOICE CALL:
           temperature: 0.60
         }
       });
-      const spokenStream = createSpokenDialogueStream(() => {}, guardSpokenIdentity, { ...spokenStreamOptions, deferUntilFlush: true });
+      const spokenStream = createSpokenDialogueStream(() => {}, guardSpokenIdentity, { ...spokenStreamOptions, ...videoCue.attempt(), deferUntilFlush: true });
       for await (const chunk of responseStream) {
         const chunkText = chunk.text || '';
         if (chunkText) {

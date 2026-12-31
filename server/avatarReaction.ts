@@ -9,18 +9,25 @@ const moods: Record<Reaction, string> = {
   surprised: 'Widen the eyes, lift the brows and lean back slightly for a moment, then settle.',
   excited: 'Light up with a bright spontaneous smile, lively eyes and a little forward movement.',
   curious: 'Lean in a little, tilt the head and raise one eyebrow with interest. Relax the mouth.',
-  concerned: 'Let the smile fall. Draw the brows together gently with focused, compassionate eyes.',
+  alarmed: 'Speak with serious concern. Stay unsmiling, eyes focused, inner brows pinched together.',
+  concerned: 'Look genuinely worried and unsmiling, brows drawn together, mouth corners lowered.',
   sad: 'Stay unsmiling. Soften the gaze, lift the inner brows and dip the chin with quiet empathy.',
   serious: 'Stay unsmiling with steady eye contact, relaxed lips and a composed posture.',
 };
+// Both prompts persist until replaced. Keep momentary hand gestures out of
+// resting directions, particularly when returning to neutral after every turn.
+const posture = 'Arms relaxed, hands resting low.';
 const framing = 'Keep the original outfit, camera distance and framing. Keep the entire visible subject in frame.';
 export function directions(cue: Reaction) {
+  const listening = cue === 'alarmed'
+    ? 'Startled, eyes widen briefly. Settle into unsmiling concern, brows drawn together, lips closed.'
+    : moods[cue];
   const motion = cue === 'neutral'
-    ? 'Vary occasional glances, a small nod or a shift of posture. Only if hands and hair are in view, a rare natural hair tuck can fit a pause. Avoid repeating gestures.'
-    : 'Use natural pauses and varied blinks. Let the reaction ease rather than holding a pose.';
+    ? 'Breathe naturally. Occasionally glance aside, nod or shift posture.'
+    : 'Breathe and blink naturally.';
   return {
-    agent_prompt: ['Speak naturally to the camera.', moods[cue], 'Let head and shoulders move with the speech.', framing].join(' '),
-    agent_idle_prompt: ['Listen silently with natural breathing and blinking.', moods[cue], motion, framing].join(' '),
+    agent_prompt: [moods[cue], 'Speak naturally with responsive head and shoulder movement.', posture, framing].join(' '),
+    agent_idle_prompt: [listening, 'Listen silently.', motion, posture, framing].join(' '),
   };
 }
 
