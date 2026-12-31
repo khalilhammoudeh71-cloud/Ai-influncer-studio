@@ -24,7 +24,7 @@ import { audioAvatarModel, buildAudioAvatarRequest, buildSyncRequest } from './a
 import { normalizeGeminiAudio } from './geminiStockSpeech';
 import { excludeVaultReferences } from './personaIdentityReferenceFilter';
 import { normalizePersonaMediaReference } from './personaMediaPersistence';
-import { bindPersonaIdentity, assertReferenceModel, requireIdentityPass, identityReviewFailure } from './personaIdentityPolicy';
+import { bindPersonaIdentity, assertReferenceModel, requireIdentityPass, identityReviewFailure, VisualReviewError } from './personaIdentityPolicy';
 import { videoIdentityInput } from './videoIdentityInput';
 import { discoverDirectModels, applyDirectModelSnapshot, mergeDirectModelSnapshot, validateFlashCandidate, type DirectModelSnapshot } from './directModelCatalog';
 import { getStudioFlashModel, getStudioTtsModel, flashThinkingConfig } from './directModelCatalog';
@@ -89,7 +89,7 @@ import {
   resolvePersonaMediaRequest,
   sanitizePersonaSelfAddress,
 } from './persona-chat-grounding';
-import { buildMediaQualityRetryPrompt, parseMediaQualityReport, unavailableMediaQualityReport, type MediaQualityReport } from './media-quality';
+import { buildMediaQualityRetryPrompt, parseVisualReview, unavailableVisualReview, unavailableMediaQualityReport, type MediaQualityReport } from './media-quality';
 import {
   DEFAULT_WAVESPEED_PERSONA_FALLBACK_MODEL,
   getVenicePersonaModelCandidates,
@@ -3334,12 +3334,20 @@ export async function inspectGeneratedImageQuality(
         httpOptions: {timeout:60000},
       },
     });
-    if(result.candidates?.[0]?.finishReason==='MAX_TOKENS')return unavailableMediaQualityReport(expectedNames,'The visual checker response was incomplete; no quality approval was issued.',attempt);
-    return parseMediaQualityReport(result.text || '', expectedNames, attempt,{strictFidelity,video,expressionRequested:Boolean(expression)});
+    const report = parseVisualReview(result, expectedNames, attempt, {
+      strictFidelity, video, expressionRequested: Boolean(expression),
+    });
+    // Only record categories, never reviewer text, reference images or prompts.
+    if (report.reviewIssue) console.warn('[media-quality] No verdict', {
+      issue: report.reviewIssue, attempt, video,
+      stage: result.promptFeedback?.blockReason ? 'input' : 'response',
+    });
+    return report;
   } catch (error) {
-    const reason = error instanceof Error ? error.message : 'Visual inspection failed';
-    console.warn('[media-quality] Inspection unavailable:', reason);
-    return unavailableMediaQualityReport(expectedNames, `Visual quality checking was unavailable: ${reason}`, attempt);
+    const timeout = error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name);
+    const issue = timeout ? 'timeout' : 'unavailable';
+    console.warn('[media-quality] Inspection unavailable', { issue, attempt, video });
+    return unavailableVisualReview(expectedNames, issue, attempt);
   } finally {
     await removeReviewFile?.().catch(()=>console.warn('[media-quality] Temporary video cleanup failed'));
   }
@@ -5789,6 +5797,7 @@ const generateImageHandler = async (req: any, res: any) => {
   } catch (err) {
     console.error('[generate-image] Error:', err instanceof Error ? err.message : err);
     await finalizeGenerationCredits(creditReservation, { ok: false, error: err instanceof Error ? err.message : 'Image generation failed' });
+    if (err instanceof VisualReviewError) return res.status(err.status).json({ error: err.message });
     if (req.__providerRouting && (err instanceof RouteUnavailable || (rawModelId.startsWith('openai:') && definitiveSpokenPrimaryUnavailable(err)))) {
       return res.status(404).json({error:'Model unavailable',definitiveModelUnavailable:true});
     }
@@ -7117,6 +7126,9 @@ const personaMediaHandler = async (req: AuthenticatedRequest, res: any) => {
       quality:generation.payload?.quality,
     });
   } catch (error) {
+    if (error instanceof VisualReviewError) {
+      return res.status(error.status).json({ success: false, type, error: error.message, message: error.message });
+    }
     console.error('[persona/media-request] Error:', error);
     const message = error instanceof Error ? error.message : 'Media generation failed';
     return res.status(500).json({

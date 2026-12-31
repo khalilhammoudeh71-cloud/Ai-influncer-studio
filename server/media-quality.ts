@@ -18,7 +18,20 @@ export interface MediaPromptFidelityCheck {
   confidence: number | null;
 }
 
+const reviewMessages = {
+  blocked: 'Gemini blocked the visual review. Studio could not verify the result.',
+  incomplete: 'Gemini stopped before completing the visual review. Studio could not verify the result.',
+  empty: 'Gemini returned no visual review. Studio could not verify the result.',
+  malformed: 'Gemini returned a visual review that Studio could not read.',
+  interrupted: 'Gemini ended the visual review without a final decision.',
+  timeout: 'The visual review timed out before Studio could verify the result.',
+  unavailable: 'The visual review service was unavailable. Studio could not verify the result.',
+} as const;
+
+export type ReviewIssue = keyof typeof reviewMessages;
+
 export interface MediaQualityReport {
+  reviewIssue?: ReviewIssue;
   status: 'passed' | 'failed' | 'unavailable';
   identityStatus?: ReviewStatus;
   expressionStatus?: ReviewStatus|'not-requested';
@@ -85,9 +98,39 @@ export function unavailableMediaQualityReport(expectedNames: string[], reason: s
   };
 }
 
-export function parseMediaQualityReport(raw: string, expectedNames: string[], attempt = 1, options:{strictFidelity?:boolean;video?:boolean;expressionRequested?:boolean}={}): MediaQualityReport {
+type ReviewOptions = { strictFidelity?: boolean; video?: boolean; expressionRequested?: boolean };
+
+export function unavailableVisualReview(names: string[], issue: ReviewIssue, attempt: number): MediaQualityReport {
+  return { ...unavailableMediaQualityReport(names, reviewMessages[issue], attempt), reviewIssue: issue };
+}
+
+const blockedFinishes = new Set([
+  'SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'RECITATION', 'MODEL_ARMOR',
+  'IMAGE_SAFETY', 'IMAGE_PROHIBITED_CONTENT', 'IMAGE_RECITATION', 'JAILBREAK',
+]);
+
+type ReviewResponse = {
+  promptFeedback?: { blockReason?: string };
+  candidates?: { finishReason?: string }[];
+  readonly text?: string;
+};
+
+// Check provider metadata before reading the SDK's text getter. A blocked
+// or partial response must never approve a result, even if it contains JSON.
+export function parseVisualReview(response: ReviewResponse, names: string[], attempt = 1, options: ReviewOptions = {}) {
+  const block = response.promptFeedback?.blockReason;
+  const finish = response.candidates?.[0]?.finishReason;
+  if ((block && block !== 'BLOCKED_REASON_UNSPECIFIED') || (finish && blockedFinishes.has(finish)))
+    return unavailableVisualReview(names, 'blocked', attempt);
+  if (finish === 'MAX_TOKENS') return unavailableVisualReview(names, 'incomplete', attempt);
+  if (finish && finish !== 'STOP') return unavailableVisualReview(names, 'interrupted', attempt);
+  return parseMediaQualityReport(response.text ?? '', names, attempt, options);
+}
+
+export function parseMediaQualityReport(raw: string, expectedNames: string[], attempt = 1, options: ReviewOptions = {}): MediaQualityReport {
+  if (!raw.trim()) return unavailableVisualReview(expectedNames, 'empty', attempt);
   const parsed = parseJsonObject(raw);
-  if (!parsed) return unavailableMediaQualityReport(expectedNames, 'The visual checker returned an unreadable result.', attempt);
+  if (!parsed) return unavailableVisualReview(expectedNames, 'malformed', attempt);
 
   const hasObservedCount = parsed.observedParticipantCount !== null
     && parsed.observedParticipantCount !== undefined

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildMediaQualityRetryPrompt, parseMediaQualityReport } from './media-quality';
+import { requireIdentityPass, VisualReviewError } from './personaIdentityPolicy';
+import { isRetryableMediaJobFailure } from './mediaJobs';
+import { buildMediaQualityRetryPrompt, parseMediaQualityReport, parseVisualReview, unavailableVisualReview } from './media-quality';
 
 const identityMatch = {
   observedParticipantCount: 1,
@@ -88,4 +90,61 @@ test('missing, duplicate or weak expression evidence cannot be reported as verif
  }
  const result=parseMediaQualityReport(JSON.stringify({...identityMatch,expressionCheck:{satisfied:true,confidence:0.91}}),['Leen Hasan'],1,{strictFidelity:false,expressionRequested:true});
  assert.equal(result.expressionStatus,'passed');assert.equal(result.status,'passed');
+});
+
+test('blocked or interrupted reviews cannot approve even a plausible partial answer', () => {
+  for (const [metadata, issue] of [
+    [{ promptFeedback: { blockReason: 'SAFETY' } }, 'blocked'],
+    [{ candidates: [{ finishReason: 'PROHIBITED_CONTENT' }] }, 'blocked'],
+    [{ candidates: [{ finishReason: 'IMAGE_SAFETY' }] }, 'blocked'],
+    [{ candidates: [{ finishReason: 'MAX_TOKENS' }] }, 'incomplete'],
+    [{ candidates: [{ finishReason: 'OTHER' }] }, 'interrupted'],
+  ] as const) {
+    const result = parseVisualReview({
+      promptFeedback: 'promptFeedback' in metadata ? metadata.promptFeedback : undefined,
+      candidates: 'candidates' in metadata ? [...metadata.candidates] : undefined,
+      text: JSON.stringify(identityMatch),
+    }, ['Leen Hasan'], 2, { strictFidelity: false });
+    assert.equal(result.reviewIssue, issue);
+    assert.equal(result.attempt, 2);
+    assert.equal(result.status, 'unavailable');
+    assert.equal(result.identities[0]?.verdict, 'uncertain');
+    assert.throws(() => requireIdentityPass(result), VisualReviewError);
+  }
+});
+
+test('no verdict is distinct from a mismatch and never suggests switching the image model', () => {
+  const names = ['Sample'];
+  const sensitive = 'private text from the reviewer';
+  const cases = [
+    parseVisualReview({ promptFeedback: { blockReason: 'OTHER' }, get text(): string { throw Error('do not read'); } }, names),
+    parseVisualReview({ candidates: [] }, names),
+    parseVisualReview({ text: '  ' }, names),
+    parseVisualReview({ candidates: [{ finishReason: 'STOP' }], text: sensitive }, names),
+    unavailableVisualReview(names, 'timeout', 1),
+    unavailableVisualReview(names, 'unavailable', 1),
+  ];
+  assert.deepEqual(cases.map(r => r.reviewIssue), ['blocked', 'empty', 'empty', 'malformed', 'timeout', 'unavailable']);
+  for (const report of cases) {
+    assert.equal(report.identityStatus, 'unavailable');
+    assert.throws(() => requireIdentityPass(report), error => {
+      assert.ok(error instanceof VisualReviewError);
+      assert.doesNotMatch(error.message, /private text|wrong face|does not match|different model/i);
+      assert.equal(isRetryableMediaJobFailure(error.status, error.message), false);
+      return true;
+    });
+  }
+});
+
+test('a finished visual review still uses the existing identity and scene requirements', () => {
+  const response = { candidates: [{ finishReason: 'STOP' }], text: JSON.stringify(identityMatch) };
+  const names = ['Leen Hasan'];
+  assert.equal(parseVisualReview(response, names).status, 'unavailable');
+  const report = parseVisualReview(response, names, 1, {strictFidelity:false});
+  assert.equal(report.status, 'passed');
+  assert.equal(report.reviewIssue, undefined);
+  const mismatch = parseVisualReview({ ...response, text: response.text.replace('"match"', '"mismatch"') }, names);
+  assert.equal(mismatch.status, 'failed');
+  assert.equal(mismatch.reviewIssue, undefined);
+  assert.throws(() => requireIdentityPass(mismatch), /does not sufficiently match/);
 });
