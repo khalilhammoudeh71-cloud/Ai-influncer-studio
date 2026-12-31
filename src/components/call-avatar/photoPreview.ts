@@ -4,6 +4,8 @@ import { connectReply } from '../../utils/avatarPlayback';
 import { startVideo } from './liveVideo';
 import { readPortrait } from './portrait';
 import { ReplyMeter } from './replyAudio';
+import { onVideoAdvancing } from './videoReady';
+import { previewTiming } from './previewTiming';
 import { checkedPreviewAudio, PreviewVoiceError, type PreviewVoice } from './previewVoice';
 
 async function greeting(voice: PreviewVoice, signal: AbortSignal) {
@@ -48,9 +50,15 @@ export async function previewPhoto(
   let timeout: number | undefined;
   let finish: number | undefined;
   let abort: (() => void) | undefined;
+  let cancelFrames: (() => void) | undefined;
+  let probe: Awaited<ReturnType<typeof previewTiming>>;
   try {
     await ctx.resume();
     const speech = await ctx.decodeAudioData(bytes);
+    check();
+    if (new URLSearchParams(location.search).get('avatarTiming') === '1') {
+      probe = await previewTiming(video).catch(() => undefined);
+    }
     check();
     const sources = new Set<AudioBufferSourceNode>();
     const reply = { sources };
@@ -69,13 +77,17 @@ export async function previewPhoto(
             const analyser = ctx.createAnalyser();
             ctx.createMediaStreamSource(stream).connect(analyser);
             const data = new Float32Array(analyser.fftSize);
-            const start = video.currentTime;
+            probe?.start();
             monitor = window.setInterval(() => {
               analyser.getFloatTimeDomainData(data);
-              heard ||= data.some(value => Math.abs(value) > 0.004);
-              moving ||= video.videoWidth > 0 && video.currentTime > start + 0.25;
+              const index = heard ? -1 : data.findIndex(value => Math.abs(value) > 0.004);
+              if (index >= 0) {
+                heard = true;
+                if (probe) probe.timing.sound = performance.now() - (data.length - index) * 1000 / ctx.sampleRate;
+                cancelFrames = onVideoAdvancing(video, () => { moving = true; });
+              }
               session?.sync(reply);
-            }, 65);
+            }, probe ? 16 : 65);
             onLive();
             const node = ctx.createBufferSource();
             node.buffer = speech;
@@ -98,13 +110,16 @@ export async function previewPhoto(
         error: () => reject(Error('Preview unavailable')),
       });
     });
+    return probe?.timing.result();
   } finally {
     if (abort) signal.removeEventListener('abort', abort);
+    cancelFrames?.();
     window.clearInterval(monitor);
     window.clearTimeout(timeout);
     window.clearTimeout(finish);
     session?.close();
     meter?.close();
     void ctx.close();
+    probe?.close();
   }
 }

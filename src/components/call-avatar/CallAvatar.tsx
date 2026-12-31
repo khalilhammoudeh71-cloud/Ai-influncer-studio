@@ -133,7 +133,7 @@ function AvatarWindow({
   const close = useRef<HTMLButtonElement>(null);
   const latest = useRef(output);
   latest.current = output;
-  const { source, session, video, live, playing, stop, control, notice } = useLiveVideo(
+  const { source, session, video, live, connecting, playing, stop, control, notice } = useLiveVideo(
     latest,
     display === 'video',
     restore,
@@ -296,8 +296,8 @@ function AvatarWindow({
       onPointerMove={move}
       onLostPointerCapture={() => (drag.current = undefined)}
     >
+      <video ref={video} aria-hidden="true" playsInline disableRemotePlayback hidden={!live && !connecting} />
       <canvas ref={canvas} key={attempt} aria-hidden="true" hidden={!ready || !!error || live} />
-      <video ref={video} aria-hidden="true" playsInline disableRemotePlayback hidden={!live} />
       <div className="avatar-top">
         {detached ? (
           <span className="avatar-name">{name}</span>

@@ -142,11 +142,11 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
     try {
       const { previewPhoto } = await import('./photoPreview');
       if (!video.current || !current(signal)) return;
-      await previewPhoto(src, owner, voice, video.current, signal, () => {
+      const timing = await previewPhoto(src, owner, voice, video.current, signal, () => {
         setShowVideo(true);
         setBusy('Playing · ' + voice.label);
       });
-      if (current(signal)) setResult('Preview complete · Sound and video received');
+      if (current(signal)) setResult('Preview complete · ' + (timing || 'Sound and video received'));
     } catch (err) {
       if (current(signal)) setError(err instanceof PreviewVoiceError
         ? 'Couldn’t play the selected voice. Check the voice settings and try again.'
@@ -197,9 +197,9 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
         <button type="button" className="grid size-10 place-items-center rounded-full hover:bg-white/10" aria-label="Close avatar settings" onClick={close}><X size={18} /></button>
       </div>
       <p className="mt-1 text-sm leading-5 text-zinc-300">Choose a photo with one clear face looking forward. It stays with Super Agent across chats and personas.</p>
-      <div className="my-4 grid h-[min(36dvh,300px)] place-items-center overflow-hidden rounded-2xl bg-black">
-        {!showVideo && <Photo key={draft || photo} src={draft || photo} className="h-full min-h-0 w-full object-contain" />}
-        <video ref={video} hidden={!showVideo} className="h-full min-h-0 w-full object-contain" playsInline disableRemotePlayback />
+      <div className="relative my-4 grid h-[min(36dvh,300px)] place-items-center overflow-hidden rounded-2xl bg-black">
+        <video ref={video} hidden={!testing} className="absolute inset-0 h-full w-full object-contain" playsInline disableRemotePlayback />
+        {!showVideo && <Photo key={draft || photo} src={draft || photo} className="relative h-full min-h-0 w-full bg-black object-contain" />}
       </div>
       <p role="status" className="mb-3 text-center text-xs text-zinc-300">{busy || result || caption}</p>
       {error && <p role="alert" className="mb-3 text-sm text-amber-200">{error}</p>}

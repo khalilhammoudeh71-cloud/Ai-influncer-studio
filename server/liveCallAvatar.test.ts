@@ -43,6 +43,9 @@ test('live video disables reframing and issues separate room grants without retu
   assert.equal(request.aspect_ratio, '2x3');
   const a = await verifier.verify(request.livekit_properties.livekit_token);
   const b = await verifier.verify(result.token);
+  // The first participant creates the room. Both join orders must use the same clock.
+  assert.equal(a.roomConfig?.syncStreams, true);
+  assert.equal(b.roomConfig?.syncStreams, true);
   assert.equal(a.sub, 'performer');
   assert.equal(a.video?.canPublish, true);
   assert.equal(a.video?.canSubscribe, false);

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AccessToken } from 'livekit-server-sdk';
+import { AccessToken, RoomConfiguration } from 'livekit-server-sdk';
 
 export function avatarConfig(user: string, env = process.env) {
   const key = env.LEMONSLICE_API_KEY?.trim(),
@@ -55,6 +55,8 @@ export async function startAvatar(
       canSubscribe: !publish,
       canPublishData: false,
     });
+    // Either participant can create the room. LiveKit uses the first join's settings.
+    token.roomConfig = new RoomConfiguration({ syncStreams: true });
     return token.toJwt();
   };
   const [renderer, token] = await Promise.all([ticket(true), ticket(false)]);

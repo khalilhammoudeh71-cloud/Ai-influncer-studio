@@ -1,6 +1,7 @@
 import { Room, RoomEvent } from 'livekit-client';
 import { getAuthHeaders } from '../../services/apiService';
 import type { ReplyAudio, ReplyMeter } from './replyAudio';
+import { onVideoAdvancing } from './videoReady';
 import { frameGeometry, VideoTurn } from './videoTurn';
 
 function photoFrame(photo: HTMLCanvasElement) {
@@ -33,6 +34,7 @@ export function startVideo({ photo, video, meter, output, ready, playing, error 
     ws: WebSocket | undefined,
     relay: AudioWorkletNode | undefined;
   let release: (() => void) | undefined;
+  let cancelFrames: (() => void) | undefined;
   let alive = performance.now();
   const timeout = window.setTimeout(() => fail('Live video took too long to start.'), 35000);
   let monitor: number | undefined;
@@ -42,6 +44,7 @@ export function startVideo({ photo, video, meter, output, ready, playing, error 
     window.clearTimeout(timeout);
     window.clearInterval(monitor);
     window.removeEventListener('pagehide', close);
+    cancelFrames?.();
     video.pause();
     video.srcObject = null;
     release?.();
@@ -99,6 +102,14 @@ export function startVideo({ photo, video, meter, output, ready, playing, error 
       video.srcObject = stream;
       await video.play();
       if (closed) return;
+      cancelFrames = onVideoAdvancing(video, activate);
+    } catch {
+      fail('Could not start live video playback.');
+    }
+  }
+  function activate() {
+    if (closed) return;
+    try {
       const reply = output();
       if (!reply) throw Error('Call playback is unavailable.');
       release = meter.divert(reply, relay!, interrupt);

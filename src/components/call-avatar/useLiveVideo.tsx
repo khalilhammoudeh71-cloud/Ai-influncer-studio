@@ -82,6 +82,7 @@ export function useLiveVideo(
     session,
     video,
     live,
+    connecting: state === 'connecting',
     playing,
     stop,
     control: available && (live || !videoOnly) && state !== 'confirm' && !failure && (
