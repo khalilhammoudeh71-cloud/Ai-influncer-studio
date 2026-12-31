@@ -28,6 +28,7 @@ const SYNCABLE_EXACT_KEYS = new Set([
   'super_agent_brief',
   'super_agent_projects',
   'agent_default_voice_id',
+  'super_agent_call_photo',
   'superagent_cloned_voice',
   'superagent_cloned_voice_id',
   'superagent_cloned_voice_engine',

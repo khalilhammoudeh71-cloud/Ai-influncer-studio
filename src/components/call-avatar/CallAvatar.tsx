@@ -16,8 +16,7 @@ import {
   PictureInPicture2,
   ArrowUpLeft,
 } from 'lucide-react';
-import type { IdentityPersona } from '../../../shared/personaIdentitySet';
-import { callPortraits } from './portraits';
+import { callPortraits, type CallFace } from './portraits';
 import { portraitKey } from '../../utils/avatarPortrait';
 import { clamp, easePose, quiet } from './motion';
 import { accountLocalStorage } from '../../utils/accountStorage';
@@ -39,7 +38,7 @@ function priorSize() {
 
 type Props = {
   speaking?: boolean;
-  persona?: IdentityPersona & { name: string; id: string };
+  persona?: CallFace;
   agent?: boolean;
   output: () => ReplyAudio | undefined;
   muted: boolean;

@@ -34,6 +34,7 @@ import { visibleAgentExchange, reuseCampaignAssets } from '../utils/agentExchang
 import { readProjectBrief, serializeProjectBrief, projectBriefContext } from '../utils/agentProjectMemory';
 import { CallClonePanel, useAgentCallClone, type CloneReceipt } from '../components/AgentCallClone';
 import { CallAvatar } from '../components/call-avatar/CallAvatar';
+import { AgentPhotoDialog, AgentPhotoThumbnail, useAgentPhoto } from '../components/call-avatar/AgentPhoto';
 import { NativeVoiceCall } from '../components/NativeVoiceCall';
 import { createStreamingSpeech } from '../utils/streamingSpeech';
 import { SpeechEnginePilot } from '../components/SpeechEnginePilot';
@@ -686,7 +687,8 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   const [historySaving,setHistorySaving] = useState(false);
   const [historySaveFailed,setHistorySaveFailed] = useState(false);
   const effectiveSelectedPersonaId = propSelectedPersonaId;
-  const agentFace = personas.find(p=>p.id===effectiveSelectedPersonaId);
+  const agentPhoto = useAgentPhoto(personas.find(p => p.id === effectiveSelectedPersonaId));
+  const agentFace = agentPhoto.face;
   const hasSavedPersonaForBackground = personas.some(p => p.id === effectiveSelectedPersonaId && p.id !== 'empty');
   const [inputText, setInputText] = useState('');
   const [composerExpanded,setComposerExpanded] = useState(false);
@@ -3608,6 +3610,8 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
           {!ideaLibrary.some(entry => ideaLibraryFilter === 'all' || (ideaLibraryFilter === 'saved' ? entry.saved : entry.status === ideaLibraryFilter)) && <p className="py-6">No ideas here yet. Save or pass on a pitch in chat to start.</p>}
         </div>
       </section>}
+      {agentPhoto.editing && <AgentPhotoDialog key={agentPhoto.owner} {...agentPhoto} />}
+
       {/* Hidden file input for face swapping */}
       <input
         type="file"
@@ -3621,7 +3625,8 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
       <div className="flex-1 flex flex-col h-full border-r border-white/5 relative min-w-0">
         {/* Draft Room header */}
         <div className="agent-header flex-none flex flex-wrap items-center justify-between border-b border-[#E7C477]/10 bg-[#121214] px-4 py-3 sm:px-6 gap-3 select-none">
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <AgentPhotoThumbnail photo={agentPhoto.photo} edit={agentPhoto.edit} />
             <h1 className="text-xl md:text-2xl font-serif text-[#F5F1E8] tracking-tight">
               Super Agent
             </h1>
@@ -3782,6 +3787,11 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
               </CompanyModelSelect>
             </div>
 
+            <button type="button" onClick={() => { closeControls(); agentPhoto.edit(); }}
+              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm font-semibold text-zinc-200 hover:border-[#E7C477]/50">
+              Super Agent avatar
+              <span className="text-xs text-[#F2D58D]">{agentPhoto.custom ? 'Change photo' : 'Upload photo'}</span>
+            </button>
             {/* Agent's Voice Button */}
             {clonedVoiceRef || sessionVoice ? (
               <div className="order-1 flex items-center gap-2 rounded-xl border border-[#E7C477]/35 bg-[#E7C477]/10 px-3 py-2.5 text-xs font-bold text-[#F2D58D] shadow-sm">

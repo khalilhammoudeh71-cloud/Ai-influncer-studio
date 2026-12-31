@@ -5,7 +5,7 @@ import { fitWindow, resizeWindow } from './windowSize';
 import { quiet, speechPose, easePose } from './motion';
 import { createExpression } from './expression';
 import { shapes } from './performance.json';
-import { callPortraits } from './portraits';
+import { agentCallFace, callPortraits } from './portraits';
 
 test('floating avatar begins near the right edge and grows from its lower left grip', () => {
   const view = { width: 1376, height: 1032 };
@@ -191,4 +191,25 @@ test('rotating a signed URL cannot silently switch the main portrait to a tighte
     ],
   };
   assert.equal(callPortraits(refs)[0], main);
+});
+
+test('a custom Super Agent portrait survives switching personas and never changes their own photos', () => {
+  const a = { id: 'a', name: 'A', referenceImage: 'first' };
+  const b = { id: 'b', name: 'B', avatar: 'second' };
+  for (const selected of [a, b, undefined]) {
+    const agent = agentCallFace('my-upload', selected);
+    assert.deepEqual(callPortraits(agent, true), ['my-upload']);
+    assert.equal(agent?.id, 'super-agent-photo');
+  }
+  assert.deepEqual(callPortraits(a), ['first']);
+  assert.deepEqual(callPortraits(b), ['second']);
+});
+
+test('reset follows the selected persona, respects reference approvals and restores the default without one', () => {
+  const selected = { id: 'a', name: 'A', referenceImage: 'original' };
+  assert.equal(agentCallFace('', selected), selected);
+  assert.deepEqual(callPortraits(agentCallFace('', { ...selected, identityReferences: [] }), true), []);
+  for (const empty of [undefined, { id: 'empty', name: '' }]) {
+    assert.deepEqual(callPortraits(agentCallFace('', empty), true), ['/sample_persona_portrait.jpg']);
+  }
 });

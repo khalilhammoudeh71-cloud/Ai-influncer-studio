@@ -58,6 +58,7 @@ export async function startAvatar(
     return token.toJwt();
   };
   const [renderer, token] = await Promise.all([ticket(true), ticket(false)]);
+  const framing = 'Keep the original outfit, camera distance and framing. Keep the entire visible subject in frame.';
   const response = await request('https://lemonslice.com/api/liveai/sessions', {
     method: 'POST',
     headers: { 'X-API-Key': config.key, 'Content-Type': 'application/json' },
@@ -70,9 +71,9 @@ export async function startAvatar(
       edit_image: false,
       model: config.model,
       agent_prompt:
-        'Speak naturally to the camera. Subtle expressive eyes, eyebrows and cheeks, relaxed shoulders and small gestures in rhythm with speech. Maintain the original camera distance and framing.',
+        'Speak naturally to the camera. Subtle expressive eyes, eyebrows and cheeks, relaxed shoulders and small gestures in rhythm with speech. ' + framing,
       agent_idle_prompt:
-        'Listen attentively with natural breathing, occasional blinks, gentle nods and subtle changes of expression. Keep the original framing.',
+        'Listen attentively with natural breathing, occasional blinks, gentle nods and subtle changes of expression. ' + framing,
       audio_sample_rate: 16000,
       idle_timeout: 60,
       action_engine: config.model?.startsWith('cwm-') ? 'natural' : undefined,

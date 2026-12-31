@@ -279,7 +279,7 @@ function renderer(canvas: HTMLCanvasElement, photo: HTMLCanvasElement, pts: Poin
   };
 }
 
-export async function createPortrait(canvas: HTMLCanvasElement, url: string, signal: AbortSignal) {
+export async function readPortrait(url: string, signal: AbortSignal) {
   const photo = new Image();
   photo.crossOrigin = 'anonymous';
   try {
@@ -295,7 +295,11 @@ export async function createPortrait(canvas: HTMLCanvasElement, url: string, sig
     throw Error('Couldn’t open this photo. Try another reference.');
   }
   signal.throwIfAborted();
-  const { image, pts, width } = await detect(photo, signal);
+  return detect(photo, signal);
+}
+
+export async function createPortrait(canvas: HTMLCanvasElement, url: string, signal: AbortSignal) {
+  const { image, pts, width } = await readPortrait(url, signal);
   signal.throwIfAborted();
   const plate = await background(image, signal).catch(() => undefined);
   signal.throwIfAborted();

@@ -131,3 +131,36 @@ test('retry includes legacy local values after their first cloud upload fails', 
   assert.equal(storage.accountLocalStorage.getItem(base),'legacy local draft');
   storage.setActiveStorageUserId(null);
 });
+
+test('the Super Agent photo syncs and resets only for the account that saved it', { timeout: 5000 }, async () => {
+  const key = 'super_agent_call_photo';
+  const photo = 'supabase-media://owner/image/portrait.jpg';
+  let onSave!: (entry: [string, string]) => void;
+  let onRemove!: (key: string) => void;
+  const saved = new Promise<[string, string]>(resolve => { onSave = resolve; });
+  const removed = new Promise<string>(resolve => { onRemove = resolve; });
+  localStorage.clear();
+  storage.setActiveStorageUserId('owner');
+  storage.configureAccountStorageSync({
+    list: async () => [],
+    save: async (key, value) => {
+      onSave([key, value]);
+      return { key, value, updatedAt: new Date().toISOString() };
+    },
+    remove: async key => { onRemove(key); },
+  });
+  try {
+    storage.accountLocalStorage.setItem(key, photo);
+    assert.deepEqual(await saved, [key, photo]);
+    await new Promise(resolve => setImmediate(resolve));
+    storage.setActiveStorageUserId('other');
+    assert.equal(storage.accountLocalStorage.getItem(key), null);
+    storage.setActiveStorageUserId('owner');
+    assert.equal(storage.accountLocalStorage.getItem(key), photo);
+    storage.accountLocalStorage.removeItem(key);
+    assert.equal(await removed, key);
+    assert.equal(storage.accountLocalStorage.getItem(key), null);
+  } finally {
+    storage.setActiveStorageUserId(null);
+  }
+});

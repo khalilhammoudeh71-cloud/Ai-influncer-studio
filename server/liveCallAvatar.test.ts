@@ -34,6 +34,9 @@ test('live video disables reframing and issues separate room grants without retu
     });
   const result = await run();
   assert.equal(request.edit_image, false);
+  for (const prompt of [request.agent_prompt, request.agent_idle_prompt]) {
+    assert.match(prompt, /original outfit, camera distance and framing/);
+  }
   assert.equal(request.action_engine, 'natural');
   assert.equal(request.agent_image_base64, frame.image);
   assert.equal(request.audio_sample_rate, 16000);

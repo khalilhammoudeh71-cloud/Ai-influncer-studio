@@ -8,7 +8,7 @@ import { SpeechEngineTranscript, type PilotChatMessage } from '../utils/speechEn
 
 type Message = { role: 'user' | 'model'; content: string };
 interface Props {
-  agentFace?:import('../types').Persona;
+  agentFace?: import('./call-avatar/portraits').CallFace;
   callClone?: AgentCallClone;
   personaId?: string; disabled?: boolean; history: Message[]; model?: string; memories?: string[];
   onMessage(message: PilotChatMessage): void;
