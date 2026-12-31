@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { Camera, Upload, Video, X } from 'lucide-react';
 import { getAuthHeaders } from '../../services/apiService';
 import { accountLocalStorage, getActiveStorageUserId } from '../../utils/accountStorage';
-import { agentCallFace, callPortraits, type CallFace } from './portraits';
+import { agentCallFace, callPortraits } from './portraits';
+import type { Persona } from '../../types';
+import { savedPreviewVoice, sampleVoice, PreviewVoiceError } from './previewVoice';
 
 const key = 'super_agent_call_photo';
 const changed = 'super-agent-photo-change';
@@ -17,14 +19,15 @@ function savedPhoto() {
   return accountLocalStorage.getItem(key) || '';
 }
 
-export function useAgentPhoto(selected?: CallFace) {
+export function useAgentPhoto(selected?: Persona) {
   const owner = getActiveStorageUserId() || '';
   const [editingOwner, setEditingOwner] = useState<string>();
   const custom = useSyncExternalStore(subscribe, savedPhoto);
   const face = useMemo(() => agentCallFace(custom, selected), [custom, selected]);
   const photo = useMemo(() => callPortraits(face, true)[0], [face]);
+  const savedVoice = useMemo(() => savedPreviewVoice(selected), [selected]);
   return {
-    owner, custom, photo, face,
+    owner, custom, photo, face, savedVoice,
     editing: editingOwner === owner,
     edit: () => setEditingOwner(owner),
     close: () => setEditingOwner(undefined),
@@ -59,13 +62,18 @@ export function AgentPhotoThumbnail({ photo, edit }: { photo?: string; edit: () 
   );
 }
 
-export function AgentPhotoDialog({ owner, photo, face, custom, close }: ReturnType<typeof useAgentPhoto>) {
+export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close }: ReturnType<typeof useAgentPhoto>) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [canPreview, setCanPreview] = useState(false);
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState('');
+  const [draft, setDraft] = useState('');
+  const [voiceChoice, setVoiceChoice] = useState<'saved' | 'sample'>();
+  const voice = savedVoice && (voiceChoice ? voiceChoice === 'saved' : !custom && !draft)
+    ? savedVoice : sampleVoice;
+  const [showVideo, setShowVideo] = useState(false);
   useEffect(() => {
     if (!owner) return;
     const controller = new AbortController();
@@ -78,7 +86,6 @@ export function AgentPhotoDialog({ owner, photo, face, custom, close }: ReturnTy
     return () => controller.abort();
   }, [owner]);
   const job = useRef<AbortController | null>(null);
-  const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   useEffect(() => {
@@ -120,6 +127,7 @@ export function AgentPhotoDialog({ owner, photo, face, custom, close }: ReturnTy
     job.current?.abort();
     job.current = null;
     setTesting(false);
+    setShowVideo(false);
     setBusy('');
   }
 
@@ -134,14 +142,20 @@ export function AgentPhotoDialog({ owner, photo, face, custom, close }: ReturnTy
     try {
       const { previewPhoto } = await import('./photoPreview');
       if (!video.current || !current(signal)) return;
-      await previewPhoto(src, owner, video.current, signal, () => setBusy('Playing a sample greeting…'));
+      await previewPhoto(src, owner, voice, video.current, signal, () => {
+        setShowVideo(true);
+        setBusy('Playing · ' + voice.label);
+      });
       if (current(signal)) setResult('Preview complete · Sound and video received');
-    } catch {
-      if (current(signal)) setError('Couldn’t verify sound and video. Check your connection or try another photo.');
+    } catch (err) {
+      if (current(signal)) setError(err instanceof PreviewVoiceError
+        ? 'Couldn’t play the selected voice. Check the voice settings and try again.'
+        : 'Couldn’t verify sound and video. Check your connection or try another photo.');
     } finally {
       if (job.current?.signal === signal) {
         setBusy('');
         setTesting(false);
+        setShowVideo(false);
       }
     }
   }
@@ -184,8 +198,8 @@ export function AgentPhotoDialog({ owner, photo, face, custom, close }: ReturnTy
       </div>
       <p className="mt-1 text-sm leading-5 text-zinc-300">Choose a photo with one clear face looking forward. It stays with Super Agent across chats and personas.</p>
       <div className="my-4 grid h-[min(36dvh,300px)] place-items-center overflow-hidden rounded-2xl bg-black">
-        {!testing && <Photo key={draft || photo} src={draft || photo} className="h-full min-h-0 w-full object-contain" />}
-        <video ref={video} hidden={!testing} className="h-full min-h-0 w-full object-contain" playsInline disableRemotePlayback />
+        {!showVideo && <Photo key={draft || photo} src={draft || photo} className="h-full min-h-0 w-full object-contain" />}
+        <video ref={video} hidden={!showVideo} className="h-full min-h-0 w-full object-contain" playsInline disableRemotePlayback />
       </div>
       <p role="status" className="mb-3 text-center text-xs text-zinc-300">{busy || result || caption}</p>
       {error && <p role="alert" className="mb-3 text-sm text-amber-200">{error}</p>}
@@ -205,7 +219,18 @@ export function AgentPhotoDialog({ owner, photo, face, custom, close }: ReturnTy
       {canPreview && !draft && !testing && photo !== '/sample_persona_portrait.jpg' &&
         <button type="button" disabled={!!busy} onClick={() => void choose()}
           className="mt-2 min-h-10 w-full text-sm font-medium text-zinc-300 hover:text-white">Try sample photo</button>}
-      {canPreview && (draft || photo) && <div className="mt-3 text-center">
+      {canPreview && (draft || photo) && <div className="mt-2 text-center">
+        {savedVoice ? <label className="flex min-h-10 items-center gap-3 text-sm text-zinc-300">
+          Preview voice
+          <select value={voice === sampleVoice ? 'sample' : 'saved'} disabled={!!busy} onChange={event => {
+            setVoiceChoice(event.target.value === 'saved' ? 'saved' : 'sample');
+            setResult('');
+            setError('');
+          }} className="min-h-10 min-w-0 flex-1 rounded-lg border border-white/15 bg-zinc-900 px-2 text-zinc-100">
+            <option value="saved">{savedVoice.label}</option>
+            <option value="sample">{sampleVoice.label}</option>
+          </select>
+        </label> : <p className="text-xs text-zinc-300">Preview uses a sample voice</p>}
         <button type="button" disabled={!!busy && !testing} onClick={() => testing ? stopPreview() : void preview()}
           className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold text-[#F2D58D] hover:bg-white/5 disabled:opacity-50">
           <Video size={16} />{testing ? 'Stop preview' : 'Test live video'}

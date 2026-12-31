@@ -4,11 +4,28 @@ import { connectReply } from '../../utils/avatarPlayback';
 import { startVideo } from './liveVideo';
 import { readPortrait } from './portrait';
 import { ReplyMeter } from './replyAudio';
+import { checkedPreviewAudio, PreviewVoiceError, type PreviewVoice } from './previewVoice';
+
+async function greeting(voice: PreviewVoice, signal: AbortSignal) {
+  const { voiceId, language, model, settings } = voice;
+  const text = language === 'ar'
+    ? 'أهلاً! كيفك اليوم؟ هذه تجربة قصيرة للصوت والصورة.'
+    : 'Hi there! It’s good to see you. How’s your day going?';
+  try {
+    const result = model === 'grok-tts'
+      ? await api.voice.generateSpeech({ engine: model, voiceId, text, activePersona: settings, isPreview: true }, { signal })
+      : await api.voice.previewVoice(voiceId, text, undefined, 'neutral', model, language, settings);
+    return checkedPreviewAudio(voice, result);
+  } catch {
+    throw new PreviewVoiceError();
+  }
+}
 
 // Use the call's actual playback route with a fixed greeting. No input device or conversation is opened.
 export async function previewPhoto(
   url: string,
   owner: string,
+  voice: PreviewVoice,
   video: HTMLVideoElement,
   signal: AbortSignal,
   onLive: () => void,
@@ -20,9 +37,7 @@ export async function previewPhoto(
   check();
   const { image } = await readPortrait(url, signal);
   check();
-  const { audioUrl } = await api.voice.previewVoice(
-    'EXAVITQu4vr4xnSDxMaL', 'Hi there! This is a quick preview of your talking avatar.', undefined, undefined, 'eleven_flash_v2_5', 'en',
-  );
+  const audioUrl = await greeting(voice, signal);
   check();
   const bytes = await (await fetch(audioUrl, { signal })).arrayBuffer();
   check();
