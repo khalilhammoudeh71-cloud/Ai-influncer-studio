@@ -154,7 +154,7 @@ for (const mode of ['preview', 'call'] as const) {
     }
     speaker.set(40);
     assert.equal(camera.muted, true);
-    assert.equal(tracks.size, 0);
+    assert.ok(tracks.has(track), "the SDK stream stays intact while the player is muted");
     assert.equal(speaker.applied(), 40);
     speaker.original();
     assert.equal(camera.muted, false);

@@ -709,7 +709,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
       ?prev.map(m=>m.id===id?{...m,content,callVoice}:m)
       :[...prev.slice(-99),{id,role:'model',content,callVoice}]);
   });
-  const callVideo = useCallVideo();
+  const callVideo = useCallVideo(agentFace, true);
   const cloningInCall=callClone.activeCall==='studio';
   useEffect(() => { if (cloningInCall) callVideo.select(false); }, [cloningInCall, callVideo.select]);
   const flowPersona=personas.find(p=>p.id===effectiveSelectedPersonaId&&p.id!=='empty');

@@ -1,4 +1,6 @@
 import { useRef, useState, useEffect, type RefObject } from 'react';
+import { getActiveStorageUserId } from '../../utils/accountStorage';
+import type { VideoPreparation } from './videoSetup';
 import { ReplyMeter, type ReplyAudio } from './replyAudio';
 import type { startVideo } from './liveVideo';
 import type { AvatarClock } from './avatarClock';
@@ -13,10 +15,11 @@ export function useLiveVideo(
   image: string | undefined,
   clock: AvatarClock,
   settle: () => void,
-  setAspect: (value: number) => void,
+  preparation: VideoPreparation,
 ) {
   const video = useRef<HTMLVideoElement>(null);
   const session = useRef<Session | undefined>(undefined);
+  const [photo, setPhoto] = useState<HTMLCanvasElement>();
   const [live, setLive] = useState(false);
   const [playing, play] = useState(false);
   const [failure, warn] = useState('');
@@ -65,23 +68,16 @@ export function useLiveVideo(
       settle();
     }
     async function start() {
-      if (!image) return fail('Add a front-facing reference before starting video.');
+      if (!image) return fail('Choose an approved, front-facing primary photo before starting video.');
       meter = new ReplyMeter();
-      const { getAuthHeaders } = await import('../../services/apiService');
-      const response = await fetch('/api/native-voice/avatar/options', {
-        headers: await getAuthHeaders(), signal,
-      });
-      if (!response.ok || (await response.json()).enabled !== true)
-        return fail('Live video is unavailable for this account.');
-      signal.throwIfAborted();
-      const [{ readPortrait }, { startVideo }] = await Promise.all([import('./portrait'), import('./liveVideo')]);
-      signal.throwIfAborted();
-      const reference = await readPortrait(image, signal);
+      const owner = getActiveStorageUserId();
+      const { photo, startVideo } = await preparation.get(image, owner);
       if (signal.aborted || !video.current) return;
-      setAspect(reference.image.width / reference.image.height);
+      if (owner !== getActiveStorageUserId()) return fail('Your account changed. Start a new call.');
+      setPhoto(photo);
       window.clearTimeout(timeout);
       session.current = startVideo({
-        photo: reference.image, meter, video: video.current, output: () => output.current(),
+        photo, meter, video: video.current, output: () => output.current(),
         ready() {
           if (signal.aborted) return;
           setAutoDelay(readAutoSync() ? session.current?.delay() : undefined);
@@ -107,10 +103,10 @@ export function useLiveVideo(
       if (!signal.aborted) fail(error instanceof Error ? error.message : 'Couldn’t start video.');
     });
     return close;
-  }, [clock, output, image, setAspect, settle, attempt]);
+  }, [clock, output, image, preparation, settle, attempt]);
 
   return {
-    session, video, live, playing, failure, autoDelay,
+    session, video, photo, live, playing, failure, autoDelay,
     retry() { warn(''); retry(value => value + 1); },
   };
 }

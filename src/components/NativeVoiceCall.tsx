@@ -107,7 +107,7 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
   const dialog = useRef<HTMLDivElement | null>(null), endButton = useRef<HTMLButtonElement | null>(null);
   const call = useRef<OpenAINativeCall | HumeNativeCall | ElevenLabsCall | GeminiNativeCall | QwenNativeCall | GrokNativeCall | null>(null);
   const directClone = superAgent ? callClone : undefined;
-  const callVideo = useCallVideo();
+  const callVideo = useCallVideo(superAgent ? agentFace : voiceSource, superAgent);
   const cloning = directClone?.activeCall === 'native';
   useEffect(() => {
     if (cloning || status === 'idle' && !open) callVideo.select(false);

@@ -39,19 +39,49 @@
   border-radius: 0;
   cursor: default;
 }
-.call-avatar :is(canvas, video) {
+.call-avatar:fullscreen {
+  width: 100% !important;
+  height: 100% !important;
+  inset: 0 !important;
+  border-radius: 0;
+}
+.avatar-stage {
   position: absolute;
-  inset: 48px 0 64px;
-  width: 100%;
-  height: calc(100% - 112px);
-  object-fit: contain;
+  inset: 0;
+  overflow: hidden;
+  background: #19191e;
+}
+.avatar-backdrop {
+  position: absolute;
+  inset: -12%;
+  width: 124%;
+  height: 124%;
+  filter: blur(36px) brightness(.68) saturate(.84);
   pointer-events: none;
 }
-@container (min-width:420px) {
-  .call-avatar :is(canvas, video) {
-    top: 62px;
-    height: calc(100% - 132px);
-  }
+.avatar-frame {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.avatar-frame.can-pan {
+  cursor: grab;
+}
+.avatar-frame.can-pan:active {
+  cursor: grabbing;
+}
+.avatar-frame :is(canvas, video) {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: none;
+  max-height: none;
+  width: var(--video-width, 100%);
+  height: var(--video-height, 100%);
+  object-fit: contain;
+  pointer-events: none;
 }
 .call-avatar button,
 .avatar-grip {
@@ -406,4 +436,37 @@
   .avatar-top .avatar-pop span {
     display: inline;
   }
+}
+
+.avatar-zoom {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  padding: 3px;
+  border-radius: 28px;
+  background: #14141999;
+  backdrop-filter: blur(14px);
+}
+.call-avatar .avatar-zoom button {
+  width: 40px;
+  height: 40px;
+}
+.call-avatar .avatar-zoom .avatar-fit {
+  color: #ffe09c;
+  font: 600 13px system-ui, sans-serif;
+}
+.call-avatar.is-full .avatar-top {
+  top: max(7px, env(safe-area-inset-top));
+}
+.call-avatar.is-full .avatar-controls {
+  bottom: max(9px, env(safe-area-inset-bottom));
+}
+@container (max-width: 350px) {
+  .avatar-top .avatar-pop span { display: none; }
+}
+@container (max-width: 245px) {
+  .avatar-zoom { left: 5px; }
+  .call-avatar .avatar-zoom button { width: 31px; height: 31px; }
 }

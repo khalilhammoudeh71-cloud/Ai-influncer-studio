@@ -7,12 +7,24 @@ export function voiceDelay(ms: number) {
   return Number.isFinite(ms) && ms >= 0 && ms <= maxDelay ? ms : 0;
 }
 
+// Prefer the browser's incoming WebRTC stream if it already contains
+// exactly the selected performer's pair, never an extra participant.
+export function pairedPlaybackStream(selected: MediaStream, remote?: MediaStream) {
+  if (!remote) return selected;
+  const tracks = remote.getTracks();
+  const wanted = selected.getTracks();
+  return wanted.length === 2 && tracks.length === 2 && wanted.every(track => tracks.includes(track))
+    ? remote : selected;
+}
+
 // Delay only the sound returned with the rendered video. Delaying the input
 // to the renderer would just shift both tracks by the same amount.
 export function avatarSpeaker(
   video: HTMLVideoElement, stream: MediaStream, context: AudioContext, mode: 'call' | 'preview' = 'call',
 ) {
   const originalMute = video.muted;
+  const originalStream = video.srcObject as MediaStream | null;
+  const pairedAtStart = originalStream?.getAudioTracks().length;
   const preview = mode === 'preview';
   let paired = true;
   let requested = 0;
@@ -22,7 +34,9 @@ export function avatarSpeaker(
     // Keep the remote stream intact when changing playback modes. Never stop
     // the remote track, which belongs to the LiveKit session.
     const picture = video.srcObject as MediaStream | null;
-    if (picture && picture !== stream) {
+    // The SDK owns an incoming stream. Mute the element when opting into
+    // Web Audio and only change tracks on an app-created video-only view.
+    if (picture && picture !== stream && !(picture === originalStream && pairedAtStart)) {
       for (const track of stream.getAudioTracks()) {
         if (enabled && !picture.getAudioTracks().includes(track)) picture.addTrack(track);
         if (!enabled && picture.getAudioTracks().includes(track)) picture.removeTrack(track);

@@ -5,7 +5,7 @@ import { fitWindow, resizeWindow } from './windowSize';
 import { quiet, speechPose, easePose } from './motion';
 import { createExpression } from './expression';
 import { shapes } from './performance.json';
-import { agentCallFace, callPortraits } from './portraits';
+import { agentCallFace, callPhoto, callPortraits } from './portraits';
 
 test('floating avatar begins near the right edge and grows from its lower left grip', () => {
   const view = { width: 1376, height: 1032 };
@@ -66,6 +66,23 @@ test('start with the main photograph and never fall back to a different person',
   assert.deepEqual(callPortraits(refs), ['second']);
 });
 
+test('the next call and linked preview follow a new primary even with the same persona ID', () => {
+  const previous = { id: 'p', name: 'P', referenceImage: 'old', avatar: 'old' };
+  const changed = {
+    ...previous, referenceImage: 'new',
+    identityReferences: [
+      { image: 'old', view: 'front' as const, approved: true },
+      { image: 'new', view: 'three-quarter' as const, approved: true },
+    ],
+  };
+  assert.equal(callPhoto(previous), 'old');
+  assert.equal(callPhoto(changed), 'new');
+  assert.equal(callPhoto(agentCallFace('', changed), true), 'new');
+  assert.equal(callPhoto(agentCallFace('custom', changed), true), 'custom');
+  changed.identityReferences[1].approved = false;
+  assert.equal(callPhoto(changed), undefined, 'never send an older photo in place of the primary');
+});
+
 test('silence and closed lips override the spectral fallback', () => {
   assert.deepEqual(speechPose(0, { aa: 1 }, 1, 0), quiet);
   const closed = speechPose(0.17, { PP: 0.65 }, 1, 0);
@@ -84,13 +101,13 @@ test('distinct vowels and lip contacts follow the spoken sounds', () => {
   assert.ok(easePose(pose('aa'), quiet, 160).open < 0.01);
 });
 
-test('portrait, square and landscape frames keep room for call controls at both ends', () => {
+test('floating windows use the photo ratio without reserving black bars for controls', () => {
   for (const photoAspect of [9 / 16, 0.75, 1, 16 / 9]) {
     const view = { width: 1160, height: 840, photoAspect };
     const r = fitWindow(view);
     const big = resizeWindow(view, r, r.max);
     for (const p of [r, big]) {
-      assert.ok(Math.abs((p.height - 116) * photoAspect - p.width) < 1);
+      assert.ok(Math.abs(p.height * photoAspect - p.width) < 1);
       assert.ok(p.x >= 8 && p.y >= 8 && p.y + p.height <= view.height - 8);
     }
     const rotated = fitWindow({ width: 740, height: 332, photoAspect }, big);

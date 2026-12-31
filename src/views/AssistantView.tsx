@@ -876,7 +876,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   // ── Voice Call States & Refs ──────────────────────────────
   const reelCapture = useRef<ReelCapture|null>(null);
   const reelCallId = useRef('');
-  const callVideo = useCallVideo();
+  const callVideo = useCallVideo(activePersona);
   const [isCallActive, setIsCallActive] = useState(false);
   const [callStatus, setCallStatus] = useState<'connecting' | 'connected' | 'thinking' | 'speaking' | 'listening' | 'disconnected'>('disconnected');
   const [callDuration, setCallDuration] = useState(0);

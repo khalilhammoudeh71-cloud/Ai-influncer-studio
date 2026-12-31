@@ -1,5 +1,5 @@
 import { selectIdentityReferences, type IdentityPersona } from '../../../shared/personaIdentitySet';
-import { portraitKey, portraitOptions } from '../../utils/avatarPortrait';
+import { currentPortrait, portraitKey, portraitOptions } from '../../utils/avatarPortrait';
 
 export type CallFace = IdentityPersona & { id: string; name: string };
 
@@ -7,6 +7,13 @@ export type CallFace = IdentityPersona & { id: string; name: string };
 export function agentCallFace(custom: string, selected?: CallFace): CallFace | undefined {
   if (custom) return { id: 'super-agent-photo', name: 'Super Agent', referenceImage: custom };
   return selected?.id === 'empty' ? undefined : selected;
+}
+
+// A call uses one photo. The approved portrait list may also include older
+// angles, but those must never silently replace a newly selected primary.
+export function callPhoto(face?: CallFace, agent = false) {
+  const persona = face?.id === 'empty' ? undefined : face;
+  return currentPortrait(callPortraits(persona, agent), persona?.referenceImage || persona?.avatar || '') || undefined;
 }
 
 export function callPortraits(persona?: IdentityPersona, agent = false) {

@@ -1,0 +1,63 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {videoPreparation} from './videoSetup';
+import {stageLayout, fitWindow} from './windowSize';
+import {pairedPlaybackStream} from './voiceDelay';
+
+test('expanded call uses all available height for the photo and clips only transport padding', () => {
+  const stage = stageLayout(700, 604, 700, 1000, 1);
+  assert.ok(Math.abs(stage.height - 604) < .01);
+  assert.ok(Math.abs(stage.width - 422.8) < .01);
+  assert.equal(stage.top, 0);
+  assert.ok(Math.abs(stage.left - 138.6) < .01);
+  assert.ok(stage.videoHeight > stage.height);
+  assert.equal(stage.videoWidth, stage.width);
+  assert.ok(Math.abs(stage.videoWidth / stage.videoHeight - 2 / 3) < .0001);
+});
+
+test('fit preserves all content, fill covers the screen, and pan is bounded', () => {
+  for (const [w,h] of [[390,844],[700,604],[930,421],[225,330]]) {
+    for (const [sw,sh] of [[1086,1448],[701,1003],[1080,1920],[1280,720],[500,500]]) {
+      const fit=stageLayout(w,h,sw,sh,1);
+      assert.ok(fit.width <= w+.001 && fit.height <= h+.001);
+      assert.ok(Math.abs(fit.width / fit.height - sw / sh) < .0001);
+      const fill=stageLayout(w,h,sw,sh,'fill');
+      assert.ok(fill.width >= w-.001 && fill.height >= h-.001);
+      assert.ok(Math.abs(fill.width / fill.height - sw / sh)<.0001);
+      const dragged=stageLayout(w,h,sw,sh,'fill',{x:10000,y:-10000});
+      assert.ok(dragged.left<=.01 && dragged.top<=.01);
+      assert.ok(dragged.left+dragged.width>=w-.01 && dragged.top+dragged.height>=h-.01);
+    }
+  }
+  assert.ok(fitWindow({width:700,height:604,photoAspect:.7}).width >= 240);
+});
+
+test('video preparation overlaps dialing, reuses one job, cancels on close and never reuses another photo or owner',async()=>{
+  const jobs:AbortSignal[]=[];
+  const loader=async(url:string,signal:AbortSignal)=>{jobs.push(signal);return url;};
+  const prep=videoPreparation(loader);
+  const first=prep.get('one','user');
+  assert.equal(jobs.length,1);
+  assert.equal(prep.get('one','user'),first);
+  assert.equal(await first,'one');
+  await prep.get('two','user');
+  assert.ok(jobs[0].aborted);
+  await prep.get('two','other');
+  assert.ok(jobs[1].aborted);
+  prep.clear();
+  assert.ok(jobs[2].aborted);
+  await prep.get('two','other');
+  assert.equal(jobs.length,4);
+});
+
+test('the original performer stream stays intact and manual mode only touches a private copy',()=>{
+  const audio={kind:'audio'},video={kind:'video'};
+  const tracks=[video,audio] as unknown as MediaStreamTrack[];
+  const shared={getTracks:()=>tracks} as MediaStream;
+  const source={getTracks:()=>tracks} as MediaStream;
+  assert.equal(pairedPlaybackStream(source,shared),shared);
+  assert.equal(pairedPlaybackStream(source),source);
+  const mixed={getTracks:()=>[...tracks,{kind:'audio'}]} as MediaStream;
+  assert.equal(pairedPlaybackStream(source,mixed),source);
+  assert.equal(pairedPlaybackStream(source,{getTracks:()=>[tracks[1],{}]} as MediaStream),source);
+});

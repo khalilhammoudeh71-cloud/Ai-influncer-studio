@@ -2,7 +2,7 @@ import { Room, RoomEvent, VideoQuality, type RemoteTrackPublication } from 'live
 import { getAuthHeaders } from '../../services/apiService';
 import type { ReplyAudio, ReplyMeter } from './replyAudio';
 import { onVideoAdvancing, watchVideoDelivery } from './videoReady';
-import { avatarSpeaker } from './voiceDelay';
+import { avatarSpeaker, pairedPlaybackStream } from './voiceDelay';
 import { delayPicture } from './pictureDelay';
 import { playbackDelay, readAutoSync, readPictureDelay, readSyncMode, watchDelay } from './voiceDelaySetting';
 import { frameGeometry, VideoTurn } from './videoTurn';
@@ -33,6 +33,7 @@ type Settings = {
 export function startVideo({ photo, video, previewContext, meter, output, ready, playing, error }: Settings) {
   const room = new Room({ adaptiveStream: false });
   const stream = new MediaStream();
+  let performerStream: MediaStream | undefined;
   const picture = delayPicture(video);
   // Only the split Web Audio path needs a silent WebRTC decoder in Chromium.
   let decoder: HTMLAudioElement | undefined;
@@ -143,10 +144,8 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
     starting = true;
     try {
       // Keep the performer's two original tracks on one media element.
-      // Use a separate container so manual adjustments never mutate the
-      // source used for the preview recorder and the room subscription.
       if (paired()) {
-        video.srcObject = new MediaStream(stream.getTracks());
+        video.srcObject = pairedPlaybackStream(stream, performerStream);
         try {
           await video.play();
         } catch (err) {
@@ -218,13 +217,15 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
     }
   }
   async function connect() {
-    const headers = await getAuthHeaders();
+    const [headers, body] = await Promise.all([
+      getAuthHeaders(),
+      Promise.resolve().then(() => JSON.stringify(photoFrame(photo))),
+      meter.videoOutput().then(node => {
+        if (closed) node.port.close();
+        else relay = node;
+      }),
+    ]);
     if (closed) return;
-    relay = await meter.videoOutput();
-    if (closed) {
-      relay.port.close();
-      return;
-    }
     const reply = output();
     if (!reply?.playerOwner && !reply?.sources && !reply?.player?.srcObject) {
       fail('This audio connection cannot supply live video.');
@@ -233,7 +234,7 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
     const response = await fetch('/api/native-voice/avatar/session', {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify(photoFrame(photo)),
+      body,
       signal: AbortSignal.timeout(26000),
     });
     if (!response.ok) {
@@ -276,6 +277,7 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
     room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
       if (closed || participant.identity !== 'performer') return;
       if (track.mediaStreamTrack.kind === 'video') videoPublication = publication;
+      performerStream = track.mediaStream ?? performerStream;
       stream.addTrack(track.mediaStreamTrack);
       void attach();
     });

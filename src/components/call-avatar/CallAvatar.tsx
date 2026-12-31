@@ -11,12 +11,14 @@ import {
   VolumeX,
   LoaderCircle,
   Scaling,
+  Maximize,
+  Minimize,
   Plus,
   Minus,
   PictureInPicture2,
   ArrowUpLeft,
 } from 'lucide-react';
-import { callPortraits, type CallFace } from './portraits';
+import { callPhoto, type CallFace } from './portraits';
 import type { CallVideo } from './useCallVideo';
 import { videoDisclosure } from './CallButtons';
 import { clamp } from './motion';
@@ -25,6 +27,7 @@ import { fitWindow, resizeWindow, type Layout } from './windowSize';
 import { type ReplyAudio } from './replyAudio';
 import { useLiveVideo } from './useLiveVideo';
 import { usePopOut } from './popOut';
+import { AvatarStage } from './AvatarStage';
 import { VoiceDelayControl } from './VoiceDelayControl';
 import './CallAvatar.css';
 
@@ -108,8 +111,8 @@ function AvatarWindow({
   const detached = display && display !== 'video' ? display : undefined;
   const [full, expand] = useState(false);
   const [bounds, resize] = useState(viewport);
-  const [photoAspect, setPhotoAspect] = useState<number>();
-  const view = { ...bounds, photoAspect };
+  const [fullscreen, setFullscreen] = useState(false);
+  const [screenNotice, setScreenNotice] = useState('');
   const [layout, set] = useState<Partial<Layout> | undefined>(priorSize);
   useEffect(() => {
     if (!layout?.width) return;
@@ -123,15 +126,42 @@ function AvatarWindow({
     }, 120);
     return () => clearTimeout(save);
   }, [layout?.width]);
-  const rect = fitWindow(view, layout);
   // Keep the same reference for this call, including signed URL refreshes.
-  const [image] = useState(() => callPortraits(persona?.id === 'empty' ? undefined : persona, agent)[0]);
+  const [image] = useState(() => callPhoto(persona, agent));
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const latest = useRef(output);
   latest.current = output;
-  const { session, video, live, playing, failure, retry, autoDelay } =
-    useLiveVideo(latest, image, clock, callVideo.settle, setPhotoAspect);
+  const { session, video, photo, live, playing, failure, retry, autoDelay } =
+    useLiveVideo(latest, image, clock, callVideo.settle, callVideo.preparation);
+  const photoAspect = photo && photo.width / photo.height;
+  const view = { ...bounds, photoAspect };
+  const rect = fitWindow(view, layout);
+  useEffect(() => {
+    const changed = () => {
+      setFullscreen(document.fullscreenElement === panel.current);
+      resize(viewport());
+    };
+    document.addEventListener('fullscreenchange', changed);
+    return () => document.removeEventListener('fullscreenchange', changed);
+  }, []);
+  useEffect(() => {
+    if (!screenNotice) return;
+    const timer = window.setTimeout(() => setScreenNotice(''), 4600);
+    return () => clearTimeout(timer);
+  }, [screenNotice]);
+  async function screen() {
+    const el = panel.current;
+    if (!el) return;
+    expand(true);
+    setScreenNotice('');
+    try {
+      if (document.fullscreenElement === el) await document.exitFullscreen();
+      else await el.requestFullscreen();
+    } catch {
+      setScreenNotice('This browser limits full screen to the current window. Use Fill to cover it.');
+    }
+  }
   useEffect(() => {
     if (failure && display === 'video') restore();
   }, [failure, display, restore]);
@@ -157,7 +187,8 @@ function AvatarWindow({
       if (e.key === 'Escape') {
         e.stopImmediatePropagation();
         e.preventDefault();
-        if (display) restore();
+        if (owner.document.fullscreenElement === panel.current) void owner.document.exitFullscreen();
+        else if (display) restore();
         else if (full) expand(false);
         else hide();
       }
@@ -210,7 +241,7 @@ function AvatarWindow({
   // Allow room for a recovery message without changing the saved window size.
   const promptWidth = Math.min(view.width - 16, Math.max(288, rect.width));
   const promptHeight = Math.min(view.height - 16, Math.max(410, rect.height));
-  const size = detached
+  const size = detached || fullscreen
     ? { left: 0, top: 0, width: '100%', height: '100%' }
     : full
       ? { left: view.x, top: view.y, width: view.width, height: view.height }
@@ -233,9 +264,9 @@ function AvatarWindow({
       onPointerMove={move}
       onLostPointerCapture={() => (drag.current = undefined)}
     >
-      <video ref={video} aria-hidden="true" playsInline disableRemotePlayback hidden={!!failure} />
+      <AvatarStage video={video} photo={photo} failed={!!failure} expanded={full || !!detached} live={live} />
       <div className="avatar-top">
-        {detached ? (
+        {fullscreen ? null : detached ? (
           <span className="avatar-name">{name}</span>
         ) : (
           <button type="button" aria-label={mode} title={mode} onClick={() => expand((v) => !v)}>
@@ -264,7 +295,11 @@ function AvatarWindow({
             </button>
           </div>
         )}
-        <button
+        {!detached && full && <button type="button" className="avatar-pop avatar-fullscreen" onClick={() => void screen()}
+          aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} title={fullscreen ? 'Exit full screen' : 'Full screen'}>
+          {fullscreen ? <Minimize/> : <Maximize/>}<span>{fullscreen ? 'Exit full screen' : 'Full screen'}</span>
+        </button>}
+        {!fullscreen && <button
           type="button"
           className="avatar-pop"
           disabled={!display && !live}
@@ -282,7 +317,7 @@ function AvatarWindow({
         >
           {display ? <ArrowUpLeft /> : <PictureInPicture2 />}
           <span>{display ? 'Return' : 'Pop out'}</span>
-        </button>
+        </button>}
         <button
           type="button"
           ref={close}
@@ -314,7 +349,8 @@ function AvatarWindow({
         </div>
       )}
       {live && !message && <VoiceDelayControl floating autoDelay={autoDelay} />}
-      {live && !message && callStatus && (
+      {screenNotice && <div className="avatar-call-status" role="status">{screenNotice}</div>}
+      {live && !message && !screenNotice && callStatus && (
         <div className="avatar-call-status" role="status">{callStatus}</div>
       )}
       <div className="avatar-controls">

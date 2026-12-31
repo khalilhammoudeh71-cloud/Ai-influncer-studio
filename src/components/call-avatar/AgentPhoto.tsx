@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { Camera, Upload, Video, X } from 'lucide-react';
 import { getAuthHeaders } from '../../services/apiService';
 import { accountLocalStorage, getActiveStorageUserId } from '../../utils/accountStorage';
-import { agentCallFace, callPortraits } from './portraits';
+import { agentCallFace, callPhoto } from './portraits';
 import type { Persona } from '../../types';
 import { savedPreviewVoice, sampleVoice, PreviewVoiceError } from './previewVoice';
 import { VoiceDelayControl } from './VoiceDelayControl';
@@ -28,7 +28,7 @@ export function useAgentPhoto(selected?: Persona) {
   const [editingOwner, setEditingOwner] = useState<string>();
   const custom = useSyncExternalStore(subscribe, savedPhoto);
   const face = useMemo(() => agentCallFace(custom, selected), [custom, selected]);
-  const photo = useMemo(() => callPortraits(face, true)[0], [face]);
+  const photo = useMemo(() => callPhoto(face, true), [face]);
   const savedVoice = useMemo(() => savedPreviewVoice(selected), [selected]);
   return {
     owner, custom, photo, face, savedVoice,
