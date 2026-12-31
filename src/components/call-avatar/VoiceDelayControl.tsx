@@ -36,7 +36,7 @@ export function VoiceDelayControl({ floating = false, onAdjust, autoDelay, toggl
           </div>
           {toggleAuto ? <button type="button" aria-pressed={autoDelay !== undefined} onClick={toggleAuto}>
             Auto sync {autoDelay !== undefined ? 'on' : 'off'}
-          </button> : <span>Increase the delay if you hear the voice first.</span>}
+          </button> : <span>Auto sync uses this as the minimum delay. Adjust during playback to switch to manual.</span>}
         </div>
       )}
       {floating && (

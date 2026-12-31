@@ -58,6 +58,31 @@ export function estimateDelay(sound: Sample[], mouth: Sample[]) {
 
 type Adjustment = { current: () => number; apply: (ms: number) => void; observed?: (ms: number) => void };
 
+// Inspect the audio at the speaker's read position, which can be hundreds of
+// milliseconds behind the input. Move only inside a continuous quiet interval.
+export function quietAdjustment(samples: Sample[], time: number, current: number, target: number) {
+  const pointer = time - current;
+  let left = Infinity, right = -Infinity;
+  for (let i = samples.length - 1; i >= 0; --i) {
+    const [t, rms] = samples[i];
+    if (t > pointer && (rms >= .003 || left - t > 55)) {
+      left = Infinity;
+      right = -Infinity;
+    }
+    if (rms >= .003 || (left !== Infinity && left - t > 55)) {
+      if (t <= pointer) break;
+      continue;
+    }
+    right = Math.max(right, t);
+    left = Math.min(left, t);
+    if (t < pointer - maxDelay) break;
+  }
+  if (left > pointer - 35 || right < Math.min(time, pointer + 35)) return current;
+  const min = right === time ? 0 : Math.ceil((time - right + 35) / 5) * 5;
+  const max = Math.floor((time - left - 35) / 5) * 5;
+  return Math.min(max, Math.max(min, target));
+}
+
 export class LipSyncCheck {
   private sound: Sample[] = [];
   private mouth: Sample[] = [];
@@ -88,14 +113,13 @@ export class LipSyncCheck {
     }
     if (this.target === undefined) return;
     const current = this.adjustment.current();
-    // Wait until both the old and new delay lines contain silence. Moving the
-    // read pointer during a word would repeat or skip part of the sentence.
-    if (time - this.lastVoice < Math.max(current, this.target) + 65) return;
-    if (Math.abs(current - this.target) >= 20) {
-      this.adjustment.apply(this.target);
-      this.applied = this.target;
+    const next = quietAdjustment(this.sound, time, current, this.target);
+    if (Math.abs(current - next) >= 20) {
+      this.adjustment.apply(next);
+      const actual = this.adjustment.current();
+      if (actual !== current) this.applied = actual;
+      this.target = undefined;
     }
-    this.target = undefined;
   };
   result() {
     const suggested = estimateDelay(this.sound, this.mouth);

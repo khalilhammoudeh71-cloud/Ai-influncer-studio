@@ -7,6 +7,7 @@ import { ReplyMeter } from './replyAudio';
 import { onVideoAdvancing } from './videoReady';
 import { previewTiming } from './previewTiming';
 import { LipSyncCheck } from './lipSync';
+import { MouthStart } from './mouthStart';
 import { bufferGreeting } from './greetingReplay';
 import { observeAudio, delayReport } from './previewAudio';
 import { readDelay, watchDelay } from './voiceDelaySetting';
@@ -65,16 +66,28 @@ export async function previewPhoto(
   let observer: ReturnType<typeof observeAudio> | undefined;
   let stopWatching: (() => void) | undefined;
   let initial = 0, changed = false;
+  let firstDelay: number | undefined;
+  const gate = new MouthStart(ms => {
+    if (changed || !session) return;
+    const actual = Math.max(initial, ms);
+    session.adjust(actual);
+    if (gate.waiting) progress?.('Waiting for lip movement…', initial);
+    else {
+      firstDelay = actual;
+      progress?.('Playing · ' + actual + ' ms', actual);
+    }
+  });
   const sync = long ? new LipSyncCheck({
     current: () => session?.delay() ?? initial,
     apply: ms => {
-      if (!changed) {
-        session?.adjust(ms);
-        progress?.('Auto sync adjusted', ms);
+      if (!changed && !gate.waiting) {
+        const next = Math.max(initial, ms);
+        session?.adjust(next);
+        progress?.('Auto sync · ' + next + ' ms', next);
       }
     },
     observed: estimate => {
-      if (!changed && session) {
+      if (!changed && !gate.waiting && session) {
         const difference = estimate - session.delay();
         const label = Math.abs(difference) < 30 ? 'Estimated gap under 30 ms'
           : 'Voice ~' + Math.abs(difference) + ' ms ' + (difference > 0 ? 'early' : 'late');
@@ -86,9 +99,10 @@ export async function previewPhoto(
     await ctx.resume();
     const speech = await ctx.decodeAudioData(bytes);
     check();
-    if (long || new URLSearchParams(location.search).get('avatarTiming') === '1') {
-      probe = await previewTiming(video, sync?.opening).catch(() => undefined);
-    }
+    probe = await previewTiming(video, (time, aperture) => {
+      gate.frame(time, aperture);
+      sync?.opening(time, aperture);
+    }).catch(() => undefined);
     check();
     const sources = new Set<AudioBufferSourceNode>();
     const reply = { sources };
@@ -105,10 +119,19 @@ export async function previewPhoto(
             check();
             const path = session?.path();
             if (!path) throw Error('Preview playback unavailable');
-            observer = observeAudio(path.input, path.output, sync?.level);
+            observer = observeAudio(path.input, path.output, (time, level) => {
+              gate.sample(performance.now(), level);
+              sync?.level(time, level);
+            });
             replay = bufferGreeting(session!.stream);
             initial = readDelay();
-            stopWatching = watchDelay(() => { if (readDelay() !== initial) changed = true; });
+            stopWatching = watchDelay(() => {
+              gate.cancel();
+              changed = true;
+            });
+            session?.onReply(() => {
+              if (!changed && !sent && probe) gate.arm(performance.now());
+            });
             probe?.start();
             monitor = window.setInterval(() => {
               const at = observer?.sample();
@@ -125,7 +148,8 @@ export async function previewPhoto(
             sources.add(node);
             connectReply(sources, node, ctx.destination);
             node.onended = () => sources.delete(node);
-            node.start();
+            // Let the tracker sample the resting mouth before sending speech.
+            node.start(ctx.currentTime + (probe ? .32 : 0));
           } catch (error) { reject(error); }
         },
         playing(active) {
@@ -142,10 +166,10 @@ export async function previewPhoto(
       });
     });
     const report = changed ? 'Timing changed during playback' :
-      (long ? 'Initial ' : '') + delayReport(observer?.measured(), initial);
+      (long ? 'Initial ' : '') + delayReport(observer?.measured(), firstDelay ?? initial);
     const clip = replay?.finish();
     session?.close();
-    const onset = !long && probe?.timing.result();
+    const onset = (!long || new URLSearchParams(location.search).get('avatarTiming') === '1') && probe?.timing.result();
     return { clip: await clip, report: [report, onset].filter(Boolean).join(' · '), sync: !changed ? sync?.result() : undefined };
   } finally {
     if (abort) signal.removeEventListener('abort', abort);

@@ -83,7 +83,11 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
     }
     ws.send(JSON.stringify(packet));
   }
-  const turn = new VideoTurn(send, playing);
+  let onReply: (() => void) | undefined;
+  const turn = new VideoTurn(send, active => {
+    if (active) onReply?.();
+    playing(active);
+  });
   function interrupt() {
     if (!release || closed) return;
     speaker?.flush();
@@ -216,6 +220,7 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
   void connect().catch(() => fail('Could not connect live video.'));
   return {
     close, interrupt, sync, stream,
+    onReply(fn?: () => void) { onReply = fn; },
     delay: () => speaker?.applied() ?? 0,
     path: () => speaker?.path(),
     adjust(ms: number) { if (!closed) speaker?.set(ms); },

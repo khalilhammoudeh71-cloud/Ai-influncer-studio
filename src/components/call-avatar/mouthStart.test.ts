@@ -1,0 +1,53 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { MouthStart } from './mouthStart';
+import { maxDelay } from './voiceDelay';
+
+function setup() {
+  let delay = 0;
+  const gate = new MouthStart(ms => { delay = ms; });
+  gate.frame(20, .12);
+  gate.frame(70, .11);
+  gate.frame(120, .13);
+  return { gate, delay: () => delay };
+}
+
+test('buffer speech until visible motion even when sound arrives 700 ms before the lips', () => {
+  const { gate, delay } = setup();
+  gate.arm(120);
+  assert.equal(delay(), maxDelay);
+  gate.sample(200, .1);
+  gate.frame(400, .3);
+  gate.frame(440, .12);
+  gate.sample(870, .1);
+  assert.equal(delay(), maxDelay);
+  gate.frame(900, .21);
+  gate.frame(950, .24);
+  gate.sample(960, .1);
+  assert.ok(delay() >= 760 && delay() < 880);
+  gate.arm(970);
+  assert.notEqual(delay(), maxDelay);
+});
+
+test('a frozen mouth has a bounded wait and manual adjustment cancels the hold', () => {
+  const { gate, delay } = setup();
+  gate.arm(120);
+  gate.sample(200, .01);
+  gate.sample(1400, .1);
+  assert.ok(delay() >= 1200 && delay() < maxDelay);
+  gate.arm(3200);
+  gate.cancel();
+  gate.sample(3500, .1);
+  gate.sample(4800, .1);
+  assert.equal(gate.waiting, false);
+});
+
+test('do not arm on missing video, or replay the previous reply in a short gap', () => {
+  const gate = new MouthStart(() => assert.fail('Unexpected hold'));
+  gate.arm(100);
+  gate.sample(120, .1);
+  gate.frame(140, .1);
+  gate.frame(190, .1);
+  gate.frame(240, .1);
+  gate.arm(270);
+});

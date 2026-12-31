@@ -2,6 +2,8 @@ import { LipSyncCheck } from './lipSync';
 import { observeAudio } from './previewAudio';
 import { previewTiming } from './previewTiming';
 import type { startVideo } from './liveVideo';
+import { MouthStart } from './mouthStart';
+import { readDelay } from './voiceDelaySetting';
 
 // Only inspect the incoming performer. Rebind after interruptions replace
 // the delay node. Never read the user's microphone or retain call media.
@@ -15,8 +17,15 @@ export function followSpeech(
   let connected: AudioNode | undefined;
   let interval: number | undefined;
   let sync: LipSyncCheck;
+  function adjust(ms: number) {
+    session.adjust(Math.max(readDelay(), ms));
+    update(session.delay());
+  }
+  const gate = new MouthStart(adjust);
   const stop = () => {
     stopped = true;
+    session.onReply(undefined);
+    gate.cancel();
     window.clearInterval(interval);
     observer?.close();
     probe?.close();
@@ -25,21 +34,29 @@ export function followSpeech(
     const path = session.path();
     if (stopped || !path) return;
     if (connected !== path.input) {
+      if (gate.waiting) {
+        gate.cancel();
+        adjust(readDelay());
+      }
       observer?.close();
       connected = path.input;
-      sync = new LipSyncCheck({ current: session.delay, apply: ms => {
-        session.adjust(ms);
-        update(session.delay());
-      } });
-      observer = observeAudio(path.input, path.output, sync.level);
+      sync = new LipSyncCheck({ current: session.delay, apply: ms => { if (!gate.waiting) adjust(ms); } });
+      observer = observeAudio(path.input, path.output, (time, rms) => {
+        gate.sample(performance.now(), rms);
+        sync.level(time, rms);
+      });
     }
     observer?.sample();
   }
-  void previewTiming(video, (time, opening) => sync?.opening(time, opening)).then(tracker => {
+  void previewTiming(video, (time, opening) => {
+    gate.frame(time, opening);
+    sync?.opening(time, opening);
+  }).then(tracker => {
     if (stopped) return tracker?.close();
     if (!tracker) throw Error('Video tracking unavailable');
     probe = tracker;
     sample();
+    session.onReply(() => { if (!stopped) gate.arm(performance.now()); });
     tracker.start();
     interval = window.setInterval(sample, 24);
   }).catch(() => {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { estimateDelay, LipSyncCheck, type Sample } from './lipSync';
+import { estimateDelay, LipSyncCheck, quietAdjustment, type Sample } from './lipSync';
 import { voiceDelay } from './voiceDelay';
 
 function greeting(first: number, second = first) {
@@ -34,13 +34,24 @@ test('do not guess from missing landmarks, a still face, silence or a changing o
   assert.equal(estimateDelay(sound.map(([t]) => [t, 0]), mouth), undefined);
 });
 
+test('short pauses in buffered audio allow partial changes without cutting through speech', () => {
+  const samples: Sample[] = Array.from({ length: 81 }, (_, i) => [i * 10, i >= 24 && i <= 42 ? 0 : .1]);
+  const partial = quietAdjustment(samples, 800, 500, 200);
+  assert.ok(partial <= 450 && partial >= 380);
+  assert.equal(quietAdjustment(samples, 800, 200, 500), 200);
+  assert.equal(quietAdjustment([], 800, 500, 200), 500);
+});
+
 test('follow a changing lead through pauses without changing timing inside words', () => {
-  let current = 0, offset = 0, quiet = false;
+  let current = 0, offset = 0;
+  const history: Sample[] = [];
   const shifts: number[] = [];
   const check = new LipSyncCheck({
     current: () => current,
     apply: ms => {
-      assert.equal(quiet, true);
+      const when = history[history.length - 1][0];
+      assert.ok(history.every(([t, level]) => when - t < Math.min(current, ms) ||
+        when - t > Math.max(current, ms) || level < .003));
       current = ms;
       shifts.push(ms);
     },
@@ -53,7 +64,7 @@ test('follow a changing lead through pauses without changing timing inside words
         const [at, aperture] = mouth[j++];
         check.opening(at + offset, aperture);
       }
-      quiet = level < .003;
+      history.push([t + offset, level]);
       check.level(t + offset, level);
     }
     offset += 5808;
