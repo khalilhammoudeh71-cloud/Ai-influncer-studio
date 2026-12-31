@@ -37,6 +37,7 @@ export class AvatarPlayback {
     reply: RoutableReply,
     private tap: (source: AudioBufferSourceNode) => void,
     readonly interrupt: () => void = () => {},
+    private onPlaying?: (player: HTMLAudioElement) => void,
   ) {
     this.sources = reply.sources;
     if (reply.sources) this.owners.push(reply.sources);
@@ -69,8 +70,14 @@ export class AvatarPlayback {
         this.release();
         throw Error('This browser cannot switch the speaker to live video.');
       }
-    } else player.muted = true;
+    } else {
+      player.muted = true;
+      if (this.onPlaying) player.addEventListener('playing', this.startPlayer);
+    }
   }
+  private startPlayer = () => {
+    if (this.player && this.owns(this.player)) this.onPlaying?.(this.player);
+  };
   owns(player: HTMLAudioElement) {
     return this.player === player && (this.remote ? !player.muted : !this.localMuted);
   }
@@ -91,7 +98,10 @@ export class AvatarPlayback {
     if (!this.player) return;
     if (this.remote) {
       if (this.player.volume === 0) this.player.volume = this.volume;
-    } else this.player.muted = this.localMuted;
+    } else {
+      if (this.onPlaying) this.player.removeEventListener('playing', this.startPlayer);
+      this.player.muted = this.localMuted;
+    }
     this.player = undefined;
   }
   close() {

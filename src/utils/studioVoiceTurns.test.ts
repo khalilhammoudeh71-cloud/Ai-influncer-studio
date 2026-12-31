@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { StudioVoiceTurns } from './studioVoiceTurns';
+import { BrowserSpeechWatch, StudioVoiceTurns } from './studioVoiceTurns';
 import { VoiceAudioBuffer } from './voiceAudioCapture';
 
 function fixture() {
@@ -49,4 +49,27 @@ test('long speech is bounded by the server upload limit', () => {
   const [audio] = frames(305, 0.08);
   assert(audio);
   assert(audio.length <= 44 + 16000 * 2 * 16);
+});
+
+test('a browser can report a working mic yet return no words', () => {
+  const watch = new BrowserSpeechWatch();
+  for (let t = 0; t <= 700; t += 40) watch.sample(t, true);
+  assert.equal(watch.sample(720, false), 'hearing');
+  assert.equal(watch.sample(2800, false), 'stalled');
+  watch.transcript(2900);
+  assert.equal(watch.sample(3000, false), 'quiet');
+});
+
+test('do not flag silence, a click or a recognized turn as a failed transcript', () => {
+  const watch = new BrowserSpeechWatch();
+  watch.sample(100, true);
+  watch.sample(145, false);
+  assert.equal(watch.sample(3500, false), 'quiet');
+  for (let t = 4000; t < 4500; t += 25) watch.sample(t, true);
+  watch.transcript(4500);
+  for (let t = 4500; t < 4900; t += 25) watch.sample(t, true);
+  assert.equal(watch.sample(8000, false), 'quiet');
+  for (let t = 8100; t < 8600; t += 25) watch.sample(t, true);
+  watch.reset();
+  assert.equal(watch.sample(11000, false), 'quiet');
 });

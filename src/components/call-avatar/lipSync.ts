@@ -1,0 +1,109 @@
+import { maxDelay } from './voiceDelay';
+
+// Milliseconds on the presentation clock and either pre-delay RMS or mouth
+// opening relative to width. No images or audio samples leave the browser.
+export type Sample = [number, number];
+
+function correlation(sound: Sample[], mouth: Sample[], lag: number) {
+  let j = 0, n = 0, x = 0, y = 0, xx = 0, yy = 0, xy = 0;
+  for (const [time, level] of sound) {
+    const target = time + lag;
+    while (j + 1 < mouth.length && mouth[j][0] + mouth[j + 1][0] < 2 * target) j++;
+    if (Math.abs(mouth[j][0] - target) > 60) continue;
+    const a = Math.sqrt(level), b = mouth[j][1];
+    x += a;
+    y += b;
+    xx += a * a;
+    yy += b * b;
+    xy += a * b;
+    n++;
+  }
+  const dx = n * xx - x * x, dy = n * yy - y * y;
+  if (n < sound.length * .75 || dx <= 0 || dy < (.01 * n) ** 2) return -1;
+  return (n * xy - x * y) / Math.sqrt(dx * dy);
+}
+
+// Search both sides of zero to avoid recommending a late echo when the
+// original sound already trails the picture. The result is an absolute delay.
+export function estimateDelay(sound: Sample[], mouth: Sample[]) {
+  if (mouth.length < 25 || sound.length < 40) return;
+  const levels = sound.map(([, v]) => v).sort((a, b) => a - b);
+  const threshold = Math.max(.004, levels[Math.floor(levels.length * .95)] * .065);
+  const speech = sound.filter(([, v]) => v > threshold);
+  if (!speech.length) return;
+  const start = speech[0][0], end = speech[speech.length - 1][0];
+  if (end - start < 1100) return;
+  const span = sound.filter(([t]) => t >= start - 120 && t <= end + 120);
+  const candidates = [];
+  for (let lag = -350; lag <= maxDelay + 150; lag += 10)
+    candidates.push({ lag, score: correlation(span, mouth, lag) });
+  candidates.sort((a, b) => b.score - a.score);
+  const best = candidates[0];
+  if (best.score < .45 || best.lag < -60 || best.lag > maxDelay) return;
+  if (candidates.some(c => Math.abs(c.lag - best.lag) > 150 && c.score > best.score - .08)) return;
+
+  // A strong start can hide drift or a stall later in a long reply. Require
+  // independent sections to agree before offering a single correction.
+  const parts = end - start >= 6000 ? 3 : 2;
+  for (let i = 0; i < parts; i++) {
+    const section = span.slice(i * span.length / parts, (i + 1) * span.length / parts);
+    const score = correlation(section, mouth, best.lag);
+    if (score < .30) return;
+    for (const c of candidates) {
+      if (Math.abs(c.lag - best.lag) > 100 && correlation(section, mouth, c.lag) > score + .12) return;
+    }
+  }
+  return Math.max(0, best.lag);
+}
+
+type Adjustment = { current: () => number; apply: (ms: number) => void };
+
+export class LipSyncCheck {
+  private sound: Sample[] = [];
+  private mouth: Sample[] = [];
+  private lastVoice = -Infinity;
+  private nextCheck = 0;
+  private previous?: number;
+  private target?: number;
+  private applied?: number;
+  constructor(private adjustment?: Adjustment) {}
+
+  opening = (time: number, value: number) => {
+    this.mouth.push([time, value]);
+    if (this.adjustment && this.mouth.length > 900) this.mouth.splice(0, 100);
+  };
+  level = (time: number, value: number) => {
+    this.sound.push([time, value]);
+    if (!this.adjustment) return;
+    if (value >= .003) this.lastVoice = time;
+    if (time >= this.nextCheck) {
+      this.nextCheck = time + 1600;
+      this.sound = this.sound.filter(([t]) => t > time - 10000);
+      this.mouth = this.mouth.filter(([t]) => t > time - 10000);
+      const estimate = time - this.lastVoice < 2000 ? estimateDelay(this.sound, this.mouth) : undefined;
+      this.target = estimate !== undefined && this.previous !== undefined &&
+        Math.abs(this.previous - estimate) <= 50 ? estimate : undefined;
+      this.previous = estimate;
+    }
+    if (this.target === undefined) return;
+    const current = this.adjustment.current();
+    // Wait until both the old and new delay lines contain silence. Moving the
+    // read pointer during a word would repeat or skip part of the sentence.
+    if (time - this.lastVoice < Math.max(current, this.target) + 65) return;
+    if (Math.abs(current - this.target) >= 20) {
+      this.adjustment.apply(this.target);
+      this.applied = this.target;
+    }
+    this.target = undefined;
+  };
+  result() {
+    const suggested = estimateDelay(this.sound, this.mouth);
+    if (this.applied !== undefined) {
+      return { suggested: this.applied, message: 'Auto sync adjusted the voice delay to ' + this.applied + ' ms' };
+    }
+    const message = suggested !== undefined ? 'Estimated voice delay ' + suggested + ' ms'
+      : this.mouth.length < 25 ? 'Couldn’t track the lips clearly.'
+      : 'Couldn’t find a consistent match between speech and lip movement.';
+    return { suggested, message };
+  }
+}

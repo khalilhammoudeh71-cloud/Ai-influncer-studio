@@ -1,4 +1,4 @@
-export const maxDelay = 500;
+export const maxDelay = 1500;
 export function voiceDelay(ms: number) {
   return Number.isFinite(ms) && ms >= 0 && ms <= maxDelay ? ms : 0;
 }
@@ -19,13 +19,13 @@ export function avatarSpeaker(
     source = delay = undefined;
   }
   function route() {
-    // Keep the preview on a single clock, including at zero and when
-    // switching output devices. A native fallback would bypass the meter.
-    if (preview || (requested && context.state === 'running' && !originalMute)) {
+    // Switching to native playout at zero also changes WebRTC buffering.
+    // Keep calls and previews on the same clock across slider adjustments.
+    if (preview || (context.state === 'running' && !originalMute)) {
       try {
         if (!delay) {
           source = context.createMediaStreamSource(stream);
-          delay = context.createDelay(1);
+          delay = context.createDelay(maxDelay / 1000);
           delay.delayTime.value = requested / 1000;
           source.connect(delay);
           video.muted = true;

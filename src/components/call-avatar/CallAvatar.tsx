@@ -41,6 +41,7 @@ type Props = {
   speaking?: boolean;
   persona?: CallFace;
   agent?: boolean;
+  callStatus?: React.ReactNode;
   output: () => ReplyAudio | undefined;
   muted: boolean;
   onMute?: () => void;
@@ -101,6 +102,7 @@ function AvatarWindow({
   onInterrupt,
   speaking,
   muted,
+  callStatus,
 }: Props & {
   name: string;
   images: string[];
@@ -134,7 +136,7 @@ function AvatarWindow({
   const close = useRef<HTMLButtonElement>(null);
   const latest = useRef(output);
   latest.current = output;
-  const { source, session, video, live, connecting, playing, stop, control, notice } = useLiveVideo(
+  const { source, session, video, live, connecting, playing, stop, control, notice, autoDelay, toggleAuto } = useLiveVideo(
     latest,
     display === 'video',
     restore,
@@ -252,7 +254,7 @@ function AvatarWindow({
       detached ||
       !e.isPrimary ||
       e.button !== 0 ||
-      (e.target as Element).closest('button, .avatar-message, .voice-delay')
+      (e.target as Element).closest('button, .avatar-message, .voice-delay, .avatar-call-status')
     )
       return;
     drag.current = {
@@ -391,7 +393,10 @@ function AvatarWindow({
           )}
         </div>
       )}
-      {live && !notice && !message && <VoiceDelayControl floating />}
+      {live && !notice && !message && <VoiceDelayControl floating autoDelay={autoDelay} toggleAuto={toggleAuto} />}
+      {ready && !error && !notice && !message && callStatus && (
+        <div className="avatar-call-status" role="status">{callStatus}</div>
+      )}
       <div className="avatar-controls">
         {ready && !error && control}
         {onInterrupt && (

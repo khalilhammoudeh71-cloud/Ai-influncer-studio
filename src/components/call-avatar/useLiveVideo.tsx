@@ -2,6 +2,7 @@ import { useRef, useState, useEffect, useCallback, type RefObject } from 'react'
 import { Sparkles, X } from 'lucide-react';
 import type { ReplyAudio, ReplyMeter } from './replyAudio';
 import type { startVideo } from './liveVideo';
+import { watchDelay, readDelay } from './voiceDelaySetting';
 
 type Session = ReturnType<typeof startVideo>;
 type Source = { photo: HTMLCanvasElement; meter: ReplyMeter };
@@ -21,6 +22,23 @@ export function useLiveVideo(
   const [playing, play] = useState(false);
   const [failure, warn] = useState('');
   const live = state === 'live';
+  const [autoDelay, setAutoDelay] = useState<number>();
+  const automatic = autoDelay !== undefined;
+  useEffect(() => {
+    const call = session.current, player = video.current;
+    if (!live || !call || !player || !automatic) return;
+    let active = true;
+    let finish: (() => void) | undefined;
+    const unwatch = watchDelay(() => {
+      active = false;
+      finish?.();
+      setAutoDelay(undefined);
+    });
+    void import('./autoSync').then(({ followSpeech }) => {
+      if (active) finish = followSpeech(player, call, ms => { if (active) setAutoDelay(ms); });
+    }).catch(() => { if (active) setAutoDelay(undefined); });
+    return () => { active = false; unwatch(); finish?.(); };
+  }, [live, automatic]);
   const available = enabled && !!source.current;
 
   const close = useCallback(() => {
@@ -68,7 +86,10 @@ export function useLiveVideo(
         ...source.current,
         video: video.current,
         output: () => output.current(),
-        ready: () => change('live'),
+        ready: () => {
+          setAutoDelay(session.current?.delay());
+          change('live');
+        },
         playing: play,
         error: stop,
       });
@@ -82,6 +103,11 @@ export function useLiveVideo(
     session,
     video,
     live,
+    autoDelay,
+    toggleAuto() {
+      if (automatic) session.current?.adjust(readDelay());
+      setAutoDelay(automatic ? undefined : session.current?.delay());
+    },
     connecting: state === 'connecting',
     playing,
     stop,

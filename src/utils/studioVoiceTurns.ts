@@ -3,6 +3,39 @@ const SILENCE_MS = 650;
 const MAX_TURN_MS = 15000;
 const PRE_ROLL_MS = 200;
 
+// This only drives the microphone indicator. Activity never submits words,
+// changes providers or interrupts an answer.
+export class BrowserSpeechWatch {
+  private first?: number;
+  private last = 0;
+  private ignoreUntil = 0;
+  private stalled = false;
+
+  reset() {
+    this.first = undefined;
+    this.stalled = false;
+    this.ignoreUntil = 0;
+  }
+
+  transcript(now: number) {
+    this.reset();
+    this.ignoreUntil = now + 500;
+  }
+
+  sample(now: number, active: boolean): 'quiet' | 'hearing' | 'stalled' {
+    if (this.stalled) return 'stalled';
+    if (now < this.ignoreUntil) return 'quiet';
+    if (active) {
+      if (this.first === undefined || (now - this.last > 200 && this.last - this.first < MIN_SPEECH_MS))
+        this.first = now;
+      this.last = now;
+    }
+    if (this.first === undefined || this.last - this.first < MIN_SPEECH_MS) return 'quiet';
+    this.stalled = now - this.last > 1700 || now - this.first > 5000;
+    return this.stalled ? 'stalled' : 'hearing';
+  }
+}
+
 export class StudioVoiceTurns {
   private speechStart: number | null = null;
   private lastSpeech = 0;

@@ -1,6 +1,9 @@
 import { delayReport, observeAudio } from './previewAudio';
 import { readDelay, watchDelay } from './voiceDelaySetting';
 import { onVideoAdvancing } from './videoReady';
+import { maxDelay } from './voiceDelay';
+import { LipSyncCheck } from './lipSync';
+import { previewTiming } from './previewTiming';
 
 // Only the short, generated preview is buffered. Never invoked by a call.
 // Keep the original tracks together, before any speaker delay is added.
@@ -31,7 +34,7 @@ export function bufferGreeting(stream: MediaStream) {
   }
 }
 
-export async function replayGreeting(clip: Blob, video: HTMLVideoElement, signal: AbortSignal) {
+export async function replayGreeting(clip: Blob, video: HTMLVideoElement, signal: AbortSignal, checkSync = false) {
   signal.throwIfAborted();
   const ctx = new AudioContext({ latencyHint: 'interactive' });
   const url = URL.createObjectURL(clip);
@@ -41,15 +44,22 @@ export async function replayGreeting(clip: Blob, video: HTMLVideoElement, signal
   let interval: number | undefined;
   let tail: number | undefined;
   let timer: number | undefined;
+  const sync = checkSync ? new LipSyncCheck() : undefined;
+  let probe: Awaited<ReturnType<typeof previewTiming>>;
   const cleanup = new AbortController();
   try {
+    if (sync) {
+      void ctx.resume().catch(() => {});
+      probe = await previewTiming(video, sync.opening).catch(() => undefined);
+      signal.throwIfAborted();
+    }
     const input = ctx.createMediaElementSource(video);
-    const output = ctx.createDelay(1);
+    const output = ctx.createDelay(maxDelay / 1000);
     const initial = readDelay();
     let changed = false, heard = false, moving = false;
     output.delayTime.value = initial / 1000;
     input.connect(output).connect(ctx.destination);
-    observer = observeAudio(input, output);
+    observer = observeAudio(input, output, sync?.level);
     stopWatching = watchDelay(() => {
       const ms = readDelay();
       if (ms !== initial) changed = true;
@@ -62,16 +72,18 @@ export async function replayGreeting(clip: Blob, video: HTMLVideoElement, signal
       video.addEventListener('ended', () => {
         tail = window.setTimeout(resolve, readDelay() + 80);
       }, opts);
-      timer = window.setTimeout(() => reject(Error('Replay timed out')), 30000);
+      timer = window.setTimeout(() => reject(Error('Replay timed out')), 90000);
     });
     interval = window.setInterval(() => {
       if (observer?.sample() !== undefined) heard = true;
     }, 16);
     video.src = url;
+    probe?.start();
     stopFrames = onVideoAdvancing(video, () => { moving = true; });
     await Promise.all([ctx.resume(), video.play(), finished]);
     if (!heard || !moving) throw Error('Missing replay sound or video');
-    return changed ? 'Timing changed · Replay to measure' : delayReport(observer.measured(), initial);
+    const report = changed ? 'Timing changed · Replay to measure' : delayReport(observer.measured(), initial);
+    return { report, sync: !changed ? sync?.result() : undefined };
   } finally {
     window.clearTimeout(timer);
     window.clearTimeout(tail);
@@ -79,6 +91,7 @@ export async function replayGreeting(clip: Blob, video: HTMLVideoElement, signal
     cleanup.abort();
     stopWatching?.();
     stopFrames?.();
+    probe?.close();
     observer?.close();
     video.pause();
     video.removeAttribute('src');

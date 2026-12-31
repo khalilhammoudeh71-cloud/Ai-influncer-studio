@@ -55,7 +55,9 @@ export class ReplyMeter {
     if (this.closed || this.relay) throw Error('Call audio unavailable.');
     this.analyser.connect(node);
     try {
-      this.relay = new AvatarPlayback(output, (source) => this.attachPcm(source), interrupt);
+      // A short reply can finish before the next draw in a busy or hidden tab.
+      this.relay = new AvatarPlayback(output, source => this.attachPcm(source), interrupt,
+        player => this.attach(player, undefined));
     } catch (e) {
       this.analyser.disconnect(node);
       throw e;

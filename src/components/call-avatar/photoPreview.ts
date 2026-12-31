@@ -6,14 +6,18 @@ import { readPortrait } from './portrait';
 import { ReplyMeter } from './replyAudio';
 import { onVideoAdvancing } from './videoReady';
 import { previewTiming } from './previewTiming';
+import { LipSyncCheck } from './lipSync';
 import { bufferGreeting } from './greetingReplay';
 import { observeAudio, delayReport } from './previewAudio';
 import { readDelay, watchDelay } from './voiceDelaySetting';
 import { checkedPreviewAudio, PreviewVoiceError, type PreviewVoice } from './previewVoice';
 
-async function greeting(voice: PreviewVoice, signal: AbortSignal) {
+async function greeting(voice: PreviewVoice, signal: AbortSignal, long: boolean) {
   const { voiceId, language, model, settings } = voice;
-  const text = language === 'ar'
+  const passage = language === 'ar'
+    ? 'صباح الخير! تعال نمشي مع بعض في السوق قبل ما تبدأ الزحمة. شوف البرتقال والتفاح الأخضر. في خبز طازج من الفرن، وريحة القهوة تملأ المكان. خلينا نوقف شوي. سامع صوت الماء؟ على الطرف الثاني من الجسر، في ثلاثة قوارب صغيرة. واحد، اثنين، ثلاثة. بعد ما نشرب القهوة نقدر نمشي للحديقة، ونقعد تحت الشجرة الكبيرة. قبل ما نمشي، ذكّرني آخذ معي الخريطة وزجاجة الماء. أشوفك عند المظلة البنفسجية الساعة خمسة وربع.'
+    : 'Good morning! Let’s take a walk through the market before the morning rush. Look at those bright oranges and small green apples. The baker is opening the door. Now pause. Can you hear the bells? A bicycle passes, and the street falls quiet again. By the bridge, I see three blue boats. One, two, three. We could buy some bread and have a picnic by the water. Please bring a bottle of water and a map. Meet me by the big purple umbrella at a quarter past five.';
+  const text = long ? passage : language === 'ar'
     ? 'أهلاً! كيفك اليوم؟ هذه تجربة قصيرة للصوت والصورة.'
     : 'Hi there! It’s good to see you. How’s your day going?';
   try {
@@ -34,6 +38,7 @@ export async function previewPhoto(
   video: HTMLVideoElement,
   signal: AbortSignal,
   onLive: () => void,
+  long = false,
 ) {
   const check = () => {
     signal.throwIfAborted();
@@ -42,7 +47,7 @@ export async function previewPhoto(
   check();
   const { image } = await readPortrait(url, signal);
   check();
-  const audioUrl = await greeting(voice, signal);
+  const audioUrl = await greeting(voice, signal, long);
   check();
   const bytes = await (await fetch(audioUrl, { signal })).arrayBuffer();
   check();
@@ -59,12 +64,16 @@ export async function previewPhoto(
   let observer: ReturnType<typeof observeAudio> | undefined;
   let stopWatching: (() => void) | undefined;
   let initial = 0, changed = false;
+  const sync = long ? new LipSyncCheck({
+    current: () => session?.delay() ?? initial,
+    apply: ms => { if (!changed) session?.adjust(ms); },
+  }) : undefined;
   try {
     await ctx.resume();
     const speech = await ctx.decodeAudioData(bytes);
     check();
-    if (new URLSearchParams(location.search).get('avatarTiming') === '1') {
-      probe = await previewTiming(video).catch(() => undefined);
+    if (long || new URLSearchParams(location.search).get('avatarTiming') === '1') {
+      probe = await previewTiming(video, sync?.opening).catch(() => undefined);
     }
     check();
     const sources = new Set<AudioBufferSourceNode>();
@@ -74,7 +83,7 @@ export async function previewPhoto(
       let heard = false, moving = false, sent = false;
       abort = () => reject(Error('Preview cancelled'));
       signal.addEventListener('abort', abort, { once: true });
-      timeout = window.setTimeout(() => reject(Error('Preview timed out')), 46000);
+      timeout = window.setTimeout(() => reject(Error('Preview timed out')), 46000 + speech.duration * 1000);
       session = startVideo({
         photo: image, video, previewContext: ctx, meter: route, output: () => reply,
         ready() {
@@ -82,7 +91,7 @@ export async function previewPhoto(
             check();
             const path = session?.path();
             if (!path) throw Error('Preview playback unavailable');
-            observer = observeAudio(path.input, path.output);
+            observer = observeAudio(path.input, path.output, sync?.level);
             replay = bufferGreeting(video.srcObject as MediaStream);
             initial = readDelay();
             stopWatching = watchDelay(() => { if (readDelay() !== initial) changed = true; });
@@ -118,10 +127,12 @@ export async function previewPhoto(
         error: () => reject(Error('Preview unavailable')),
       });
     });
-    const report = changed ? 'Timing changed during playback' : delayReport(observer?.measured(), initial);
+    const report = changed ? 'Timing changed during playback' :
+      (long ? 'Initial ' : '') + delayReport(observer?.measured(), initial);
     const clip = replay?.finish();
     session?.close();
-    return { clip: await clip, report: [report, probe?.timing.result()].filter(Boolean).join(' · ') };
+    const onset = !long && probe?.timing.result();
+    return { clip: await clip, report: [report, onset].filter(Boolean).join(' · '), sync: !changed ? sync?.result() : undefined };
   } finally {
     if (abort) signal.removeEventListener('abort', abort);
     stopWatching?.();

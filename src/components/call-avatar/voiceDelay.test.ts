@@ -32,7 +32,7 @@ function setup(mode: 'call' | 'preview' = 'call') {
 
 test('a preview keeps one measured path through zero, live adjustments and device suspension', () => {
   const { speaker, ctx, video, links, nodes } = setup('preview');
-  for (const ms of [0, 60, 440, 60, 0]) {
+  for (const ms of [0, 5, 10, 15, 20, 60, 440, 800, 1500, 60, 0]) {
     speaker.set(ms);
     assert.equal(video.muted, true);
     assert.equal(speaker.path()?.output, nodes[0]);
@@ -62,8 +62,9 @@ test('a failed preview route cannot play undelayed audio while claiming a delay'
 test('delay affects only the returned audio, leaving exactly one audible path', () => {
   const { speaker, video, links, nodes } = setup();
   speaker.set(0);
-  assert.equal(links.size, 0);
-  assert.equal(video.muted, false);
+  assert.equal(links.size, 2);
+  assert.equal(video.muted, true);
+  assert.equal(nodes[0].delayTime.value, 0);
   speaker.set(120);
   assert.equal(video.muted, true);
   assert.equal(nodes[0].delayTime.value, 0.12);
@@ -71,9 +72,13 @@ test('delay affects only the returned audio, leaving exactly one audible path', 
   assert.equal(nodes[0].delayTime.value, 0.2);
   assert.equal(links.size, 2);
   speaker.set(0);
+  assert.equal(links.size, 2);
+  assert.equal(video.muted, true);
+  assert.equal(nodes.length, 1);
+  assert.equal(nodes[0].delayTime.value, 0);
+  speaker.close();
   assert.equal(video.muted, false);
   assert.equal(links.size, 0);
-  speaker.close();
 });
 
 test('interruption drops buffered speech and teardown cannot reactivate the speaker', () => {

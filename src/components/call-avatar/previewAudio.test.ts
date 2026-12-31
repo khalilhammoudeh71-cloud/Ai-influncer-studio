@@ -30,12 +30,12 @@ function testSignal() {
   return { input, output, meter, sample };
 }
 
-for (const ms of [60, 440]) {
+for (const ms of [5, 10, 15, 20, 60, 440]) {
   test('measure a ' + ms + ' ms shift from samples on both sides of the speaker delay', () => {
     const { input, output, meter, sample } = testSignal();
     input.sound(101);
     output.sound(101 + ms);
-    sample(118);
+    sample(103);
     assert.equal(meter.measured(), undefined);
     sample(110 + ms);
     assert.equal(meter.measured(), ms);
@@ -54,6 +54,7 @@ test('an incoming signal without output cannot pass as playback', () => {
 
 test('report the observed shift even when it differs from the selected value', () => {
   assert.match(delayReport(60, 440), /60 ms measured, 440 ms set/);
+  assert.match(delayReport(0, 5), /0 ms measured, 5 ms set/);
   assert.doesNotMatch(delayReport(undefined, 440), /440 ms/);
   assert.match(delayReport(0, 0), /0 ms measured/);
 });

@@ -31,7 +31,7 @@ export class GreetingTiming {
   }
 }
 
-export async function previewTiming(video: HTMLVideoElement) {
+export async function previewTiming(video: HTMLVideoElement, onMouth?: (time: number, aperture: number) => void) {
   if (typeof video.requestVideoFrameCallback !== 'function') return;
   const runtime = await FilesetResolver.forVisionTasks('/skin/runtime');
   const model = await FaceLandmarker.createFromOptions(runtime, {
@@ -46,7 +46,7 @@ export async function previewTiming(video: HTMLVideoElement) {
     try {
       // The browser can coalesce frames at one display deadline. The detector
       // requires strictly increasing timestamps, even when decoding catches up.
-      if (time <= lastFrame) {
+      if (time <= lastFrame || (onMouth && time - lastFrame < 42)) {
         handle = video.requestVideoFrameCallback(frame);
         return;
       }
@@ -57,9 +57,11 @@ export async function previewTiming(video: HTMLVideoElement) {
           (points[a].x - points[b].x) * video.videoWidth,
           (points[a].y - points[b].y) * video.videoHeight,
         );
-        timing.sample(time, distance(13, 14) / distance(61, 291));
+        const aperture = distance(13, 14) / distance(61, 291);
+        timing.sample(time, aperture);
+        if (Number.isFinite(aperture)) onMouth?.(time, aperture);
       }
-      if (timing.sound === undefined || time < timing.sound + 1200)
+      if (onMouth || timing.sound === undefined || time < timing.sound + 1200)
         handle = video.requestVideoFrameCallback(frame);
     } catch {
       // Diagnostics must not interrupt the preview.

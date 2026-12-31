@@ -204,5 +204,10 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
   }
   window.addEventListener('pagehide', close);
   void connect().catch(() => fail('Could not connect live video.'));
-  return { close, interrupt, sync, delay: () => speaker?.applied() ?? 0, path: () => speaker?.path() };
+  return {
+    close, interrupt, sync,
+    delay: () => speaker?.applied() ?? 0,
+    path: () => speaker?.path(),
+    adjust(ms: number) { if (!closed) speaker?.set(ms); },
+  };
 }

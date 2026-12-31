@@ -8,6 +8,25 @@ import {
   interruptVideoReply,
 } from '../../utils/avatarPlayback';
 
+test('a short agent reply reaches live video without a render tick, including after changing players', () => {
+  const owner = {};
+  const element = () => Object.assign(new EventTarget(), {paused: true, muted: false}) as HTMLAudioElement;
+  const one = element(), two = element();
+  const tapped: HTMLAudioElement[] = [];
+  const route = new AvatarPlayback({ playerOwner: owner }, () => {}, undefined, player => tapped.push(player));
+  prepareReplyPlayer(owner, one);
+  one.dispatchEvent(new Event('playing'));
+  assert.deepEqual(tapped, [one]);
+  prepareReplyPlayer(owner, two);
+  one.dispatchEvent(new Event('playing'));
+  two.dispatchEvent(new Event('playing'));
+  route.close();
+  two.dispatchEvent(new Event('playing'));
+  assert.equal(tapped.length, 2);
+  assert.equal(tapped[1], two);
+  assert.ok(!one.muted && !two.muted);
+});
+
 test('the entire portrait fits without changing camera distance', () => {
   for (const [w, h] of [
     [1100, 700],
