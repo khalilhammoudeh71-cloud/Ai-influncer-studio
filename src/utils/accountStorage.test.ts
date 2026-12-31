@@ -164,3 +164,52 @@ test('the Super Agent photo syncs and resets only for the account that saved it'
     storage.setActiveStorageUserId(null);
   }
 });
+
+test('large local chat caches round-trip intact and workspace sync receives ordinary JSON', async () => {
+  localStorage.clear();
+  storage.setActiveStorageUserId('chat-size');
+  const events: string[]=[];
+  const raw=JSON.stringify(Array.from({length:150},(_,id)=>({id:String(id),content:'هيدي محادثة عن المشروع 📸 '+id,type:'text',role:'persona'})));
+  const key='chat_history_rawan';
+  const scoped=storage.accountStorageKey(key,'chat-size');
+  const date='2026-08-22T20:00:00.000Z';
+  storage.configureAccountStorageSync({
+    list:async()=>[{key,value:raw,updatedAt:date}],
+    save:async (k,v)=>{events.push(v);return {key:k,value:v,updatedAt:new Date().toISOString()};},remove:async()=>{},
+  });
+  await storage.hydrateAccountLocalStorage('chat-size');
+  assert.ok(localStorage.getItem(scoped)!.length<raw.length/2);
+  assert.equal(storage.accountLocalStorage.getItem(key),raw);
+  const changed=raw.replace('📸','💛');
+  storage.accountLocalStorage.setItem(key,changed);
+  await new Promise(resolve=>setTimeout(resolve,550));
+  assert.deepEqual(events,[changed]);
+  assert.equal(storage.accountLocalStorage.getItem(key),changed);
+  storage.setActiveStorageUserId('another');
+  assert.equal(storage.accountLocalStorage.getItem(key),null);
+});
+
+test('a full cache recovers by compacting only the active account’s older chat without deleting data',()=>{
+  localStorage.clear();
+  storage.setActiveStorageUserId('owner');
+  const legacy=JSON.stringify([{content:'أهلا فيك. '.repeat(1500)}]);
+  const key='chat_archive_p_1';
+  const scoped=storage.accountStorageKey(key,'owner');
+  const other=storage.accountStorageKey(key,'other');
+  localStorage.setItem(scoped,legacy);
+  localStorage.setItem(other,legacy);
+  const old=localStorage.setItem;
+  try {
+    localStorage.setItem=function(k,v) {
+      if(k.startsWith('chat_history_') && this.getItem(scoped)===legacy) throw new DOMException('Full','QuotaExceededError');
+      old.call(this,k,v);
+    };
+    storage.accountLocalStorage.setItem('chat_history_p','[{"content":"latest"}]');
+    assert.equal(storage.accountLocalStorage.getItem(key),legacy);
+    assert.equal(localStorage.getItem(other),legacy);
+    assert.equal(storage.accountLocalStorage.getItem('chat_history_p'),'[{"content":"latest"}]');
+  } finally {
+    localStorage.setItem=old;
+    storage.setActiveStorageUserId(null);
+  }
+});

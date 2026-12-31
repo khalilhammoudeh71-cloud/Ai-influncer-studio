@@ -160,3 +160,20 @@ test('deletes an image from recent history and the durable archive', () => {
   assert.deepEqual(loadConversationContext(personaId, 20).map(item => item.id), ['u1']);
   assert.equal(searchConversationMemories(personaId, 'beach image', 6).some(item => item.id === image.id), false);
 });
+
+test('a hang-up with more than one chunk does not append earlier turns again', async () => {
+  values.clear();
+  setActiveStorageUserId('large-call');
+  const turns = Array.from({length:310}, (_,i)=>record('u'+i,'turn '+i,new Date(1000*i).toISOString()));
+  archiveConversationRecords('p',turns);
+  const count = values.size;
+  archiveConversationRecords('p',turns);
+  assert.equal(values.size,count);
+  const revised = {...turns[0],content:'corrected'};
+  archiveConversationRecords('p',[revised,turns[309]]);
+  const {loadConversationArchive} = await import('./conversationContinuity');
+  const all = loadConversationArchive('p');
+  assert.equal(all.length,310);
+  assert.equal(all[0].content,'corrected');
+  assert.equal(JSON.parse(values.get('chat_archive_index_p:v1:large-call')!).totalMessages,310);
+});

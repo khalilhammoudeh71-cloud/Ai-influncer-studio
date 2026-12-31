@@ -18,7 +18,7 @@ import {
   PictureInPicture2,
   ArrowUpLeft,
 } from 'lucide-react';
-import { callPhoto, type CallFace } from './portraits';
+import type { CallFace } from './portraits';
 import type { CallVideo } from './useCallVideo';
 import { videoDisclosure } from './CallButtons';
 import { clamp } from './motion';
@@ -92,8 +92,6 @@ export function CallAvatar(props: Props) {
 
 function AvatarWindow({
   name,
-  persona,
-  agent,
   callVideo,
   hide,
   output,
@@ -127,7 +125,7 @@ function AvatarWindow({
     return () => clearTimeout(save);
   }, [layout?.width]);
   // Keep the same reference for this call, including signed URL refreshes.
-  const [image] = useState(() => callPhoto(persona, agent));
+  const image = callVideo.callImage;
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const latest = useRef(output);

@@ -1,3 +1,4 @@
+import { readCache, writeCache } from './chatCache';
 const ACCOUNT_STORAGE_VERSION = 'v1';
 const SYNC_META_BASE = '__workspace_sync_meta__';
 const MAX_REMOTE_VALUE_BYTES = 1_500_000;
@@ -195,14 +196,14 @@ function scheduleRemoteSave(
         return workspaceSyncAdapter!.save(base, preparedValue, clientUpdatedAt);
       })
       .then(entry => {
-        if (activeStorageUserId === userId && localStorage.getItem(accountStorageKey(base, userId)) === value) {
+        if (activeStorageUserId === userId && readCache(accountStorageKey(base, userId)) === value) {
           markLocalChange(base, userId, false, entry.updatedAt, false);
           outstandingSyncKeys.delete(queueKey);
           failedSyncKeys.delete(queueKey);
           notifyWorkspaceSync(outstandingSyncKeys.size === 0 ? 'synced' : 'syncing', base);
         } else if (activeStorageUserId === userId) {
           // An older upload finished after a newer edit; restore the newest value remotely.
-          const latest = localStorage.getItem(accountStorageKey(base, userId));
+          const latest = readCache(accountStorageKey(base, userId));
           markLocalChange(base, userId, latest === null);
           if (latest === null) scheduleRemoteRemove(base, userId);
           else scheduleRemoteSave(base, latest, userId);
@@ -213,7 +214,7 @@ function scheduleRemoteSave(
         failedSyncKeys.add(queueKey);
         notifyWorkspaceSync('pending', base, error);
         const stillCurrent = activeStorageUserId === userId
-          && localStorage.getItem(accountStorageKey(base, userId)) === value;
+          && readCache(accountStorageKey(base, userId)) === value;
         if (stillCurrent && !/Workspace sync conflict|Reload the app|device clock/i.test(String(error?.message || error))) {
           const retryDelay = Math.min(60_000, 1_000 * (2 ** Math.min(attempt, 6)));
           scheduleRemoteSave(base, value, userId, retryDelay, attempt + 1);
@@ -236,7 +237,7 @@ function scheduleRemoteRemove(base: string, userId: string, delayMs = REMOTE_WRI
     void workspaceSyncAdapter.remove(base)
       .then(() => {
         if (activeStorageUserId !== userId) return;
-        const latest = localStorage.getItem(accountStorageKey(base, userId));
+        const latest = readCache(accountStorageKey(base, userId));
         if (latest !== null) { markLocalChange(base, userId); scheduleRemoteSave(base, latest, userId); return; }
         markLocalChange(base, userId, true, new Date().toISOString(), false);
         outstandingSyncKeys.delete(queueKey);
@@ -248,7 +249,7 @@ function scheduleRemoteRemove(base: string, userId: string, delayMs = REMOTE_WRI
         failedSyncKeys.add(queueKey);
         notifyWorkspaceSync('pending', base, error);
         const stillDeleted = activeStorageUserId === userId
-          && localStorage.getItem(accountStorageKey(base, userId)) === null;
+          && readCache(accountStorageKey(base, userId)) === null;
         if (stillDeleted) {
           const retryDelay = Math.min(60_000, 1_000 * (2 ** Math.min(attempt, 6)));
           scheduleRemoteRemove(base, userId, retryDelay, attempt + 1);
@@ -258,7 +259,7 @@ function scheduleRemoteRemove(base: string, userId: string, delayMs = REMOTE_WRI
 }
 
 function setAccountLocalValue(base: string, value: string, userId: string) {
-  localStorage.setItem(accountStorageKey(base, userId), value);
+  writeCache(accountStorageKey(base, userId), value, accountStorageKey('', userId));
   markLocalChange(base, userId);
   if (activeStorageUserId === userId) scheduleRemoteSave(base, value, userId);
 }
@@ -267,17 +268,17 @@ function createAccountStorage(storage: Storage, syncRemote: boolean) {
   return {
     getItem(base: string): string | null {
       const key = resolveAccountKey(base);
-      return key ? storage.getItem(key) : null;
+      if (!key) return null;
+      return syncRemote ? readCache(key) : storage.getItem(key);
     },
     setItem(base: string, value: string): void {
       const userId = activeStorageUserId;
       if (!userId) return;
       const key = accountStorageKey(base, userId);
-      storage.setItem(key, value);
-      if (syncRemote) {
-        markLocalChange(base, userId);
-        scheduleRemoteSave(base, value, userId);
-      }
+      if (!syncRemote) return storage.setItem(key, value);
+      writeCache(key, value, accountStorageKey('', userId));
+      markLocalChange(base, userId);
+      scheduleRemoteSave(base, value, userId);
     },
     removeItem(base: string): void {
       const userId = activeStorageUserId;
@@ -303,7 +304,7 @@ function listAccountLocalValues(userId: string): Map<string, string> {
     if (!fullKey?.endsWith(suffix)) continue;
     const base = fullKey.slice(0, -suffix.length);
     if (base === SYNC_META_BASE || !isSyncableWorkspaceKey(base)) continue;
-    const value = localStorage.getItem(fullKey);
+    const value = readCache(fullKey);
     if (value !== null) values.set(base, value);
   }
   return values;
@@ -322,11 +323,11 @@ export async function hydrateAccountLocalStorage(userId: string): Promise<void> 
     if (!readSyncMeta(userId)[base]?.dirty) markLocalChange(base, userId);
     const clientUpdatedAt = readSyncMeta(userId)[base]?.updatedAt || new Date().toISOString();
     const prepared = await (adapter.prepareForRemote?.(value) ?? value);
-    if (activeStorageUserId !== userId || localStorage.getItem(accountStorageKey(base, userId)) !== value) return;
+    if (activeStorageUserId !== userId || readCache(accountStorageKey(base, userId)) !== value) return;
     if (!canSyncWorkspaceValue(base, prepared)) throw new Error('Workspace value remains too large after media upload');
     const saved = await adapter.save(base, prepared, clientUpdatedAt);
     if (activeStorageUserId !== userId) return;
-    const latest = localStorage.getItem(accountStorageKey(base, userId));
+    const latest = readCache(accountStorageKey(base, userId));
     if (latest === value) {
       markLocalChange(base, userId, false, saved.updatedAt, false);
       failedSyncKeys.delete(`${userId}:${base}`);
@@ -354,8 +355,8 @@ export async function hydrateAccountLocalStorage(userId: string): Promise<void> 
     operations.push(Promise.resolve(adapter.prepareForLocal?.(entry.value) ?? entry.value).then(value => {
       if (activeStorageUserId !== userId) return;
       // Media hydration may take time. Never replace writes made since it started.
-      if (localStorage.getItem(accountStorageKey(entry.key, userId)) !== (localValue ?? null)) return;
-      localStorage.setItem(accountStorageKey(entry.key, userId), value);
+      if (readCache(accountStorageKey(entry.key, userId)) !== (localValue ?? null)) return;
+      writeCache(accountStorageKey(entry.key, userId), value, accountStorageKey('', userId));
       markLocalChange(entry.key, userId, false, entry.updatedAt, false);
     }));
   }
@@ -386,7 +387,7 @@ export function retryAccountWorkspaceSync(userId: string): void {
   if (activeStorageUserId !== userId) return;
   for (const [base, marker] of Object.entries(readSyncMeta(userId))) {
     if (!marker.dirty || !isSyncableWorkspaceKey(base)) continue;
-    const value = localStorage.getItem(accountStorageKey(base, userId));
+    const value = readCache(accountStorageKey(base, userId));
     if (value === null && marker.deleted) scheduleRemoteRemove(base, userId, 0);
     else if (value !== null) scheduleRemoteSave(base, value, userId, 0);
   }

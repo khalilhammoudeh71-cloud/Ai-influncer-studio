@@ -1,3 +1,4 @@
+import { VideoCallPhoto } from './call-avatar/VideoCallPhoto';
 import { useCallVideo } from './call-avatar/useCallVideo';
 import { CallButtons } from './call-avatar/CallButtons';
 import { CallAvatar } from './call-avatar/CallAvatar';
@@ -519,6 +520,7 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
         {checking && <p role="status" className="text-sm text-zinc-300">Connecting to {providerName}…</p>}
         {!active && !checking && <>
         {tabbed && <h3 className="font-semibold">{tabQuestion(tab)}</h3>}
+        {tabbed && !superAgent && !walletCalls && voiceSource && tab==='replies' && <VideoCallPhoto face={voiceSource}/>}
         {tabbed && tab==='replies' && !walletCalls && <label className="block text-sm text-zinc-300">Conversation type
           <select className={fieldClass} value={studio?'studio':provider==='elevenlabs'?'saved-elevenlabs':provider}
             onChange={e=>chooseProvider(e.target.value)}>

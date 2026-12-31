@@ -133,32 +133,46 @@ export function archiveConversationRecords(personaId: string, records: Conversat
   let index = parseIndex(accountLocalStorage.getItem(archiveIndexKey(personaId)));
   let chunkNumber = Math.max(1, index.chunks || 1);
   let chunk = parseRecords(accountLocalStorage.getItem(archiveChunkKey(personaId, chunkNumber)));
-  const knownIds = new Set(chunk.map(record => record.id));
+  const pending = new Map(clean.map(record => [record.id, record]));
   let added = 0;
-  let updated = false;
-
-  for (const record of clean) {
-    if (knownIds.has(record.id)) {
-      const existingIndex = chunk.findIndex(existing => existing.id === record.id);
-      if (existingIndex >= 0) {
-        chunk[existingIndex] = record;
-        updated = true;
+  function updateExisting(part: ConversationRecord[]) {
+    let changed = false;
+    for (let i = 0; i < part.length; i++) {
+      const next = pending.get(part[i].id);
+      if (!next) continue;
+      pending.delete(next.id);
+      if (JSON.stringify(part[i]) !== JSON.stringify(next)) {
+        part[i] = next;
+        changed = true;
       }
-      continue;
     }
+    return changed;
+  }
+
+  let dirty = updateExisting(chunk);
+  // A batch replay or correction can span older chunks. Ordinary new turns
+  // only need the current chunk. Never append an earlier turn as a new one.
+  const start = chunk[0] && new Date(chunk[0].timestamp).getTime();
+  if (clean.length > 1 || !start || new Date(clean[0].timestamp).getTime() <= start) {
+    for (let n = chunkNumber - 1; n > 0 && pending.size; n--) {
+      const key = archiveChunkKey(personaId, n);
+      const older = parseRecords(accountLocalStorage.getItem(key));
+      if (updateExisting(older)) accountLocalStorage.setItem(key, JSON.stringify(older));
+    }
+  }
+  for (const record of pending.values()) {
     if (chunk.length >= ARCHIVE_CHUNK_SIZE) {
-      accountLocalStorage.setItem(archiveChunkKey(personaId, chunkNumber), JSON.stringify(chunk));
+      if (dirty) accountLocalStorage.setItem(archiveChunkKey(personaId, chunkNumber), JSON.stringify(chunk));
       chunkNumber += 1;
       chunk = [];
-      knownIds.clear();
     }
     chunk.push(record);
-    knownIds.add(record.id);
+    dirty = true;
     added += 1;
   }
 
-  if (added === 0 && !updated) return;
-  accountLocalStorage.setItem(archiveChunkKey(personaId, chunkNumber), JSON.stringify(chunk));
+  if (dirty) accountLocalStorage.setItem(archiveChunkKey(personaId, chunkNumber), JSON.stringify(chunk));
+  if (!added) return;
   index = {
     chunks: chunkNumber,
     totalMessages: index.totalMessages + added,

@@ -1,7 +1,8 @@
 import { createCallReactions } from './callReactions';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { getActiveStorageUserId } from '../../utils/accountStorage';
+import { videoPhotoKey, chosenCallPhoto } from './personaVideoPhoto';
+import { accountLocalStorage, getActiveStorageUserId } from '../../utils/accountStorage';
 import { prepareCallVideo, videoPreparation } from './videoSetup';
 import { callPhoto, type CallFace } from './portraits';
 
@@ -14,6 +15,7 @@ export function useCallVideo(persona?: CallFace, agent = false) {
   const source = useRef({ persona, agent });
   source.current = { persona, agent };
   useEffect(() => preparation.clear, [preparation]);
+  const [callImage, setCallImage] = useState<string>();
   const [enabled, setEnabled] = useState(false);
   const pending = useRef<{ ready: Promise<void>; release: () => void } | undefined>(undefined);
   const settle = useCallback(() => {
@@ -26,16 +28,26 @@ export function useCallVideo(persona?: CallFace, agent = false) {
     reactions.enable(video);
     if (video) {
       const { persona, agent } = source.current;
-      const image = callPhoto(persona, agent);
-      if (image) void preparation.get(image, getActiveStorageUserId());
+      const owner = getActiveStorageUserId();
+      let image = callPhoto(persona, agent);
+      if (owner && persona && !agent) {
+        try {
+          image = chosenCallPhoto(persona, accountLocalStorage.getItem(videoPhotoKey(persona.id)), owner);
+        } catch { /* Blocked browser storage leaves the current primary in use. */ }
+      }
+      setCallImage(image);
+      if (image) void preparation.get(image, owner);
       let release!: () => void;
       const ready = new Promise<void>(resolve => { release = resolve; });
       pending.current = { ready, release };
-    } else preparation.clear();
+    } else {
+      setCallImage(undefined);
+      preparation.clear();
+    }
     setEnabled(video);
   }, [settle, preparation, reactions]);
   const waiting = useCallback(() => pending.current?.ready, []);
-  return useMemo(() => ({ enabled, select, settle, waiting, preparation, reactions }), [enabled, select, settle, waiting, preparation, reactions]);
+  return useMemo(() => ({ enabled, callImage, select, settle, waiting, preparation, reactions }), [enabled, callImage, select, settle, waiting, preparation, reactions]);
 }
 
 export type CallVideo = ReturnType<typeof useCallVideo>;

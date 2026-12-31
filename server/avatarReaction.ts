@@ -16,7 +16,7 @@ const moods: Record<Reaction, string> = {
 };
 // Both prompts persist until replaced. Keep momentary hand gestures out of
 // resting directions, particularly when returning to neutral after every turn.
-const posture = 'Arms relaxed, hands resting low.';
+const posture = 'Both arms stay lowered, hands resting low in the lap or at the sides.';
 const framing = 'Keep the original outfit, camera distance and framing. Keep the entire visible subject in frame.';
 export function directions(cue: Reaction) {
   const listening = cue === 'alarmed'
@@ -26,8 +26,8 @@ export function directions(cue: Reaction) {
     ? 'Breathe naturally. Occasionally glance aside, nod or shift posture.'
     : 'Breathe and blink naturally.';
   return {
-    agent_prompt: [moods[cue], 'Speak naturally with responsive head and shoulder movement.', posture, framing].join(' '),
-    agent_idle_prompt: [listening, 'Listen silently.', motion, posture, framing].join(' '),
+    agent_prompt: [moods[cue], posture, 'Speak naturally with responsive eyes and head movement.', framing].join(' '),
+    agent_idle_prompt: [listening, posture, 'Listen silently.', motion, framing].join(' '),
   };
 }
 

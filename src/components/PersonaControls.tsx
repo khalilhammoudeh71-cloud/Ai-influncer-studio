@@ -22,7 +22,7 @@ type Props = {
   onClose():void; mode:string; onMode(v:'chat'|'replies'):void;
   model:string; onModel(v:string):void; models:ControlChoice[];
   media:ReactNode;
-  remix?:ReactNode; dialectTeaching?:ReactNode;
+  videoPhoto?:ReactNode; remix?:ReactNode; dialectTeaching?:ReactNode;
   onMemory():void; onDeleteConversation():void;
   saveStatus?: 'idle' | 'saving' | 'saved' | 'pending' | 'error';
   saveMessage?: string; onRetrySave?():void;
@@ -43,6 +43,7 @@ export function PersonaControls(p:Props) {
         {p.media}
       </div>}
       {tab==='voice'&&<div className="space-y-3">
+        {p.videoPhoto}
         <button type="button" onClick={p.onCallSettings} className="flex w-full items-center justify-between rounded-xl border border-white/10 p-3 text-sm hover:bg-white/5">Provider &amp; voice <span className="text-[#E7C477]">Change ›</span></button>
         <details className="rounded-xl border border-white/10 p-3"><summary className="cursor-pointer text-sm">Teach dialect</summary>{p.dialectTeaching}</details>
         <details className="rounded-xl border border-white/10 p-3"><summary className="cursor-pointer text-sm">Remix voice</summary>{p.remix}</details>

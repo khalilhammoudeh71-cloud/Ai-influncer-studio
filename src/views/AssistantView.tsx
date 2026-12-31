@@ -1,5 +1,6 @@
 import { useCallVideo } from '../components/call-avatar/useCallVideo';
 import { connectReply, interruptVideoReply, prepareReplyPlayer } from '../utils/avatarPlayback';
+import { VideoCallPhoto } from '../components/call-avatar/VideoCallPhoto';
 import { CallAvatar } from '../components/call-avatar/CallAvatar';
 import { CallReelBar } from '../components/CallReelBar';
 import type { ReelCapture } from '../utils/reelCapture';
@@ -278,8 +279,12 @@ function loadHistory(personaId: string): ChatMessage[] {
 }
 
 function saveChatData(write: () => void) {
-  if (!tryBrowserWrite(write)) {
-    toast('Browser storage unavailable. Recent chat changes may be lost on reload.', { id: 'chat-storage' });
+  try {
+    write();
+  } catch (error) {
+    if (!(error instanceof Error) || !['QuotaExceededError', 'SecurityError'].includes(error.name)) throw error;
+    const reason = error.name === 'QuotaExceededError' ? 'Chat storage is full in this browser.' : 'This browser blocked chat storage.';
+    toast(reason + ' Copy important new messages before reloading.', { id: 'chat-storage' });
   }
 }
 
@@ -3512,11 +3517,9 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     setVoiceEnrollmentSeconds(0);
     setVoiceEnrollmentStatus(voiceIdentityProfileRef.current ? 'ready' : 'idle');
     
-    // Save history immediately
-    if (messagesRef.current.length > 0) {
-      saveHistory(activePersona.id, messagesRef.current);
-      archiveConversationRecords(activePersona.id, messagesRef.current as ConversationRecord[]);
-    }
+    // Each call turn is already archived as it arrives. Never replay the
+    // entire conversation into the archive when the call ends.
+    if (messagesRef.current.length > 0) saveHistory(activePersona.id, messagesRef.current);
 
     stopVadInterruptionMonitor();
     stopRealtimeTranscription();
@@ -3640,9 +3643,11 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     setReplyInput('');
   }, [fetchDynamicGreeting]);
 
-  // Persist messages whenever they change
+  // A persona switch renders once with the previous conversation still in state.
+  const historyOwner = useRef(selectedPersonaId);
   useEffect(() => {
-    if (messages.length > 1) saveHistory(selectedPersonaId, messages);
+    if (historyOwner.current === selectedPersonaId && messages.length > 1) saveHistory(selectedPersonaId, messages);
+    historyOwner.current = selectedPersonaId;
   }, [messages, selectedPersonaId]);
 
   useEffect(() => {
@@ -5691,6 +5696,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
               <PersonaControls onCallSettings={()=>{setShowEngineSettings(false);if(isCallActive)setShowCallDetails(true);else if(!directCall)setNativeCallRequest(n=>n+1);}} personaName={activePersona.name}
                 onClose={()=>setShowEngineSettings(false)} mode={activeSegment} onMode={value=>{setActiveSegment(value);accountLocalStorage.setItem('persona_chat_mode',value);}}
                 model={voiceLlmModel} onModel={handleVoiceLlmChange} models={PERSONA_LLM_OPTIONS.map(model=>({id:model.id,name:model.name}))}
+                videoPhoto={!walletCalls && <VideoCallPhoto face={activePersona}/>}
                 remix={<VoiceRemix expanded key={activePersona.id} voiceId={/^eleven/.test(resolvePersonaVoiceEngine(activePersona, AUTO_PERSONA_VOICE_ENGINE)) ? activePersona.voiceId : undefined} voiceName={activePersona.voiceName || activePersona.name} disabled={isCallActive} onApply={async voice=>{
                   const updated = await api.personas.update({...activePersona,voiceId:voice.voiceId,voiceEngine:'elevenlabs',voiceName:voice.name,voiceBinding:undefined,voiceSampleUrl:'',audioSamples:[]});
                   window.dispatchEvent(new CustomEvent('persona-updated',{detail:updated}));
