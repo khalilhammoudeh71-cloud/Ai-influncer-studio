@@ -102,7 +102,7 @@ export async function previewPhoto(
     probe = await previewTiming(video, (time, aperture) => {
       gate.frame(time, aperture);
       sync?.opening(time, aperture);
-    }).catch(() => undefined);
+    }, () => gate.waiting).catch(() => undefined);
     check();
     const sources = new Set<AudioBufferSourceNode>();
     const reply = { sources };

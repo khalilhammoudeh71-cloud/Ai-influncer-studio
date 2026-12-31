@@ -67,6 +67,9 @@ test('follow a changing lead through pauses without changing timing inside words
       history.push([t + offset, level]);
       check.level(t + offset, level);
     }
+    // Correct during the first phrase at the new offset, before the old
+    // ten-second history has rolled out of the estimator.
+    if (target === 260) assert.ok(Math.abs(current - target) <= 20, 'Stale delay ' + current);
     offset += 5808;
   }
   assert.ok(shifts.some(ms => Math.abs(ms - 100) <= 20));
@@ -79,4 +82,21 @@ test('a late voice and a motionless video never trigger auto sync', () => {
   const check = new LipSyncCheck({ current: () => 0, apply: () => assert.fail() });
   sound.forEach(([t, level]) => { check.opening(t, .07); check.level(t, level); });
   assert.equal(check.result().suggested, undefined);
+});
+
+test('reuse confirmed timing for the next reply only while the speaker is still aligned', () => {
+  let delay = 0;
+  const check = new LipSyncCheck({ current: () => delay, apply: ms => { delay = ms; } });
+  const { sound, mouth } = greeting(540);
+  assert.equal(check.aligned(0), false);
+  let i = 0;
+  for (const [time, rms] of sound) {
+    while (i < mouth.length && mouth[i][0] <= time) check.opening(...mouth[i++]);
+    check.level(time, rms);
+  }
+  assert.ok(Math.abs(delay - 540) <= 20);
+  assert.equal(check.aligned(8000), true);
+  assert.equal(check.aligned(50000), false);
+  delay = 60;
+  assert.equal(check.aligned(8000), false);
 });

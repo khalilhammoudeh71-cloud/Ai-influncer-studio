@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GreetingTiming } from './previewTiming';
+import { GreetingTiming, shouldSampleFrame } from './previewTiming';
 
 function atRest() {
   const timing = new GreetingTiming();
@@ -38,4 +38,13 @@ test('missing idle frames or an isolated change cannot establish mouth timing', 
   stalled.sample(120, 0.15);
   stalled.sample(900, 0.16);
   assert.match(stalled.result(), /unavailable/);
+});
+
+test('keep adjacent video frames while waiting for a brief opening syllable', () => {
+  for (const elapsed of [0, -5]) assert.equal(shouldSampleFrame(100, 100 + elapsed, true), false);
+  for (const elapsed of [33, 40]) {
+    assert.equal(shouldSampleFrame(100, 100 + elapsed, true), true);
+    assert.equal(shouldSampleFrame(100, 100 + elapsed, false), false);
+  }
+  assert.equal(shouldSampleFrame(100, 166, false), true);
 });

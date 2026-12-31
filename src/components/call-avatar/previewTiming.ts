@@ -31,7 +31,17 @@ export class GreetingTiming {
   }
 }
 
-export async function previewTiming(video: HTMLVideoElement, onMouth?: (time: number, aperture: number) => void) {
+// A short opening syllable can last just two frames at 25–30 fps. Keep
+// both while waiting for speech, then reduce the cost of landmark tracking.
+export function shouldSampleFrame(last: number, time: number, waiting: boolean) {
+  return time > last && (waiting || time - last >= 42);
+}
+
+export async function previewTiming(
+  video: HTMLVideoElement,
+  onMouth?: (time: number, aperture: number) => void,
+  waiting?: () => boolean,
+) {
   if (typeof video.requestVideoFrameCallback !== 'function') return;
   const runtime = await FilesetResolver.forVisionTasks('/skin/runtime');
   const model = await FaceLandmarker.createFromOptions(runtime, {
@@ -46,7 +56,7 @@ export async function previewTiming(video: HTMLVideoElement, onMouth?: (time: nu
     try {
       // The browser can coalesce frames at one display deadline. The detector
       // requires strictly increasing timestamps, even when decoding catches up.
-      if (time <= lastFrame || (onMouth && time - lastFrame < 42)) {
+      if (!shouldSampleFrame(lastFrame, time, !onMouth || !!waiting?.())) {
         handle = video.requestVideoFrameCallback(frame);
         return;
       }

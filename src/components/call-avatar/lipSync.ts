@@ -91,7 +91,15 @@ export class LipSyncCheck {
   private previous?: number;
   private target?: number;
   private applied?: number;
+  private confirmed?: { time: number; delay: number };
   constructor(private adjustment?: Adjustment) {}
+
+  // After a pause, keep a recently measured offset on the same audio path.
+  // Re-arming the first-syllable buffer on every turn adds device latency again.
+  aligned(now: number) {
+    if (!this.confirmed || !this.adjustment || now - this.confirmed.time > 20000) return false;
+    return Math.abs(this.adjustment.current() - this.confirmed.delay) <= 30;
+  }
 
   opening = (time: number, value: number) => {
     this.mouth.push([time, value]);
@@ -102,13 +110,22 @@ export class LipSyncCheck {
     if (!this.adjustment) return;
     if (value >= .003) this.lastVoice = time;
     if (time >= this.nextCheck) {
-      this.nextCheck = time + 1600;
+      this.nextCheck = time + 800;
       this.sound = this.sound.filter(([t]) => t > time - 10000);
       this.mouth = this.mouth.filter(([t]) => t > time - 10000);
-      const estimate = time - this.lastVoice < 2000 ? estimateDelay(this.sound, this.mouth) : undefined;
+      // Prefer the latest phrase when the stream drifts. Give the newest
+      // audio time to appear on video, then fall back to the longer sample
+      // for sparse speech or an unusually large offset.
+      let estimate: number | undefined;
+      if (time - this.lastVoice < 2000) {
+        const recent = this.sound.filter(([t]) => t > time - 4800 && t < time - 600);
+        estimate = estimateDelay(recent, this.mouth) ?? estimateDelay(this.sound, this.mouth);
+      }
       if (estimate !== undefined) this.adjustment.observed?.(estimate);
       this.target = estimate !== undefined && this.previous !== undefined &&
         Math.abs(this.previous - estimate) <= 50 ? estimate : undefined;
+      if (this.target !== undefined) this.confirmed = { time, delay: this.target };
+      else if (estimate !== undefined) this.confirmed = undefined;
       this.previous = estimate;
     }
     if (this.target === undefined) return;

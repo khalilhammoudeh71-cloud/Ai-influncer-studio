@@ -51,12 +51,15 @@ export function followSpeech(
   void previewTiming(video, (time, opening) => {
     gate.frame(time, opening);
     sync?.opening(time, opening);
-  }).then(tracker => {
+  }, () => gate.waiting).then(tracker => {
     if (stopped) return tracker?.close();
     if (!tracker) throw Error('Video tracking unavailable');
     probe = tracker;
     sample();
-    session.onReply(() => { if (!stopped) gate.arm(performance.now()); });
+    session.onReply(() => {
+      const now = performance.now();
+      if (!stopped && !sync?.aligned(now)) gate.arm(now);
+    });
     tracker.start();
     interval = window.setInterval(sample, 24);
   }).catch(() => {
