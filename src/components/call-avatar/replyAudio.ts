@@ -85,8 +85,8 @@ export class ReplyMeter {
     ]);
     if (this.closed) return;
     const node: HeadAudio = (this.head = new module.HeadAudio(this.ctx, {
-      visemeMinMs: 18,
-      visemeRampMs: 22,
+      visemeMinMs: 46,
+      visemeRampMs: 40,
     }));
     await node.loadModel(classifierUrl);
     if (this.closed) return;

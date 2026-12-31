@@ -6,7 +6,7 @@ import { watchDelay, readDelay, readAutoSync, saveAutoSync } from './voiceDelayS
 
 type Session = ReturnType<typeof startVideo>;
 type Source = { photo: HTMLCanvasElement; meter: ReplyMeter };
-type State = 'device' | 'confirm' | 'connecting' | 'live';
+type State = 'checking' | 'device' | 'confirm' | 'connecting' | 'live';
 
 export function useLiveVideo(
   output: RefObject<() => ReplyAudio | undefined>,
@@ -18,7 +18,7 @@ export function useLiveVideo(
   const session = useRef<Session | undefined>(undefined);
   const generation = useRef(0);
   const [enabled, enable] = useState(false);
-  const [state, change] = useState<State>('device');
+  const [state, change] = useState<State>('checking');
   const [playing, play] = useState(false);
   const [failure, warn] = useState('');
   const live = state === 'live';
@@ -52,6 +52,10 @@ export function useLiveVideo(
   }, []);
   useEffect(() => {
     const abort = new AbortController();
+    const timer = window.setTimeout(() => {
+      abort.abort();
+      change('confirm');
+    }, 6000);
     async function check() {
       const { getAuthHeaders } = await import('../../services/apiService');
       const response = await fetch('/api/native-voice/avatar/options', {
@@ -60,27 +64,31 @@ export function useLiveVideo(
       });
       if (response.ok && (await response.json()).enabled === true && !abort.signal.aborted) enable(true);
     }
-    void check().catch(() => {});
+    void check().catch(() => {}).finally(() => {
+      clearTimeout(timer);
+      if (!abort.signal.aborted) change('confirm');
+    });
     return () => {
+      clearTimeout(timer);
       abort.abort();
       close();
     };
   }, [close]);
   useEffect(() => {
-    if (videoOnly && state === 'device' && failure) restore();
+    if (videoOnly && state === 'confirm' && failure) restore();
   }, [state, failure, videoOnly, restore]);
   const stop = useCallback(
     (message = '') => {
       close();
       warn(message);
-      change('device');
+      change('confirm');
       play(false);
     },
     [close],
   );
 
   async function begin() {
-    if (!source.current || !video.current || session.current || state !== 'confirm') return;
+    if (!enabled || !source.current || !video.current || session.current || state !== 'confirm') return;
     const selected = ++generation.current;
     change('connecting');
     try {
@@ -95,7 +103,7 @@ export function useLiveVideo(
           change('live');
         },
         playing: play,
-        error: stop,
+        error: message => stop(message + ' Your voice call is still open.'),
       });
     } catch {
       if (selected === generation.current) stop('Could not load live video.');
@@ -107,6 +115,7 @@ export function useLiveVideo(
     session,
     video,
     live,
+    device: state === 'device',
     autoDelay,
     toggleAuto() {
       saveAutoSync(!automatic);
@@ -115,7 +124,7 @@ export function useLiveVideo(
     connecting: state === 'connecting',
     playing,
     stop,
-    control: available && (live || !videoOnly) && state !== 'confirm' && !failure && (
+    control: available && (live || !videoOnly) && state !== 'checking' && state !== 'confirm' && !failure && (
       <button
         className="avatar-live"
         type="button"
@@ -141,19 +150,23 @@ export function useLiveVideo(
           OK
         </button>
       </div>
+    ) : state === 'checking' || state === 'connecting' ? (
+      <div className="avatar-wait avatar-message" role="status">
+        {state === 'checking' ? 'Checking live video…' : 'Connecting to live video…'}
+      </div>
     ) : state === 'confirm' ? (
-      <div className="avatar-wait avatar-message" role="group" aria-label="Live video">
-        <strong>Live video</strong>
-        <span>
-          LemonSlice and LiveKit process the reference photo and the avatar’s replies. Your microphone stays
-          out of the video feed. Provider charges apply.
-        </span>
-        <button type="button" onClick={begin}>
-          Start live video
-        </button>
-        <button type="button" onClick={() => stop()}>
-          Keep on device
-        </button>
+      <div className="avatar-wait avatar-message avatar-choice" role="group" aria-label="Choose avatar mode">
+        <strong>Choose avatar mode</strong>
+        {enabled ? (
+          <>
+            <button className="avatar-start-live" type="button" onClick={begin}>
+              <Sparkles size={15} aria-hidden /> Start live video
+            </button>
+            <span>Full facial motion. LemonSlice and LiveKit process the photo and spoken replies. Uses paid minutes.</span>
+          </>
+        ) : <span role="status">Live video is unavailable. Close and reopen the avatar to try again.</span>}
+        <button type="button" onClick={() => change('device')}>Use photo animation</button>
+        <span>Simpler motion on this device. No video minutes used.</span>
       </div>
     ) : null,
   };

@@ -82,7 +82,7 @@ export function CallAvatar(props: Props) {
         className="avatar-toggle"
         aria-pressed={open}
         onClick={() => show(!open)}
-        title="Animate the reference photo with reply audio. Your camera stays off."
+        title="Choose live video or on-device photo animation. Your camera stays off."
       >
         {open ? <VideoOff size={16} /> : <Video size={16} />}
         {open ? 'Hide avatar' : 'Show avatar'}
@@ -130,13 +130,14 @@ function AvatarWindow({
   const rect = fitWindow(view, layout);
   const [error, warn] = useState('');
   const [ready, setReady] = useState(false);
+  const [animated, setAnimated] = useState(false);
   const [attempt, retry] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const latest = useRef(output);
   latest.current = output;
-  const { source, session, video, live, connecting, playing, stop, control, notice, autoDelay, toggleAuto } = useLiveVideo(
+  const { source, session, video, live, device, connecting, playing, stop, control, notice, autoDelay, toggleAuto } = useLiveVideo(
     latest,
     display === 'video',
     restore,
@@ -192,6 +193,7 @@ function AvatarWindow({
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     let rig: Awaited<ReturnType<typeof import('./portrait').createPortrait>> | undefined;
     let meter: ReplyMeter | undefined;
+    let prepareLocal: (() => void) | undefined;
     let last = 0,
       pose = quiet;
     function fail(message: string) {
@@ -201,7 +203,11 @@ function AvatarWindow({
       warn(message);
     }
     function render(time: number) {
-      if (signal.aborted || !rig || !meter) return;
+      if (signal.aborted || !meter || (target.hidden && !session.current)) return;
+      if (!target.hidden && prepareLocal) {
+        prepareLocal();
+        prepareLocal = undefined;
+      }
       const ms = Math.min(100, time - last);
       if (ms >= 1000 / 64) {
         last = time;
@@ -210,7 +216,7 @@ function AvatarWindow({
           session.current?.sync(reply);
           const next = meter.read(reply, ms);
           pose = easePose(pose, next, ms);
-          if (!target.hidden) rig.frame(pose, time / 1000, reduced.matches);
+          if (!target.hidden) rig?.frame(pose, time / 1000, reduced.matches);
         } catch {
           fail('Couldn’t follow the call audio in this browser. Voice is still on.');
           return;
@@ -219,16 +225,24 @@ function AvatarWindow({
     }
     async function start() {
       meter = new ReplyMeter();
-      const { createPortrait } = await import('./portrait');
+      const { readPortrait, createPortrait } = await import('./portrait');
       signal.throwIfAborted();
       try {
-        rig = await createPortrait(target, images[0], signal);
-        if (signal.aborted) {
-          rig.close();
-          return;
-        }
-        source.current = { photo: rig.reference, meter };
-        setPhotoAspect(target.width / target.height);
+        const reference = await readPortrait(images[0], signal);
+        signal.throwIfAborted();
+        source.current = { photo: reference.image, meter };
+        setPhotoAspect(reference.image.width / reference.image.height);
+        // Live video uses the untouched reference. Only build the local
+        // mesh after the listener explicitly chooses photo animation.
+        prepareLocal = () => {
+          void createPortrait(target, reference, signal).then(local => {
+            if (signal.aborted) return local.close();
+            rig = local;
+            setAnimated(true);
+          }).catch(error => {
+            if (!signal.aborted) fail(error instanceof Error ? error.message : 'Couldn’t animate this photo.');
+          });
+        };
         setReady(true);
         clock.start(render);
       } catch (error) {
@@ -280,11 +294,19 @@ function AvatarWindow({
   }
   const adjust = (delta: number) => set(resizeWindow(view, rect, rect.width + delta));
   const step = Math.max(1, Math.round((rect.max - rect.min) / 6));
+  // Give both choices readable labels even at the smallest saved size.
+  // The user's saved size is restored as soon as the picker closes.
+  const promptWidth = Math.min(view.width - 16, Math.max(288, rect.width));
+  const promptHeight = Math.min(view.height - 16, Math.max(410, rect.height));
   const size = detached
     ? { left: 0, top: 0, width: '100%', height: '100%' }
     : full
       ? { left: view.x, top: view.y, width: view.width, height: view.height }
-      : { left: view.x + rect.x, top: view.y + rect.y, width: rect.width, height: rect.height };
+      : notice ? {
+        left: view.x + clamp(rect.x + rect.width - promptWidth, 8, view.width - promptWidth - 8),
+        top: view.y + clamp(rect.y + (rect.height - promptHeight) / 2, 8, view.height - promptHeight - 8),
+        width: promptWidth, height: promptHeight,
+      } : { left: view.x + rect.x, top: view.y + rect.y, width: rect.width, height: rect.height };
   const mic = muted ? 'Unmute microphone' : 'Mute microphone';
   const mode = full ? 'Return to floating window' : 'Expand avatar';
   return createPortal(
@@ -300,7 +322,7 @@ function AvatarWindow({
       onLostPointerCapture={() => (drag.current = undefined)}
     >
       <video ref={video} aria-hidden="true" playsInline disableRemotePlayback hidden={!live && !connecting} />
-      <canvas ref={canvas} key={attempt} aria-hidden="true" hidden={!ready || !!error || live} />
+      <canvas ref={canvas} key={attempt} aria-hidden="true" hidden={!ready || !!error || !device} />
       <div className="avatar-top">
         {detached ? (
           <span className="avatar-name">{name}</span>
@@ -334,7 +356,7 @@ function AvatarWindow({
         <button
           type="button"
           className="avatar-pop"
-          disabled={!display && (!ready || !!error)}
+          disabled={!display && (!ready || !!error || !!notice || (!live && !animated))}
           aria-label={display ? 'Return avatar to Studio' : 'Pop out avatar'}
           title={display ? 'Return avatar to Studio' : 'Keep the avatar visible when you minimize Studio'}
           onClick={() => {
@@ -361,6 +383,12 @@ function AvatarWindow({
         </button>
       </div>
       {!message && ready && !error && notice}
+      {ready && !error && device && !notice && !message && !animated && (
+        <div className="avatar-wait avatar-message" role="status">Preparing photo animation…</div>
+      )}
+      {ready && !error && !notice && !message && (live || animated) && (
+        <span className="avatar-mode" data-live={live}>{live ? 'Live video' : 'Photo animation'}</span>
+      )}
       {message && (
         <div className="avatar-wait avatar-message" role="status">
           {message}
@@ -380,6 +408,7 @@ function AvatarWindow({
                   onClick={() => {
                     warn('');
                     setReady(false);
+                    setAnimated(false);
                     retry((v) => v + 1);
                   }}
                 >

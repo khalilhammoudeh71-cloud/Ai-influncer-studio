@@ -76,7 +76,7 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
   function fail(msg = 'Live video disconnected.') {
     if (closed) return;
     close();
-    error(msg + ' On-device animation is still on.');
+    error(msg);
   }
   function send(packet: object) {
     if (closed) return;

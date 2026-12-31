@@ -80,12 +80,12 @@ export function easePose(last: SpeechPose, target: SpeechPose, ms: number): Spee
           : 65
         : key === 'seal'
           ? target.seal > last.seal
-            ? 9
-            : 24
+            ? 16
+            : 32
           : key === 'open'
             ? target.open < last.open
-              ? 20
-              : 23
+              ? 32
+              : 41
             : key === 'bite'
               ? 21
               : 45;

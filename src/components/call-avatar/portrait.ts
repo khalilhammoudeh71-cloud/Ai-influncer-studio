@@ -1,3 +1,4 @@
+import { lipMotion } from './articulation';
 import { background } from './background';
 import { createExpression } from './expression';
 import { shapes } from './performance.json';
@@ -112,12 +113,15 @@ function mesh(pts: Point[], diagonal: number) {
 const vertex = `
 attribute vec3 position;
 attribute vec4 uv;
+attribute vec2 upperLip;
 varying vec2 tex;
 varying vec2 local;
+varying vec2 rim;
 varying vec2 screen;
 void main() {
   tex=uv.xy;
   local=uv.zw;
+  rim=upperLip;
   screen=position.xy*vec2(.5,-.5)+.5;
   gl_Position=vec4(position,1.0);
 }`;
@@ -126,7 +130,8 @@ precision highp float;
 uniform sampler2D portrait;
 uniform sampler2D backdrop;
 uniform float layered;
-uniform float original;
+uniform float resting;
+uniform float roundness;
 uniform float interior;
 uniform float gap;
 uniform vec4 leftEye;
@@ -134,6 +139,7 @@ uniform vec4 rightEye;
 uniform vec2 gaze;
 varying vec2 tex;
 varying vec2 local;
+varying vec2 rim;
 varying vec2 screen;
 
 vec2 look(vec4 eye) {
@@ -146,14 +152,25 @@ void main() {
   if(interior>.5){
     float x=abs(local.x);
     float y=local.y;
-    float side=1.0-smoothstep(.32,.96,x);
-    float teeth=(1.0-smoothstep(.19,.24,y*gap+.17*x*x))*side;
-    float tongue=smoothstep(.48,1.0,y)*side;
-    vec3 oral=vec3(.115,.04,.043)+tongue*vec3(.27,.08,.09);
-    float seam=.93+.07*smoothstep(.0,.09,abs(fract(x*3.45+.025)-.03));
-    oral=mix(oral,vec3(.84,.77,.71)*seam,teeth);
-    oral*=.42+.58*smoothstep(.0,.23,y);
-    rgb=mix(oral,rgb,original);
+    // Upper teeth stay anchored while the jaw drops. Keep the reference
+    // texture at its own height instead of stretching it over the opening.
+    float side=1.0-smoothstep(.38,.98,x);
+    float shade=smoothstep(.02,.34,y)*(1.0-smoothstep(.84,1.0,y));
+    float depth=y*gap;
+    float edge=(.054-.026*roundness)*(1.0-.62*x*x);
+    float enamel=(1.0-smoothstep(edge-.009,edge+.009,depth))*side;
+    vec3 inside=vec3(.105,.037,.041)+vec3(.18,.048,.045)*smoothstep(.55,.99,y)*side;
+    float light=.38+.49*side;
+    float seam=1.0-.10*(1.0-smoothstep(.01,.065,abs(fract(x*3.2+.5)-.5)));
+    vec3 oral=mix(inside,vec3(.86,.78,.73)*light*seam,enamel*(1.0-.46*roundness));
+    oral*=.48+.52*shade;
+    float ratio=gap/max(.008,resting);
+    vec3 original=texture2D(portrait,mix(rim,tex,min(ratio,1.0/max(.001,y)))).rgb;
+    float visible=smoothstep(.018,.062,resting);
+    float reveal=smoothstep(1.0,1.24,ratio);
+    float cut=1.0-smoothstep(.78,1.0,y*ratio);
+    vec3 smile=mix(rgb,mix(inside,original,cut),reveal);
+    rgb=mix(oral,smile,visible);
   } else if(layered>.5){
     vec4 plate=texture2D(backdrop,screen);
     vec3 scene=mix(texture2D(portrait,screen).rgb,plate.rgb,smoothstep(.08,.88,plate.a));
@@ -174,9 +191,12 @@ function buildSurface(pts: Point[], width: number, height: number) {
   const mouthIDs = [...local.keys()];
   const n = pts.length;
   for (let i = mouthStart; i < indices.length; i++) indices[i] = n + mouthIDs.indexOf(indices[i]);
-  const uv = new Float32Array((n + mouthIDs.length) * 4);
+  const uv = new Float32Array((n + mouthIDs.length) * 6);
   [...pts, ...mouthIDs.map((id) => pts[id])].forEach((p, i) => {
-    uv.set([p.x / width, p.y / height, ...(i >= n ? local.get(mouthIDs[i - n])! : [0, 0])], i * 4);
+    const id = mouthIDs[i - n];
+    const lower = lips[1].indexOf(id);
+    const upper = lower < 0 ? p : pts[lips[0][lower]];
+    uv.set([p.x / width, p.y / height, ...(local.get(id) ?? [0, 0]), upper.x / width, upper.y / height], i * 6);
   });
   return { indices, mouthStart, uv, mouthIDs };
 }
@@ -240,17 +260,21 @@ function renderer(canvas: HTMLCanvasElement, photo: HTMLCanvasElement, pts: Poin
     gl.enableVertexAttribArray(i);
     gl.vertexAttribPointer(i, n, gl.FLOAT, false, 0, 0);
   };
-  attr('uv', 4);
+  for (const [name, components, offset] of [['uv', 4, 0], ['upperLip', 2, 16]] as const) {
+    const index = gl.getAttribLocation(program, name);
+    gl.enableVertexAttribArray(index);
+    gl.vertexAttribPointer(index, components, gl.FLOAT, false, 24, offset);
+  }
   gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
   attr('position', 3);
   const interior = gl.getUniformLocation(program, 'interior');
   const gap = gl.getUniformLocation(program, 'gap');
-  const original = gl.getUniformLocation(program, 'original');
+  const roundness = location('roundness');
   const pos = new Float32Array((pts.length + mouthIDs.length) * 3);
-  const natural = distance(pts[13], pts[14]) / distance(pts[61], pts[291]);
+  gl.uniform1f(location('resting'), distance(pts[13], pts[14]) / distance(pts[61], pts[291]));
   return {
     pos,
-    draw(open: number, gazeX: number, gazeY: number) {
+    draw(open: number, round: number, gazeX: number, gazeY: number) {
       gl.uniform2f(gaze, gazeX, gazeY);
       if (gl.isContextLost()) throw Error('Rendering paused. Try reopening the avatar.');
       mouthIDs.forEach((id, i) => {
@@ -264,8 +288,8 @@ function renderer(canvas: HTMLCanvasElement, photo: HTMLCanvasElement, pts: Poin
       gl.uniform1f(interior, 0);
       gl.drawElements(gl.TRIANGLES, mouthStart, gl.UNSIGNED_SHORT, 0);
       gl.uniform1f(interior, 1);
-      gl.uniform1f(gap, Math.max(0.37, open + natural * 2.8));
-      gl.uniform1f(original, clamp(natural * 16) * (1 - clamp(open * 1.15) * 0.9));
+      gl.uniform1f(gap, open);
+      gl.uniform1f(roundness, round);
       gl.drawElements(gl.TRIANGLES, indices.length - mouthStart, gl.UNSIGNED_SHORT, mouthStart * 2);
     },
     close() {
@@ -298,8 +322,10 @@ export async function readPortrait(url: string, signal: AbortSignal) {
   return detect(photo, signal);
 }
 
-export async function createPortrait(canvas: HTMLCanvasElement, url: string, signal: AbortSignal) {
-  const { image, pts, width } = await readPortrait(url, signal);
+export async function createPortrait(
+  canvas: HTMLCanvasElement, reference: Awaited<ReturnType<typeof readPortrait>>, signal: AbortSignal,
+) {
+  const { image, pts, width } = reference;
   signal.throwIfAborted();
   const plate = await background(image, signal).catch(() => undefined);
   signal.throwIfAborted();
@@ -343,18 +369,14 @@ export async function createPortrait(canvas: HTMLCanvasElement, url: string, sig
   const projection = clamp((pts[263].z - pts[33].z) / distance(pts[263], pts[33]), -0.55, 0.55);
   const unit = width / 4096;
   return {
-    reference: image,
     close: surface.close,
     frame(pose: SpeechPose, time: number, still: boolean) {
       const state = expression(pose, time, still);
-      const { open, wide, round, bite, seal } = pose;
-      const articulation = state.speaking;
-      const aperture = lipWidth * (0.306 * open + 0.012 * wide) * (1 - seal);
-      // Fit displacements to this person's own neutral lip separation. In
-      // particular, a smiling photo needs actual closure on M, B and P.
-      const jaw = (aperture - Math.min(natural, 0.24 * lipWidth) * articulation) / width;
-      const spread = 0.45 * wide + 0.35 * state.smile - 0.13 * round;
-      const pout = 0.86 * round;
+      const { wide, round, bite } = pose;
+      const motion = lipMotion(pose, state.speaking, natural, lipWidth, width);
+      const jaw = motion.travel / width;
+      const spread = 0.34 * wide + 0.26 * state.smile - 0.08 * round;
+      const pout = 0.57 * round;
       const brow = state.brow;
       const { pos } = surface;
       for (let i = 0; i < 468; i++) {
@@ -376,8 +398,11 @@ export async function createPortrait(canvas: HTMLCanvasElement, url: string, sig
           b = lips[1][k];
         const x = pts[b].x - pts[a].x + offset[3 * b] - offset[3 * a];
         const y = pts[b].y - pts[a].y + offset[3 * b + 1] - offset[3 * a + 1];
-        const desired =
-          aperture * Math.sin((Math.PI * k) / 10) ** 0.84 + (1 - articulation) * distance(pts[a], pts[b]);
+        const rest = (pts[b].y - pts[a].y) * c - (pts[b].x - pts[a].x) * s;
+        const along = (pts[a].x - lip.x) * c + (pts[a].y - lip.y) * s;
+        const half = distance(lip, pts[along < 0 ? 78 : 308]);
+        const profile = clamp(1 - (along / half) ** 2) ** (1.15 + round);
+        const desired = (motion.gap - natural * motion.neutral) * profile + rest * motion.neutral;
         const correction = desired - (y * c - x * s);
         offset[3 * a] += s * 0.19 * correction;
         offset[3 * a + 1] -= c * 0.19 * correction;
@@ -412,7 +437,7 @@ export async function createPortrait(canvas: HTMLCanvasElement, url: string, sig
         pos[3 * i + 1] = 1 - (py * 2) / image.height;
         pos[3 * i + 2] = clamp(((cp * Z + sp * y) / width) * 0.15, -0.85, 0.85);
       }
-      surface.draw(open, state.gaze, state.gazeY);
+      surface.draw(motion.gap / lipWidth, round, state.gaze, state.gazeY);
     },
   };
 }
