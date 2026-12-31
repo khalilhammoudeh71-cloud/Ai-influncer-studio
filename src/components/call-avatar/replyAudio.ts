@@ -1,8 +1,4 @@
 import { AvatarPlayback, type RoutableReply } from '../../utils/avatarPlayback';
-import type { HeadAudio } from '../../vendor/headaudio/headaudio.min.mjs';
-import workletUrl from '../../vendor/headaudio/headworklet.min.mjs?url';
-import classifierUrl from '../../vendor/headaudio/model-en-mixed.bin?url';
-import { clamp, quiet, speechPose } from './motion';
 
 export interface ReplyAudio extends RoutableReply {
   stream?: MediaStream;
@@ -11,21 +7,10 @@ export interface ReplyAudio extends RoutableReply {
 
 type Capturable = HTMLAudioElement & { captureStream?(): MediaStream; mozCaptureStream?(): MediaStream };
 
-function energy(bins: Uint8Array, from: number, to: number) {
-  let sum = 0;
-  for (let i = from; i < to; i++) sum += bins[i];
-  return sum / (to - from) / 255;
-}
-
-// An opt-in, silent branch of reply playback. No capture of the user's mic, no second
-// path to the speakers and no createMediaElementSource that could take over a live player.
+// Silent relay for the avatar. Only the renderer needs to analyze phonemes.
 export class ReplyMeter {
   private ctx = new AudioContext({ latencyHint: 'interactive' });
   private analyser = this.ctx.createAnalyser();
-  private waveform = new Float32Array(1024);
-  private bins = new Uint8Array(512);
-  private head?: HeadAudio;
-  private weights: Record<string, number> = {};
   private bridge?: MediaStreamAudioDestinationNode;
   private mixed?: MediaStreamAudioSourceNode;
   private attached = new Set<AudioBufferSourceNode>();
@@ -38,7 +23,6 @@ export class ReplyMeter {
   private generation = 0;
   private closed = false;
   private unavailable = false;
-  private peak = 0.09;
   private relay?: AvatarPlayback;
   private workletLoaded?: Promise<void>;
   async videoOutput() {
@@ -70,30 +54,7 @@ export class ReplyMeter {
   }
 
   constructor() {
-    this.analyser.fftSize = this.waveform.length;
-    this.analyser.smoothingTimeConstant = 0.28;
     void this.ctx.resume().catch(() => {});
-    void this.load().catch(() => {
-      /* The analyser still tracks speech without AudioWorklet. */
-    });
-  }
-
-  private async load() {
-    const [module] = await Promise.all([
-      import('../../vendor/headaudio/headaudio.min.mjs'),
-      this.ctx.audioWorklet.addModule(workletUrl),
-    ]);
-    if (this.closed) return;
-    const node: HeadAudio = (this.head = new module.HeadAudio(this.ctx, {
-      visemeMinMs: 46,
-      visemeRampMs: 40,
-    }));
-    await node.loadModel(classifierUrl);
-    if (this.closed) return;
-    node.onvalue = (key, value) => {
-      this.weights[key.slice(7)] = value;
-    };
-    this.analyser.connect(node);
   }
 
   private clearPlayer() {
@@ -107,7 +68,6 @@ export class ReplyMeter {
     this.remote = this.player = undefined;
     this.url = '';
     this.unavailable = false;
-    this.weights = {};
   }
 
   // Safari buffers these local clips. Mirror their clock in a silent analysis buffer.
@@ -194,8 +154,8 @@ export class ReplyMeter {
   checkRoute(output?: ReplyAudio) {
     this.relay?.check(output);
   }
-  read(output: ReplyAudio | undefined, ms: number) {
-    if (this.closed) return quiet;
+  follow(output: ReplyAudio | undefined) {
+    if (this.closed) return;
     const player = output?.player;
     const audible =
       player &&
@@ -210,38 +170,6 @@ export class ReplyMeter {
     this.attach(audible, remote);
     this.pcm(output?.sources);
     if (this.unavailable && !output?.spectrum) throw Error('No audio analysis');
-    this.head?.update(ms);
-    const active = this.source || this.attached.size;
-    const external = !active ? output?.spectrum?.() : undefined;
-    if (!active && !external?.length) return quiet;
-    const bins = external || this.bins;
-    let level = 0;
-    if (external) {
-      level = energy(bins, 0, bins.length) * 0.4;
-    } else {
-      this.analyser.getFloatTimeDomainData(this.waveform);
-      this.analyser.getByteFrequencyData(this.bins);
-      // Keep the full FFT for phonetics. The last 8 ms of the waveform
-      // give jaw onset and lip contact a faster path than the classifier.
-      const count = Math.min(this.waveform.length, Math.round(this.ctx.sampleRate * 0.008));
-      for (let i = this.waveform.length - count; i < this.waveform.length; i++)
-        level += this.waveform[i] ** 2;
-      level = Math.sqrt(level / count);
-    }
-    const span = Math.max(1, Math.round(bins.length / 32));
-    const low = energy(bins, 0, span),
-      mid = energy(bins, span, 3 * span);
-    const high = energy(bins, 3 * span, Math.min(9 * span, bins.length));
-    // Follow the speaker's recent level. Use a slow release, so a quiet tail
-    // cannot turn into a full-strength vowel when it follows a stressed word.
-    this.peak = Math.max(0.045, level, this.peak * Math.exp(-ms / 1700));
-    const normalized = level < 0.002 ? 0 : (level * 0.115) / this.peak;
-    return speechPose(
-      normalized,
-      external ? {} : this.weights,
-      clamp((low - mid) * 3),
-      clamp(high / (mid + 0.12)),
-    );
   }
 
   close() {
@@ -250,8 +178,6 @@ export class ReplyMeter {
     this.relay?.close();
     this.clearPlayer();
     this.dropBridge();
-    this.head?.stop();
-    this.head?.port.close();
     this.analyser.disconnect();
     void this.ctx.close().catch(() => {});
   }

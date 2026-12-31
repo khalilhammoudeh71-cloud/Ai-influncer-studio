@@ -1,3 +1,4 @@
+import { useCallVideo } from '../components/call-avatar/useCallVideo';
 import { connectReply, interruptVideoReply, prepareReplyPlayer } from '../utils/avatarPlayback';
 import { CallAvatar } from '../components/call-avatar/CallAvatar';
 import { CallReelBar } from '../components/CallReelBar';
@@ -873,6 +874,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   // ── Voice Call States & Refs ──────────────────────────────
   const reelCapture = useRef<ReelCapture|null>(null);
   const reelCallId = useRef('');
+  const callVideo = useCallVideo();
   const [isCallActive, setIsCallActive] = useState(false);
   const [callStatus, setCallStatus] = useState<'connecting' | 'connected' | 'thinking' | 'speaking' | 'listening' | 'disconnected'>('disconnected');
   const [callDuration, setCallDuration] = useState(0);
@@ -3397,6 +3399,11 @@ export default function AssistantView({ personas, persona: propActivePersona, on
 
     // Fetch dynamic context-aware greeting picking up from last conversation
     const greeting = await greetingPromise;
+    // The greeting can finish loading before video connects. Never play it
+    // out of the original speaker just before the avatar takes over.
+    if (isCallActiveRef.current && greetingTurnId === callTurnIdRef.current) {
+      await callVideo.waiting();
+    }
 
     // Synchronize greeting text bubble to appear at the exact instant audio starts.
     if (isCallActiveRef.current && greetingTurnId === callTurnIdRef.current) {
@@ -3420,7 +3427,8 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     }
   };
 
-  const requestStartCall = () => {
+  const requestStartCall = (video: boolean) => {
+    callVideo.select(video);
     if(missingStudioVoice(selectedVoiceEngineRef.current)){
       setNativeCallRequest(n=>n+1);
       return;
@@ -3430,7 +3438,9 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       setNativeCallRequest(value => value + 1);
       return;
     }
-    if (shouldOfferVoiceIdentitySetup(
+    // Keep existing speaker verification. Offer optional first-time
+    // enrollment on voice calls without interrupting a video dial.
+    if (!video && shouldOfferVoiceIdentitySetup(
       voiceIdentityProfileRef.current,
       accountLocalStorage.getItem(VOICE_IDENTITY_ONBOARDING_STORAGE_KEY),
     )) {
@@ -3458,6 +3468,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     }
     setVoiceImageDraft(null);
     setShowCallDetails(false);
+    callVideo.select(false);
     setIsCallActive(false);
     setActiveCallMedia(null);
     isCallActiveRef.current = false;
@@ -4128,7 +4139,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
 
         {/* Sleek Charcoal Minimal Header */}
         <header className="sticky top-0 z-20 bg-[#1c1d22]/95 backdrop-blur-xl border-b border-white/[0.09] px-4 sm:px-5 py-2.5">
-          <div className={`flex items-center justify-between gap-2 ${directCall ? "max-sm:flex-wrap" : ""}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
 
             {/* Left: Active Persona Identity & Fast Switcher */}
             <div className={`flex items-center gap-3 min-w-0 ${directCall ? "max-sm:flex-1 max-sm:min-w-10" : ""}`}>
@@ -4224,7 +4235,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
         </header>
 
         <CallReelBar key={activePersona.id} persona={activePersona.id} direct={directCall} studio={isCallActive}
-          avatar={isCallActive && <CallAvatar speaking={callStatus==='speaking'} persona={activePersona} muted={isMuted} onMute={()=>setIsMuted(!isMuted)}
+          avatar={isCallActive && <CallAvatar callVideo={callVideo} speaking={callStatus==='speaking'} persona={activePersona} muted={isMuted} onMute={()=>setIsMuted(!isMuted)}
             onEnd={handleEndCall} onInterrupt={interruptPersona}
             output={()=>({playerOwner:audioRef, player:audioRef.current, sources:streamingAudioSourcesRef.current})}/>}
           muted={isMuted} capture={reelCapture} mic={vadStreamRef} player={audioRef} sources={streamingAudioSourcesRef}

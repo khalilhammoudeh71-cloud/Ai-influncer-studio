@@ -1,3 +1,5 @@
+import { useCallVideo } from './call-avatar/useCallVideo';
+import { CallButtons } from './call-avatar/CallButtons';
 import { CallAvatar } from './call-avatar/CallAvatar';
 import { CallClonePanel, type AgentCallClone } from './AgentCallClone';
 import { requestedCallClone } from '../utils/agentCallClone';
@@ -35,7 +37,7 @@ import { getAuthHeaders } from '../services/apiService';
 import { accountLocalStorage } from '../utils/accountStorage';
 import { summarizeVoiceMetrics } from '../utils/voiceCallMetrics';
 
-type Props = { agentFace?: import('./call-avatar/portraits').CallFace; callClone?: AgentCallClone; onPortrait?:(turn:string, current:()=>boolean)=>void; onChatCall?:(call:ChatCall|null)=>void; voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; onStudioTurbo?:()=>void; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?():void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string; timestamp?:Date|string|number }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage, callId: string): void; onPlan?(plan: any): void };
+type Props = { agentFace?: import('./call-avatar/portraits').CallFace; callClone?: AgentCallClone; onPortrait?:(turn:string, current:()=>boolean)=>void; onChatCall?:(call:ChatCall|null)=>void; voiceLibrary?:import("../types").Persona[]; voiceSource?:import("../types").Persona; personaName?:string; studioPending?:boolean; onStudioTurbo?:()=>void; studioSettings?:(tab:CallTab)=>React.ReactNode; onClone?:(id:string)=>void; onStudioCall?(video: boolean):void; superAgent?: boolean; showSpokenImageNotice?: boolean; openRequest?:number;hideTrigger?:boolean;initialPreferences?:CallPreferences;initialModel?:string;personaId?: string; history: { id?: string; role: string; content: string; timestamp?:Date|string|number }[]; memories?: string[]; disabled?: boolean; onMessage(message: NativeMessage, callId: string): void; onPlan?(plan: any): void };
 type VoiceOptions = { verifiedClone?: boolean; voice: string; voiceName: string; voiceAccent?: string; personaName?: string; model?: string; eviVersion?: string };
 export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, voiceLibrary, voiceSource, personaName, studioPending, onStudioTurbo, studioSettings, onClone, onStudioCall, superAgent = false, showSpokenImageNotice, openRequest=0,hideTrigger=false,initialPreferences,initialModel,personaId, history, memories = [], disabled, onMessage, onPlan }: Props) {
   const [open, setOpen] = useState(false), [status, setStatus] = useState('idle'), [error, setError] = useState(''), [muted, setMuted] = useState(false);
@@ -105,7 +107,11 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
   const dialog = useRef<HTMLDivElement | null>(null), endButton = useRef<HTMLButtonElement | null>(null);
   const call = useRef<OpenAINativeCall | HumeNativeCall | ElevenLabsCall | GeminiNativeCall | QwenNativeCall | GrokNativeCall | null>(null);
   const directClone = superAgent ? callClone : undefined;
+  const callVideo = useCallVideo();
   const cloning = directClone?.activeCall === 'native';
+  useEffect(() => {
+    if (cloning || status === 'idle' && !open) callVideo.select(false);
+  }, [cloning, status, open, callVideo.select]);
   const typedTurn = useRef(false);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
@@ -367,7 +373,7 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
   const audioButton = status !== 'connecting' && call.current instanceof ElevenLabsCall &&
     <button type="button" title={voiceSignal ? 'Voice signal detected · Switch audio playback' : 'No sound? Switch audio playback'} aria-label="Switch audio playback" onClick={restoreCallAudio}
       className="inline-flex size-11 items-center justify-center rounded-xl hover:bg-white/10"><Volume2 size={17} className={voiceSignal ? 'text-emerald-400' : undefined}/></button>;
-  const avatar = active && status !== 'connecting' && !cloning && <CallAvatar speaking={status==='speaking'} agent={superAgent} persona={superAgent ? agentFace : voiceSource}
+  const avatar = active && status !== 'connecting' && !cloning && <CallAvatar callVideo={callVideo} speaking={status==='speaking'} agent={superAgent} persona={superAgent ? agentFace : voiceSource}
     output={() => call.current?.avatarOutput()} muted={muted}
     onMute={holdToSpeak ? undefined : () => {call.current?.mute(!muted);setMuted(!muted);}}
     onInterrupt={() => call.current?.interrupt()} onEnd={() => {stop();setOpen(false);}}/>;
@@ -383,7 +389,7 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
       },
     });
     return ()=>onChatCall(null);
-  },[inline,provider,status,onChatCall,muted,voiceSource,holdToSpeak]);
+  },[inline,provider,status,onChatCall,muted,voiceSource,holdToSpeak,callVideo]);
   const humeArabicUnavailable = provider === 'hume' && !!options && options.eviVersion !== '4-mini' && (preferences.mode !== 'english' || preferences.allowLanguageSwitching);
   const providerName = { elevenlabs: 'ElevenLabs', openai: 'OpenAI', gemini: 'Gemini', hume: 'Hume', qwen: 'Qwen Omni', grok: 'Grok' }[provider];
   const ready = allowsCall(locked, provider, options?.verifiedClone) && !(provider === 'elevenlabs' && cloneId && (!options?.verifiedClone || options.voice !== cloneId)) && (provider !== 'gemini' || catalog.includes(geminiVoice)) && !loading && !humeArabicUnavailable && (provider === 'openai' || provider === 'gemini' || (provider === 'qwen' ? !!qwenVoice : provider === 'grok' ? !!grokVoice : !!options));
@@ -415,10 +421,11 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
     setOptions(null); setError(''); setLabel(''); setAttempted(false); setLiveText('');
   }
 
-  function dial() {
+  function dial(video: boolean) {
     if (disabled || active || open) return;
     if(walletCalls&&(!walletCalls.replyCredits||locked)){setOpen(true);return;}
-    if (studio) return onStudioCall?.();
+    if (studio) return onStudioCall?.(video);
+    callVideo.select(video);
     setError(''); setLabel(''); setLiveText(''); setSettingsMessage(''); setAttempted(false);
     setOpen(true);
     if (provider === 'elevenlabs' || provider === 'hume') {
@@ -476,15 +483,14 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
   const timingSummary = summarizeVoiceMetrics(metrics);
   const fieldClass = 'mt-2 w-full rounded-xl border border-white/15 bg-zinc-800 px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#E7C477] disabled:opacity-50';
   return <>
-    {onStudioCall && <div className="flex items-stretch rounded-xl border border-[#E7C477]/40 bg-[#E7C477]/10">
+    {onStudioCall && <div className="flex items-stretch gap-1">
       <button type="button" disabled={disabled || open} aria-label={displayName + ' · Call settings'} title={displayName + ' · Change provider or voice'}
         onClick={()=>{setError('');setLabel('');setLiveText('');setAttempted(false);setSettingsMessage('');setOpen(true);}}
-        className="flex min-h-11 items-center gap-1.5 rounded-l-xl px-2 text-[#E7C477] hover:bg-white/10">
+        className="flex min-h-11 items-center gap-1 rounded-xl border border-[#E7C477]/30 px-2 text-[#E7C477] hover:bg-white/10">
         <span aria-hidden="true" className="grid size-6 place-items-center rounded-full bg-[#E7C477]/15 text-xs font-bold">{badge}</span>
-        <span className="hidden text-xs font-medium md:inline">{displayName}</span><ChevronDown size={13}/>
+        <span className="hidden text-xs font-medium xl:inline">{displayName}</span><ChevronDown size={13}/>
       </button>
-      <button type="button" disabled={disabled || open} onClick={dial} title={'Call with ' + displayName}
-        className="flex min-h-11 items-center gap-1.5 rounded-r-xl bg-[#E7C477] px-3 text-sm font-semibold text-[#19160f] hover:brightness-105 disabled:opacity-50"><Phone size={16}/>Call</button>
+      <CallButtons disabled={disabled || open} dial={dial} />
     </div>}
     {!hideTrigger&&<button type="button" disabled={disabled} onClick={() => setOpen(true)} className="flex min-h-11 items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E7C477]/30 text-[#E7C477] text-xs disabled:opacity-40"><Phone size={13} />Direct provider call</button>}
     {open && createPortal(<div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="voice-call-title" className="fixed inset-0 z-[10020] flex items-center justify-center bg-black/85 p-3 sm:p-6 text-white">
@@ -693,9 +699,16 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
         </label>}
         {active && directClone && <CallClonePanel clone={directClone} source="native"/>}
         {!cloning && <div className="flex flex-wrap gap-3">
-          {!active ? <button type="button" disabled={disabled || (studio && studioPending) || (walletCalls ? !studio || !walletCalls.replyCredits : !studio && !ready)} onClick={() => {
-            if(studio){setOpen(false);onStudioCall?.();}else void start();
-          }} className="flex-1 rounded-xl bg-[#E7C477] text-[#19160f] hover:brightness-105 px-4 py-3 text-sm font-semibold disabled:opacity-40">{attempted && error ? 'Retry connection' : tabbed && (studio || provider === 'elevenlabs') ? (studio ? 'Start Studio call' : 'Start ElevenLabs hosted call') : 'Start call'}</button> : <>
+          {!active ? <div className="flex flex-1 flex-wrap justify-end gap-2">
+            <CallButtons expanded
+              disabled={disabled || (studio && studioPending) || (walletCalls ? !studio || !walletCalls.replyCredits : !studio && !ready)}
+              dial={video => {
+                if (studio) { setOpen(false); onStudioCall?.(video); }
+                else { callVideo.select(video); void start(); }
+              }}
+            />
+            <span className="w-full text-right text-xs text-zinc-400">Video calls use paid avatar minutes. Your camera stays off.</span>
+          </div> : <>
             {holdToSpeak ? holdButton : <button type="button" disabled={status === 'connecting'} onClick={() => { call.current?.mute(!muted); setMuted(!muted); }} className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-zinc-800 px-4 py-3 text-sm disabled:opacity-40">{muted ? <Mic size={16} /> : <MicOff size={16} />}{muted ? 'Unmute' : 'Mute'}</button>}
             <button type="button" disabled={status !== 'speaking'} onClick={() => call.current?.interrupt()} className="flex-1 rounded-xl bg-zinc-800 px-4 py-3 text-sm disabled:opacity-40">{provider === 'elevenlabs' ? 'Mute reply' : 'Stop speaking'}</button>
           </>}

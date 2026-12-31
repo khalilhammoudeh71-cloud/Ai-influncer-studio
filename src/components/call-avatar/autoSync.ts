@@ -1,9 +1,10 @@
+import { speechLeadIn } from './voiceDelay';
 import { LipSyncCheck } from './lipSync';
 import { observeAudio } from './previewAudio';
 import { previewTiming } from './previewTiming';
 import type { startVideo } from './liveVideo';
 import { MouthStart } from './mouthStart';
-import { readDelay } from './voiceDelaySetting';
+import { playbackDelay } from './voiceDelaySetting';
 
 // Only inspect the incoming performer. Rebind after interruptions replace
 // the delay node. Never read the user's microphone or retain call media.
@@ -18,7 +19,7 @@ export function followSpeech(
   let interval: number | undefined;
   let sync: LipSyncCheck;
   function adjust(ms: number) {
-    session.adjust(Math.max(readDelay(), ms));
+    session.adjust(Math.max(playbackDelay(), ms));
     update(session.delay());
   }
   const gate = new MouthStart(adjust, ms => sync?.settleOpening(ms));
@@ -36,11 +37,11 @@ export function followSpeech(
     if (connected !== path.input) {
       if (gate.waiting) {
         gate.cancel();
-        adjust(readDelay());
+        adjust(playbackDelay());
       }
       observer?.close();
       connected = path.input;
-      sync = new LipSyncCheck({ current: session.delay, apply: ms => { if (!gate.waiting) adjust(ms); } });
+      sync = new LipSyncCheck({ leadIn: speechLeadIn, current: session.delay, apply: ms => { if (!gate.waiting) adjust(ms); } });
       observer = observeAudio(path.input, path.output, (time, rms) => {
         gate.sample(performance.now(), rms, time);
         sync.level(time, rms);

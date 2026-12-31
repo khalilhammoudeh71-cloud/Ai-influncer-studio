@@ -1,6 +1,6 @@
 import { accountLocalStorage, getActiveStorageUserId } from '../../utils/accountStorage';
 import { maxPictureDelay } from './pictureDelay';
-import { voiceDelay } from './voiceDelay';
+import { speechLeadIn, voiceDelay } from './voiceDelay';
 
 // Local to this browser and account. Headphone timing can differ across devices.
 const key = 'live-avatar-voice-delay-ms';
@@ -45,6 +45,10 @@ export function readOffset() {
 
 export function readDelay() {
   return Math.max(0, readOffset());
+}
+
+export function playbackDelay() {
+  return readAutoSync() ? Math.max(speechLeadIn, readDelay()) : readDelay();
 }
 
 export function readPictureDelay() {

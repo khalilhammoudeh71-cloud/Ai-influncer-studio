@@ -1,4 +1,8 @@
 export const maxDelay = 1500;
+
+// One 25 fps video frame. Give the visible articulation a small head start
+// when aligning energy peaks. Manual offsets are always literal.
+export const speechLeadIn = 40;
 export function voiceDelay(ms: number) {
   return Number.isFinite(ms) && ms >= 0 && ms <= maxDelay ? ms : 0;
 }

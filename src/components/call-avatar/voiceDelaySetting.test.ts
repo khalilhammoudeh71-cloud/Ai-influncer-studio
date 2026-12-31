@@ -65,3 +65,20 @@ test('audio and picture offsets are mutually exclusive and reset does not turn o
   assert.equal(readAutoSync(), false);
   assert.equal(readDelay() + readPictureDelay(), 0);
 });
+
+test('a fresh automatic call buffers one frame while manual zero, voice and picture are exact', async () => {
+  const { playbackDelay, readPictureDelay, saveDelay, saveAutoSync } = await import('./voiceDelaySetting');
+  const { setActiveStorageUserId } = await import('../../utils/accountStorage');
+  setActiveStorageUserId('fresh');
+  assert.equal(playbackDelay(), 40);
+  saveDelay(0);
+  assert.equal(playbackDelay(), 0);
+  saveDelay(15);
+  assert.equal(playbackDelay(), 15);
+  saveDelay(-15);
+  assert.equal(playbackDelay(), 0);
+  assert.equal(readPictureDelay(), 15);
+  saveAutoSync(true);
+  assert.equal(playbackDelay(), 40);
+  assert.equal(readPictureDelay(), 0);
+});

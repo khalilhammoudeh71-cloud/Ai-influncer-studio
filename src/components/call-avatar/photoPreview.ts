@@ -1,3 +1,4 @@
+import { speechLeadIn } from './voiceDelay';
 import { api } from '../../services/apiService';
 import { getActiveStorageUserId } from '../../utils/accountStorage';
 import { connectReply } from '../../utils/avatarPlayback';
@@ -10,7 +11,7 @@ import { LipSyncCheck } from './lipSync';
 import { MouthStart } from './mouthStart';
 import { bufferGreeting } from './greetingReplay';
 import { observeAudio, delayReport } from './previewAudio';
-import { readDelay, watchDelay, readAutoSync, readPictureDelay } from './voiceDelaySetting';
+import { playbackDelay, watchDelay, readAutoSync, readPictureDelay } from './voiceDelaySetting';
 import { checkedPreviewAudio, PreviewVoiceError, type PreviewVoice } from './previewVoice';
 
 async function greeting(voice: PreviewVoice, signal: AbortSignal, long: boolean) {
@@ -83,6 +84,7 @@ export async function previewPhoto(
     sync.settleOpening(ms);
   });
   const sync = new LipSyncCheck(automatic ? {
+    leadIn: speechLeadIn,
     current: () => session?.delay() ?? initial,
     apply: ms => {
       if (!changed && !gate.waiting) {
@@ -129,7 +131,7 @@ export async function previewPhoto(
               sync.level(time, level);
             });
             replay = bufferGreeting(session!.stream);
-            initial = readDelay();
+            initial = playbackDelay();
             stopWatching = watchDelay(() => {
               gate.cancel();
               changed = true;

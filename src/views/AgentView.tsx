@@ -1,3 +1,5 @@
+import { useCallVideo } from '../components/call-avatar/useCallVideo';
+import { CallButtons } from '../components/call-avatar/CallButtons';
 import { interruptVideoReply, prepareReplyPlayer } from '../utils/avatarPlayback';
 import {Grid2x2} from 'lucide-react';
 import {appShortcut, findStudioApp, readAppDraft, refersToExport, type AppDraft} from '../../shared/agentApps';
@@ -71,7 +73,6 @@ import {
   Video as VideoIcon,
   FileText,
   Mic,
-  PhoneCall,
   PhoneOff,
   DollarSign,
   Layers,
@@ -708,7 +709,9 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
       ?prev.map(m=>m.id===id?{...m,content,callVoice}:m)
       :[...prev.slice(-99),{id,role:'model',content,callVoice}]);
   });
+  const callVideo = useCallVideo();
   const cloningInCall=callClone.activeCall==='studio';
+  useEffect(() => { if (cloningInCall) callVideo.select(false); }, [cloningInCall, callVideo.select]);
   const flowPersona=personas.find(p=>p.id===effectiveSelectedPersonaId&&p.id!=='empty');
   const flowScope=(message:string)=>({owner:flowOwner,project:projectId,persona:flowPersona?.id||'',message});
   const flows=useWorkflows(flowOwner,projectId,flowPersona?.id||'');
@@ -1641,6 +1644,8 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
     };
 
     const playPlaybackQueue = async () => {
+      const connecting = callVideo.waiting();
+      if (connecting) await connecting;
       if (!isCurrentTurn() || audioPlayingRef.current) return;
 
       const nextIdx = playbackIndexRef.current;
@@ -2178,7 +2183,8 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
     pendingSpeechRef.current = '';
     setIsUserSpeaking(false);
   };
-  const startLiveVoiceCall = () => {
+  const startLiveVoiceCall = (video: boolean) => {
+    callVideo.select(video);
     micOffRef.current=false;
     resumeHandsFree.current = false;
     setCallMicOff(false);
@@ -2226,6 +2232,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   </>;
 
   const stopLiveVoiceCall = () => {
+    callVideo.select(false);
     callClone.end('studio');
     stopStudioRecording();
     setVoiceImageDraft(null);
@@ -3927,7 +3934,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
                 {!walletCalls&&<><NativeVoiceCall superAgent agentFace={agentFace} callClone={callClone} showSpokenImageNotice openRequest={directCallRequest} personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages}
                   onMessage={receiveCallMessage}
                   onPlan={data=>setMessages(previous=>[...previous,{id:crypto.randomUUID(),role:'model',content:data.text||'Studio plan ready for review.',nativeVoicePlan:true,status:'clarifying',suggestedSteps:normalizeAgentSteps(data.suggestedSteps),execSteps:normalizeAgentSteps(data.suggestedSteps).map(step=>({...step,status:'pending' as const}))}])}/>
-                <SpeechEnginePilot agentFace={agentFace} callClone={callClone} personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages} model={voiceLlmModel}
+                <SpeechEnginePilot callClone={callClone} personaId={effectiveSelectedPersonaId} disabled={isLiveVoiceCallActive} history={messages} model={voiceLlmModel}
                   onMessage={receiveCallMessage}/>
               </>}</div>
             </details>
@@ -4065,7 +4072,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
 
             {!cloningInCall && <>
             <div className="flex items-center gap-2">
-              <CallAvatar speaking={isAgentSpeakingState} agent persona={agentFace} muted={callMicOff} onMute={toggleCallMic} callStatus={avatarCallStatus}
+              <CallAvatar callVideo={callVideo} speaking={isAgentSpeakingState} agent persona={agentFace} muted={callMicOff} onMute={toggleCallMic} callStatus={avatarCallStatus}
                 output={()=>({playerOwner:liveVoiceAudioRef, player:liveVoiceAudioRef.current})} onInterrupt={stopAllAgentAudio} onEnd={stopLiveVoiceCall}/>
               {callMicOff && <button type="button" className="text-sm text-amber-200" onClick={toggleCallMic}>Unmute microphone</button>}
             </div>
@@ -4717,20 +4724,12 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
               </div>
 
               {/* Primary actions */}
-              <div className="ml-auto flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={startLiveVoiceCall}
-                  disabled={isSending||!!walletCalls&&!walletCalls.replyCredits}
-                  aria-label="Start voice call with Super Agent"
-                  title="Start a live voice call"
-                  className="agent-composer-phone"
-                >
-                  <PhoneCall size={20} aria-hidden="true" />
-                </button>
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+                <CallButtons disabled={isSending || !!walletCalls && !walletCalls.replyCredits} dial={startLiveVoiceCall} />
                 {walletCalls?<CallPrice/>:<button type="button" onClick={() => setDirectCallRequest(value => value + 1)} disabled={isSending}
-                  className="rounded-xl border border-white/15 px-2 py-2 text-xs text-zinc-200 disabled:opacity-40">
-                  Call models
+                  aria-label="Call models" title="Call models"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-white/15 px-2 py-2 text-xs text-zinc-200 disabled:opacity-40">
+                  <Sliders size={16} aria-hidden className="sm:hidden"/><span className="hidden sm:inline">Call models</span>
                 </button>}
                 <button
                   type="button"

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { estimateDelay, LipSyncCheck, quietAdjustment, type Sample } from './lipSync';
-import { voiceDelay } from './voiceDelay';
+import { voiceDelay, speechLeadIn } from './voiceDelay';
 
 function greeting(first: number, second = first) {
   const sound: Sample[] = [], mouth: Sample[] = [];
@@ -118,4 +118,26 @@ test('follow a growing video queue across pauses without treating one late frame
   }
   // A partial adjustment within the 20 ms dead band is left alone.
   assert.ok(Math.abs(delay - 680) < 20);
+});
+
+test('auto sync holds back speech by one frame across a 35-second reply without accumulating delay', () => {
+  let current = speechLeadIn;
+  const check = new LipSyncCheck({
+    leadIn: speechLeadIn,
+    current: () => current,
+    apply: value => { current = value; },
+  });
+  // A short voice lead, then a larger network delay and a return to normal.
+  for (const [i, lead] of [25, 25, 90, 90, 25, 25].entries()) {
+    const { sound, mouth } = greeting(lead);
+    let j = 0;
+    for (const [t, level] of sound) {
+      while (j < mouth.length && mouth[j][0] <= t) {
+        const [at, opening] = mouth[j++];
+        check.opening(i * 5808 + at, opening);
+      }
+      check.level(i * 5808 + t, level);
+    }
+    assert.ok(Math.abs(current - lead - speechLeadIn) <= 15, 'phrase ' + i + ' at ' + current);
+  }
 });

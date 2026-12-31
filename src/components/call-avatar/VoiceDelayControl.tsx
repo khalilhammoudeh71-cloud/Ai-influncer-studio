@@ -1,6 +1,6 @@
 import { useId, useState, useSyncExternalStore } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
-import { maxDelay } from './voiceDelay';
+import { maxDelay, speechLeadIn } from './voiceDelay';
 import { maxPictureDelay } from './pictureDelay';
 import { readAutoSync, readOffset, saveAutoSync, saveDelay, watchDelay } from './voiceDelaySetting';
 import './CallAvatar.css';
@@ -12,10 +12,10 @@ type Props = { testing?: boolean; floating?: boolean; onAdjust?: () => void; aut
 export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDelay, toggleAuto }: Props) {
   const manual = useSyncExternalStore(watchDelay, readOffset);
   const preference = useSyncExternalStore(watchDelay, readAutoSync);
-  const automatic = floating ? autoDelay !== undefined : preference;
+  const automatic = preference;
   const [videoAtZero, chooseVideo] = useState(false);
   const picture = !automatic && (manual < 0 || (manual === 0 && videoAtZero));
-  const ms = automatic ? autoDelay ?? Math.max(0, manual) : Math.abs(manual);
+  const ms = automatic ? autoDelay ?? Math.max(speechLeadIn, manual) : Math.abs(manual);
   const maximum = picture ? maxPictureDelay : maxDelay;
   const track = picture ? 'video' : 'voice';
   const [open, setOpen] = useState(false);
@@ -54,6 +54,8 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
             </button>
             <button type="button" onClick={() => adjust(0)} title="Turn off auto sync and reset both delays">Zero</button>
           </div>
+          {floating && automatic && autoDelay === undefined &&
+            <small role="status">Lip tracking unavailable. Using the initial voice delay.</small>}
           {!floating && <span>{automatic
             ? 'Auto sync follows lip movement. Choose a track to set a fixed delay.'
             : picture ? 'If the lips move first, delay the video. The voice stays at zero.'

@@ -4,7 +4,7 @@ import type { ReplyAudio, ReplyMeter } from './replyAudio';
 import { onVideoAdvancing } from './videoReady';
 import { avatarSpeaker } from './voiceDelay';
 import { delayPicture } from './pictureDelay';
-import { readDelay, readPictureDelay, watchDelay } from './voiceDelaySetting';
+import { playbackDelay, readPictureDelay, watchDelay } from './voiceDelaySetting';
 import { frameGeometry, VideoTurn } from './videoTurn';
 
 function photoFrame(photo: HTMLCanvasElement) {
@@ -144,7 +144,7 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
       speaker = avatarSpeaker(video, stream, previewContext ?? relay!.context as AudioContext,
         previewContext ? 'preview' : 'call');
       const updateTiming = () => {
-        speaker?.set(readDelay());
+        speaker?.set(playbackDelay());
         picture.set(readPictureDelay());
       };
       updateTiming();

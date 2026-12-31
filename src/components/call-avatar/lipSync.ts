@@ -56,7 +56,7 @@ export function estimateDelay(sound: Sample[], mouth: Sample[]) {
   return Math.max(0, best.lag);
 }
 
-type Adjustment = { current: () => number; apply: (ms: number) => void; observed?: (ms: number) => void };
+type Adjustment = { leadIn?: number; current: () => number; apply: (ms: number) => void; observed?: (ms: number) => void };
 
 // Inspect the audio at the speaker's read position, which can be hundreds of
 // milliseconds behind the input. Move only inside a continuous quiet interval.
@@ -147,6 +147,9 @@ export class LipSyncCheck {
         const recent = this.sound.filter(([t]) => t > time - 4800 && t < time - 600);
         estimate = estimateDelay(recent, this.mouth) ?? estimateDelay(this.sound, this.mouth);
       }
+      // Apply the margin once to measured peaks. Startup and queue changes
+      // already use absolute delays, so never accumulate it across pauses.
+      if (estimate !== undefined) estimate += this.adjustment.leadIn ?? 0;
       if (estimate !== undefined) this.adjustment.observed?.(this.delayAtPlayout(estimate));
       if (estimate !== undefined && this.previous !== undefined &&
         Math.abs(this.previous - estimate) <= 50) this.anchor = estimate;
@@ -171,7 +174,7 @@ export class LipSyncCheck {
   }
   result() {
     const raw = estimateDelay(this.sound, this.mouth);
-    const suggested = raw === undefined ? undefined : this.delayAtPlayout(raw);
+    const suggested = raw === undefined ? undefined : this.delayAtPlayout(raw + (this.adjustment?.leadIn ?? 0));
     if (this.applied !== undefined) {
       return { suggested: this.applied, message: 'Auto sync adjusted the voice delay to ' + this.applied + ' ms' };
     }

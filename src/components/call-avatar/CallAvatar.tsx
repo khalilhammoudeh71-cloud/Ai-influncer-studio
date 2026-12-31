@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Video,
@@ -17,11 +17,12 @@ import {
   ArrowUpLeft,
 } from 'lucide-react';
 import { callPortraits, type CallFace } from './portraits';
-import { portraitKey } from '../../utils/avatarPortrait';
-import { clamp, easePose, quiet } from './motion';
+import type { CallVideo } from './useCallVideo';
+import { videoDisclosure } from './CallButtons';
+import { clamp } from './motion';
 import { accountLocalStorage } from '../../utils/accountStorage';
 import { fitWindow, resizeWindow, type Layout } from './windowSize';
-import { ReplyMeter, type ReplyAudio } from './replyAudio';
+import { type ReplyAudio } from './replyAudio';
 import { useLiveVideo } from './useLiveVideo';
 import { usePopOut } from './popOut';
 import { VoiceDelayControl } from './VoiceDelayControl';
@@ -38,6 +39,7 @@ function priorSize() {
 }
 
 type Props = {
+  callVideo: CallVideo;
   speaking?: boolean;
   persona?: CallFace;
   agent?: boolean;
@@ -60,20 +62,13 @@ function viewport() {
 }
 
 export function CallAvatar(props: Props) {
-  const [open, show] = useState(false);
+  const { enabled: open, select } = props.callVideo;
   const trigger = useRef<HTMLButtonElement>(null);
   const hide = useCallback(() => {
-    show(false);
+    select(false);
     trigger.current?.focus({ preventScroll: true });
-  }, []);
-  const persona = props.persona?.id === 'empty' ? undefined : props.persona;
-  const images = useMemo(
-    // Preserve the chosen reference framing even if another view detects more easily.
-    () => (open ? callPortraits(persona, props.agent).slice(0, 1) : []),
-    [open, persona, props.agent],
-  );
-  const key = useMemo(() => JSON.stringify([persona?.id, images.map(portraitKey)]), [persona?.id, images]);
-  const name = props.agent ? 'Super Agent' : persona?.name || 'Persona';
+  }, [select]);
+  const name = props.agent ? 'Super Agent' : props.persona?.name || 'Persona';
   return (
     <>
       <button
@@ -81,20 +76,22 @@ export function CallAvatar(props: Props) {
         type="button"
         className="avatar-toggle"
         aria-pressed={open}
-        onClick={() => show(!open)}
-        title="Choose live video or on-device photo animation. Your camera stays off."
+        onClick={() => open ? hide() : select(true)}
+        title={open ? 'Continue with voice only' : videoDisclosure}
       >
         {open ? <VideoOff size={16} /> : <Video size={16} />}
-        {open ? 'Hide avatar' : 'Show avatar'}
+        {open ? 'Stop video' : 'Start video'}
       </button>
-      {open && <AvatarWindow key={key} {...props} images={images} name={name} hide={hide} />}
+      {open && <AvatarWindow key={props.persona?.id} {...props} name={name} hide={hide} />}
     </>
   );
 }
 
 function AvatarWindow({
   name,
-  images,
+  persona,
+  agent,
+  callVideo,
   hide,
   output,
   onEnd,
@@ -105,7 +102,6 @@ function AvatarWindow({
   callStatus,
 }: Props & {
   name: string;
-  images: string[];
   hide: () => void;
 }) {
   const { host, clock, display, open: popOut, restore, message, dismiss } = usePopOut(name);
@@ -128,20 +124,17 @@ function AvatarWindow({
     return () => clearTimeout(save);
   }, [layout?.width]);
   const rect = fitWindow(view, layout);
-  const [error, warn] = useState('');
-  const [ready, setReady] = useState(false);
-  const [animated, setAnimated] = useState(false);
-  const [attempt, retry] = useState(0);
-  const canvas = useRef<HTMLCanvasElement>(null);
+  // Keep the same reference for this call, including signed URL refreshes.
+  const [image] = useState(() => callPortraits(persona?.id === 'empty' ? undefined : persona, agent)[0]);
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const latest = useRef(output);
   latest.current = output;
-  const { source, session, video, live, device, connecting, playing, stop, control, notice, autoDelay, toggleAuto } = useLiveVideo(
-    latest,
-    display === 'video',
-    restore,
-  );
+  const { session, video, live, playing, failure, retry, autoDelay, toggleAuto } =
+    useLiveVideo(latest, image, clock, callVideo.settle, setPhotoAspect);
+  useEffect(() => {
+    if (failure && display === 'video') restore();
+  }, [failure, display, restore]);
   const drag = useRef<{ id: number; x: number; y: number; initial: Layout; resize: boolean } | undefined>(
     undefined,
   );
@@ -182,86 +175,6 @@ function AvatarWindow({
     return () => owner.removeEventListener('keydown', key, true);
   }, [full, hide, detached, display, restore]);
 
-  useEffect(() => {
-    if (!images.length) {
-      warn('Add a front-facing persona reference to show an avatar.');
-      return;
-    }
-    const controller = new AbortController(),
-      signal = controller.signal;
-    const target = canvas.current!;
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-    let rig: Awaited<ReturnType<typeof import('./portrait').createPortrait>> | undefined;
-    let meter: ReplyMeter | undefined;
-    let prepareLocal: (() => void) | undefined;
-    let last = 0,
-      pose = quiet;
-    function fail(message: string) {
-      clock.stop();
-      stop();
-      meter?.close();
-      warn(message);
-    }
-    function render(time: number) {
-      if (signal.aborted || !meter || (target.hidden && !session.current)) return;
-      if (!target.hidden && prepareLocal) {
-        prepareLocal();
-        prepareLocal = undefined;
-      }
-      const ms = Math.min(100, time - last);
-      if (ms >= 1000 / 64) {
-        last = time;
-        try {
-          const reply = latest.current();
-          session.current?.sync(reply);
-          const next = meter.read(reply, ms);
-          pose = easePose(pose, next, ms);
-          if (!target.hidden) rig?.frame(pose, time / 1000, reduced.matches);
-        } catch {
-          fail('Couldn’t follow the call audio in this browser. Voice is still on.');
-          return;
-        }
-      }
-    }
-    async function start() {
-      meter = new ReplyMeter();
-      const { readPortrait, createPortrait } = await import('./portrait');
-      signal.throwIfAborted();
-      try {
-        const reference = await readPortrait(images[0], signal);
-        signal.throwIfAborted();
-        source.current = { photo: reference.image, meter };
-        setPhotoAspect(reference.image.width / reference.image.height);
-        // Live video uses the untouched reference. Only build the local
-        // mesh after the listener explicitly chooses photo animation.
-        prepareLocal = () => {
-          void createPortrait(target, reference, signal).then(local => {
-            if (signal.aborted) return local.close();
-            rig = local;
-            setAnimated(true);
-          }).catch(error => {
-            if (!signal.aborted) fail(error instanceof Error ? error.message : 'Couldn’t animate this photo.');
-          });
-        };
-        setReady(true);
-        clock.start(render);
-      } catch (error) {
-        if (!signal.aborted)
-          fail(error instanceof Error ? error.message : 'Use a clear photo with one face.');
-      }
-    }
-    void start().catch(() => {
-      if (!signal.aborted) fail('Couldn’t load the talking avatar. Voice is still on.');
-    });
-    return () => {
-      controller.abort();
-      source.current = undefined;
-      clock.stop();
-      meter?.close();
-      rig?.close();
-    };
-  }, [attempt, clock, source, session, stop]);
-
   function begin(e: PointerEvent<HTMLDivElement>) {
     if (
       full ||
@@ -294,15 +207,14 @@ function AvatarWindow({
   }
   const adjust = (delta: number) => set(resizeWindow(view, rect, rect.width + delta));
   const step = Math.max(1, Math.round((rect.max - rect.min) / 6));
-  // Give both choices readable labels even at the smallest saved size.
-  // The user's saved size is restored as soon as the picker closes.
+  // Allow room for a recovery message without changing the saved window size.
   const promptWidth = Math.min(view.width - 16, Math.max(288, rect.width));
   const promptHeight = Math.min(view.height - 16, Math.max(410, rect.height));
   const size = detached
     ? { left: 0, top: 0, width: '100%', height: '100%' }
     : full
       ? { left: view.x, top: view.y, width: view.width, height: view.height }
-      : notice ? {
+      : failure ? {
         left: view.x + clamp(rect.x + rect.width - promptWidth, 8, view.width - promptWidth - 8),
         top: view.y + clamp(rect.y + (rect.height - promptHeight) / 2, 8, view.height - promptHeight - 8),
         width: promptWidth, height: promptHeight,
@@ -321,8 +233,7 @@ function AvatarWindow({
       onPointerMove={move}
       onLostPointerCapture={() => (drag.current = undefined)}
     >
-      <video ref={video} aria-hidden="true" playsInline disableRemotePlayback hidden={!live && !connecting} />
-      <canvas ref={canvas} key={attempt} aria-hidden="true" hidden={!ready || !!error || !device} />
+      <video ref={video} aria-hidden="true" playsInline disableRemotePlayback hidden={!!failure} />
       <div className="avatar-top">
         {detached ? (
           <span className="avatar-name">{name}</span>
@@ -356,15 +267,15 @@ function AvatarWindow({
         <button
           type="button"
           className="avatar-pop"
-          disabled={!display && (!ready || !!error || !!notice || (!live && !animated))}
+          disabled={!display && !live}
           aria-label={display ? 'Return avatar to Studio' : 'Pop out avatar'}
           title={display ? 'Return avatar to Studio' : 'Keep the avatar visible when you minimize Studio'}
           onClick={() => {
             if (display) restore();
-            else if (canvas.current) {
+            else if (live && video.current) {
               expand(false);
               const delayed = panel.current?.querySelector<HTMLCanvasElement>('[data-delayed-picture]');
-              const picture = live && video.current ? delayed ?? video.current : canvas.current;
+              const picture = delayed ?? video.current;
               void popOut(picture, rect.width, rect.height);
             }
           }}
@@ -382,12 +293,17 @@ function AvatarWindow({
           <VideoOff />
         </button>
       </div>
-      {!message && ready && !error && notice}
-      {ready && !error && device && !notice && !message && !animated && (
-        <div className="avatar-wait avatar-message" role="status">Preparing photo animation…</div>
-      )}
-      {ready && !error && !notice && !message && (live || animated) && (
-        <span className="avatar-mode" data-live={live}>{live ? 'Live video' : 'Photo animation'}</span>
+      {!message && !live && (
+        <div className="avatar-wait avatar-message" role="status">
+          {failure ? <>
+            {failure} Your voice call is still open.
+            {image && <button type="button" onClick={retry}>Retry video</button>}
+            <button type="button" onClick={hide}>Voice only</button>
+          </> : <>
+            <LoaderCircle className="animate-spin" />
+            Connecting video…
+          </>}
+        </div>
       )}
       {message && (
         <div className="avatar-wait avatar-message" role="status">
@@ -397,39 +313,11 @@ function AvatarWindow({
           </button>
         </div>
       )}
-      {(!ready || error) && (
-        <div className="avatar-wait" role="status">
-          {error ? (
-            <>
-              {error}
-              {!!images.length && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    warn('');
-                    setReady(false);
-                    setAnimated(false);
-                    retry((v) => v + 1);
-                  }}
-                >
-                  Try again
-                </button>
-              )}
-            </>
-          ) : (
-            <>
-              <LoaderCircle className="animate-spin" />
-              Preparing avatar…
-            </>
-          )}
-        </div>
-      )}
-      {live && !notice && !message && <VoiceDelayControl floating autoDelay={autoDelay} toggleAuto={toggleAuto} />}
-      {ready && !error && !notice && !message && callStatus && (
+      {live && !message && <VoiceDelayControl floating autoDelay={autoDelay} toggleAuto={toggleAuto} />}
+      {live && !message && callStatus && (
         <div className="avatar-call-status" role="status">{callStatus}</div>
       )}
       <div className="avatar-controls">
-        {ready && !error && control}
         {onInterrupt && (
           <button
             type="button"

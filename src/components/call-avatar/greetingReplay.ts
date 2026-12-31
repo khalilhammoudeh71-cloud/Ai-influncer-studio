@@ -1,6 +1,6 @@
 import { delayReport, observeAudio } from './previewAudio';
 import { delayPicture } from './pictureDelay';
-import { readAutoSync, readDelay, readPictureDelay, watchDelay } from './voiceDelaySetting';
+import { readAutoSync, playbackDelay, readPictureDelay, watchDelay } from './voiceDelaySetting';
 import { onVideoAdvancing } from './videoReady';
 import { maxDelay } from './voiceDelay';
 import { LipSyncCheck } from './lipSync';
@@ -68,7 +68,7 @@ export async function replayGreeting(
     }
     const input = ctx.createMediaElementSource(video);
     const output = ctx.createDelay(maxDelay / 1000);
-    const initial = replayDelay(readDelay(), readAutoSync(), estimatedDelay);
+    const initial = replayDelay(playbackDelay(), readAutoSync(), estimatedDelay);
     const videoDelay = readPictureDelay();
     if (readAutoSync()) onDelay?.(initial);
     let changed = false, heard = false, moving = false;
@@ -76,7 +76,7 @@ export async function replayGreeting(
     input.connect(output).connect(ctx.destination);
     observer = observeAudio(input, output, sync?.level);
     stopWatching = watchDelay(() => {
-      const ms = readDelay();
+      const ms = playbackDelay();
       if (ms !== initial || readPictureDelay() !== videoDelay) changed = true;
       picture.set(readPictureDelay());
       output.delayTime.value = ms / 1000;

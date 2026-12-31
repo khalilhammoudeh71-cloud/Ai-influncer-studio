@@ -1,34 +1,33 @@
-import { useRef, useState, useEffect, useCallback, type RefObject } from 'react';
-import { Sparkles, X } from 'lucide-react';
-import type { ReplyAudio, ReplyMeter } from './replyAudio';
+import { useRef, useState, useEffect, type RefObject } from 'react';
+import { ReplyMeter, type ReplyAudio } from './replyAudio';
 import type { startVideo } from './liveVideo';
-import { watchDelay, readDelay, readAutoSync, saveAutoSync } from './voiceDelaySetting';
+import type { AvatarClock } from './avatarClock';
+import { watchDelay, playbackDelay, readAutoSync, saveAutoSync } from './voiceDelaySetting';
 
 type Session = ReturnType<typeof startVideo>;
-type Source = { photo: HTMLCanvasElement; meter: ReplyMeter };
-type State = 'checking' | 'device' | 'confirm' | 'connecting' | 'live';
 
+// Mounting a video window is the explicit request. There is no second
+// confirmation or local photo renderer. Never restart on a call status change.
 export function useLiveVideo(
   output: RefObject<() => ReplyAudio | undefined>,
-  videoOnly: boolean,
-  restore: () => void,
+  image: string | undefined,
+  clock: AvatarClock,
+  settle: () => void,
+  setAspect: (value: number) => void,
 ) {
   const video = useRef<HTMLVideoElement>(null);
-  const source = useRef<Source | undefined>(undefined);
   const session = useRef<Session | undefined>(undefined);
-  const generation = useRef(0);
-  const [enabled, enable] = useState(false);
-  const [state, change] = useState<State>('checking');
+  const [live, setLive] = useState(false);
   const [playing, play] = useState(false);
   const [failure, warn] = useState('');
-  const live = state === 'live';
+  const [attempt, retry] = useState(0);
   const [autoDelay, setAutoDelay] = useState<number>();
   const automatic = autoDelay !== undefined;
   useEffect(() => {
     const call = session.current, player = video.current;
     if (!live || !call || !player) return;
     if (!automatic) return watchDelay(() => {
-      if (readAutoSync()) setAutoDelay(readDelay());
+      if (readAutoSync()) setAutoDelay(playbackDelay());
     });
     let active = true;
     let finish: (() => void) | undefined;
@@ -43,131 +42,80 @@ export function useLiveVideo(
     }).catch(() => { if (active) setAutoDelay(undefined); });
     return () => { active = false; unwatch(); finish?.(); };
   }, [live, automatic]);
-  const available = enabled && !!source.current;
 
-  const close = useCallback(() => {
-    generation.current++;
-    session.current?.close();
-    session.current = undefined;
-  }, []);
   useEffect(() => {
-    const abort = new AbortController();
-    const timer = window.setTimeout(() => {
-      abort.abort();
-      change('confirm');
-    }, 6000);
-    async function check() {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let meter: ReplyMeter | undefined;
+    const timeout = window.setTimeout(() => fail('Video setup timed out.'), 15000);
+    function close() {
+      window.clearTimeout(timeout);
+      controller.abort();
+      clock.stop();
+      session.current?.close();
+      session.current = undefined;
+      meter?.close();
+    }
+    function fail(message: string) {
+      if (signal.aborted) return;
+      close();
+      setLive(false);
+      play(false);
+      warn(message);
+      settle();
+    }
+    async function start() {
+      if (!image) return fail('Add a front-facing reference before starting video.');
+      meter = new ReplyMeter();
       const { getAuthHeaders } = await import('../../services/apiService');
       const response = await fetch('/api/native-voice/avatar/options', {
-        headers: await getAuthHeaders(),
-        signal: abort.signal,
+        headers: await getAuthHeaders(), signal,
       });
-      if (response.ok && (await response.json()).enabled === true && !abort.signal.aborted) enable(true);
-    }
-    void check().catch(() => {}).finally(() => {
-      clearTimeout(timer);
-      if (!abort.signal.aborted) change('confirm');
-    });
-    return () => {
-      clearTimeout(timer);
-      abort.abort();
-      close();
-    };
-  }, [close]);
-  useEffect(() => {
-    if (videoOnly && state === 'confirm' && failure) restore();
-  }, [state, failure, videoOnly, restore]);
-  const stop = useCallback(
-    (message = '') => {
-      close();
-      warn(message);
-      change('confirm');
-      play(false);
-    },
-    [close],
-  );
-
-  async function begin() {
-    if (!enabled || !source.current || !video.current || session.current || state !== 'confirm') return;
-    const selected = ++generation.current;
-    change('connecting');
-    try {
-      const { startVideo } = await import('./liveVideo');
-      if (selected !== generation.current || !source.current || !video.current) return;
+      if (!response.ok || (await response.json()).enabled !== true)
+        return fail('Live video is unavailable for this account.');
+      signal.throwIfAborted();
+      const [{ readPortrait }, { startVideo }] = await Promise.all([import('./portrait'), import('./liveVideo')]);
+      signal.throwIfAborted();
+      const reference = await readPortrait(image, signal);
+      if (signal.aborted || !video.current) return;
+      setAspect(reference.image.width / reference.image.height);
+      window.clearTimeout(timeout);
       session.current = startVideo({
-        ...source.current,
-        video: video.current,
-        output: () => output.current(),
-        ready: () => {
+        photo: reference.image, meter, video: video.current, output: () => output.current(),
+        ready() {
+          if (signal.aborted) return;
           setAutoDelay(readAutoSync() ? session.current?.delay() : undefined);
-          change('live');
+          setLive(true);
+          // The audio route is attached and two frames have been presented.
+          settle();
         },
         playing: play,
-        error: message => stop(message + ' Your voice call is still open.'),
+        error: fail,
       });
-    } catch {
-      if (selected === generation.current) stop('Could not load live video.');
+      clock.start(() => {
+        if (signal.aborted) return;
+        try {
+          const reply = output.current();
+          session.current?.sync(reply);
+          if (!signal.aborted) meter?.follow(reply);
+        } catch {
+          fail('Couldn’t follow the call audio in this browser.');
+        }
+      });
     }
-  }
-  const label = live ? 'Stop live video' : state === 'connecting' ? 'Cancel connection' : 'Live video';
+    void start().catch(error => {
+      if (!signal.aborted) fail(error instanceof Error ? error.message : 'Couldn’t start video.');
+    });
+    return close;
+  }, [clock, output, image, setAspect, settle, attempt]);
+
   return {
-    source,
-    session,
-    video,
-    live,
-    device: state === 'device',
-    autoDelay,
+    session, video, live, playing, failure, autoDelay,
+    retry() { warn(''); retry(value => value + 1); },
     toggleAuto() {
-      saveAutoSync(!automatic);
-      setAutoDelay(automatic ? undefined : session.current?.delay());
+      const enable = !readAutoSync();
+      saveAutoSync(enable);
+      setAutoDelay(enable ? session.current?.delay() : undefined);
     },
-    connecting: state === 'connecting',
-    playing,
-    stop,
-    control: available && (live || !videoOnly) && state !== 'checking' && state !== 'confirm' && !failure && (
-      <button
-        className="avatar-live"
-        type="button"
-        title={label}
-        aria-label={label}
-        aria-pressed={live}
-        onClick={() => {
-          if (state === 'device') change('confirm');
-          else {
-            if (videoOnly) restore();
-            stop();
-          }
-        }}
-      >
-        {state === 'device' ? <Sparkles /> : <X />}
-        <span>{label}</span>
-      </button>
-    ),
-    notice: failure ? (
-      <div className="avatar-wait avatar-message" role="status">
-        {failure}
-        <button type="button" onClick={() => warn('')}>
-          OK
-        </button>
-      </div>
-    ) : state === 'checking' || state === 'connecting' ? (
-      <div className="avatar-wait avatar-message" role="status">
-        {state === 'checking' ? 'Checking live video…' : 'Connecting to live video…'}
-      </div>
-    ) : state === 'confirm' ? (
-      <div className="avatar-wait avatar-message avatar-choice" role="group" aria-label="Choose avatar mode">
-        <strong>Choose avatar mode</strong>
-        {enabled ? (
-          <>
-            <button className="avatar-start-live" type="button" onClick={begin}>
-              <Sparkles size={15} aria-hidden /> Start live video
-            </button>
-            <span>Full facial motion. LemonSlice and LiveKit process the photo and spoken replies. Uses paid minutes.</span>
-          </>
-        ) : <span role="status">Live video is unavailable. Close and reopen the avatar to try again.</span>}
-        <button type="button" onClick={() => change('device')}>Use photo animation</button>
-        <span>Simpler motion on this device. No video minutes used.</span>
-      </div>
-    ) : null,
   };
 }

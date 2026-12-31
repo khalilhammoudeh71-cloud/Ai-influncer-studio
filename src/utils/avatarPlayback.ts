@@ -43,7 +43,7 @@ export class AvatarPlayback {
     if (reply.sources) this.owners.push(reply.sources);
     if (reply.playerOwner) this.owners.push(reply.playerOwner);
     if (!this.owners.length && !reply.player?.srcObject)
-      throw Error('This call only supports on-device animation.');
+      throw Error('This call cannot provide audio for live video.');
     if (
       reply.sources?.size ||
       (reply.player && !reply.player.srcObject && !reply.player.paused && !reply.player.ended)
