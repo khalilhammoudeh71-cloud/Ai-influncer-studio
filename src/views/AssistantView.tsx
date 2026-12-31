@@ -22,6 +22,8 @@ import { imageJobIssue, spokenImageQueued, spokenImageFinished, spokenImageClari
 import { spokenImageCommand, type SpokenImagePrice } from '../../shared/spokenImageCommand';
 import CompanyModelSelect from '../components/CompanyModelSelect';
 import { enforceGreetingLanguage } from '../../shared/personaGreeting';
+import { PersonaReviewControls, reviewSelection } from '../components/PersonaReviewControls';
+import type { VisualReviewModel } from '../../shared/visualReviewModels';
 import { PersonaControls, ControlSelect, CallLanguageControls, SpeechAccuracySetting } from '../components/PersonaControls';
 import { DialectTeaching } from '../components/DialectTeaching';
 import VoiceRemix from '../components/VoiceRemix';
@@ -1058,6 +1060,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
 
     try {
       const result = await requestPersonaMediaJob({
+        ...reviewSelection('video'),
         type: 'video',
         persona: activePersona,
         prompt: input.prompt,
@@ -1065,7 +1068,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         videoModelId: selectedVideoModelId || DEFAULT_VIDEO_MODEL_ID,
         referenceImage: input.imageUrl,
         aspectRatio: input.aspectRatio,
-        allowNsfw: true,
+        allowNsfw: readMode().adult,
         strictFidelity: strictMediaFidelity,
         creatorProfile: getCreatorProfile(),
       });
@@ -1176,6 +1179,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           persona: activePersona,
+          voiceLlmModel,
           userMessage: 'Send me an intimate, playful, or teasing voice note right now',
           priorChatHistory: messages.slice(-10),
           creatorProfile: getCreatorProfile(),
@@ -2395,6 +2399,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         if (activeCallAbortControllerRef.current === requestController) activeCallAbortControllerRef.current = null;
       };
       void startSpokenPersonaImage({
+        ...reviewSelection('image'),
         surface: 'persona-chat', portraitShortcut, personaId: activePersona.id, finalizedTurn: rawTurn, prompt: command.prompt,
         requestedModel: command.requestedModel, confirmationId, approvedPrices,
       }, requestController.signal).then(async ({ job, modelName }) => {
@@ -2887,13 +2892,14 @@ export default function AssistantView({ personas, persona: propActivePersona, on
               `I couldn't find “${modelSelection.requestedText}” in your available ${mediaType} models. Try another model name or choose one in AI Settings.`,
             ))
           : requestPersonaMediaJob({
+              ...reviewSelection(mediaType),
               type: mediaType,
               persona: activePersona,
               prompt: requestPrompt,
               imageModelId: selectedEditModelId || automatic('image',readMode(),false),
               videoModelId: requestedModelId,
               aspectRatio: '9:16',
-              allowNsfw: true,
+              allowNsfw: readMode().adult,
               strictFidelity: strictMediaFidelity,
               additionalImages: extraImages.length > 0 ? extraImages : undefined,
               creatorProfile: creator,
@@ -3557,6 +3563,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   }, [stopStreamingAudio]);
 
   const [editModels, setEditModels] = useState<ModelInfo[]>([]);
+  const [reviewModels, setReviewModels] = useState<VisualReviewModel[]>([]);
   const [videoModels, setVideoModels] = useState<ModelInfo[]>([]);
   const routing=useMode();
   const [selectedEditModelId, setSelectedEditModelId] = useState('');
@@ -3575,13 +3582,17 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   }, [callTranscript, isCallActive]);
 
   useEffect(()=>{
-    if(editModels.length&&!accountLocalStorage.getItem('persona_chat_image_model'))setSelectedEditModelId(automatic('image',routing,false,editModels));
+    if (editModels.length && !accountLocalStorage.getItem('persona_chat_image_model')) {
+      const current = automatic('image', routing, false, editModels);
+      if (current) setSelectedEditModelId(current);
+    }
   },[editModels,routing.adult,routing.quality]);
   const selectedEditModel = editModels.find(m => m.id === selectedEditModelId);
   const selectedVideoModel = videoModels.find(m => m.id === selectedVideoModelId);
 
   useEffect(() => {
-    fetchAllModelTypes().then(({ models, videoModels: rawVideoModels }) => {
+    fetchAllModelTypes().then(({ models, videoModels: rawVideoModels, reviewModels }) => {
+      setReviewModels(reviewModels);
       const em = uniqueModels(models);
       const vm = uniqueModels(rawVideoModels);
       setEditModels(em);
@@ -3999,6 +4010,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
             !sentAttachment && lastUploadedReference ? lastUploadedReference : undefined,
           ].filter((value): value is string => Boolean(value));
           const result = await requestPersonaMediaJob({
+            ...reviewSelection(mediaType),
             type: mediaType,
             prompt: requestPrompt,
             persona: activePersona,
@@ -4009,7 +4021,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
             additionalImages: extraImages.length > 0 ? extraImages : undefined,
             creatorProfile: creator,
             aspectRatio: '9:16',
-            allowNsfw: true,
+            allowNsfw: readMode().adult,
             strictFidelity: strictMediaFidelity,
           });
           const localizedResult = /^Done — I made that (?:image|video)/.test(result.message||'')?voiceMediaReply('complete',mediaType,effectiveText,messagesRef.current):result.message;
@@ -4085,6 +4097,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           persona: activePersona,
+          voiceLlmModel,
           userName: getStoredUserName(),
           messages: [],
           memories: personaMemories,
@@ -5671,7 +5684,21 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
                   window.dispatchEvent(new CustomEvent('personas-refresh'));
                 }}/>}
                 dialectTeaching={<DialectTeaching key={activePersona.id} onUseDialect={id=>updateCallPreferences({...callPreferences,mode:'arabic',dialect:id==='jordanian-syrian'?'levantine':id})} disabled={isCallActive} onPreview={async text=>{const result=await api.voice.generateSpeech({text,activePersona,engine:resolvePersonaVoiceEngine(activePersona,selectedVoiceEngine),voiceId:activePersona.voiceId,voiceReference:typeof getSavedPersonaVoice(activePersona).voiceReference==='string'?getSavedPersonaVoice(activePersona).voiceReference as string:undefined,speechModel:resolvePersonaVoiceEngine(activePersona,selectedVoiceEngine)});return result.audioUrl;}}/>}
-                media={<><div className="grid grid-cols-2 gap-3"><ControlSelect label="Image model" value={selectedEditModelId} onChange={value=>{setSelectedEditModelId(value);accountLocalStorage.setItem('persona_chat_image_model',value);}} choices={editModels} disabled={!modelsLoaded}/><ControlSelect label="Video model" value={selectedVideoModelId} onChange={value=>{setSelectedVideoModelId(value);accountLocalStorage.setItem('persona_chat_video_model',value);}} choices={videoModels} disabled={!modelsLoaded}/></div><label className="flex items-center justify-between gap-3 text-sm text-zinc-300">Check generated images against my prompt<input type="checkbox" checked={strictMediaFidelity} onChange={e=>{setStrictMediaFidelity(e.target.checked);localStorage.setItem('persona_strict_media_fidelity',String(e.target.checked));}} className="size-5 accent-[#E7C477]"/></label></>}
+                media={<>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <ControlSelect label="Image model" value={selectedEditModelId} choices={editModels} disabled={!modelsLoaded}
+                      onChange={value=>{setSelectedEditModelId(value);accountLocalStorage.setItem('persona_chat_image_model',value);}} />
+                    <ControlSelect label="Video model" value={selectedVideoModelId} choices={videoModels} disabled={!modelsLoaded}
+                      onChange={value=>{setSelectedVideoModelId(value);accountLocalStorage.setItem('persona_chat_video_model',value);}} />
+                  </div>
+                  <PersonaReviewControls models={reviewModels} loaded={modelsLoaded} adult={routing.adult} />
+                  <label className="flex items-center justify-between gap-3 text-sm text-zinc-300">
+                    Also check images against my prompt
+                    <input type="checkbox" checked={strictMediaFidelity}
+                      onChange={e=>{setStrictMediaFidelity(e.target.checked);localStorage.setItem('persona_strict_media_fidelity',String(e.target.checked));}}
+                      className="size-5 accent-[#E7C477]"/>
+                  </label>
+                </>}
                 onMemory={()=>{setShowEngineSettings(false);openMemoryCenter();}}
                 onDeleteConversation={()=>{if(window.confirm('Delete this conversation? Saved memories and voice settings will stay.')){clearHistory();setShowEngineSettings(false);}}}
               />

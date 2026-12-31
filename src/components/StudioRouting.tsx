@@ -39,7 +39,7 @@ export default function StudioRouting({compact=false}:{compact?:boolean}){
     </select>:<span>{routeLabel(automatic('image',mode))}</span>}
     <details className="relative"><summary className="cursor-pointer p-2" aria-label="How routing works">ⓘ</summary>
       <div className="absolute right-0 z-50 w-60 p-4 rounded-xl bg-zinc-900 text-white shadow-xl leading-relaxed">
-        Automatic images use GPT Image or Nano Banana when NSFW is off and Seedream 5.5 when it is on. Manual models and specialized tools keep their own settings. Provider safety rules always apply.
+        Automatic images use GPT Image or Nano Banana when NSFW is off and Seedream 5.5 when it is on. Chat, manual selections and visual reviews keep their own models. Each provider applies its own content rules.
       </div>
     </details>
   </div>

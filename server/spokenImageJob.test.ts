@@ -159,6 +159,11 @@ test('concurrent verified requests claim one job, and an erased job cannot repla
     assert.equal(JSON.parse(agentJob.request).requestMode, 'studio');
     assert.deepEqual(JSON.parse(agentJob.request).spokenApprovedPrices, [{id: primary.id, credits: 7}]);
     assert.equal(agentJob.fallbackModelId, null);
+    const chosen = await claimSpokenImageMediaJob(database, {
+      ...persona, jobId: spokenImageJobId('owner', 'b736b84c-3394-446d-9244-75bdc1380355'), imageReviewModelId: 'openai/gpt-4.1-mini',
+    });
+    assert.equal(JSON.parse(chosen.request).imageReviewModelId, 'openai/gpt-4.1-mini');
+    assert.equal(JSON.parse(chosen.request).imageModelId, verified.model.id);
     assert.throws(() => checkSpokenImageApproval(primary.id, 8, 8, JSON.parse(agentJob.request).spokenApprovedPrices), /price/i);
   } finally { await pg.close(); }
 });

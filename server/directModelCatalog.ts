@@ -10,6 +10,8 @@ export const DEFAULT_STUDIO_FLASH = 'gemini-3.8-flash';
 // Speech adapters are versioned separately: 3.8 changed the audio container and style schema.
 export const getStudioTtsModel = () => process.env.STUDIO_GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts';
 let studioFlash = DEFAULT_STUDIO_FLASH;
+let googleInventory: DirectModel[] = [];
+export const getGoogleInventory = () => googleInventory;
 export const getStudioFlashModel = () => process.env.STUDIO_GEMINI_FLASH_MODEL || studioFlash;
 export const flashThinkingConfig = () => ({ thinkingLevel: 'low' as any });
 export function selectStableFlash(models: DirectModel[], fallback = DEFAULT_STUDIO_FLASH): string {
@@ -22,6 +24,7 @@ export function mergeDirectModelSnapshot(current: DirectModelSnapshot, previous:
  return {...current,providers,selectedFlash: current.providers.Google?.ok ? current.selectedFlash : previous?.selectedFlash || DEFAULT_STUDIO_FLASH};
 }
 export function applyDirectModelSnapshot(snapshot: DirectModelSnapshot) {
+ if (snapshot.providers?.Google?.models?.length) googleInventory = snapshot.providers.Google.models;
  if (/^gemini-\d+(?:\.\d+)*-flash$/.test(snapshot.selectedFlash)) studioFlash = snapshot.selectedFlash;
 }
 export async function discoverDirectModels(env: Record<string,string|undefined> = process.env, request: typeof fetch = fetch): Promise<DirectModelSnapshot> {

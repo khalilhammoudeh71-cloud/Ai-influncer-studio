@@ -131,6 +131,7 @@ export function spokenImageJobId(owner: string, confirmationId: string) {
 
 export function claimSpokenImageMediaJob(database: any, input: {
   jobId: string; owner: string; personaId?: string; conversationId?: string;
+  imageReviewModelId?: string;
   approvedPrices?: Pick<SpokenImagePrice, 'id' | 'credits'>[];
   verified: Awaited<ReturnType<typeof verifySpokenImageJob>>;
 }) {
@@ -146,7 +147,7 @@ export function claimSpokenImageMediaJob(database: any, input: {
       modelId: verified.model.id, fallbackModelId: fallback?.id, usedFallback: verified.usedFallback,
       stage: verified.usedFallback ? 'GPT Image 2.6 Flare unavailable. Seedream 5.5 queued.' : 'Queued',
       request: JSON.stringify({ type: 'image', prompt: verified.prompt, aspectRatio: '9:16', count: 1, strictFidelity: true,
-        ...(personaId ? { persona: { id: personaId }, imageModelId: verified.model.id } : { requestMode: 'studio', modelId: verified.model.id }),
+        ...(personaId ? { persona: { id: personaId }, imageModelId: verified.model.id, imageReviewModelId: input.imageReviewModelId } : { requestMode: 'studio', modelId: verified.model.id }),
         spokenApprovedPrices: input.approvedPrices, spokenConversationId: conversationId || null,
         spokenModelName: verified.model.name, spokenFallbackName: fallback?.name }),
     }).returning();

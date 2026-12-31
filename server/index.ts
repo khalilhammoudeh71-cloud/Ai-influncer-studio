@@ -28,6 +28,8 @@ import { bindPersonaIdentity, assertReferenceModel, requireIdentityPass, identit
 import { videoIdentityInput } from './videoIdentityInput';
 import { discoverDirectModels, applyDirectModelSnapshot, mergeDirectModelSnapshot, validateFlashCandidate, type DirectModelSnapshot } from './directModelCatalog';
 import { getStudioFlashModel, getStudioTtsModel, flashThinkingConfig } from './directModelCatalog';
+import { selectReviewer, visualReviewModels, waveSpeedVisualReview } from './visualReviewModels';
+import type { VisualReviewModel } from '../shared/visualReviewModels';
 import { languageInstructions } from '../shared/personaLanguage';
 import { greetingFallback, enforceGreetingLanguage } from '../shared/personaGreeting';
 import { buildVoiceDelivery } from '../shared/voiceDelivery';
@@ -3011,6 +3013,7 @@ app.get('/api/models', requireAuth, async (req, res) => {
     }));
 
     res.json({
+      reviewModels: configuredReviewModels(),
       models: menuModels(sortedImageModels).map(mapPriceForUser),
       editModels: menuModels(sortedEditModels).map(mapPriceForUser),
       upscaleModels: (cachedUpscaleModels || []).map(mapPriceForUser),
@@ -3260,6 +3263,18 @@ async function mediaQualityInlineImage(input: string) {
   }
 }
 
+function configuredReviewModels() {
+  return visualReviewModels(Boolean(getGeminiDirectKey()), Boolean(WAVESPEED_API_KEY));
+}
+
+function personaReviewers(body: Record<string, unknown>, type: 'image' | 'video') {
+  const available = configuredReviewModels();
+  return {
+    image: selectReviewer(available, body.imageReviewModelId, 'image'),
+    video: type === 'video' ? selectReviewer(available, body.videoReviewModelId, 'video') : undefined,
+  };
+}
+
 export async function inspectGeneratedImageQuality(
   imageUrl: string,
   participants: MediaPersonaContext[],
@@ -3268,11 +3283,18 @@ export async function inspectGeneratedImageQuality(
   strictFidelity = true,
   video = false,
   checkExpression = true,
+  reviewer?: VisualReviewModel,
 ): Promise<MediaQualityReport> {
   const expression= requestedExpression(originalPrompt,checkExpression?'result':'source');
   const names=participants.map(persona => persona.name || 'Saved persona');
   const expectedNames=names.map((name,index)=>names.filter(x=>x===name).length>1?`${name} (reference ${index+1})`:name);
-  if (!getGeminiDirectKey()) {
+  const waveSpeed = reviewer?.provider === 'WaveSpeed';
+  const reviewModelId = reviewer?.id ?? getStudioFlashModel();
+  const identify = (report: MediaQualityReport) => {
+    if (report.reviewIssue) report.reasons.push(`Studio used ${reviewer?.name ?? reviewModelId} for this check.`);
+    return { ...report, reviewModelId };
+  };
+  if (waveSpeed ? video || !WAVESPEED_API_KEY : !getGeminiDirectKey()) {
     return unavailableMediaQualityReport(expectedNames, 'Visual quality checking is not configured.', attempt);
   }
 
@@ -3303,8 +3325,8 @@ export async function inspectGeneratedImageQuality(
       ].join('\n'),
     }];
     parts.push({ text: 'GENERATED OUTPUT:' });
-    const ai = getGeminiDirectClient();
     parts.push(video ? await videoIdentityInput(imageUrl, fetch, async file => {
+      const ai = getGeminiDirectClient();
       let uploaded = await ai.files.upload({file,config:{mimeType:file.type,abortSignal:AbortSignal.timeout(45000)}});
       const name = uploaded.name;
       if (!name) throw new Error('Video review upload failed.');
@@ -3322,32 +3344,33 @@ export async function inspectGeneratedImageQuality(
       parts.push(await mediaQualityInlineImage(referenceImages[index]!));
     }
 
-
-    const result = await ai.models.generateContent({
-      model: getStudioFlashModel(),
-      contents: [{ role: 'user', parts }],
-      config: {
-        responseMimeType: 'application/json',
-        temperature: 0,
-        maxOutputTokens: video ? 6000 : 4000,
-        thinkingConfig: flashThinkingConfig(),
-        httpOptions: {timeout:60000},
-      },
-    });
+    const result = waveSpeed
+      ? await waveSpeedVisualReview(reviewer, parts, WAVESPEED_API_KEY)
+      : await getGeminiDirectClient().models.generateContent({
+          model: reviewModelId,
+          contents: [{ role: 'user', parts }],
+          config: {
+            responseMimeType: 'application/json',
+            temperature: 0,
+            maxOutputTokens: video ? 6000 : 4000,
+            thinkingConfig: flashThinkingConfig(),
+            httpOptions: {timeout:60000},
+          },
+        });
     const report = parseVisualReview(result, expectedNames, attempt, {
       strictFidelity, video, expressionRequested: Boolean(expression),
     });
     // Only record categories, never reviewer text, reference images or prompts.
     if (report.reviewIssue) console.warn('[media-quality] No verdict', {
-      issue: report.reviewIssue, attempt, video,
+      issue: report.reviewIssue, attempt, video, reviewModelId,
       stage: result.promptFeedback?.blockReason ? 'input' : 'response',
     });
-    return report;
+    return identify(report);
   } catch (error) {
     const timeout = error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name);
     const issue = timeout ? 'timeout' : 'unavailable';
-    console.warn('[media-quality] Inspection unavailable', { issue, attempt, video });
-    return unavailableVisualReview(expectedNames, issue, attempt);
+    console.warn('[media-quality] Inspection unavailable', { issue, attempt, video, reviewModelId });
+    return identify(unavailableVisualReview(expectedNames, issue, attempt));
   } finally {
     await removeReviewFile?.().catch(()=>console.warn('[media-quality] Temporary video cleanup failed'));
   }
@@ -6395,6 +6418,8 @@ async function resolveVideoUrlOrDataUrl(input: string): Promise<string> {
   return input;
 }
 
+// Resolved on the server before rendering. Never take a provider or endpoint from the client.
+const PERSONA_REVIEWERS = Symbol('persona-reviewers');
 const VERIFIED_SCENE_PREPARATION = Symbol('verified-scene-preparation');
 const OPENING_SCENE_REVIEW = Symbol('opening-scene-review');
 async function runOpeningSceneImage(req:any,body:Record<string,unknown>) {
@@ -6410,7 +6435,8 @@ async function prepareAnimationScene(req: any, participants: MediaPersonaContext
   const sourceImage = kind === 'avatar' ? body.portraitImage : body.sourceImage;
   let sourceVideo = kind === 'avatar' ? body.video : body.sourceVideo;
   if (sourceVideo && canonical(sourceVideo) === canonical(sourceImage) && !/\.(?:mp4|webm|mov)(?:\?|$)|^data:video\//i.test(sourceVideo)) sourceVideo = undefined;
-  const key = JSON.stringify({kind,prompt,sourceImage:canonical(sourceImage),sourceVideo,sceneModel:body.sceneImageModelId || DEFAULT_IMAGE_MODEL_ID,
+  const reviewers = body[PERSONA_REVIEWERS];
+  const key = JSON.stringify({kind,prompt,sourceImage:canonical(sourceImage),sourceVideo,reviewers,sceneModel:body.sceneImageModelId || DEFAULT_IMAGE_MODEL_ID,
     references:participants.map(p=>({id:p.id,image:canonical(getPersonaPrimaryReference(p)),additional:p.additionalReferenceImages?.map(canonical)}))});
   const existing = req[VERIFIED_SCENE_PREPARATION];
   if (existing?.key === key) return existing.promise;
@@ -6428,7 +6454,7 @@ async function prepareAnimationScene(req: any, participants: MediaPersonaContext
       if(generation.status>=400 || !generation.payload?.imageUrl) throw new Error(generation.payload?.error || 'The opening scene image could not be generated.');
       return {imageUrl:generation.payload.imageUrl,model:generation.payload.model};
     },
-    inspect:(source,video)=>inspectGeneratedImageQuality(source,participants,prompt,1,!video && kind==='video' && source!==sourceImage,video,false),
+    inspect:(source,video)=>inspectGeneratedImageQuality(source,participants,prompt,1,!video && kind==='video' && source!==sourceImage,video,false,video ? reviewers?.video : reviewers?.image),
   });
   req[VERIFIED_SCENE_PREPARATION] = {key,promise};
   return promise;
@@ -6486,7 +6512,7 @@ const generateVideoHandler = async (req: any, res: any) => {
   const sendVideoSuccess = async (videoUrl: string, model: string) => {
     let quality:MediaQualityReport|null=null;
     if (identityParticipants.length) {
-      quality = await inspectGeneratedImageQuality(videoUrl, identityParticipants, prompt, 1, false, true);
+      quality = await inspectGeneratedImageQuality(videoUrl, identityParticipants, prompt, 1, false, true, true, req.body[PERSONA_REVIEWERS]?.video);
       requireIdentityPass(quality);
     }
     await finalizeGenerationCredits(creditReservation, { ok: true });
@@ -6785,6 +6811,7 @@ const generateVideoHandler = async (req: any, res: any) => {
     }
     console.error('[generate-video] Error:', err instanceof Error ? err.message : err);
     await finalizeGenerationCredits(creditReservation, { ok: false, error: err instanceof Error ? err.message : 'Video generation failed' });
+    if (err instanceof VisualReviewError) return res.status(err.status).json({ error: err.message });
     if (req.__providerRouting && (err instanceof RouteUnavailable || definitiveSpokenPrimaryUnavailable(err))) return res.status(404).json({error:'Model unavailable',definitiveModelUnavailable:true});
     return res.status(500).json({ error: err instanceof Error ? err.message : 'Video generation failed' });
   }
@@ -6865,6 +6892,7 @@ async function generatePersonaImageWithQuality(
   body: Record<string, unknown>,
   participants: MediaPersonaContext[],
   prompt: string,
+  reviewer: VisualReviewModel,
 ) {
   const strictFidelity = body.strictFidelity !== false;
   const firstGeneration = await runBoundPersonaImage(req, body);
@@ -6879,7 +6907,7 @@ async function generatePersonaImageWithQuality(
   }
 
   if(activeGenerationContext()?.runId)return {generation:firstGeneration,imageUrl:firstImageUrl as string,quality:null,qualityRetried:false};
-  const firstQuality = await inspectGeneratedImageQuality(firstImageUrl, participants, prompt, 1, strictFidelity);
+  const firstQuality = await inspectGeneratedImageQuality(firstImageUrl, participants, prompt, 1, strictFidelity, false, true, reviewer);
   if (firstQuality.status !== 'failed') {
     requireIdentityPass(firstQuality);
     return {
@@ -6924,7 +6952,7 @@ async function generatePersonaImageWithQuality(
     };
   }
 
-  const retryQuality = await inspectGeneratedImageQuality(retryImageUrl, participants, prompt, 2, strictFidelity);
+  const retryQuality = await inspectGeneratedImageQuality(retryImageUrl, participants, prompt, 2, strictFidelity, false, true, reviewer);
   if (retryQuality.status === 'unavailable') requireIdentityPass(retryQuality);
   if (retryQuality.status === 'failed') {
     const error = `The automatic correction did not pass review. ${identityReviewFailure(retryQuality)}`;
@@ -6973,6 +7001,7 @@ const personaMediaHandler = async (req: AuthenticatedRequest, res: any) => {
   }
 
   try {
+    const reviewers = personaReviewers(req.body, type);
     const [savedPersonas, storedCreatorProfile] = await Promise.all([
       readPersonasForUser(req.user.id),
       readCreatorProfileForUser(req.user.id),
@@ -7054,7 +7083,7 @@ const personaMediaHandler = async (req: AuthenticatedRequest, res: any) => {
     };
 
     if (type === 'image') {
-      const verified = await generatePersonaImageWithQuality(req, commonImageBody, participants, prompt);
+      const verified = await generatePersonaImageWithQuality(req, commonImageBody, participants, prompt, reviewers.image);
       const { generation, imageUrl, quality, qualityRetried } = verified;
       if (generation.status >= 400 || !imageUrl) {
         const error = generation.payload?.error || 'Image generation failed';
@@ -7093,6 +7122,7 @@ const personaMediaHandler = async (req: AuthenticatedRequest, res: any) => {
       participantIds: participants.map(persona => persona.id),
       sourceImage: primaryReference,
       sceneImageModelId: imageModelId || DEFAULT_IMAGE_MODEL_ID,
+      [PERSONA_REVIEWERS]: reviewers,
       identityLock: true,
       naturalLook: true,
       aspectRatio: aspectRatio || '9:16',
@@ -9366,6 +9396,7 @@ app.post('/api/persona/spoken-image/confirm', async (req: AuthenticatedRequest, 
     const [receipt] = await db.select({ key: workspaceStates.stateKey }).from(workspaceStates)
       .where(and(eq(workspaceStates.userId, req.user.id), eq(workspaceStates.stateKey, stateKey)));
     if (receipt) return res.status(409).json({ error: 'That confirmation already has an image job.' });
+    const imageReviewModelId = persona ? selectReviewer(configuredReviewModels(), req.body.imageReviewModelId, 'image').id : undefined;
     const { approvedPrices } = req.body;
     const verified = await verifySpokenImageJob({ portraitShortcut: !isAgent && Boolean(persona) && req.body.portraitShortcut === true, requireReferences: Boolean(persona), finalizedTurn, prompt, requestedModel }, {
       catalog: spokenImageCatalog,
@@ -9381,14 +9412,14 @@ app.post('/api/persona/spoken-image/confirm', async (req: AuthenticatedRequest, 
     if (controller.signal.aborted) return;
     const reviewed = approvedSpokenPrices(verified, approvedPrices, limit);
     const created = await claimSpokenImageMediaJob(db, {
-      jobId, owner: req.user.id, personaId: persona?.id, conversationId: isAgent ? conversationId : undefined, verified, approvedPrices: reviewed,
+      jobId, owner: req.user.id, personaId: persona?.id, conversationId: isAgent ? conversationId : undefined, verified, approvedPrices: reviewed, imageReviewModelId,
     });
     if (!created) return acknowledge(await findJob(), 200);
     scheduleMediaJobExecution(jobId, req.user.id, req.user);
     return acknowledge(created, 202);
   } catch (error) {
     if (controller.signal.aborted) return;
-    if (error instanceof SpokenImageError) return res.status(error.status).json({ error: error.message, submitted: false });
+    if (error instanceof SpokenImageError || error instanceof VisualReviewError) return res.status(error.status).json({ error: error.message, submitted: false });
     return res.status(503).json({ error: 'Could not verify or queue that spoken image request. Check Jobs before repeating it.' });
   } finally { res.off('close', onClose); }
 });
@@ -9402,6 +9433,18 @@ app.post('/api/media-jobs', async (req: AuthenticatedRequest, res) => {
   }
 
   if(request.filmState!==undefined)return res.status(400).json({error:'Invalid job state.'});
+  if ((kind === 'image' || kind === 'video') && request.persona?.id && request.requestMode !== 'studio' && !request.project) {
+    // Pin even the current default. A later catalog refresh cannot move a
+    // queued job's reference images to a different reviewer.
+    try {
+      const reviewers = personaReviewers(request, kind);
+      request.imageReviewModelId = reviewers.image.id;
+      request.videoReviewModelId = reviewers.video?.id;
+    } catch (error) {
+      if (error instanceof VisualReviewError) return res.status(error.status).json({ error: error.message });
+      throw error;
+    }
+  }
   if(request.project&&kind==='video'){
     if(process.env.VERCEL&&!process.env.CRON_SECRET)return res.status(503).json({error:'Background editing unavailable.'});
     try{validateProject(request,req.user.id)}

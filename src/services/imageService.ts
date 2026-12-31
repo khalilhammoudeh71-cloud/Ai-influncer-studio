@@ -3,6 +3,7 @@ import {readEditorCatalog} from './editorCatalog';
 import {checkCreditShortage} from './creditShortage';
 import { withDeadline } from '../utils/requestDeadline';
 import { Persona } from '../types';
+import type { VisualReviewModel, VisualReviewSelection } from '../../shared/visualReviewModels';
 import { supabase } from '../lib/supabase';
 import { compressForUpload } from '../utils/imageProcessing';
 import {
@@ -190,7 +191,7 @@ export async function fetch3DModels(): Promise<ModelInfo[]> {
   return data.threeDModels || [];
 }
 
-export async function fetchAllModelTypes(): Promise<{ models: ModelInfo[]; editModels: ModelInfo[]; upscaleModels: ModelInfo[]; videoModels: ModelInfo[]; threeDModels: ModelInfo[] }> {
+export async function fetchAllModelTypes(): Promise<{ models: ModelInfo[]; editModels: ModelInfo[]; upscaleModels: ModelInfo[]; videoModels: ModelInfo[]; threeDModels: ModelInfo[]; reviewModels: VisualReviewModel[] }> {
   const response = await authFetch('/api/models');
   if (!response.ok) {
     throw new Error('Failed to fetch models');
@@ -235,6 +236,7 @@ export async function fetchAllModelTypes(): Promise<{ models: ModelInfo[]; editM
 
   return {
     models: sortSeedreamTop(rawModels),
+    reviewModels: data.reviewModels || [],
     editModels: sortSeedreamTop(rawEditModels),
     upscaleModels: (data.upscaleModels || []).filter((m: any) => !m.id.toLowerCase().includes('local')),
     videoModels: sortWavespeedVideoTop(data.videoModels || []),
@@ -391,7 +393,7 @@ export async function generateVideo(
   return studioVideoJob(personaId, body,progress);
 }
 
-export interface PersonaMediaRequest {
+export interface PersonaMediaRequest extends VisualReviewSelection {
   type: 'image' | 'video';
   prompt: string;
   persona: Persona;
@@ -407,6 +409,7 @@ export interface PersonaMediaRequest {
 }
 
 export interface PersonaMediaQualityReport {
+  reviewModelId?: string;
   status: 'passed' | 'failed' | 'unavailable';
   identityStatus?: 'passed'|'failed'|'unavailable';
   expressionStatus?: 'passed'|'failed'|'unavailable'|'not-requested';

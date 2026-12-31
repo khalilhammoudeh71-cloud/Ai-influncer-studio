@@ -10,7 +10,7 @@ export const profiles={
   precision:'skin-enhancer expression repair retake inpaint beautify ink morph muscle product-studio',
   reference:'pose scene shoot teleport places day group-photoshoot story',
   general:'headshot hair time batch-edit',
-  specialist:'closet camera-angles bg-remover canvas upscaler 3d-studio face-swap batch-face-swap virtual-tryon talk voice motion video-repair video-retake video-edit extend-video join',
+  specialist:'closet camera-angles bg-remover canvas upscaler 3d-studio face-swap batch-face-swap virtual-tryon talk voice motion lip-sync call-reel conversation video-portraits video-repair video-retake video-edit extend-video join',
   analysis:'identity continuity',
   planning:'look carousel-creator viral-hooks ab-tester platform-adapter repurpose-studio comment-intelligence collab-engine brand-deal media-kit avatar-profiler dream-collab',
   local:'video-skin notes frame crop quote'

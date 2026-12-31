@@ -363,6 +363,7 @@ export async function quoteSpokenImage(requestedModel: string | null, requireRef
 export class SpokenImageDeclined extends Error {}
 
 export async function startSpokenPersonaImage(input: {
+  imageReviewModelId?: string;
   approvedPrices: SpokenImagePrice[];
   portraitShortcut?: boolean;
   personaId?: string; surface: 'super-agent' | 'persona-chat'; conversationId?: string; finalizedTurn: string; prompt: string; requestedModel: string | null; confirmationId: string;

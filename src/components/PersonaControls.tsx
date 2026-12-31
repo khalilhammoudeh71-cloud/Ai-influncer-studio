@@ -40,7 +40,7 @@ export function PersonaControls(p:Props) {
         <ControlSelect label="Chat mode" value={p.mode} onChange={v=>p.onMode(v as 'chat'|'replies')} choices={[{id:'chat',name:'Chat with your persona'},{id:'replies',name:'Draft auto replies'}]}/>
         <ControlSelect label="Chat model" value={p.model} onChange={p.onModel} choices={p.models}/>
         <p className="text-xs text-zinc-400">Writes messages and Studio call replies. Direct calls use their own model.</p>
-        <details className="rounded-xl border border-white/10 p-3"><summary className="cursor-pointer text-sm text-zinc-300">Image & video models</summary><div className="mt-4 space-y-3">{p.media}</div></details>
+        {p.media}
       </div>}
       {tab==='voice'&&<div className="space-y-3">
         <button type="button" onClick={p.onCallSettings} className="flex w-full items-center justify-between rounded-xl border border-white/10 p-3 text-sm hover:bg-white/5">Provider &amp; voice <span className="text-[#E7C477]">Change ›</span></button>

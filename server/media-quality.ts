@@ -19,11 +19,11 @@ export interface MediaPromptFidelityCheck {
 }
 
 const reviewMessages = {
-  blocked: 'Gemini blocked the visual review. Studio could not verify the result.',
-  incomplete: 'Gemini stopped before completing the visual review. Studio could not verify the result.',
-  empty: 'Gemini returned no visual review. Studio could not verify the result.',
-  malformed: 'Gemini returned a visual review that Studio could not read.',
-  interrupted: 'Gemini ended the visual review without a final decision.',
+  blocked: 'The provider blocked the visual review. Studio could not verify the result.',
+  incomplete: 'The visual review stopped before completion. Studio could not verify the result.',
+  empty: 'The provider returned no visual review. Studio could not verify the result.',
+  malformed: 'Studio could not read the visual review.',
+  interrupted: 'The visual review ended without a final decision.',
   timeout: 'The visual review timed out before Studio could verify the result.',
   unavailable: 'The visual review service was unavailable. Studio could not verify the result.',
 } as const;
@@ -31,6 +31,7 @@ const reviewMessages = {
 export type ReviewIssue = keyof typeof reviewMessages;
 
 export interface MediaQualityReport {
+  reviewModelId?: string;
   reviewIssue?: ReviewIssue;
   status: 'passed' | 'failed' | 'unavailable';
   identityStatus?: ReviewStatus;
