@@ -1,4 +1,4 @@
-// Only manual "Video later" needs frame storage. Keep the original video
+// Only a negative offset needs frame storage. Keep the original video
 // decoding, so the call, recorder, audio path and face measurements stay live.
 export const maxPictureDelay = 500;
 
@@ -65,6 +65,7 @@ export function delayPicture(video: HTMLVideoElement) {
   }
 
   return {
+    applied: () => ms,
     set(value: number) {
       if (ms === value) return;
       if (!value || value < 0 || value > maxPictureDelay) return close();

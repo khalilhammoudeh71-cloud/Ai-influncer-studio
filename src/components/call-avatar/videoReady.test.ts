@@ -130,3 +130,26 @@ test('large windows can receive full quality and hidden tabs do not trigger a vi
   assert.equal(delivery.stalls, 0);
   delivery.close();
 });
+
+test('request a smaller layer before a half-second freeze, without counting a brief gap as a stall', async () => {
+  const { watchVideoDelivery } = await import('./videoReady');
+  const { video, present } = frameVideo();
+  let now = 0;
+  const requests: string[] = [];
+  const delivery = watchVideoDelivery(video, {
+    quality: q => requests.push(q), enabled: () => assert.fail('unexpected reset'),
+  }, () => now);
+  present(.1);
+  now = 360;
+  delivery.check();
+  assert.deepEqual(requests, ['medium', 'low']);
+  now = 470;
+  present(.57);
+  delivery.check();
+  assert.equal(delivery.stalls, 0);
+  now += 13000;
+  present(13.57);
+  delivery.check();
+  assert.equal(requests.at(-1), 'medium');
+  delivery.close();
+});

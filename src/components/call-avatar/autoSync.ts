@@ -20,7 +20,7 @@ export function followSpeech(
   let sync: LipSyncCheck;
   let stalls = session.stalls;
   function adjust(ms: number) {
-    session.adjust(Math.max(playbackDelay(), ms));
+    session.adjust(ms);
     update(session.delay());
   }
   const gate = new MouthStart(adjust, ms => sync?.settleOpening(ms));
@@ -46,7 +46,7 @@ export function followSpeech(
       observer = observeAudio(path.input, path.output, (time, rms) => {
         if (stalls !== session.stalls) {
           stalls = session.stalls;
-          sync.beginReply();
+          sync.afterStall();
         }
         gate.sample(performance.now(), rms, time);
         if (session.stalled) return;

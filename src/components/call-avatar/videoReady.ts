@@ -95,6 +95,12 @@ export function watchVideoDelivery(
       advance(stats.totalVideoFrames - stats.droppedVideoFrames);
     }
     const gap = time - last;
+    // Ask for a smaller layer while there is still time to recover before
+    // the half-second reporting threshold. Don't reset the stream here.
+    if (gap >= 320 && quality !== 'low') {
+      stableSince = time;
+      select('low');
+    }
     if (gap < 500) {
       if (time - stableSince >= 12000 || (quality === 'high' && preferred() === 'medium')) {
         select(preferred());
@@ -104,7 +110,6 @@ export function watchVideoDelivery(
     if (!stalled) {
       stalled = true;
       stalls++;
-      select('low');
     }
     // Give the lower layer a chance to arrive before requesting a fresh
     // video subscription update. Rate-limit resets during sustained loss.

@@ -285,7 +285,7 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
             saveDelay(suggested);
             void preview(greeting);
           }} className="min-h-10 w-full rounded-xl bg-[#E7C477] px-3 text-sm font-semibold text-black">
-            Apply {suggested} ms and replay
+            Delay {suggested < 0 ? 'video' : 'voice'} by {Math.abs(suggested)} ms and replay
           </button>}
           <div className="flex flex-wrap gap-2 text-sm font-semibold text-[#F2D58D]">
             <button type="button" disabled={!!busy} onClick={() => void preview(greeting)}

@@ -44,6 +44,8 @@ test('free replay keeps the detected offset for this clip until the listener ove
   assert.equal(replayDelay(500, true, undefined), 500);
   assert.equal(replayDelay(500, false, 810), 500);
   assert.equal(replayDelay(0, false, 810), 0);
+  assert.equal(replayDelay(40, true, -140), -140);
+  assert.equal(replayDelay(85, false, -140), 85);
 });
 
 test('audio and picture offsets are mutually exclusive and reset does not turn on auto', async () => {

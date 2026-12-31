@@ -7,7 +7,7 @@ import { readPortrait } from './portrait';
 import { ReplyMeter } from './replyAudio';
 import { onVideoAdvancing } from './videoReady';
 import { previewTiming } from './previewTiming';
-import { LipSyncCheck } from './lipSync';
+import { LipSyncCheck, offsetLabel } from './lipSync';
 import { MouthStart } from './mouthStart';
 import { bufferGreeting } from './greetingReplay';
 import { observeAudio, delayReport } from './previewAudio';
@@ -89,9 +89,9 @@ export async function previewPhoto(
     current: () => session?.delay() ?? initial,
     apply: ms => {
       if (!changed && !gate.waiting) {
-        const next = Math.max(initial, ms);
-        session?.adjust(next);
-        progress?.('Auto sync · ' + next + ' ms', next);
+        session?.adjust(ms);
+        const actual = session?.delay() ?? ms;
+        progress?.('Auto sync · ' + offsetLabel(actual), actual);
       }
     },
     observed: estimate => {
@@ -136,7 +136,7 @@ export async function previewPhoto(
             observer = observeAudio(path.input, path.output, (time, level) => {
               if (session && session.stalls !== stalls) {
                 stalls = session.stalls;
-                sync.beginReply();
+                sync.afterStall();
                 detectedOpening = undefined;
               }
               gate.sample(performance.now(), level, time);
@@ -186,7 +186,7 @@ export async function previewPhoto(
             finish = window.setTimeout(() => {
               if (!sources.size && heard && moving) resolve(false);
               else if (!sources.size) reject(Error('Missing sound or video'));
-            }, 800 + Math.max(session?.delay() ?? 0, readPictureDelay()));
+            }, 800 + Math.abs(session?.delay() ?? 0));
           }
         },
         error: disconnected,

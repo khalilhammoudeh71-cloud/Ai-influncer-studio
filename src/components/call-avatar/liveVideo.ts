@@ -142,7 +142,7 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
           quality: tier => publication.setVideoQuality(layers[tier]),
           enabled: active => publication.setEnabled(active),
         });
-        healthTimer = window.setInterval(delivery.check, 200);
+        healthTimer = window.setInterval(delivery.check, 100);
       }
     } catch {
       fail('Could not start live video playback.');
@@ -251,11 +251,15 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
   return {
     close, interrupt, sync, stream,
     onReply(fn?: () => void) { onReply = fn; },
-    delay: () => speaker?.applied() ?? 0,
+    delay: () => (speaker?.applied() ?? 0) - picture.applied(),
     pictureReport: picture.report,
     get stalls() { return (delivery?.stalls ?? 0) - warmupStalls; },
     get stalled() { return !!delivery?.stalled; },
     path: () => speaker?.path(),
-    adjust(ms: number) { if (!closed) speaker?.set(ms); },
+    adjust(ms: number) {
+      if (closed) return;
+      speaker?.set(Math.max(0, ms));
+      picture.set(Math.max(0, -ms));
+    },
   };
 }

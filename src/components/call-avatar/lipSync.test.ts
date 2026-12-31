@@ -141,3 +141,57 @@ test('auto sync holds back speech by one frame across a 35-second reply without 
     assert.ok(Math.abs(current - lead - speechLeadIn) <= 15, 'phrase ' + i + ' at ' + current);
   }
 });
+
+test('a consistently late voice removes the old audio hold, then delays only the picture during pauses', () => {
+  let current = 235;
+  const steps: number[] = [];
+  const sync = new LipSyncCheck({
+    leadIn: speechLeadIn,
+    current: () => current,
+    apply: ms => { current = ms; steps.push(ms); },
+  });
+  const { sound, mouth } = greeting(-200);
+  let i = 0;
+  for (const [time, level] of sound) {
+    while (i < mouth.length && mouth[i][0] <= time) sync.opening(...mouth[i++]);
+    sync.level(time, level);
+  }
+  assert.ok(steps.every(ms => ms < 235));
+  assert.ok(Math.abs(current + 160) <= 15, 'Expected a picture delay, got ' + current);
+  assert.match(sync.result().message, /video delay/);
+});
+
+test('a stale opening or a frozen picture cannot pin the rest of a reply to a large delay', () => {
+  let current = 390;
+  const sync = new LipSyncCheck({leadIn: speechLeadIn, current: () => current, apply: ms => { current = ms; }});
+  sync.level(0, .1);
+  sync.settleOpening(235);
+  for (let t = 20; t < 4400; t += 20) sync.level(t, .1);
+  assert.equal(current, 390);
+  for (let t = 4400; t < 5200; t += 20) sync.level(t, 0);
+  assert.equal(current, speechLeadIn);
+  current = 235;
+  sync.afterStall();
+  for (let t = 6000; t < 7000; t += 20) sync.level(t, .1);
+  assert.equal(current, 235);
+  for (let t = 7000; t < 7800; t += 20) sync.level(t, 0);
+  assert.equal(current, speechLeadIn);
+});
+
+test('changing the picture offset never skips an audible fragment', () => {
+  const sound: Sample[] = Array.from({length: 81}, (_, i) => [i*10, i < 58 ? .1 : 0]);
+  assert.equal(quietAdjustment(sound, 800, 300, -150), 300);
+  assert.equal(quietAdjustment(sound, 800, 150, -150), -150);
+  assert.equal(quietAdjustment(sound, 800, -150, 100), 100);
+  assert.equal(quietAdjustment([[10, .1], [20, .1]], 20, -150, 100), -150);
+});
+
+test('when video comes back during silence, clear the previous hold before the next word', () => {
+  let current = 235;
+  const sync = new LipSyncCheck({leadIn: speechLeadIn, current: () => current, apply: ms => { current = ms; }});
+  sync.afterStall();
+  for (let t = 0; t < 200; t += 20) sync.level(t, 0);
+  assert.equal(current, 235);
+  for (let t = 200; t < 500; t += 20) sync.level(t, 0);
+  assert.equal(current, speechLeadIn);
+});

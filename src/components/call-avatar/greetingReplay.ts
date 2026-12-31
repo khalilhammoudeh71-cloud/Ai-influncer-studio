@@ -40,6 +40,7 @@ export function bufferGreeting(stream: MediaStream) {
 export type Greeting = { clip: Blob; estimatedDelay?: number };
 
 export function replayDelay(manual: number, automatic: boolean, estimated?: number) {
+  if (automatic && estimated !== undefined && estimated < 0) return estimated;
   return automatic && estimated !== undefined ? Math.max(manual, estimated) : manual;
 }
 
@@ -68,9 +69,10 @@ export async function replayGreeting(
     }
     const input = ctx.createMediaElementSource(video);
     const output = ctx.createDelay(maxDelay / 1000);
-    const initial = replayDelay(playbackDelay(), readAutoSync(), estimatedDelay);
-    const videoDelay = readPictureDelay();
-    if (readAutoSync()) onDelay?.(initial);
+    const offset = replayDelay(playbackDelay(), readAutoSync(), estimatedDelay);
+    const initial = Math.max(0, offset);
+    const videoDelay = Math.max(readPictureDelay(), -offset);
+    if (readAutoSync()) onDelay?.(offset);
     let changed = false, heard = false, moving = false;
     output.delayTime.value = initial / 1000;
     input.connect(output).connect(ctx.destination);
@@ -86,7 +88,7 @@ export async function replayGreeting(
       signal.addEventListener('abort', () => reject(signal.reason), opts);
       video.addEventListener('error', () => reject(Error('Replay unavailable')), opts);
       video.addEventListener('ended', () => {
-        tail = window.setTimeout(resolve, Math.max(output.delayTime.value * 1000, readPictureDelay()) + 80);
+        tail = window.setTimeout(resolve, Math.max(output.delayTime.value * 1000, picture.applied()) + 80);
       }, opts);
       timer = window.setTimeout(() => reject(Error('Replay timed out')), 90000);
     });

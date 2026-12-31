@@ -14,8 +14,9 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
   const preference = useSyncExternalStore(watchDelay, readAutoSync);
   const automatic = preference;
   const [videoAtZero, chooseVideo] = useState(false);
-  const picture = !automatic && (manual < 0 || (manual === 0 && videoAtZero));
-  const ms = automatic ? autoDelay ?? speechLeadIn : Math.abs(manual);
+  const offset = automatic ? autoDelay ?? speechLeadIn : manual;
+  const picture = offset < 0 || (!automatic && offset === 0 && videoAtZero);
+  const ms = Math.abs(offset);
   const maximum = picture ? maxPictureDelay : maxDelay;
   const track = picture ? 'video' : 'voice';
   const [open, setOpen] = useState(false);
