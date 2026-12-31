@@ -3,6 +3,9 @@ import { isReaction, type Reaction } from '../shared/avatarReaction';
 
 const moods: Record<Reaction, string> = {
   neutral: 'Relax the cheeks and mouth into a neutral, attentive expression. Let any smile fade completely.',
+  relieved: 'The tension lifts. Exhale gently, soften the brow and allow a small smile of relief.',
+  skeptical: 'A questioning look, one eyebrow slightly raised, lips relaxed. Listen with interest.',
+  shy: 'Glance down briefly, with a small bashful smile, then return to eye contact.',
   warm: 'Soften the eyes. Let a small warm smile appear briefly and ease away.',
   amused: 'Eyes crinkle as a genuine grin builds. A brief chuckle moves the shoulders, then relax.',
   playful: 'A teasing eyebrow lift and a quick sideways smile, then soften.',

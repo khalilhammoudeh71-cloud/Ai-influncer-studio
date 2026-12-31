@@ -165,3 +165,47 @@ test('context from the reply model covers implicit loss and overrides a stray la
   assert.equal(call.reply('Well done!'),'excited');
   call.enable(false);
 });
+
+test('the outcome matters more than a hospital or a scare, in both languages', async () => {
+  const call = createCallReactions();
+  const events: string[] = [];
+  call.enable(true);
+  call.attach(async cue => {events.push(cue)});
+  for (const text of [
+    'Dad is out of the hospital. He made a full recovery!',
+    'I was scared but he is fine now!',
+    'بابا طلع من المستشفى وصار منيح، كتير مبسوط',
+    'كان عندي خوف بس الحمد لله طلع بخير',
+    'He was in hospital بس هلّق صار بخير',
+  ]) {
+    assert.equal(reactionFor(text),'relieved',text);
+    call.listen(text);
+    call.interpret('relieved');
+    assert.equal(call.reply('What a relief!'),'warm');
+    await tick();
+    assert.equal(events.at(-1),'relieved');
+  }
+  call.listen('The hospital just hired my daughter!');
+  call.interpret('excited');
+  assert.equal(call.reply('She did it!'),'excited');
+  call.listen('My dad did not make a full recovery. I am worried.');
+  call.interpret('warm');
+  assert.equal(call.reply('Take your time.'),'comforting');
+  for(const text of ['He is out of hospital, but still very sick', 'She is not safe now.', 'طلع من المستشفى بس بعده تعبان', 'He was fine, but now he is back in hospital.']) {
+    assert.equal(reactionFor(text),'concerned',text);
+  }
+  call.enable(false);
+});
+
+test('acknowledges current danger over a prior resolution and respects subtle social cues', () => {
+  assert.equal(reactionFor("I thought I was safe. Someone is following me now."),'alarmed');
+  assert.equal(reactionFor("I was out of danger but now I'm in danger"),'alarmed');
+  assert.equal(reactionFor("That sounds too good to be true"),'skeptical');
+  assert.equal(reactionFor("You're making me blush"),'shy');
+  const call = createCallReactions();
+  call.enable(true);
+  call.listen('My friend passed away, haha');
+  call.interpret('amused');
+  assert.equal(call.reply('Oh.'),'comforting');
+  call.enable(false);
+});

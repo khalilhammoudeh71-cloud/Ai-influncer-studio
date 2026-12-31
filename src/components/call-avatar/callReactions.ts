@@ -10,10 +10,25 @@ function immediateAlarm(text: string) {
     || /(?:في (?:حدا|حد|شخص) (?:عم )?[بي]{1,2}(?:لحقني|لاحقني|هددني)|انا (?:بخطر|في خطر)|انسرقت|تعرضت لاعتداء)(?!\p{L})/u.test(text);
 }
 
+// Look for an outcome in the latest part of the turn. A later setback
+// cancels relief. This also works while the reply model is still thinking.
+function outcome(text: string): Reaction | undefined {
+  const parts = text.split(/(?:[.!?؟;،,]|\b(?:but|however|except|yet)\b|\s(?:بس|لكن)\s)/u);
+  for (const part of parts.reverse()) {
+    if (immediateAlarm(part)) return 'alarmed';
+    if (/\b(?:(?:not|isn't|aren't) (?:safe|fine|okay|ok|better|well)|still (?:very )?(?:sick|hurting|in danger|in (?:the )?hospital)|back in (?:the )?hospital|got worse|(?:didn't|did not) (?:make a )?(?:full )?recover|no improvement)|(?:بعده|لسا|لسه|بعدها) (?:تعبان|مريض|بالمستشفى)|(?:مش|مو) (?:بخير|منيح)|ما (?:تحسن|تعافى)/u.test(part)) return 'concerned';
+    if (/\b(?:made a full recovery|fully recovered|out of (?:the )?(?:hospital|danger)|(?:is|are|'s|'re|'m|am) (?:finally )?(?:safe|okay|ok|fine|better) now|false alarm|what a relief|all clear)\b|(?:طلع|طلعت|طلعوا) من (?:ال)?مستشفى|(?:صار|طلع|صارت|طلعت) (?:بخير|منيح|تمام)|الحمد لله (?:على السلامة|سليم)/u.test(part)
+      && !/\b(?:not|never|if|wish|hope|hasn't|isn't|wasn't|is he|is she)\b|(?:مش|مو|ما|اذا|يا ريت) /u.test(part)) return 'relieved';
+    if (/\b(?:died|hospital|scared|sick|hurt|worried|accident|passed away|in danger)\b|المستشفى|تعبان|انسرقت|خايف|قلقان|توفي/u.test(part)) break;
+  }
+}
+
 // Keep words local to the conversation. Only an enumerated cue leaves this module.
 export function reactionFor(input: string): Reaction {
   const text = input.slice(-1800).toLowerCase().replace(/’/g, "'")
     .replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/\s+/g, ' ');
+  const result = outcome(text);
+  if (result) return result;
   if (immediateAlarm(text)) return 'alarmed';
   if (/\b(?:passed away|died|funeral|heartbroken|grieving|devastated|miss (?:him|her|them)|lost my (?:dog|cat|friend|mom|dad|wife|husband)|(?:feel|so|very|really|i'm|am) sad|in tears)\b|💔|😢|😭|توفي|وفاة|زعلان|حزين|الله يرحم/.test(text)) return 'sad';
   if (/\b(?:not (?:that |even |very )?(?:funny|a joke|kidding|joking)|no laughing|stop (?:smiling|laughing)|seriously|serious|no joke)\b|(?:مش|مو) (?:مضحك|مزح)|بجد|بلا مزح/.test(text)) return 'serious';
@@ -24,6 +39,8 @@ export function reactionFor(input: string): Reaction {
   if (/\b(?:just kidding|teasing|kidding around|gotcha|cheeky)\b|😉|😜|بمزح/.test(text)) return 'playful';
   if (/\b(?:thank you|i appreciate|love you|that's sweet|so kind|made my day|lovely)\b|❤️|🥰|شكرا|بحبك/.test(text)) return 'warm';
   if (/\b(?:i wonder|curious|tell me more|what happened next|how come|what was that like|interesting)\b|🤔|احكيلي اكتر|شو صار/.test(text)) return 'curious';
+  if (/\b(?:too good to be true|sounds fishy|i doubt (?:it|that)|are you sure)\b|مش مقتنع|مو معقول هالحكي/.test(text)) return 'skeptical';
+  if (/\b(?:making me blush|i'm blushing|so embarrassed)\b|خجلتني|كسفتني/.test(text)) return 'shy';
   const tone = inferVoiceEmotion(text);
   return tone === 'comforting' ? 'concerned' : tone;
 }
@@ -38,6 +55,7 @@ export function createCallReactions() {
   let enabled = false;
   let listening: Reaction = 'neutral';
   let current: Reaction = 'neutral';
+  let ambiguous = false;
   let playing = false;
   let interpreted: Reaction | undefined;
   let settle: ReturnType<typeof setTimeout> | undefined;
@@ -70,11 +88,13 @@ export function createCallReactions() {
       if (listening === 'serious' && cue === 'concerned') return cue;
       return listening;
     }
-    if (distress(cue)) return cue;
+    if (distress(cue) && !(cue === 'concerned' && (listening === 'relieved' || ambiguous && interpreted))) return cue;
     return interpreted ?? (cue === 'neutral' ? listening : cue);
   }
   function tone(cue: Reaction): VoiceEmotion {
     if (cue === 'alarmed' || cue === 'sad' || cue === 'concerned') return 'comforting';
+    if (cue === 'relieved' || cue === 'shy') return 'warm';
+    if (cue === 'skeptical') return 'curious';
     return cue;
   }
   return {
@@ -82,6 +102,7 @@ export function createCallReactions() {
     enable(value: boolean) {
       detach?.();
       enabled = value;
+      ambiguous = false;
       clearPreview();
       clearTimeout(settle);
       interpreted = undefined;
@@ -146,13 +167,18 @@ export function createCallReactions() {
       clearPreview();
       interpreted = undefined;
       listening = reactionFor(text);
+      // A place or past-tense feeling alone does not establish current distress.
+      ambiguous = listening === 'concerned' && reactionFor(text.replace(
+        /\b(?:hospital|was (?:scared|worried|afraid|anxious)|used to be (?:afraid|scared))\b|(?:ب|عال)?المستشفى|كنت (?:قلقان|خايف)/giu, ''
+      )) === 'neutral';
       show(listening);
     },
     interpret(value: unknown) {
       // The chosen reply model can catch implicit meaning once it has the
       // entire turn. Keep clear distress ahead of a cheerful acknowledgement.
       if (!enabled || !isReaction(value)) return;
-      if (distress(listening) && (!distress(value) || listening === 'alarmed' || listening === 'sad')) return;
+      if (distress(listening) && !ambiguous && (!distress(value) || listening === 'alarmed' || listening === 'sad')) return;
+      if (listening === 'relieved' && value === 'neutral') return;
       clearPreview();
       interpreted = listening = value;
       show(value);

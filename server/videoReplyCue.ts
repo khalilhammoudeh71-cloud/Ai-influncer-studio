@@ -9,7 +9,8 @@ export function createVideoReplyCue(enabled: boolean) {
     'Replace VALUE with exactly one of ' + reactions.join(', ') + '.',
     'Choose a natural response to the meaning of the latest turn in context, including indirect news, dialect, sarcasm, negation and mixed languages.',
     'For personal loss choose sad, setbacks or distress concerned, unexpected danger alarmed. For difficult news keep a compassionate, unsmiling tone even if the caller laughs nervously.',
-    'Distinguish real distress from a joke, a quote or a problem that is resolved. Move on when the subject changes. Use neutral if unclear.',
+    'Use the outcome, not isolated words. Recovery or a false alarm merits relieved, even after a scare. If danger returns, show concern immediately. A hospital job offer is good news.',
+    'Recognize jokes, sarcasm, hypotheticals and quotes. Choose skeptical for doubtful claims, shy for bashful amusement, warm for affection. Follow the same topic through short follow-ups. Move on when the subject changes. Use neutral if unclear.',
     'After the tag write only the spoken response. Never repeat or describe the tag.',
   ].join(' ') : '';
   return {
