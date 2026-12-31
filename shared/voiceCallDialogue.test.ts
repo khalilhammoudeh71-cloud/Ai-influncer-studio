@@ -47,3 +47,10 @@ test('persona calls adapt without carrying a stale mood into the next conversati
   assert.doesNotMatch(voiceCallDialogue(null, {expression:'Playful'}), /smiling tone|brief genuine chuckle/);
   assert.doesNotMatch(voiceCallDialogue({name:'Fixture'}, {quickQwen:true,expression:'Expressive'}, 'qwen'), /slow down for comfort/);
 });
+
+test('both hosted call types get responsive delivery guidance only for video', () => {
+  for (const persona of [undefined,{name:'Test'}]) {
+    assert.match(voiceCallDialogue(persona, {videoCall:true}), /Match vocal expression/);
+    assert.doesNotMatch(voiceCallDialogue(persona, {}), /Match vocal expression/);
+  }
+});

@@ -2,7 +2,7 @@ import { normalizeLanguage } from './personaLanguage';
 import { personalityDelivery, type PersonalitySettings } from './personality';
 
 /** Provider-specific delivery. The stored speaker binding is never changed here. */
-export type VoiceEmotion = 'neutral' | 'comforting' | 'excited' | 'playful';
+export type VoiceEmotion = 'neutral' | 'comforting' | 'excited' | 'playful' | 'amused' | 'warm' | 'surprised' | 'curious' | 'serious';
 export const DEFAULT_SPEECH_MODEL = 'eleven_turbo_v2_5';
 export type DeliveryPersona = {studioConversation?:boolean;callPreferences?:import('./voiceCallPreferences').CallPreferences;voiceStability?:number;voiceLikeness?:number;voiceStyleExaggeration?:number;voiceSpeakingSpeed?:number;elevenLabsSpeakerBoost?:boolean;personalityTraits?:unknown;personalitySettings?:PersonalitySettings};
 const clamp=(n:number,lo:number,hi:number)=>Math.min(hi,Math.max(lo,n));
@@ -19,8 +19,9 @@ export function inferVoiceEmotion(text:string):VoiceEmotion {
 }
 export function buildVoiceDelivery(provider:string,model:string,text:string,persona:DeliveryPersona={},overrides?:Record<string,number|undefined>,emotion?:VoiceEmotion) {
  if(['eleven_v3','eleven_flash_v2_5','eleven_turbo_v2_5','eleven_multilingual_v2'].includes(provider))provider='elevenlabs';
- const mood=emotion&&['neutral','comforting','excited','playful'].includes(emotion)?emotion:inferVoiceEmotion(text);
- const offsets={neutral:[0,0,0],comforting:[-.07,-.04,.08],excited:[.04,-.12,.16],playful:[.02,-.09,.12]}[mood];
+ const mood=emotion&&['neutral','comforting','excited','playful','amused','warm','surprised','curious','serious'].includes(emotion)?emotion:inferVoiceEmotion(text);
+ const offsets={neutral:[0,0,0],comforting:[-.07,-.04,.08],excited:[.04,-.12,.16],playful:[.02,-.09,.12],
+  warm:[-.02,-.04,.06],amused:[.03,-.12,.14],surprised:[.02,-.1,.12],curious:[-.01,-.06,.08],serious:[-.04,.04,0]}[mood];
  // The opt-in personality adjustments are relative to the caller's saved or
  // preview controls, so toggling them off restores that base exactly.
  const personality=personalityDelivery(persona);
@@ -41,13 +42,14 @@ export function buildVoiceDelivery(provider:string,model:string,text:string,pers
   const steady=model==='eleven_v3_conversational' && persona.studioConversation===true;
   if(steady){
    // Keep the spoken words, removing performance cues supplied by the reply model.
-   text=text.replace(/\[(?:[^\]\n]{0,50}accent|whisper(?:s|ing)?|soft(?:ly)?|warm(?:ly)?|laughs?|excited|sighs?|quickly|slowly|high pitch|low pitch)\]\s*/gi,'').trim();
+   text=text.replace(/\[(?:[^\]\n]{0,50}accent|whisper(?:s|ing)?|soft(?:ly)?|warm(?:ly)?|laughs?|chuckles?|excited|curious|surprised|serious|reassuring|mischievously|sighs?|quickly|slowly|high pitch|low pitch)\]\s*/gi,'').trim();
    settings.style=0;
   }
   settings.stability=Math.round(Number(settings.stability)*2)/2;
   // v3 uses performance directions; never forward the numeric speed control.
   const pace=Number(settings.speed);delete settings.speed;unsupported.push('numeric speed (v3 uses delivery tags)');
-  const tag={neutral:'',comforting:'[reassuring]',excited:'[excited]',playful:'[mischievously]'}[mood];
+  const tag={neutral:'',comforting:'[reassuring]',excited:'[excited]',playful:'[mischievously]',
+    warm:'[warmly]',amused:'[amused]',surprised:'[surprised]',curious:'[curious]',serious:'[serious]'}[mood];
   const pacing=steady?'':pace<.97?'[slowly]':pace>1.03?'[quickly]':'';
   const language = normalizeLanguage(persona);
   const accents = {'jordanian-syrian':'Jordanian Syrian',jordanian:'Jordanian',syrian:'Syrian',lebanese:'Lebanese',palestinian:'Palestinian',egyptian:'Egyptian',gulf:'Saudi',msa:''};

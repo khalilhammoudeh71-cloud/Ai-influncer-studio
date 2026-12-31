@@ -1862,6 +1862,9 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   };
 
   const [liveUserSpeech, setLiveUserSpeech] = useState<string>('');
+  useEffect(() => {
+    if (liveUserSpeech && !isMutedRef.current && isCallActiveRef.current) callVideo.reactions.preview(liveUserSpeech);
+  }, [liveUserSpeech, callVideo.reactions]);
 
   const restartSpeechRecognition = () => {
     if (isMutedRef.current || !isCallActiveRef.current) return;
@@ -2249,6 +2252,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
 
     try {
       const currentVoice = voiceRouting || studioVoice(speechPersona, selectedVoiceEngine);
+      const videoTone = callVideo.reactions.reply(text);
       controller = new AbortController();
       activeCallAbortControllerRef.current = controller;
 
@@ -2277,13 +2281,13 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       if (isEleven && currentVoice.voiceId) {
         const response = await authFetch('/api/generate-speech', {
           method:'POST', headers:{'Content-Type':'application/json'}, signal:controller.signal,
-          body:JSON.stringify(studioSpeechRequest(currentVoice, text)),
+          body:JSON.stringify(studioSpeechRequest(currentVoice, text, videoTone, videoTone !== undefined)),
         });
         audio = await createStreamingSpeech(response,currentVoice.voiceId,controller.signal,currentVoice.voiceModel);
       } else {
         const response = await authFetch('/api/generate-speech', {
           method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,
-          body:JSON.stringify(studioSpeechRequest(currentVoice, text)),
+          body:JSON.stringify(studioSpeechRequest(currentVoice, text, videoTone, videoTone !== undefined)),
         });
         const data=await response.json();if(!response.ok)throw new Error(data.error || 'Selected voice unavailable.');
         if(data.voiceId && data.voiceId!==currentVoice.voiceId)throw new Error('The selected voice changed.');
@@ -2468,6 +2472,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
     voiceCallBusyRef.current = true;
     setPendingVoiceConfirmation(null);
     const callTurnId = ++callTurnIdRef.current;
+    callVideo.reactions.listen(text);
     const memoryWriteScope = capturePersonaMemoryWriteScope(activePersona.id);
     isAgentSpeakingRef.current = false;
     restartSpeechRecognition();
@@ -2610,7 +2615,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
           const isEleven = targetVoiceRouting.voiceModel.startsWith('eleven');
           const response = await authFetch('/api/generate-speech', {
             method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,
-            body:JSON.stringify(studioSpeechRequest(targetVoiceRouting, segment, emotion)),
+            body:JSON.stringify(studioSpeechRequest(targetVoiceRouting, segment, emotion, callVideo.reactions.active())),
           });
           if(isEleven && targetVoiceRouting.voiceId) return await createStreamingSpeech(response,targetVoiceRouting.voiceId,controller.signal,targetVoiceRouting.voiceModel);
           const data=await response.json();
@@ -2627,6 +2632,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       const playPreparedSegment = async (segment: string, audioPromise: Promise<HTMLAudioElement | undefined>, emotion: VoiceEmotion, playbackAttempt = 0): Promise<void> => {
         const preparedAudio = await audioPromise.catch(() => undefined);
         if (!preparedAudio || controller.signal.aborted || callTurnId !== callTurnIdRef.current || !isCallActiveRef.current) return;
+        callVideo.reactions.reply(segment);
 
         let playbackStarted = false;
         let playbackBlocked = false;
@@ -2689,10 +2695,14 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       const queueSpeechSegment = (segment: string) => {
         const cleanSegment = segment.replace(/\s+/g, ' ').trim();
         if (!speakerOn || !cleanSegment || controller.signal.aborted || callTurnId !== callTurnIdRef.current) return;
+        // Prefetched sentences should not change the face until they play.
+        const videoTone = callVideo.reactions.reply(cleanSegment, !streamingSpeechQueued);
         streamingSpeechQueued = true;
         if (targetVoiceRouting.voiceModel === 'fal_maya_stream') {
           streamingPlayback = streamingPlayback.then(async () => {
             try {
+              if (controller.signal.aborted || callTurnId !== callTurnIdRef.current) return;
+              callVideo.reactions.reply(cleanSegment);
               const played = await playMayaSpeechStream(cleanSegment, targetVoiceRouting, controller, () => {
                 setVoicePlaybackNotice('');
                 streamingAudioPlayed = true;
@@ -2712,7 +2722,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
           });
           return;
         }
-        const emotion = wholeReply ? 'neutral' : inferVoiceEmotion(cleanSegment);
+        const emotion = videoTone ?? (wholeReply ? 'neutral' : inferVoiceEmotion(cleanSegment));
         const audioPromise = synthesizeSpeechSegment(cleanSegment, emotion);
         streamingPlayback = streamingPlayback.then(() => playPreparedSegment(cleanSegment, audioPromise, emotion));
       };

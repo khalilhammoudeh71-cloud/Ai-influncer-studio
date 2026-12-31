@@ -1,3 +1,4 @@
+import { changeReaction, reactionTicket } from './avatarReaction';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TokenVerifier } from 'livekit-server-sdk';
@@ -38,6 +39,7 @@ test('live video disables reframing and issues separate room grants without retu
   for (const prompt of [request.agent_prompt, request.agent_idle_prompt]) {
     assert.match(prompt, /original outfit, camera distance and framing/);
   }
+  assert.match(request.agent_idle_prompt, /smile fade completely/);
   assert.equal(request.action_engine, 'natural');
   assert.equal(request.agent_image_base64, frame.image);
   assert.equal(request.audio_sample_rate, 16000);
@@ -54,7 +56,7 @@ test('live video disables reframing and issues separate room grants without retu
   assert.equal(b.video?.canPublish, false);
   assert.equal(b.video?.canPublishData, false);
   assert.equal(b.video?.canSubscribe, true);
-  assert.deepEqual(Object.keys(result).sort(), ['socket', 'token', 'url']);
+  assert.deepEqual(Object.keys(result).sort(), ['reactionTicket', 'socket', 'token', 'url']);
   assert.notEqual((await verifier.verify((await run()).token)).video?.room, b.video?.room);
 });
 test('failed provider sessions expose no API keys or raw errors', async () => {
@@ -66,4 +68,31 @@ test('failed provider sessions expose no API keys or raw errors', async () => {
     ),
     /^Error: Session unavailable$/,
   );
+});
+
+test('control tickets are short lived, signed and locked to the same account and session', async () => {
+  const config = avatarConfig('test-1', env)!;
+  const ticket = reactionTicket(config, 'session-id')!;
+  const calls: Record<string,string>[] = [];
+  const request: typeof fetch = async (url, options) => {
+    assert.equal(url, 'https://lemonslice.com/api/liveai/sessions/session-id/control');
+    assert.equal(options?.redirect, 'error');
+    calls.push(JSON.parse(String(options?.body)));
+    return new Response(null,{status:204});
+  };
+  const body = {reactionTicket:ticket, reaction:'sad', text:'private transcript'};
+  assert.equal(await changeReaction(avatarConfig('test-2',env)!, body, request),403);
+  assert.equal(await changeReaction(config,{...body,reactionTicket:ticket+'x'},request),403);
+  assert.equal(await changeReaction(config,{...body,reactionTicket:reactionTicket(config,'session-id',0)},request),403);
+  assert.equal(await changeReaction(config,{...body,reaction:'__proto__'},request),400);
+  assert.equal(reactionTicket(config,'../unsafe'),undefined);
+  assert.equal(calls.length, 0);
+  assert.equal(await changeReaction(config,body,request),204);
+  assert.deepEqual(calls.map(c=>c.event).sort(),['update-agent-prompt','update-idle-prompt']);
+  for(const call of calls) {
+    assert.match(call.idle_prompt || call.agent_prompt, /original outfit, camera distance and framing/);
+    assert.match(call.idle_prompt || call.agent_prompt, /unsmiling/);
+    assert.doesNotMatch(JSON.stringify(call), /private transcript/);
+  }
+  assert.equal(await changeReaction(config,body,async()=>{throw Error('outage')}),503);
 });

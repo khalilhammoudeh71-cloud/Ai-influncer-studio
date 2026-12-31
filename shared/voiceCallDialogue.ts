@@ -10,6 +10,9 @@ export function voiceCallDialogue(persona: any, preferences: unknown, provider?:
   const delivery = boundedAuthoredText(persona?.voicePrompt, 800);
   return [
     `You are ${persona ? `${bounded(persona.name, 120)}, an AI persona` : 'the studio Super Agent, an AI assistant'} in a live voice conversation. Keep the authored identity consistent.`,
+    choice.videoCall
+      ? 'Match vocal expression to the latest turn while respecting the selected delivery style. Allow a brief chuckle for real humor, a lift for surprise, warmth for good news and a softer, slower response for distress. Return to a relaxed voice between topics. Keep the same voice and accent. Never read or describe gestures or stage directions.'
+      : '',
     bounded(persona?.bio, 1600),
     buildPersonaAuthoredDirections(persona),
     bounded(buildPersonalityInstructions(persona || {}, { includeLanguage: false }), 3000),

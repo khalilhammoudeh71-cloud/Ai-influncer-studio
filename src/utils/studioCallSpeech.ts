@@ -1,3 +1,4 @@
+import type { VoiceEmotion } from '../../shared/voiceDelivery';
 import type { Persona } from '../types';
 import { resolvePersonaVoiceEngine } from './personaVoiceEngine';
 
@@ -23,7 +24,7 @@ export function finalStudioText(metadata: {done?: boolean; text?: string}, parti
   return metadata.text?.trim() || partial.trim();
 }
 
-export function studioSpeechRequest({persona, voiceModel, voiceId, voiceReference}: StudioVoice, text: string, emotion?: string) {
+export function studioSpeechRequest({persona, voiceModel, voiceId, voiceReference}: StudioVoice, text: string, emotion?: VoiceEmotion, video = false) {
   if (voiceModel === 'grok-tts') {
     if (!voiceId) throw new Error('Choose a saved Grok clone first.');
     return {engine: voiceModel, voiceId, text, activePersona: {id: persona.id}};
@@ -37,7 +38,7 @@ export function studioSpeechRequest({persona, voiceModel, voiceId, voiceReferenc
     return {engine:'elevenlabs', voiceId, text, activePersona:{id, studioConversation:voiceModel==='eleven_v3_conversational', callPreferences, personalitySettings,
       personalityTraits, voiceStability, voiceLikeness, voiceStyleExaggeration, voiceSpeakingSpeed,
       elevenLabsSpeakerBoost, elevenLabsLanguageOverride, elevenLabsPronunciationDictionaries},
-      speechModel:voiceModel, stream:!!voiceId, emotion:'neutral'};
+      speechModel:voiceModel, stream:!!voiceId, emotion:video && persona.callPreferences?.expression !== 'Calm' ? emotion ?? 'neutral' : 'neutral' as const};
   }
   return {engine:voiceModel, voiceId, voiceReference, text, activePersona:persona, emotion};
 }

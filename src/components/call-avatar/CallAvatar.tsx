@@ -133,7 +133,7 @@ function AvatarWindow({
   const latest = useRef(output);
   latest.current = output;
   const { session, video, photo, live, playing, failure, retry, autoDelay } =
-    useLiveVideo(latest, image, clock, callVideo.settle, callVideo.preparation);
+    useLiveVideo(latest, image, clock, callVideo.settle, callVideo.preparation, callVideo.reactions);
   const photoAspect = photo && photo.width / photo.height;
   const view = { ...bounds, photoAspect };
   const rect = fitWindow(view, layout);

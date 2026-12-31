@@ -1,0 +1,65 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { isReaction, type Reaction } from '../shared/avatarReaction';
+
+const moods: Record<Reaction, string> = {
+  neutral: 'Relax the cheeks and mouth into a neutral, attentive expression. Let any smile fade completely.',
+  warm: 'Soften the eyes. Let a small warm smile appear briefly and ease away.',
+  amused: 'Eyes crinkle as a genuine grin builds. A brief chuckle moves the shoulders, then relax.',
+  playful: 'A teasing eyebrow lift and a quick sideways smile, then soften.',
+  surprised: 'Widen the eyes, lift the brows and lean back slightly for a moment, then settle.',
+  excited: 'Light up with a bright spontaneous smile, lively eyes and a little forward movement.',
+  curious: 'Lean in a little, tilt the head and raise one eyebrow with interest. Relax the mouth.',
+  concerned: 'Let the smile fall. Draw the brows together gently with focused, compassionate eyes.',
+  sad: 'Stay unsmiling. Soften the gaze, lift the inner brows and dip the chin with quiet empathy.',
+  serious: 'Stay unsmiling with steady eye contact, relaxed lips and a composed posture.',
+};
+const framing = 'Keep the original outfit, camera distance and framing. Keep the entire visible subject in frame.';
+export function directions(cue: Reaction) {
+  const motion = cue === 'neutral'
+    ? 'Vary occasional glances, a small nod or a shift of posture. Only if hands and hair are in view, a rare natural hair tuck can fit a pause. Avoid repeating gestures.'
+    : 'Use natural pauses and varied blinks. Let the reaction ease rather than holding a pose.';
+  return {
+    agent_prompt: ['Speak naturally to the camera.', moods[cue], 'Let head and shoulders move with the speech.', framing].join(' '),
+    agent_idle_prompt: ['Listen silently with natural breathing and blinking.', moods[cue], motion, framing].join(' '),
+  };
+}
+
+// The session and control requests can land on different serverless instances.
+// Authenticate the session, account and expiry without accepting a callback URL.
+type Credentials = { user: string; secret: string; key: string };
+const sessionPattern = /^[a-zA-Z0-9_-]{1,128}$/;
+function signature({secret, user}: Credentials, scope: string) {
+  return createHmac('sha256',secret).update(JSON.stringify(['studio-avatar-reaction-v1',user,scope])).digest('base64url');
+}
+export function reactionTicket(config: Credentials, session: unknown, now = Date.now()) {
+  if (typeof session !== 'string' || !sessionPattern.test(session)) return;
+  const scope = session + '.' + (now + 30 * 60_000);
+  return scope + '.' + signature(config,scope);
+}
+
+export async function changeReaction(config: Credentials, body: unknown, request = fetch) {
+  if (!body || typeof body !== 'object') return 400;
+  const {reaction, reactionTicket: ticket} = body as Record<string,unknown>;
+  if (!isReaction(reaction) || typeof ticket !== 'string' || ticket.length > 200) return 400;
+  const [session, expiry, mac, ...extra] = ticket.split('.');
+  if (extra.length || !sessionPattern.test(session) || !/^\d{1,16}$/.test(expiry) || Number(expiry) <= Date.now() ||
+    !/^[a-zA-Z0-9_-]{43}$/.test(mac || '') ||
+    !timingSafeEqual(Buffer.from(mac),Buffer.from(signature(config,session+'.'+expiry)))) return 403;
+  const {agent_prompt, agent_idle_prompt} = directions(reaction);
+  const signal = AbortSignal.timeout(2000);
+  try {
+    const accepted = await Promise.all([
+      {event:'update-agent-prompt', agent_prompt},
+      {event:'update-idle-prompt', idle_prompt:agent_idle_prompt},
+    ].map(async event => {
+      const response = await request('https://lemonslice.com/api/liveai/sessions/'+session+'/control', {
+        method:'POST', redirect:'error', signal,
+        headers:{'X-API-Key':config.key, 'Content-Type':'application/json'},
+        body:JSON.stringify(event),
+      });
+      await response.body?.cancel();
+      return response.ok;
+    }));
+    return accepted.every(Boolean) ? 204 : 503;
+  } catch { return 503; }
+}

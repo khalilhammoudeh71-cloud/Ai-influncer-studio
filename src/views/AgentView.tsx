@@ -1573,6 +1573,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
     }
 
     const turn = voiceTurnScopeRef.current.start();
+    callVideo.reactions.listen(spokenText);
     const isCurrentTurn = () => turn.isCurrent() && isLiveVoiceCallActiveRef.current;
     voiceCallBusyRef.current = true;
     isAgentSpeakingRef.current = true;
@@ -1666,6 +1667,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
         return;
       }
 
+      callVideo.reactions.reply(agentSegmentTextRef.current[nextIdx] || '');
       audioPlayingRef.current = true;
       clearTimeout(watchdogTimer); // The setup watchdog must not cut off audible replies.
       liveVoiceAudioRef.current = segment; prepareReplyPlayer(liveVoiceAudioRef, segment);
@@ -1737,7 +1739,8 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
     const fetchTtsSegment = async (sentence: string, index: number) => {
       if (!isCurrentTurn()) return;
       agentSegmentTextRef.current[index] = sentence;
-      const speechRequest = { ...turnSpeechRequest, text: sentence };
+      const emotion = callVideo.reactions.reply(sentence, index === 0);
+      const speechRequest = { ...turnSpeechRequest, text: sentence, ...(emotion ? {emotion} : {}) };
 
       // All segment requests belong to this turn, including their body reads.
       const controller = new AbortController();
@@ -2001,7 +2004,9 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
         if (speechDebounceTimerRef.current) clearTimeout(speechDebounceTimerRef.current);
         setIsUserSpeaking(true);
         if (hasFinal && finalText.trim()) pendingSpeechRef.current = mergeVoiceTranscriptSegments(pendingSpeechRef.current, finalText);
-        setInputText([pendingSpeechRef.current, interimText.trim()].filter(Boolean).join(' '));
+        const partial = [pendingSpeechRef.current, interimText.trim()].filter(Boolean).join(' ');
+        callVideo.reactions.preview(partial);
+        setInputText(partial);
         // Provisional speech can stop audio, but only finalized words create a turn.
         if (interimText.trim() || !hasFinal) return;
         speechDebounceTimerRef.current = setTimeout(() => {

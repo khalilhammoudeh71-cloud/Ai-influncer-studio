@@ -1,3 +1,4 @@
+import { changeReaction } from './avatarReaction';
 import { avatarConfig, validAvatarFrame, startAvatar } from './liveCallAvatar';
 import { hostedReplies } from './hostedReplies';
 import {meteredJson} from './meteredJson';
@@ -84,6 +85,11 @@ export function createNativeVoiceRouter(deps: { readCallPersona?(userId:string, 
   router.use((_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
   router.get('/avatar/options', (req: AuthenticatedRequest,res) => {
     res.json({enabled: !!avatarConfig(req.user.id)});
+  });
+  router.post('/avatar/reaction', async (req: AuthenticatedRequest, res) => {
+    const config = avatarConfig(req.user.id);
+    if (!config) return res.sendStatus(403);
+    res.sendStatus(await changeReaction(config, req.body));
   });
   router.post('/avatar/session', async (req: AuthenticatedRequest,res) => {
     const config = avatarConfig(req.user.id);

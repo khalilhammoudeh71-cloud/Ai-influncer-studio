@@ -1,3 +1,4 @@
+import type { CallReactions } from './callReactions';
 import { useRef, useState, useEffect, type RefObject } from 'react';
 import { getActiveStorageUserId } from '../../utils/accountStorage';
 import type { VideoPreparation } from './videoSetup';
@@ -16,6 +17,7 @@ export function useLiveVideo(
   clock: AvatarClock,
   settle: () => void,
   preparation: VideoPreparation,
+  reactions: CallReactions,
 ) {
   const video = useRef<HTMLVideoElement>(null);
   const session = useRef<Session | undefined>(undefined);
@@ -77,7 +79,7 @@ export function useLiveVideo(
       setPhoto(photo);
       window.clearTimeout(timeout);
       session.current = startVideo({
-        photo, meter, video: video.current, output: () => output.current(),
+        photo, meter, reactions, owner: owner ?? undefined, video: video.current, output: () => output.current(),
         ready() {
           if (signal.aborted) return;
           setAutoDelay(readAutoSync() ? session.current?.delay() : undefined);
@@ -103,7 +105,7 @@ export function useLiveVideo(
       if (!signal.aborted) fail(error instanceof Error ? error.message : 'Couldn’t start video.');
     });
     return close;
-  }, [clock, output, image, preparation, settle, attempt]);
+  }, [clock, output, image, preparation, reactions, settle, attempt]);
 
   return {
     session, video, photo, live, playing, failure, autoDelay,

@@ -283,7 +283,11 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
         setStatus(value);
       },
       error: value => { if (call.current === session) setError(value); },
-      preview: message => { if (call.current === session && !recordingClone) setLiveText(message.content); },
+      preview: message => {
+        if (call.current !== session || recordingClone) return;
+        callVideo.reactions.preview(message.content, message.role === 'user');
+        setLiveText(message.content);
+      },
       message: message => { if (call.current === session) {
         if (recordingClone) return;
         const seen = context.history.some(item => item.id === message.id);
@@ -299,7 +303,13 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
             };
           });
         }
-        if (!recordingClone) setLiveText(message.content);
+        if (!recordingClone) {
+          if (!seen) {
+            if (message.role === 'user') callVideo.reactions.listen(message.content);
+            else callVideo.reactions.reply(message.content);
+          }
+          setLiveText(message.content);
+        }
         context.history = seen
           ? context.history.map(item => item.id === message.id ? message : item)
           : [...context.history, message];
@@ -336,7 +346,11 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
     try { await session.start(async (signal, sdp?: string) => {
       const setupAt = performance.now();
       const response = await fetch(`/api/native-voice/${provider}/session`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...await getAuthHeaders() },
-        body: JSON.stringify({ personaId: context.personaId, history: context.history.map(({id, role, content, timestamp}) => ({id, role, content, timestamp})), memories: context.memories, voice: selectedVoice, ...(provider === 'elevenlabs' ? {replyModel, cloneOnly: locked, cloneId: cloneId || undefined} : {}), preferences: provider==="openai" ? {...preferences,quickOpenAI:!holdToSpeak && preferences.quickOpenAI!==false} : preferences, speechModel, ...(sdp ? { sdp } : {}), ...(provider === 'openai' && openaiModel ? { realtimeModel: openaiModel } : {}) }), signal });
+        body: JSON.stringify({ personaId: context.personaId, history: context.history.map(({id, role, content, timestamp}) => ({id, role, content, timestamp})), memories: context.memories, voice: selectedVoice, ...(provider === 'elevenlabs' ? {replyModel, cloneOnly: locked, cloneId: cloneId || undefined} : {}), preferences: {
+          ...preferences,
+          videoCall: callVideo.reactions.active(),
+          ...(provider === 'openai' ? {quickOpenAI:!holdToSpeak && preferences.quickOpenAI!==false} : {}),
+        }, speechModel, ...(sdp ? { sdp } : {}), ...(provider === 'openai' && openaiModel ? { realtimeModel: openaiModel } : {}) }), signal });
       const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Call setup failed.');
       if (!signal.aborted && call.current === session) {
         setLabel(`${data.personaName} · ${data.voiceName || data.voice}${data.modelName?' · '+data.modelName:''}`);

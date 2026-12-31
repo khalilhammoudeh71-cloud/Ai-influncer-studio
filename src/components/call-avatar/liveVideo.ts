@@ -1,3 +1,4 @@
+import type { CallReactions } from './callReactions';
 import { Room, RoomEvent, VideoQuality, type RemoteTrackPublication } from 'livekit-client';
 import { getAuthHeaders } from '../../services/apiService';
 import type { ReplyAudio, ReplyMeter } from './replyAudio';
@@ -19,6 +20,8 @@ function photoFrame(photo: HTMLCanvasElement) {
 }
 
 type Settings = {
+  reactions?: CallReactions;
+  owner?: string;
   photo: HTMLCanvasElement;
   video: HTMLVideoElement;
   previewContext?: AudioContext;
@@ -30,7 +33,7 @@ type Settings = {
 };
 
 // The viewer has no publish grant. Only avatar reply packets travel out.
-export function startVideo({ photo, video, previewContext, meter, output, ready, playing, error }: Settings) {
+export function startVideo({ photo, video, reactions, owner, previewContext, meter, output, ready, playing, error }: Settings) {
   const room = new Room({ adaptiveStream: false });
   const stream = new MediaStream();
   let performerStream: MediaStream | undefined;
@@ -70,9 +73,11 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
   let delivery: ReturnType<typeof watchVideoDelivery> | undefined;
   let warmupStalls = 0;
   let healthTimer: number | undefined;
+  let detachReactions: (() => void) | undefined;
   function close() {
     if (closed) return;
     closed = true;
+    detachReactions?.();
     window.clearTimeout(timeout);
     window.clearInterval(monitor);
     window.clearInterval(healthTimer);
@@ -110,6 +115,7 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
   let onReply: (() => void) | undefined;
   const turn = new VideoTurn(send, active => {
     if (active) onReply?.();
+    reactions?.playback(active);
     playing(active);
   });
   function interrupt() {
@@ -218,7 +224,7 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
   }
   async function connect() {
     const [headers, body] = await Promise.all([
-      getAuthHeaders(),
+      getAuthHeaders(owner),
       Promise.resolve().then(() => JSON.stringify(photoFrame(photo))),
       meter.videoOutput().then(node => {
         if (closed) node.port.close();
@@ -241,7 +247,7 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
       fail('The video service could not start a session.');
       return;
     }
-    const { socket, url, token } = await response.json();
+    const { socket, url, token, reactionTicket } = await response.json();
     const channel = (ws = new WebSocket(socket));
     channel.onopen = () => {
       if (closed) {
@@ -250,6 +256,19 @@ export function startVideo({ photo, video, previewContext, meter, output, ready,
         return;
       }
       connected = true;
+      if (reactionTicket && reactions) {
+        detachReactions = reactions.attach(async (reaction, signal) => {
+          const auth = await getAuthHeaders(owner);
+          signal.throwIfAborted();
+          const result = await fetch('/api/native-voice/avatar/reaction', {
+            method: 'POST',
+            headers: { ...auth, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reactionTicket, reaction }),
+            signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
+          });
+          if (!result.ok) throw Error('Expression update unavailable');
+        });
+      }
       alive = performance.now();
       monitor = window.setInterval(() => {
         const now = performance.now();

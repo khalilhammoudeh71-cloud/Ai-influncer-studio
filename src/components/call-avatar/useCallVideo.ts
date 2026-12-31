@@ -1,3 +1,4 @@
+import { createCallReactions } from './callReactions';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { getActiveStorageUserId } from '../../utils/accountStorage';
@@ -7,6 +8,8 @@ import { callPhoto, type CallFace } from './portraits';
 // The call owns the choice, including when the avatar is rendered in the
 // transcript bar. Hold Studio playback only while the video route starts.
 export function useCallVideo(persona?: CallFace, agent = false) {
+  const [reactions] = useState(() => createCallReactions());
+  useEffect(() => () => reactions.enable(false), [reactions]);
   const [preparation] = useState(() => videoPreparation(prepareCallVideo));
   const source = useRef({ persona, agent });
   source.current = { persona, agent };
@@ -20,6 +23,7 @@ export function useCallVideo(persona?: CallFace, agent = false) {
   useEffect(() => settle, [settle]);
   const select = useCallback((video: boolean) => {
     settle();
+    reactions.enable(video);
     if (video) {
       const { persona, agent } = source.current;
       const image = callPhoto(persona, agent);
@@ -29,9 +33,9 @@ export function useCallVideo(persona?: CallFace, agent = false) {
       pending.current = { ready, release };
     } else preparation.clear();
     setEnabled(video);
-  }, [settle, preparation]);
+  }, [settle, preparation, reactions]);
   const waiting = useCallback(() => pending.current?.ready, []);
-  return useMemo(() => ({ enabled, select, settle, waiting, preparation }), [enabled, select, settle, waiting, preparation]);
+  return useMemo(() => ({ enabled, select, settle, waiting, preparation, reactions }), [enabled, select, settle, waiting, preparation, reactions]);
 }
 
 export type CallVideo = ReturnType<typeof useCallVideo>;

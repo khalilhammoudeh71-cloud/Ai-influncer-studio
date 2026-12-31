@@ -84,3 +84,18 @@ test('a saved Grok persona keeps its own voice in auto mode and honors an explic
   assert.equal(auto.voiceReference,undefined);
   assert.equal(bindStudioVoice(persona,'grok-tts','different-id',saved).voiceId,'different-id');
 });
+
+test('video reactions reach the saved clone while preserving voice, accent and text outside the speech engine', () => {
+  const persona = {id:'speaker', voiceStability:50, voiceSpeakingSpeed:1} as Persona;
+  const binding = bindStudioVoice(persona,'eleven_v3_conversational','',{voiceId:'saved'});
+  binding.persona.callPreferences = {mode:'english',dialect:'levantine',allowLanguageSwitching:false,englishAccent:'american'};
+  const request = studioSpeechRequest(binding,'What a surprise!', 'surprised',true);
+  assert.equal(request.voiceId,'saved');
+  assert.equal(request.text, 'What a surprise!');
+  assert.equal(request.emotion,'surprised');
+  const delivery = buildVoiceDelivery(request.engine, request.speechModel!, request.text, request.activePersona,undefined,request.emotion);
+  assert.equal(delivery.text,'[General American accent] [surprised] What a surprise!');
+  assert.equal(delivery.generation?.language_code,'en');
+  binding.persona.callPreferences.expression = 'Calm';
+  assert.equal(studioSpeechRequest(binding,'What a surprise!', 'surprised',true).emotion, 'neutral');
+});

@@ -27,6 +27,7 @@ export type CallPreferences = {
   nearMic?: boolean;
   quickQwen?: boolean;
   quickOpenAI?: boolean;
+  videoCall?: boolean;
   expression?: typeof EXPRESSIONS[number];
   mode: typeof CALL_MODES[number]['id'];
   dialect: typeof CALL_DIALECTS[number]['id'];
@@ -46,6 +47,7 @@ export function normalizeCallPreferences(value?: unknown): CallPreferences {
     ...(typeof input.grokPauseMs === 'number' && Number.isInteger(input.grokPauseMs) && input.grokPauseMs >= 500 && input.grokPauseMs <= 1500
       ? { grokPauseMs: input.grokPauseMs } : {}),
     ...(input.nearMic === true ? { nearMic: true } : {}),
+    ...(input.videoCall === true ? {videoCall:true} : {}),
     ...(typeof input.quickOpenAI === 'boolean' ? {quickOpenAI:input.quickOpenAI} : {}),
     ...(input.quickQwen === true ? { quickQwen: true } : {}),
     ...(input.expression && EXPRESSIONS.includes(input.expression) ? { expression: input.expression } : {}),

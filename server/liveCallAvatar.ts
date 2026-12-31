@@ -1,3 +1,4 @@
+import { directions, reactionTicket } from './avatarReaction';
 import { randomUUID } from 'node:crypto';
 import { AccessToken, RoomConfiguration } from 'livekit-server-sdk';
 
@@ -18,7 +19,7 @@ export function avatarConfig(user: string, env = process.env) {
     return;
   const model = env.LEMONSLICE_MODEL?.trim();
   if (model && !['flash', 'pro', 'cwm-1', 'cwm-1-lite'].includes(model)) return;
-  return { key, url, apiKey, secret, model: model || undefined };
+  return { user, key, url, apiKey, secret, model: model || undefined };
 }
 
 type Config = NonNullable<ReturnType<typeof avatarConfig>>;
@@ -60,7 +61,6 @@ export async function startAvatar(
     return token.toJwt();
   };
   const [renderer, token] = await Promise.all([ticket(true), ticket(false)]);
-  const framing = 'Keep the original outfit, camera distance and framing. Keep the entire visible subject in frame.';
   const response = await request('https://lemonslice.com/api/liveai/sessions', {
     method: 'POST',
     headers: { 'X-API-Key': config.key, 'Content-Type': 'application/json' },
@@ -72,18 +72,16 @@ export async function startAvatar(
       aspect_ratio: frame.aspect,
       edit_image: false,
       model: config.model,
-      agent_prompt:
-        'Speak naturally to the camera. Subtle expressive eyes, eyebrows and cheeks, relaxed shoulders and small gestures in rhythm with speech. ' + framing,
-      agent_idle_prompt:
-        'Listen attentively with natural breathing, occasional blinks, gentle nods and subtle changes of expression. ' + framing,
+      ...directions('neutral'),
       audio_sample_rate: 16000,
       idle_timeout: 60,
       action_engine: config.model?.startsWith('cwm-') ? 'natural' : undefined,
     }),
   });
   if (!response.ok) throw Error('Session unavailable');
-  const { websocket_address: socket } = await response.json();
+  const { websocket_address: socket, session_id } = await response.json();
   if (typeof socket !== 'string' || new URL(socket).protocol !== 'wss:')
     throw Error('Missing avatar connection');
-  return { url: config.url, token, socket };
+  const control = reactionTicket(config, session_id);
+  return { url: config.url, token, socket, ...(control ? {reactionTicket:control} : {}) };
 }
