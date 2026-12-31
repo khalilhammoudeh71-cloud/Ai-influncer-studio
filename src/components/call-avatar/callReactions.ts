@@ -49,6 +49,16 @@ function distress(cue: Reaction) {
   return cue === 'sad' || cue === 'concerned' || cue === 'serious' || cue === 'alarmed';
 }
 
+// A peak is a moment, not a pose to hold for every sentence.
+const beats: Partial<Record<Reaction, [number, Reaction]>> = {
+  amused: [1300, 'warm'], surprised: [950, 'curious'], shy: [1150, 'warm'],
+  relieved: [1450, 'warm'], playful: [1450, 'warm'], skeptical: [1400, 'curious'],
+};
+function followsUp(text: string) {
+  const words = text.toLowerCase().replace(/[إأآ]/g,'ا').replace(/[.,!?،؟…]/g,' ').replace(/\s+/g,' ').trim();
+  return /^(?:(?:yes|yeah|yep|right|okay|ok|exactly|i know|it is|i did|tell me more|go on|and then|ايه|اه|ايوه|صح|هيك|تمام|بالزبط|بالضبط|مزبوط|مظبوط|كمل|كملي|وبعدين|بعدين)(?: |$)){1,4}$/.test(words);
+}
+
 type Publisher = (cue: Reaction, signal: AbortSignal) => Promise<void>;
 
 export function createCallReactions() {
@@ -59,6 +69,27 @@ export function createCallReactions() {
   let playing = false;
   let interpreted: Reaction | undefined;
   let settle: ReturnType<typeof setTimeout> | undefined;
+  let transition: ReturnType<typeof setTimeout> | undefined;
+  let forget: ReturnType<typeof setTimeout> | undefined;
+  let previous: Reaction = 'neutral';
+  let softened: Reaction | undefined;
+
+  // Only a cue survives the end of playback. Never retain text across calls.
+  function remember(cue: Reaction) {
+    clearTimeout(forget);
+    previous = beats[cue]?.[1] ?? (cue === 'excited' ? 'warm' : cue === 'alarmed' ? 'concerned' : cue);
+    if (previous !== 'neutral') forget = setTimeout(() => { previous = 'neutral'; }, 24000);
+  }
+  function cancelBeat() {
+    clearTimeout(transition);
+    softened = undefined;
+  }
+  function clearTimers() {
+    clearPreview();
+    clearTimeout(settle);
+    cancelBeat();
+    remember('neutral');
+  }
   let interim: ReturnType<typeof setTimeout> | undefined;
   let pendingPreview: Reaction | undefined;
   let publish: (() => void) | undefined;
@@ -71,13 +102,25 @@ export function createCallReactions() {
   function resetAfter(ms: number) {
     clearTimeout(settle);
     settle = setTimeout(() => {
+      cancelBeat();
       interpreted = undefined;
       current = listening = 'neutral';
       publish?.();
     }, ms);
   }
   function show(cue: Reaction) {
-    current = cue;
+    const beat = beats[cue];
+    // Playback can visit the same sentence again after synthesis. Don't
+    // restart a laugh just because the next packet or sentence arrived.
+    if (softened !== cue && current !== cue) {
+      cancelBeat();
+      current = cue;
+      if (beat) transition = setTimeout(() => {
+        softened = cue;
+        current = beat[1];
+        publish?.();
+      }, beat[0]);
+    }
     publish?.();
     if (!playing) resetAfter(12000);
   }
@@ -103,8 +146,7 @@ export function createCallReactions() {
       detach?.();
       enabled = value;
       ambiguous = false;
-      clearPreview();
-      clearTimeout(settle);
+      clearTimers();
       interpreted = undefined;
       current = listening = 'neutral';
       playing = false;
@@ -136,8 +178,7 @@ export function createCallReactions() {
         controller.abort();
         if (detach !== stop) return;
         detach = publish = undefined;
-        clearPreview();
-        clearTimeout(settle);
+        clearTimers();
         playing = false;
         interpreted = undefined;
         current = listening = 'neutral';
@@ -156,6 +197,8 @@ export function createCallReactions() {
       interim = setTimeout(() => {
         pendingPreview = undefined;
         if (caller) {
+          if (listening !== cue) cancelBeat();
+          ambiguous = false;
           interpreted = undefined;
           listening = cue;
         }
@@ -166,7 +209,11 @@ export function createCallReactions() {
       if (!enabled) return;
       clearPreview();
       interpreted = undefined;
-      listening = reactionFor(text);
+      const cue = reactionFor(text);
+      const next = cue === 'neutral' && followsUp(text) ? previous : cue;
+      if (next !== listening || !playing) cancelBeat();
+      listening = next;
+      remember(next);
       // A place or past-tense feeling alone does not establish current distress.
       ambiguous = listening === 'concerned' && reactionFor(text.replace(
         /\b(?:hospital|was (?:scared|worried|afraid|anxious)|used to be (?:afraid|scared))\b|(?:ب|عال)?المستشفى|كنت (?:قلقان|خايف)/giu, ''
@@ -181,6 +228,7 @@ export function createCallReactions() {
       if (listening === 'relieved' && value === 'neutral') return;
       clearPreview();
       interpreted = listening = value;
+      remember(value);
       show(value);
     },
     reply(text: string, present = true): VoiceEmotion | undefined {
@@ -195,8 +243,23 @@ export function createCallReactions() {
     playback(active: boolean) {
       if (!enabled) return;
       playing = active;
-      if (active) clearTimeout(settle);
-      else resetAfter(1600);
+      if (active) {
+        clearTimeout(settle);
+        if (current === 'excited') clearTimeout(transition);
+      }
+      else {
+        remember(listening);
+        // Give concern more space than a playful expression. Avoid
+        // carrying a startled look or a laugh into the next exchange.
+        if (current === 'excited') {
+          clearTimeout(transition);
+          transition = setTimeout(() => {
+            current = 'warm';
+            publish?.();
+          }, 650);
+        }
+        resetAfter(listening === 'sad' || listening === 'concerned' ? 3000 : 1600);
+      }
     },
   };
 }

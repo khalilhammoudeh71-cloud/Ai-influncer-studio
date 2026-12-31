@@ -31,7 +31,7 @@ test('video only, coalesces reactions, carries emotion into a reply, resets with
   control.playback(false);
   t.mock.timers.tick(2300);
   await tick();
-  assert.deepEqual(events, ['excited', 'neutral']);
+  assert.deepEqual(events, ['excited', 'warm', 'neutral']);
   control.listen('My friend passed away');
   assert.equal(control.reply('Oh, I’m here.'), 'comforting');
   await tick();
@@ -207,5 +207,74 @@ test('acknowledges current danger over a prior resolution and respects subtle so
   call.listen('My friend passed away, haha');
   call.interpret('amused');
   assert.equal(call.reply('Oh.'),'comforting');
+  call.enable(false);
+});
+
+test('a short laugh softens without looping, surprise yields to attention, and serious news cancels pending motion', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const call = createCallReactions();
+  const events:string[]=[];
+  call.enable(true);
+  call.attach(async cue=>{events.push(cue)});
+  call.listen('That was hilarious!');
+  call.playback(true);
+  await tick();
+  t.mock.timers.tick(1600);
+  await tick();
+  assert.deepEqual(events,['amused','warm']);
+  call.reply('Another sentence.');
+  await tick();
+  assert.equal(events.at(-1),'warm');
+  call.playback(false);
+  call.listen('Guess what!');
+  t.mock.timers.tick(1300);
+  await tick();
+  assert.equal(events.at(-1),'curious');
+  call.listen('Guess what!');
+  call.listen('My father passed away');
+  t.mock.timers.tick(3500);
+  await tick();
+  assert.equal(events.at(-1),'sad');
+  call.enable(false);
+});
+
+test('brief follow-ups remember the mood after the face relaxes, expire and never cross calls', async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const call=createCallReactions();
+  call.enable(true);
+  call.listen('I lost my job');
+  call.playback(true);
+  call.playback(false);
+  t.mock.timers.tick(3500);
+  call.listen('Yeah, exactly.');
+  assert.equal(call.reply('I understand.'),'comforting');
+  call.listen('What time is it?');
+  assert.equal(call.reply('Four.'),'neutral');
+  call.listen('I got the job!');
+  call.listen('إيه بالزبط');
+  assert.equal(call.reply('طيب'),'warm');
+  t.mock.timers.tick(31000);
+  call.listen('Exactly.');
+  assert.equal(call.reply('Right.'),'neutral');
+  call.listen('My dad died');
+  call.enable(false); call.enable(true);
+  call.listen('Exactly.');
+  assert.equal(call.reply('Right.'),'neutral');
+  call.enable(false);
+});
+
+test('a new turn cancels the previous post-playback smile even when it arrives inside 650 ms', async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const call=createCallReactions();
+  const events:string[]=[];
+  call.enable(true);
+  call.attach(async cue=>{events.push(cue)});
+  call.listen('I got the job!');
+  call.playback(true);
+  call.playback(false);
+  call.listen('My friend died');
+  t.mock.timers.tick(1000);
+  await tick();
+  assert.deepEqual(events,['excited','sad']);
   call.enable(false);
 });
