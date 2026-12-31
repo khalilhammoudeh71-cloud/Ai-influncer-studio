@@ -227,6 +227,58 @@
 .call-avatar [hidden] {
   display: none;
 }
+.voice-delay-panel {
+  padding: 9px 12px;
+  margin-bottom: 8px;
+  color: #c8c8d2;
+  background: #15151aed;
+  border: 1px solid #ffffff20;
+  border-radius: 13px;
+  text-align: left;
+  font: 12px/1.35 system-ui, sans-serif;
+}
+.voice-delay-panel label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  color: white;
+  font-size: 13px;
+}
+.voice-delay-panel strong {
+  color: #edca7f;
+  font-variant-numeric: tabular-nums;
+}
+.voice-delay-panel input {
+  grid-column: 1 / -1;
+  min-width: 0;
+  width: 100%;
+  height: 26px;
+  margin: 0;
+  accent-color: #edca7f;
+  cursor: pointer;
+}
+.call-avatar .voice-delay.floating {
+  position: absolute;
+  right: 7px;
+  bottom: 66px;
+  max-width: min(245px, 100% - 14px);
+  display: grid;
+  justify-items: end;
+}
+.call-avatar .voice-delay button {
+  display: flex;
+  gap: 5px;
+  width: auto;
+  height: 30px;
+  padding: 0 10px;
+  background: #101013d9;
+  color: #ffdf96;
+  border-radius: 20px;
+  font: 12px system-ui, sans-serif;
+}
+.call-avatar .voice-delay button svg {
+  width: 14px;
+  height: 14px;
+}
 .avatar-controls .avatar-live[aria-pressed='true'] {
   color: #126b48;
 }

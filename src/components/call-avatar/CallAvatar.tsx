@@ -24,6 +24,7 @@ import { fitWindow, resizeWindow, type Layout } from './windowSize';
 import { ReplyMeter, type ReplyAudio } from './replyAudio';
 import { useLiveVideo } from './useLiveVideo';
 import { usePopOut } from './popOut';
+import { VoiceDelayControl } from './VoiceDelayControl';
 import './CallAvatar.css';
 
 const widthKey = 'talking-avatar-width';
@@ -165,13 +166,13 @@ function AvatarWindow({
         else hide();
       }
       if (full && e.key === 'Tab') {
-        const buttons = Array.from(
-          panel.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [],
+        const controls = Array.from(
+          panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? [],
         );
-        const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        const index = controls.indexOf(owner.document.activeElement as HTMLElement);
         e.preventDefault();
         e.stopImmediatePropagation();
-        buttons[(index + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length]?.focus();
+        controls[(index + (e.shiftKey ? -1 : 1) + controls.length) % controls.length]?.focus();
       }
     };
     owner.addEventListener('keydown', key, true);
@@ -251,7 +252,7 @@ function AvatarWindow({
       detached ||
       !e.isPrimary ||
       e.button !== 0 ||
-      (e.target as Element).closest('button, .avatar-message')
+      (e.target as Element).closest('button, .avatar-message, .voice-delay')
     )
       return;
     drag.current = {
@@ -390,6 +391,7 @@ function AvatarWindow({
           )}
         </div>
       )}
+      {live && !notice && !message && <VoiceDelayControl floating />}
       <div className="avatar-controls">
         {ready && !error && control}
         {onInterrupt && (

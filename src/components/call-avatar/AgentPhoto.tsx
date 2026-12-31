@@ -5,6 +5,7 @@ import { accountLocalStorage, getActiveStorageUserId } from '../../utils/account
 import { agentCallFace, callPortraits } from './portraits';
 import type { Persona } from '../../types';
 import { savedPreviewVoice, sampleVoice, PreviewVoiceError } from './previewVoice';
+import { VoiceDelayControl } from './VoiceDelayControl';
 
 const key = 'super_agent_call_photo';
 const changed = 'super-agent-photo-change';
@@ -143,6 +144,7 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
       const { previewPhoto } = await import('./photoPreview');
       if (!video.current || !current(signal)) return;
       const timing = await previewPhoto(src, owner, voice, video.current, signal, () => {
+        video.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
         setShowVideo(true);
         setBusy('Playing · ' + voice.label);
       });
@@ -208,18 +210,19 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
         e.currentTarget.value = '';
         if (file) void choose(file);
       }} />
-      <div className="flex flex-wrap gap-2 text-sm font-semibold">
+      {!testing && <div className="flex flex-wrap gap-2 text-sm font-semibold">
         <button type="button" disabled={!!busy} onClick={() => input.current?.click()}
           className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-[#E7C477]/40 px-3 text-[#F2D58D] hover:bg-white/5 disabled:opacity-50">
           <Upload size={16} />{draft || custom ? 'Change photo' : 'Upload photo'}
         </button>
         {draft && <button type="button" disabled={!!busy} onClick={() => void save()}
           className="min-h-11 flex-1 rounded-xl bg-[#E7C477] px-3 text-black disabled:opacity-50">Use photo</button>}
-      </div>
+      </div>}
       {canPreview && !draft && !testing && photo !== '/sample_persona_portrait.jpg' &&
         <button type="button" disabled={!!busy} onClick={() => void choose()}
           className="mt-2 min-h-10 w-full text-sm font-medium text-zinc-300 hover:text-white">Try sample photo</button>}
       {canPreview && (draft || photo) && <div className="mt-2 text-center">
+        <VoiceDelayControl />
         {savedVoice ? <label className="flex min-h-10 items-center gap-3 text-sm text-zinc-300">
           Preview voice
           <select value={voice === sampleVoice ? 'sample' : 'saved'} disabled={!!busy} onChange={event => {

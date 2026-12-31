@@ -83,7 +83,8 @@ export async function previewPhoto(
               const index = heard ? -1 : data.findIndex(value => Math.abs(value) > 0.004);
               if (index >= 0) {
                 heard = true;
-                if (probe) probe.timing.sound = performance.now() - (data.length - index) * 1000 / ctx.sampleRate;
+                if (probe) probe.timing.sound = performance.now() - (data.length - index) * 1000 / ctx.sampleRate
+                  + (session?.delay() ?? 0);
                 cancelFrames = onVideoAdvancing(video, () => { moving = true; });
               }
               session?.sync(reply);
@@ -104,13 +105,14 @@ export async function previewPhoto(
             finish = window.setTimeout(() => {
               if (!sources.size && heard && moving) resolve();
               else if (!sources.size) reject(Error('Missing sound or video'));
-            }, 800);
+            }, 800 + (session?.delay() ?? 0));
           }
         },
         error: () => reject(Error('Preview unavailable')),
       });
     });
-    return probe?.timing.result();
+    const delay = session?.delay() ?? 0;
+    return probe?.timing.result() ?? (delay ? 'Voice delay ' + delay + ' ms' : undefined);
   } finally {
     if (abort) signal.removeEventListener('abort', abort);
     cancelFrames?.();
