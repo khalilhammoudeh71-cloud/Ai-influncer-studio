@@ -48,3 +48,54 @@ test('keep adjacent video frames while waiting for a brief opening syllable', ()
   }
   assert.equal(shouldSampleFrame(100, 166, false), true);
 });
+
+test('keep a single pending frame, preserve its display timestamp and close the worker', async () => {
+  const { previewTiming } = await import('./previewTiming');
+  let frame!: VideoFrameRequestCallback;
+  const video = {
+    videoWidth: 360, videoHeight: 480,
+    requestVideoFrameCallback(cb: VideoFrameRequestCallback) { frame = cb; return 1; },
+    cancelVideoFrameCallback() {},
+  } as unknown as HTMLVideoElement;
+  const seen: number[] = [];
+  let closed = false;
+  let released = false;
+  let worker!: FakeWorker;
+  const sent: number[] = [];
+  class FakeWorker {
+    constructor() {
+      worker = this;
+      queueMicrotask(() => this.onmessage({data:{ready:true}}));
+    }
+    onmessage!: (e: { data: unknown }) => void;
+    postMessage(data: {time: number}) { sent.push(data.time); }
+    terminate() { closed = true; }
+  }
+  Object.assign(globalThis, {Worker: FakeWorker, createImageBitmap: async () => ({close(){ released = true; }})});
+  const tracker = await previewTiming(video, t => seen.push(t));
+  tracker!.start();
+  const next = (time: number) => frame(time, {expectedDisplayTime: time, receiveTime: time-40} as VideoFrameCallbackMetadata);
+  const start = performance.now();
+  next(start);
+  await new Promise(resolve => setImmediate(resolve));
+  next(start + 100);
+  assert.deepEqual(sent, [start]);
+  worker.onmessage({data:{time:start, aperture:.15}});
+  assert.deepEqual(seen,[start]);
+  let warmed = false;
+  void tracker!.resting.then(() => { warmed = true; });
+  for (const step of [200, 300]) {
+    assert.equal(warmed, false);
+    next(start + step);
+    await new Promise(resolve => setImmediate(resolve));
+    worker.onmessage({data:{time:start + step, aperture:.1}});
+    await Promise.resolve();
+  }
+  assert.equal(warmed,true);
+  next(start + 400);
+  tracker!.close();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(closed,true);
+  assert.equal(released,true);
+  assert.deepEqual(sent,[start,start+200,start+300]);
+});

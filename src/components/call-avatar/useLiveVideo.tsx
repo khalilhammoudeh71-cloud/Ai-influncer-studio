@@ -2,7 +2,7 @@ import { useRef, useState, useEffect, useCallback, type RefObject } from 'react'
 import { Sparkles, X } from 'lucide-react';
 import type { ReplyAudio, ReplyMeter } from './replyAudio';
 import type { startVideo } from './liveVideo';
-import { watchDelay, readDelay } from './voiceDelaySetting';
+import { watchDelay, readDelay, readAutoSync, saveAutoSync } from './voiceDelaySetting';
 
 type Session = ReturnType<typeof startVideo>;
 type Source = { photo: HTMLCanvasElement; meter: ReplyMeter };
@@ -26,10 +26,14 @@ export function useLiveVideo(
   const automatic = autoDelay !== undefined;
   useEffect(() => {
     const call = session.current, player = video.current;
-    if (!live || !call || !player || !automatic) return;
+    if (!live || !call || !player) return;
+    if (!automatic) return watchDelay(() => {
+      if (readAutoSync()) setAutoDelay(readDelay());
+    });
     let active = true;
     let finish: (() => void) | undefined;
     const unwatch = watchDelay(() => {
+      if (readAutoSync()) return;
       active = false;
       finish?.();
       setAutoDelay(undefined);
@@ -87,7 +91,7 @@ export function useLiveVideo(
         video: video.current,
         output: () => output.current(),
         ready: () => {
-          setAutoDelay(session.current?.delay());
+          setAutoDelay(readAutoSync() ? session.current?.delay() : undefined);
           change('live');
         },
         playing: play,
@@ -105,7 +109,7 @@ export function useLiveVideo(
     live,
     autoDelay,
     toggleAuto() {
-      if (automatic) session.current?.adjust(readDelay());
+      saveAutoSync(!automatic);
       setAutoDelay(automatic ? undefined : session.current?.delay());
     },
     connecting: state === 'connecting',

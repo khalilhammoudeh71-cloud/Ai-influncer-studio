@@ -10,7 +10,7 @@ import { LipSyncCheck } from './lipSync';
 import { MouthStart } from './mouthStart';
 import { bufferGreeting } from './greetingReplay';
 import { observeAudio, delayReport } from './previewAudio';
-import { readDelay, watchDelay } from './voiceDelaySetting';
+import { readDelay, watchDelay, readAutoSync } from './voiceDelaySetting';
 import { checkedPreviewAudio, PreviewVoiceError, type PreviewVoice } from './previewVoice';
 
 async function greeting(voice: PreviewVoice, signal: AbortSignal, long: boolean) {
@@ -65,8 +65,10 @@ export async function previewPhoto(
   let replay: ReturnType<typeof bufferGreeting>;
   let observer: ReturnType<typeof observeAudio> | undefined;
   let stopWatching: (() => void) | undefined;
-  let initial = 0, changed = false;
+  let initial = 0, changed = false, closed = false;
+  const automatic = readAutoSync();
   let firstDelay: number | undefined;
+  let detectedOpening: number | undefined;
   const gate = new MouthStart(ms => {
     if (changed || !session) return;
     const actual = Math.max(initial, ms);
@@ -76,8 +78,11 @@ export async function previewPhoto(
       firstDelay = actual;
       progress?.('Playing · ' + actual + ' ms', actual);
     }
-  }, ms => sync.settleOpening(ms));
-  const sync = new LipSyncCheck({
+  }, ms => {
+    detectedOpening = ms;
+    sync.settleOpening(ms);
+  });
+  const sync = new LipSyncCheck(automatic ? {
     current: () => session?.delay() ?? initial,
     apply: ms => {
       if (!changed && !gate.waiting) {
@@ -94,15 +99,15 @@ export async function previewPhoto(
         progress?.(label, session.delay());
       }
     },
-  });
+  } : undefined);
   try {
     await ctx.resume();
     const speech = await ctx.decodeAudioData(bytes);
     check();
-    probe = await previewTiming(video, (time, aperture, queuedMs) => {
+    if (automatic || long) probe = await previewTiming(video, (time, aperture, queuedMs) => {
       gate.frame(time, aperture);
       sync.opening(time, aperture, queuedMs);
-    }, () => gate.waiting).catch(() => undefined);
+    }, () => gate.waiting, signal).catch(() => undefined);
     check();
     const sources = new Set<AudioBufferSourceNode>();
     const reply = { sources };
@@ -128,9 +133,10 @@ export async function previewPhoto(
             stopWatching = watchDelay(() => {
               gate.cancel();
               changed = true;
+              probe?.close();
             });
             session?.onReply(() => {
-              if (!changed && !sent && probe) gate.arm(performance.now());
+              if (automatic && !changed && !sent && probe) gate.arm(performance.now());
             });
             probe?.start();
             monitor = window.setInterval(() => {
@@ -148,8 +154,14 @@ export async function previewPhoto(
             sources.add(node);
             connectReply(sources, node, ctx.destination);
             node.onended = () => sources.delete(node);
-            // Let the tracker sample the resting mouth before sending speech.
-            node.start(ctx.currentTime + (probe ? .32 : 0));
+            // Leave the bridge a short silent lead-in even in fixed mode.
+            // Otherwise the first syllable can finish before it starts pulling.
+            const earliest = ctx.currentTime + .32;
+            const play = () => {
+              if (!signal.aborted && !closed) node.start(Math.max(earliest, ctx.currentTime));
+            };
+            if (probe) void probe.resting.then(play).catch(reject);
+            else play();
           } catch (error) { reject(error); }
         },
         playing(active) {
@@ -169,9 +181,17 @@ export async function previewPhoto(
       'Initial ' + delayReport(observer?.measured(), firstDelay ?? initial);
     const clip = replay?.finish();
     session?.close();
-    const onset = (!long || new URLSearchParams(location.search).get('avatarTiming') === '1') && probe?.timing.result();
-    return { clip: await clip, report: [report, onset].filter(Boolean).join(' · '), sync: long && !changed ? sync.result() : undefined };
+    const onset = new URLSearchParams(location.search).get('avatarTiming') === '1' && probe?.timing.result();
+    const result = probe && !changed ? sync.result() : undefined;
+    const recorded = await clip;
+    const estimatedDelay = result?.suggested ?? (!changed ? detectedOpening : undefined);
+    return {
+      greeting: recorded ? { clip: recorded, estimatedDelay } : undefined,
+      report: [report, onset].filter(Boolean).join(' · '),
+      sync: long ? result : undefined,
+    };
   } finally {
+    closed = true;
     if (abort) signal.removeEventListener('abort', abort);
     stopWatching?.();
     observer?.close();

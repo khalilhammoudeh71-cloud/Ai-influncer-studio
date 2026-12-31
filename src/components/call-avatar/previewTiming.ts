@@ -1,5 +1,3 @@
-import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
-
 // Optional local diagnostic for the fixed greeting. Keep only timing and
 // relative aperture values, never the audio, images or landmark coordinates.
 export class GreetingTiming {
@@ -41,48 +39,88 @@ export async function previewTiming(
   video: HTMLVideoElement,
   onMouth?: (time: number, aperture: number, queuedMs?: number) => void,
   waiting?: () => boolean,
+  signal?: AbortSignal,
 ) {
-  if (typeof video.requestVideoFrameCallback !== 'function') return;
-  const runtime = await FilesetResolver.forVisionTasks('/skin/runtime');
-  const model = await FaceLandmarker.createFromOptions(runtime, {
-    baseOptions: { modelAssetPath: '/skin/face_landmarker.task', delegate: 'CPU' },
-    runningMode: 'VIDEO',
-    numFaces: 1,
-  });
+  if (typeof video.requestVideoFrameCallback !== 'function' ||
+      typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined' || signal?.aborted) return;
+  const worker = new Worker('/call-avatar/lip-tracker.js');
   const timing = new GreetingTiming();
   let handle: number | undefined;
   let lastFrame = -Infinity;
-  const frame: VideoFrameRequestCallback = (_, { expectedDisplayTime: time, receiveTime }) => {
-    try {
-      // The browser can coalesce frames at one display deadline. The detector
-      // requires strictly increasing timestamps, even when decoding catches up.
-      if (!shouldSampleFrame(lastFrame, time, !onMouth || !!waiting?.())) {
-        handle = video.requestVideoFrameCallback(frame);
-        return;
-      }
-      lastFrame = time;
-      const points = model.detectForVideo(video, time).faceLandmarks[0];
-      if (points) {
-        const distance = (a: number, b: number) => Math.hypot(
-          (points[a].x - points[b].x) * video.videoWidth,
-          (points[a].y - points[b].y) * video.videoHeight,
-        );
-        const aperture = distance(13, 14) / distance(61, 291);
-        timing.sample(time, aperture);
-        if (Number.isFinite(aperture)) onMouth?.(time, aperture, receiveTime === undefined ? undefined : time - receiveTime);
-      }
-      if (onMouth || timing.sound === undefined || time < timing.sound + 1200)
-        handle = video.requestVideoFrameCallback(frame);
-    } catch {
-      // Diagnostics must not interrupt the preview.
+  // Face detection can take longer than the first few video frames to warm
+  // up. Wait for three fresh samples before the preview sends the greeting.
+  let release!: () => void;
+  const resting = new Promise<void>(resolve => { release = resolve; });
+  let idleFrames = 0;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  function finishWarmup() {
+    clearTimeout(timeout);
+    release();
+  }
+  let pending = false;
+  let closed = false;
+  let queuedMs: number | undefined;
+  function close() {
+    if (closed) return;
+    closed = true;
+    finishWarmup();
+    if (handle !== undefined) video.cancelVideoFrameCallback(handle);
+    worker.terminate();
+    signal?.removeEventListener('abort', close);
+  }
+  const ready = await new Promise<boolean>(resolve => {
+    const timeout = setTimeout(() => finish(false), 8000);
+    const abort = () => finish(false);
+    function finish(ok: boolean) {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', abort);
+      resolve(ok);
     }
+    worker.onerror = abort;
+    worker.onmessageerror = abort;
+    worker.onmessage = e => finish(e.data.ready === true);
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+  if (!ready || signal?.aborted) { close(); return; }
+  signal?.addEventListener('abort', close, { once: true });
+  worker.onerror = close;
+  worker.onmessageerror = close;
+  worker.onmessage = ({ data: { time, aperture } }) => {
+    if (closed || time !== lastFrame) return;
+    pending = false;
+    if (!Number.isFinite(aperture)) return;
+    if (performance.now() - time > 250) return;
+    timing.sample(time, aperture);
+    if (++idleFrames === 3) finishWarmup();
+    onMouth?.(time, aperture, queuedMs);
+  };
+  // Do not block paint or build up a backlog when the face model is slow.
+  // The original display time travels with each frame through inference.
+  const frame: VideoFrameRequestCallback = (_, { expectedDisplayTime: time, receiveTime }) => {
+    if (closed) return;
+    handle = video.requestVideoFrameCallback(frame);
+    if (pending || !shouldSampleFrame(lastFrame, time, !onMouth || !!waiting?.())) return;
+    pending = true;
+    lastFrame = time;
+    queuedMs = receiveTime === undefined ? undefined : time - receiveTime;
+    const scale = Math.min(1, 512 / Math.max(video.videoWidth, video.videoHeight));
+    void createImageBitmap(video, {
+      resizeWidth: Math.max(1, Math.round(video.videoWidth * scale)),
+      resizeHeight: Math.max(1, Math.round(video.videoHeight * scale)),
+    }).then(image => {
+      if (closed) return image.close();
+      try { worker.postMessage({ image, time }, [image]); }
+      catch { image.close(); close(); }
+    }, () => { pending = false; });
   };
   return {
     timing,
-    start() { handle = video.requestVideoFrameCallback(frame); },
-    close() {
-      if (handle !== undefined) video.cancelVideoFrameCallback(handle);
-      model.close();
+    resting,
+    start() {
+      if (closed || handle !== undefined) return;
+      timeout = setTimeout(finishWarmup, 2200);
+      handle = video.requestVideoFrameCallback(frame);
     },
+    close,
   };
 }

@@ -13,6 +13,8 @@ const visionRoot = ['node_modules', 'src/node_modules']
   .find(dir => fs.existsSync(dir));
 if (!visionRoot) throw Error('Install @mediapipe/tasks-vision before building.');
 fs.cpSync(visionRoot, path.join(__dirname, 'public/skin/runtime'), {recursive:true});
+// The classic tracking worker uses importScripts to load the WASM runtime.
+fs.copyFileSync(path.join(visionRoot, '..', 'vision_bundle.mjs'), path.join(__dirname, 'public/skin/runtime/vision_bundle.mjs'));
 
 function servePublicStaticAssets(): Plugin {
   return {

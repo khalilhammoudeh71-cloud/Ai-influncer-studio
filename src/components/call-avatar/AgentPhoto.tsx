@@ -6,6 +6,7 @@ import { agentCallFace, callPortraits } from './portraits';
 import type { Persona } from '../../types';
 import { savedPreviewVoice, sampleVoice, PreviewVoiceError } from './previewVoice';
 import { VoiceDelayControl } from './VoiceDelayControl';
+import type { Greeting } from './greetingReplay';
 import { saveDelay } from './voiceDelaySetting';
 import { portraitKey } from '../../utils/avatarPortrait';
 
@@ -77,7 +78,7 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
   const voice = savedVoice && (voiceChoice ? voiceChoice === 'saved' : !custom && !draft)
     ? savedVoice : sampleVoice;
   const [showVideo, setShowVideo] = useState(false);
-  const [greeting, setGreeting] = useState<Blob>();
+  const [greeting, setGreeting] = useState<Greeting>();
   const [suggested, setSuggested] = useState<number>();
   const [liveDelay, setLiveDelay] = useState<number>();
   const [playback, setPlayback] = useState(0);
@@ -145,7 +146,7 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
     setBusy('');
   }
 
-  async function preview(replay?: Blob, checkSync = false) {
+  async function preview(replay?: Greeting, checkSync = false) {
     const src = draft || photo;
     if (!src || busy || !canPreview) return;
     const { signal } = job.current = new AbortController();
@@ -166,7 +167,7 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
         const { replayGreeting } = await import('./greetingReplay');
         if (!video.current || !current(signal)) return;
         video.current.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-        complete(await replayGreeting(replay, video.current, signal, checkSync));
+        complete(await replayGreeting(replay, video.current, signal, checkSync, setLiveDelay));
         return;
       }
       setGreeting(undefined);
@@ -182,7 +183,7 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
         setBusy(message + ' · ' + voice.label);
       });
       if (current(signal)) {
-        setGreeting(timing.clip);
+        setGreeting(timing.greeting);
         complete(timing);
       }
     } catch (err) {
@@ -260,7 +261,7 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
         <button type="button" disabled={!!busy} onClick={() => void choose()}
           className="mt-2 min-h-10 w-full text-sm font-medium text-zinc-300 hover:text-white">Try sample photo</button>}
       {canPreview && (draft || photo) && <div className="mt-2 text-center">
-        <VoiceDelayControl autoDelay={testing ? liveDelay : undefined} onAdjust={() => {
+        <VoiceDelayControl testing={testing} autoDelay={testing ? liveDelay : undefined} onAdjust={() => {
           setResult('');
           setSuggested(undefined);
           setLiveDelay(undefined);
@@ -301,7 +302,7 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
           className="min-h-10 rounded-xl px-3 text-sm font-semibold text-[#F2D58D] hover:bg-white/5">
           Long sync test (~30s)
         </button>}
-        <p className="text-xs leading-4 text-zinc-400">Both live tests use voice credits and avatar time. LemonSlice and LiveKit process this photo and sample speech. Both tests track lip movement on this device. Your mic stays off.</p>
+        <p className="text-xs leading-4 text-zinc-400">Both live tests use voice credits and avatar time. LemonSlice and LiveKit process this photo and sample speech. Auto sync tracks lip movement on this device. Your mic stays off.</p>
       </div>}
       {custom && !draft && <button type="button" disabled={!!busy} onClick={() => void save(true)}
         className="mt-2 min-h-10 w-full text-xs font-medium text-zinc-300 hover:text-white">Reset to default</button>}

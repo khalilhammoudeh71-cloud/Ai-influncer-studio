@@ -335,7 +335,14 @@
   justify-content: center;
   font-size: 11px;
 }
-.call-avatar .voice-delay-panel > button[aria-pressed='true'] {
+.voice-delay-panel > button[aria-pressed] {
+  margin-bottom: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #303038;
+}
+.voice-delay-panel > span { display: block; }
+.voice-delay-panel > button[aria-pressed='true'] {
   background: #126b48;
   color: white;
 }

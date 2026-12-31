@@ -1,5 +1,5 @@
 import { delayReport, observeAudio } from './previewAudio';
-import { readDelay, watchDelay } from './voiceDelaySetting';
+import { readAutoSync, readDelay, watchDelay } from './voiceDelaySetting';
 import { onVideoAdvancing } from './videoReady';
 import { maxDelay } from './voiceDelay';
 import { LipSyncCheck } from './lipSync';
@@ -34,7 +34,18 @@ export function bufferGreeting(stream: MediaStream) {
   }
 }
 
-export async function replayGreeting(clip: Blob, video: HTMLVideoElement, signal: AbortSignal, checkSync = false) {
+// The recorder sees the raw tracks before the speaker delay. Keep the
+// estimate with this clip only, and always respect a manual override.
+export type Greeting = { clip: Blob; estimatedDelay?: number };
+
+export function replayDelay(manual: number, automatic: boolean, estimated?: number) {
+  return automatic && estimated !== undefined ? Math.max(manual, estimated) : manual;
+}
+
+export async function replayGreeting(
+  { clip, estimatedDelay }: Greeting, video: HTMLVideoElement, signal: AbortSignal,
+  checkSync = false, onDelay?: (delay: number) => void,
+) {
   signal.throwIfAborted();
   const ctx = new AudioContext({ latencyHint: 'interactive' });
   const url = URL.createObjectURL(clip);
@@ -50,12 +61,13 @@ export async function replayGreeting(clip: Blob, video: HTMLVideoElement, signal
   try {
     if (sync) {
       void ctx.resume().catch(() => {});
-      probe = await previewTiming(video, sync.opening).catch(() => undefined);
+      probe = await previewTiming(video, sync.opening, undefined, signal).catch(() => undefined);
       signal.throwIfAborted();
     }
     const input = ctx.createMediaElementSource(video);
     const output = ctx.createDelay(maxDelay / 1000);
-    const initial = readDelay();
+    const initial = replayDelay(readDelay(), readAutoSync(), estimatedDelay);
+    onDelay?.(initial);
     let changed = false, heard = false, moving = false;
     output.delayTime.value = initial / 1000;
     input.connect(output).connect(ctx.destination);
@@ -70,7 +82,7 @@ export async function replayGreeting(clip: Blob, video: HTMLVideoElement, signal
       signal.addEventListener('abort', () => reject(signal.reason), opts);
       video.addEventListener('error', () => reject(Error('Replay unavailable')), opts);
       video.addEventListener('ended', () => {
-        tail = window.setTimeout(resolve, readDelay() + 80);
+        tail = window.setTimeout(resolve, output.delayTime.value * 1000 + 80);
       }, opts);
       timer = window.setTimeout(() => reject(Error('Replay timed out')), 90000);
     });
