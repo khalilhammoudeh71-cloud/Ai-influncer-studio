@@ -21,7 +21,7 @@ export function followSpeech(
     session.adjust(Math.max(readDelay(), ms));
     update(session.delay());
   }
-  const gate = new MouthStart(adjust);
+  const gate = new MouthStart(adjust, ms => sync?.settleOpening(ms));
   const stop = () => {
     stopped = true;
     session.onReply(undefined);
@@ -42,23 +42,24 @@ export function followSpeech(
       connected = path.input;
       sync = new LipSyncCheck({ current: session.delay, apply: ms => { if (!gate.waiting) adjust(ms); } });
       observer = observeAudio(path.input, path.output, (time, rms) => {
-        gate.sample(performance.now(), rms);
+        gate.sample(performance.now(), rms, time);
         sync.level(time, rms);
       });
     }
     observer?.sample();
   }
-  void previewTiming(video, (time, opening) => {
+  void previewTiming(video, (time, opening, queuedMs) => {
     gate.frame(time, opening);
-    sync?.opening(time, opening);
+    sync?.opening(time, opening, queuedMs);
   }, () => gate.waiting).then(tracker => {
     if (stopped) return tracker?.close();
     if (!tracker) throw Error('Video tracking unavailable');
     probe = tracker;
     sample();
     session.onReply(() => {
-      const now = performance.now();
-      if (!stopped && !sync?.aligned(now)) gate.arm(now);
+      if (stopped || gate.waiting) return;
+      gate.arm(performance.now());
+      if (gate.waiting) sync?.beginReply();
     });
     tracker.start();
     interval = window.setInterval(sample, 24);

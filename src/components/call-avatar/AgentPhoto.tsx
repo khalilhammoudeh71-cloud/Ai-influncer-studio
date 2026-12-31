@@ -301,7 +301,7 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
           className="min-h-10 rounded-xl px-3 text-sm font-semibold text-[#F2D58D] hover:bg-white/5">
           Long sync test (~30s)
         </button>}
-        <p className="text-xs leading-4 text-zinc-400">Both live tests use voice credits and avatar time. LemonSlice and LiveKit process this photo and sample speech. The long test checks lip movement on this device. Your mic stays off.</p>
+        <p className="text-xs leading-4 text-zinc-400">Both live tests use voice credits and avatar time. LemonSlice and LiveKit process this photo and sample speech. Both tests track lip movement on this device. Your mic stays off.</p>
       </div>}
       {custom && !draft && <button type="button" disabled={!!busy} onClick={() => void save(true)}
         className="mt-2 min-h-10 w-full text-xs font-medium text-zinc-300 hover:text-white">Reset to default</button>}

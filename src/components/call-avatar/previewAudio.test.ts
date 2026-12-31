@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { delayReport, observeAudio } from './previewAudio';
 
-function testSignal() {
-  const graph = { sampleRate: 48000, currentTime: 0, createAnalyser: () => ({}) };
+function testSignal(getOutputTimestamp?: () => AudioTimestamp) {
+  const graph = { getOutputTimestamp, sampleRate: 48000, currentTime: 0, createAnalyser: () => ({}) };
   function tap() {
     let analyser: AnalyserNode | undefined;
     let firstSample = Infinity;
@@ -57,4 +57,13 @@ test('report the observed shift even when it differs from the selected value', (
   assert.match(delayReport(0, 5), /0 ms measured, 5 ms set/);
   assert.doesNotMatch(delayReport(undefined, 440), /440 ms/);
   assert.match(delayReport(0, 0), /0 ms measured/);
+});
+
+test('report the first sound on the device presentation clock used for video timing', () => {
+  const { input, output, sample, meter } = testSignal(() => ({ contextTime: .2, performanceTime: 1234 }));
+  input.sound(100);
+  output.sound(220);
+  sample(110);
+  assert.equal(sample(230), 1254);
+  assert.equal(meter.measured(), 120);
 });

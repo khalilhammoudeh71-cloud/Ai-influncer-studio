@@ -39,7 +39,7 @@ export function shouldSampleFrame(last: number, time: number, waiting: boolean) 
 
 export async function previewTiming(
   video: HTMLVideoElement,
-  onMouth?: (time: number, aperture: number) => void,
+  onMouth?: (time: number, aperture: number, queuedMs?: number) => void,
   waiting?: () => boolean,
 ) {
   if (typeof video.requestVideoFrameCallback !== 'function') return;
@@ -52,7 +52,7 @@ export async function previewTiming(
   const timing = new GreetingTiming();
   let handle: number | undefined;
   let lastFrame = -Infinity;
-  const frame: VideoFrameRequestCallback = (_, { expectedDisplayTime: time }) => {
+  const frame: VideoFrameRequestCallback = (_, { expectedDisplayTime: time, receiveTime }) => {
     try {
       // The browser can coalesce frames at one display deadline. The detector
       // requires strictly increasing timestamps, even when decoding catches up.
@@ -69,7 +69,7 @@ export async function previewTiming(
         );
         const aperture = distance(13, 14) / distance(61, 291);
         timing.sample(time, aperture);
-        if (Number.isFinite(aperture)) onMouth?.(time, aperture);
+        if (Number.isFinite(aperture)) onMouth?.(time, aperture, receiveTime === undefined ? undefined : time - receiveTime);
       }
       if (onMouth || timing.sound === undefined || time < timing.sound + 1200)
         handle = video.requestVideoFrameCallback(frame);

@@ -51,3 +51,17 @@ test('do not arm on missing video, or replay the previous reply in a short gap',
   gate.frame(240, .1);
   gate.arm(270);
 });
+
+test('measure the first visible change against device playout and wait for confirmation', () => {
+  let target: number | undefined;
+  const gate = new MouthStart(() => {}, delay => { target = delay; });
+  for (const time of [40, 80, 120]) gate.frame(time, .1);
+  gate.arm(150);
+  gate.sample(200, .1, 375);
+  gate.frame(1020, .23);
+  gate.sample(1030, .1, 1205);
+  assert.equal(target, undefined);
+  gate.frame(1060, .24);
+  gate.sample(1070, .1, 1245);
+  assert.ok(Number(target) >= 645 && Number(target) <= 690);
+});

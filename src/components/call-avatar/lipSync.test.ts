@@ -84,19 +84,38 @@ test('a late voice and a motionless video never trigger auto sync', () => {
   assert.equal(check.result().suggested, undefined);
 });
 
-test('reuse confirmed timing for the next reply only while the speaker is still aligned', () => {
+test('discard old timing on a new turn and settle the opening buffer only in a pause', () => {
   let delay = 0;
   const check = new LipSyncCheck({ current: () => delay, apply: ms => { delay = ms; } });
   const { sound, mouth } = greeting(540);
-  assert.equal(check.aligned(0), false);
   let i = 0;
   for (const [time, rms] of sound) {
     while (i < mouth.length && mouth[i][0] <= time) check.opening(...mouth[i++]);
     check.level(time, rms);
   }
   assert.ok(Math.abs(delay - 540) <= 20);
-  assert.equal(check.aligned(8000), true);
-  assert.equal(check.aligned(50000), false);
-  delay = 60;
-  assert.equal(check.aligned(8000), false);
+  check.beginReply();
+  assert.equal(check.result().suggested, undefined);
+  delay = 1050;
+  for (let t = 8000; t < 9500; t += 20) {
+    if (t === 8900) check.settleOpening(820);
+    check.level(t, .12);
+    assert.equal(delay, 1050);
+  }
+  for (let t = 9500; t <= 10600; t += 20) check.level(t, 0);
+  assert.equal(delay, 820);
+});
+
+test('follow a growing video queue across pauses without treating one late frame as drift', () => {
+  let delay = 500;
+  const check = new LipSyncCheck({ current: () => delay, apply: ms => { delay = ms; } });
+  for (let t = 0; t <= 3000; t += 20) {
+    const queue = t === 800 ? 900 : t < 1200 ? 90 : 270;
+    check.opening(t, .1, queue);
+    if (t === 600) check.settleOpening(500);
+    check.level(t, t < 1300 ? .1 : 0);
+    if (t < 1800) assert.equal(delay, 500);
+  }
+  // A partial adjustment within the 20 ms dead band is left alone.
+  assert.ok(Math.abs(delay - 680) < 20);
 });

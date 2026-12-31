@@ -13,6 +13,12 @@ export function observeAudio(input: AudioNode, output: AudioNode, onLevel?: (tim
   const after = tap(output);
   let start: number | undefined;
   let end: number | undefined;
+  function presentationTime(seconds: number) {
+    const stamp = (ctx as AudioContext).getOutputTimestamp?.();
+    return stamp?.performanceTime && stamp.contextTime !== undefined
+      ? stamp.performanceTime + (seconds - stamp.contextTime) * 1000
+      : performance.now() + (seconds - ctx.currentTime) * 1000;
+  }
   function onset(node: AnalyserNode) {
     const now = ctx.currentTime;
     node.getFloatTimeDomainData(data);
@@ -28,15 +34,13 @@ export function observeAudio(input: AudioNode, output: AudioNode, onLevel?: (tim
         const count = Math.min(data.length, Math.round(ctx.sampleRate * .03));
         let sum = 0;
         for (let i = data.length - count; i < data.length; i++) sum += data[i] ** 2;
-        const stamp = (ctx as AudioContext).getOutputTimestamp?.();
-        const at = stamp?.performanceTime && stamp.contextTime !== undefined
-          ? stamp.performanceTime + (ctx.currentTime - stamp.contextTime) * 1000 : performance.now();
+        const at = presentationTime(ctx.currentTime);
         onLevel(at - 500 * count / ctx.sampleRate, Math.sqrt(sum / count));
       }
       if (end !== undefined) return;
       start ??= onset(before);
       end = onset(after);
-      if (end !== undefined) return performance.now() - (ctx.currentTime - end) * 1000;
+      if (end !== undefined) return presentationTime(end);
     },
     measured() {
       if (start !== undefined && end !== undefined && end >= start)

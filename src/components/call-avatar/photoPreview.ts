@@ -76,8 +76,8 @@ export async function previewPhoto(
       firstDelay = actual;
       progress?.('Playing · ' + actual + ' ms', actual);
     }
-  });
-  const sync = long ? new LipSyncCheck({
+  }, ms => sync.settleOpening(ms));
+  const sync = new LipSyncCheck({
     current: () => session?.delay() ?? initial,
     apply: ms => {
       if (!changed && !gate.waiting) {
@@ -94,14 +94,14 @@ export async function previewPhoto(
         progress?.(label, session.delay());
       }
     },
-  }) : undefined;
+  });
   try {
     await ctx.resume();
     const speech = await ctx.decodeAudioData(bytes);
     check();
-    probe = await previewTiming(video, (time, aperture) => {
+    probe = await previewTiming(video, (time, aperture, queuedMs) => {
       gate.frame(time, aperture);
-      sync?.opening(time, aperture);
+      sync.opening(time, aperture, queuedMs);
     }, () => gate.waiting).catch(() => undefined);
     check();
     const sources = new Set<AudioBufferSourceNode>();
@@ -120,8 +120,8 @@ export async function previewPhoto(
             const path = session?.path();
             if (!path) throw Error('Preview playback unavailable');
             observer = observeAudio(path.input, path.output, (time, level) => {
-              gate.sample(performance.now(), level);
-              sync?.level(time, level);
+              gate.sample(performance.now(), level, time);
+              sync.level(time, level);
             });
             replay = bufferGreeting(session!.stream);
             initial = readDelay();
@@ -166,11 +166,11 @@ export async function previewPhoto(
       });
     });
     const report = changed ? 'Timing changed during playback' :
-      (long ? 'Initial ' : '') + delayReport(observer?.measured(), firstDelay ?? initial);
+      'Initial ' + delayReport(observer?.measured(), firstDelay ?? initial);
     const clip = replay?.finish();
     session?.close();
     const onset = (!long || new URLSearchParams(location.search).get('avatarTiming') === '1') && probe?.timing.result();
-    return { clip: await clip, report: [report, onset].filter(Boolean).join(' · '), sync: !changed ? sync?.result() : undefined };
+    return { clip: await clip, report: [report, onset].filter(Boolean).join(' · '), sync: long && !changed ? sync.result() : undefined };
   } finally {
     if (abort) signal.removeEventListener('abort', abort);
     stopWatching?.();

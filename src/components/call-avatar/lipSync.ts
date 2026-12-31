@@ -89,20 +89,46 @@ export class LipSyncCheck {
   private lastVoice = -Infinity;
   private nextCheck = 0;
   private previous?: number;
-  private target?: number;
   private applied?: number;
-  private confirmed?: { time: number; delay: number };
+  private anchor?: number;
+  private queue: number[] = [];
+  private initialQueue?: number;
+  private shift = 0;
   constructor(private adjustment?: Adjustment) {}
 
-  // After a pause, keep a recently measured offset on the same audio path.
-  // Re-arming the first-syllable buffer on every turn adds device latency again.
-  aligned(now: number) {
-    if (!this.confirmed || !this.adjustment || now - this.confirmed.time > 20000) return false;
-    return Math.abs(this.adjustment.current() - this.confirmed.delay) <= 30;
+  // The video buffer can change during a quiet turn. Measurements from the
+  // previous reply must not override the new opening or its first pause.
+  beginReply() {
+    this.sound = [];
+    this.mouth = [];
+    this.lastVoice = -Infinity;
+    this.nextCheck = 0;
+    this.previous = this.anchor = this.applied = undefined;
+    this.queue = [];
+    this.initialQueue = undefined;
+    this.shift = 0;
   }
 
-  opening = (time: number, value: number) => {
-    this.mouth.push([time, value]);
+  settleOpening(ms: number) {
+    this.anchor = ms - this.shift;
+  }
+
+  opening = (time: number, value: number, queuedMs?: number) => {
+    // WebRTC may grow its video buffer during speech. Compare lip movements
+    // at a common buffer depth and restore the current depth at playback.
+    // Ignore single-frame jitter and missing receive timestamps (e.g. replays).
+    if (this.adjustment && queuedMs !== undefined && queuedMs >= 0 && queuedMs <= maxDelay) {
+      this.queue.push(queuedMs);
+      if (this.queue.length > 3) this.queue.shift();
+      if (this.queue.length === 3) {
+        const depth = [...this.queue].sort((a, b) => a - b)[1];
+        this.initialQueue ??= depth;
+        this.shift = Math.round((depth - this.initialQueue) / 5) * 5;
+      }
+    }
+    const normalized = time - this.shift;
+    if (this.mouth.length && normalized <= this.mouth[this.mouth.length - 1][0]) return;
+    this.mouth.push([normalized, value]);
     if (this.adjustment && this.mouth.length > 900) this.mouth.splice(0, 100);
   };
   level = (time: number, value: number) => {
@@ -121,25 +147,31 @@ export class LipSyncCheck {
         const recent = this.sound.filter(([t]) => t > time - 4800 && t < time - 600);
         estimate = estimateDelay(recent, this.mouth) ?? estimateDelay(this.sound, this.mouth);
       }
-      if (estimate !== undefined) this.adjustment.observed?.(estimate);
-      this.target = estimate !== undefined && this.previous !== undefined &&
-        Math.abs(this.previous - estimate) <= 50 ? estimate : undefined;
-      if (this.target !== undefined) this.confirmed = { time, delay: this.target };
-      else if (estimate !== undefined) this.confirmed = undefined;
+      if (estimate !== undefined) this.adjustment.observed?.(this.delayAtPlayout(estimate));
+      if (estimate !== undefined && this.previous !== undefined &&
+        Math.abs(this.previous - estimate) <= 50) this.anchor = estimate;
       this.previous = estimate;
     }
-    if (this.target === undefined) return;
     const current = this.adjustment.current();
-    const next = quietAdjustment(this.sound, time, current, this.target);
+    if (this.anchor === undefined || time - this.lastVoice > maxDelay + 100) return;
+    const target = this.delayAtPlayout(this.anchor);
+    if (Math.abs(current - target) < 20) return;
+    const next = quietAdjustment(this.sound, time, current, target);
     if (Math.abs(current - next) >= 20) {
       this.adjustment.apply(next);
       const actual = this.adjustment.current();
       if (actual !== current) this.applied = actual;
-      this.target = undefined;
+      // Respect the session's minimum without repeatedly requesting a value
+      // below it in every audio poll.
+      if (actual !== next) this.anchor = actual - this.shift;
     }
   };
+  private delayAtPlayout(ms: number) {
+    return Math.max(0, Math.min(maxDelay, ms + this.shift));
+  }
   result() {
-    const suggested = estimateDelay(this.sound, this.mouth);
+    const raw = estimateDelay(this.sound, this.mouth);
+    const suggested = raw === undefined ? undefined : this.delayAtPlayout(raw);
     if (this.applied !== undefined) {
       return { suggested: this.applied, message: 'Auto sync adjusted the voice delay to ' + this.applied + ' ms' };
     }
