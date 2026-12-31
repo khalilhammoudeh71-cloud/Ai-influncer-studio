@@ -5,8 +5,11 @@ export function voiceDelay(ms: number) {
 
 // Delay only the sound returned with the rendered video. Delaying the input
 // to the renderer would just shift both tracks by the same amount.
-export function avatarSpeaker(video: HTMLVideoElement, stream: MediaStream, context: AudioContext) {
+export function avatarSpeaker(
+  video: HTMLVideoElement, stream: MediaStream, context: AudioContext, mode: 'call' | 'preview' = 'call',
+) {
   const originalMute = video.muted;
+  const preview = mode === 'preview';
   let requested = 0;
   let source: MediaStreamAudioSourceNode | undefined;
   let delay: DelayNode | undefined;
@@ -16,7 +19,9 @@ export function avatarSpeaker(video: HTMLVideoElement, stream: MediaStream, cont
     source = delay = undefined;
   }
   function route() {
-    if (requested && context.state === 'running' && !originalMute) {
+    // Keep the preview on a single clock, including at zero and when
+    // switching output devices. A native fallback would bypass the meter.
+    if (preview || (requested && context.state === 'running' && !originalMute)) {
       try {
         if (!delay) {
           source = context.createMediaStreamSource(stream);
@@ -29,20 +34,25 @@ export function avatarSpeaker(video: HTMLVideoElement, stream: MediaStream, cont
           delay.delayTime.value = requested / 1000;
         }
         return;
-      } catch {
-        // Device or context unavailable. Keep the native player audible.
+      } catch (error) {
+        disconnect();
+        video.muted = originalMute;
+        if (preview) throw error;
+        // Keep an ordinary call audible if the device cannot apply the delay.
+        return;
       }
     }
     disconnect();
     video.muted = originalMute;
   }
-  context.addEventListener('statechange', route);
+  if (!preview) context.addEventListener('statechange', route);
   return {
     set(ms: number) {
       requested = voiceDelay(ms);
       route();
     },
     applied: () => delay ? requested : 0,
+    path: () => source && delay ? { input: source, output: delay } : undefined,
     flush() {
       if (!delay) return;
       disconnect();

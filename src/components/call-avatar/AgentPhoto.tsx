@@ -75,6 +75,12 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
   const voice = savedVoice && (voiceChoice ? voiceChoice === 'saved' : !custom && !draft)
     ? savedVoice : sampleVoice;
   const [showVideo, setShowVideo] = useState(false);
+  const [greeting, setGreeting] = useState<Blob>();
+  const [playback, setPlayback] = useState(0);
+  useEffect(() => {
+    setGreeting(undefined);
+    setResult('');
+  }, [owner, photo, draft, voice.voiceId, voice.model, voice.language]);
   useEffect(() => {
     if (!owner) return;
     const controller = new AbortController();
@@ -109,6 +115,7 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
     setError('');
     setResult('');
     setBusy('Checking the photo…');
+    setGreeting(undefined);
     setDraft('');
     const url = file ? URL.createObjectURL(file) : '/sample_persona_portrait.jpg';
     try {
@@ -132,15 +139,25 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
     setBusy('');
   }
 
-  async function preview() {
+  async function preview(replay?: Blob) {
     const src = draft || photo;
     if (!src || busy || !canPreview) return;
     const { signal } = job.current = new AbortController();
     setError('');
     setResult('');
     setTesting(true);
-    setBusy('Connecting to live video…');
+    setBusy(replay ? 'Replaying · ' + voice.label : 'Connecting to live video…');
     try {
+      if (replay) {
+        setShowVideo(true);
+        const { replayGreeting } = await import('./greetingReplay');
+        if (!video.current || !current(signal)) return;
+        video.current.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        const report = await replayGreeting(replay, video.current, signal);
+        if (current(signal)) setResult('Preview complete · ' + report);
+        return;
+      }
+      setGreeting(undefined);
       const { previewPhoto } = await import('./photoPreview');
       if (!video.current || !current(signal)) return;
       const timing = await previewPhoto(src, owner, voice, video.current, signal, () => {
@@ -148,12 +165,17 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
         setShowVideo(true);
         setBusy('Playing · ' + voice.label);
       });
-      if (current(signal)) setResult('Preview complete · ' + (timing || 'Sound and video received'));
+      if (current(signal)) {
+        setGreeting(timing.clip);
+        setResult('Preview complete · ' + timing.report);
+      }
     } catch (err) {
-      if (current(signal)) setError(err instanceof PreviewVoiceError
+      if (current(signal)) setError(replay ? 'Couldn’t replay this greeting. No new credits were used.' : err instanceof PreviewVoiceError
         ? 'Couldn’t play the selected voice. Check the voice settings and try again.'
         : 'Couldn’t verify sound and video. Check your connection or try another photo.');
     } finally {
+      // A media element can only be connected to one Web Audio source.
+      if (replay) setPlayback(value => value + 1);
       if (job.current?.signal === signal) {
         setBusy('');
         setTesting(false);
@@ -200,7 +222,7 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
       </div>
       <p className="mt-1 text-sm leading-5 text-zinc-300">Choose a photo with one clear face looking forward. It stays with Super Agent across chats and personas.</p>
       <div className="relative my-4 grid h-[min(36dvh,300px)] place-items-center overflow-hidden rounded-2xl bg-black">
-        <video ref={video} hidden={!testing} className="absolute inset-0 h-full w-full object-contain" playsInline disableRemotePlayback />
+        <video key={playback} ref={video} hidden={!testing} className="absolute inset-0 h-full w-full object-contain" playsInline disableRemotePlayback />
         {!showVideo && <Photo key={draft || photo} src={draft || photo} className="relative h-full min-h-0 w-full bg-black object-contain" />}
       </div>
       <p role="status" className="mb-3 text-center text-xs text-zinc-300">{busy || result || caption}</p>
@@ -222,11 +244,12 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
         <button type="button" disabled={!!busy} onClick={() => void choose()}
           className="mt-2 min-h-10 w-full text-sm font-medium text-zinc-300 hover:text-white">Try sample photo</button>}
       {canPreview && (draft || photo) && <div className="mt-2 text-center">
-        <VoiceDelayControl />
+        <VoiceDelayControl onAdjust={() => setResult('')} />
         {savedVoice ? <label className="flex min-h-10 items-center gap-3 text-sm text-zinc-300">
           Preview voice
           <select value={voice === sampleVoice ? 'sample' : 'saved'} disabled={!!busy} onChange={event => {
             setVoiceChoice(event.target.value === 'saved' ? 'saved' : 'sample');
+            setGreeting(undefined);
             setResult('');
             setError('');
           }} className="min-h-10 min-w-0 flex-1 rounded-lg border border-white/15 bg-zinc-900 px-2 text-zinc-100">
@@ -234,11 +257,16 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
             <option value="sample">{sampleVoice.label}</option>
           </select>
         </label> : <p className="text-xs text-zinc-300">Preview uses a sample voice</p>}
+        {greeting && !testing && <button type="button" disabled={!!busy} onClick={() => void preview(greeting)}
+          className="mt-2 min-h-10 w-full rounded-xl bg-[#E7C477] px-3 text-sm font-semibold text-black">
+          Replay greeting
+        </button>}
+        {greeting && !testing && <p className="mt-1 text-xs text-zinc-300">Adjust the delay and replay this clip for free.</p>}
         <button type="button" disabled={!!busy && !testing} onClick={() => testing ? stopPreview() : void preview()}
           className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold text-[#F2D58D] hover:bg-white/5 disabled:opacity-50">
           <Video size={16} />{testing ? 'Stop preview' : 'Test live video'}
         </button>
-        <p className="text-xs leading-4 text-zinc-400">Uses voice credits and avatar time. LemonSlice and LiveKit process this photo and a sample greeting. Your mic stays off.</p>
+        <p className="text-xs leading-4 text-zinc-400">Live tests use voice credits and avatar time. LemonSlice and LiveKit process this photo and a sample greeting. The replay stays in this dialog. Your mic stays off.</p>
       </div>}
       {custom && !draft && <button type="button" disabled={!!busy} onClick={() => void save(true)}
         className="mt-2 min-h-10 w-full text-xs font-medium text-zinc-300 hover:text-white">Reset to default</button>}

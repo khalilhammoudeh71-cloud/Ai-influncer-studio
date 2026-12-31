@@ -6,6 +6,9 @@ import { readPortrait } from './portrait';
 import { ReplyMeter } from './replyAudio';
 import { onVideoAdvancing } from './videoReady';
 import { previewTiming } from './previewTiming';
+import { bufferGreeting } from './greetingReplay';
+import { observeAudio, delayReport } from './previewAudio';
+import { readDelay, watchDelay } from './voiceDelaySetting';
 import { checkedPreviewAudio, PreviewVoiceError, type PreviewVoice } from './previewVoice';
 
 async function greeting(voice: PreviewVoice, signal: AbortSignal) {
@@ -52,6 +55,10 @@ export async function previewPhoto(
   let abort: (() => void) | undefined;
   let cancelFrames: (() => void) | undefined;
   let probe: Awaited<ReturnType<typeof previewTiming>>;
+  let replay: ReturnType<typeof bufferGreeting>;
+  let observer: ReturnType<typeof observeAudio> | undefined;
+  let stopWatching: (() => void) | undefined;
+  let initial = 0, changed = false;
   try {
     await ctx.resume();
     const speech = await ctx.decodeAudioData(bytes);
@@ -69,26 +76,26 @@ export async function previewPhoto(
       signal.addEventListener('abort', abort, { once: true });
       timeout = window.setTimeout(() => reject(Error('Preview timed out')), 46000);
       session = startVideo({
-        photo: image, video, meter: route, output: () => reply,
+        photo: image, video, previewContext: ctx, meter: route, output: () => reply,
         ready() {
           try {
             check();
-            const stream = video.srcObject as MediaStream;
-            const analyser = ctx.createAnalyser();
-            ctx.createMediaStreamSource(stream).connect(analyser);
-            const data = new Float32Array(analyser.fftSize);
+            const path = session?.path();
+            if (!path) throw Error('Preview playback unavailable');
+            observer = observeAudio(path.input, path.output);
+            replay = bufferGreeting(video.srcObject as MediaStream);
+            initial = readDelay();
+            stopWatching = watchDelay(() => { if (readDelay() !== initial) changed = true; });
             probe?.start();
             monitor = window.setInterval(() => {
-              analyser.getFloatTimeDomainData(data);
-              const index = heard ? -1 : data.findIndex(value => Math.abs(value) > 0.004);
-              if (index >= 0) {
+              const at = observer?.sample();
+              if (at !== undefined) {
                 heard = true;
-                if (probe) probe.timing.sound = performance.now() - (data.length - index) * 1000 / ctx.sampleRate
-                  + (session?.delay() ?? 0);
+                if (probe) probe.timing.sound = at;
                 cancelFrames = onVideoAdvancing(video, () => { moving = true; });
               }
               session?.sync(reply);
-            }, probe ? 16 : 65);
+            }, 16);
             onLive();
             const node = ctx.createBufferSource();
             node.buffer = speech;
@@ -111,10 +118,15 @@ export async function previewPhoto(
         error: () => reject(Error('Preview unavailable')),
       });
     });
-    const delay = session?.delay() ?? 0;
-    return probe?.timing.result() ?? (delay ? 'Voice delay ' + delay + ' ms' : undefined);
+    const report = changed ? 'Timing changed during playback' : delayReport(observer?.measured(), initial);
+    const clip = replay?.finish();
+    session?.close();
+    return { clip: await clip, report: [report, probe?.timing.result()].filter(Boolean).join(' · ') };
   } finally {
     if (abort) signal.removeEventListener('abort', abort);
+    stopWatching?.();
+    observer?.close();
+    replay?.stop();
     cancelFrames?.();
     window.clearInterval(monitor);
     window.clearTimeout(timeout);

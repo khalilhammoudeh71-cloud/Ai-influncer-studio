@@ -7,7 +7,7 @@ test('only intentional, bounded delay settings affect playback', () => {
   assert.equal(voiceDelay(120), 120);
 });
 
-function setup() {
+function setup(mode: 'call' | 'preview' = 'call') {
   const video = { muted: false };
   const links = new Set<object>();
   const nodes: Array<{delayTime: {value: number}}> = [];
@@ -26,9 +26,38 @@ function setup() {
       return delay;
     },
   });
-  const speaker = avatarSpeaker(video as HTMLVideoElement, {} as MediaStream, ctx as unknown as AudioContext);
+  const speaker = avatarSpeaker(video as HTMLVideoElement, {} as MediaStream, ctx as unknown as AudioContext, mode);
   return { ctx, speaker, video, links, nodes };
 }
+
+test('a preview keeps one measured path through zero, live adjustments and device suspension', () => {
+  const { speaker, ctx, video, links, nodes } = setup('preview');
+  for (const ms of [0, 60, 440, 60, 0]) {
+    speaker.set(ms);
+    assert.equal(video.muted, true);
+    assert.equal(speaker.path()?.output, nodes[0]);
+    assert.equal(nodes[0].delayTime.value, ms / 1000);
+    assert.equal(links.size, 2);
+    ctx.state = 'suspended';
+    ctx.dispatchEvent(new Event('statechange'));
+    assert.equal(video.muted, true);
+    ctx.state = 'running';
+    ctx.dispatchEvent(new Event('statechange'));
+  }
+  assert.equal(nodes.length, 1);
+  speaker.close();
+  assert.equal(links.size, 0);
+  assert.equal(video.muted, false);
+});
+
+test('a failed preview route cannot play undelayed audio while claiming a delay', () => {
+  const { speaker, ctx, links } = setup('preview');
+  ctx.createDelay = () => { throw Error('device unavailable'); };
+  assert.throws(() => speaker.set(440));
+  assert.equal(speaker.path(), undefined);
+  assert.equal(links.size, 0);
+  speaker.close();
+});
 
 test('delay affects only the returned audio, leaving exactly one audible path', () => {
   const { speaker, video, links, nodes } = setup();

@@ -20,6 +20,7 @@ function photoFrame(photo: HTMLCanvasElement) {
 type Settings = {
   photo: HTMLCanvasElement;
   video: HTMLVideoElement;
+  previewContext?: AudioContext;
   meter: ReplyMeter;
   output: () => ReplyAudio | undefined;
   ready: () => void;
@@ -28,7 +29,7 @@ type Settings = {
 };
 
 // The viewer has no publish grant. Only avatar reply packets travel out.
-export function startVideo({ photo, video, meter, output, ready, playing, error }: Settings) {
+export function startVideo({ photo, video, previewContext, meter, output, ready, playing, error }: Settings) {
   const room = new Room({ adaptiveStream: false });
   const stream = new MediaStream();
   let closed = false,
@@ -120,9 +121,10 @@ export function startVideo({ photo, video, meter, output, ready, playing, error 
       const reply = output();
       if (!reply) throw Error('Call playback is unavailable.');
       release = meter.divert(reply, relay!, interrupt);
-      // Reuse the reply worklet's running context. This graph is separate
-      // from the analyser that feeds the avatar, so it cannot feed back.
-      speaker = avatarSpeaker(video, stream, relay!.context as AudioContext);
+      // The preview has its own resumed clock. Calls reuse the reply worklet's
+      // context. Neither output connects back to the avatar input.
+      speaker = avatarSpeaker(video, stream, previewContext ?? relay!.context as AudioContext,
+        previewContext ? 'preview' : 'call');
       speaker.set(readDelay());
       stopWatching = watchDelay(() => speaker?.set(readDelay()));
       relay!.port.onmessage = ({ data }) => {
@@ -202,5 +204,5 @@ export function startVideo({ photo, video, meter, output, ready, playing, error 
   }
   window.addEventListener('pagehide', close);
   void connect().catch(() => fail('Could not connect live video.'));
-  return { close, interrupt, sync, delay: () => speaker?.applied() ?? 0 };
+  return { close, interrupt, sync, delay: () => speaker?.applied() ?? 0, path: () => speaker?.path() };
 }
