@@ -1,3 +1,4 @@
+import { connectReply, interruptVideoReply } from './avatarPlayback';
 import { nearMic, muteInput } from './nearMic';
 import { GEMINI_LIVE_MODEL } from '../../shared/nativeVoice';
 import { CallTranscript } from './callTranscript';
@@ -46,6 +47,7 @@ export class GeminiNativeCall {
   private ready = false;
   private muted = false;
   private suppressOutput = false;
+  private receivingReply = false;
   private sources = new Set<AudioBufferSourceNode>();
   avatarOutput() { return { sources: this.sources }; }
   private tools = new Map<string, AbortController>();
@@ -117,6 +119,7 @@ export class GeminiNativeCall {
       this.input += content.inputTranscription.text;
       this.transcript.receive(String(this.turn), 'user', this.input, !!content.inputTranscription.finished);
     }
+    if (content.outputTranscription?.text || content.modelTurn) this.receivingReply = true;
     if (!this.suppressOutput && content.outputTranscription?.text) {
       this.output += content.outputTranscription.text;
       this.transcript.receive(String(this.turn), 'model', this.output, false);
@@ -130,6 +133,7 @@ export class GeminiNativeCall {
     }
     if (content.turnComplete) {
       this.finishTurn();
+      this.receivingReply = false;
       this.suppressOutput = false;
       if (!this.sources.size) this.callbacks.state('listening');
     }
@@ -169,13 +173,16 @@ export class GeminiNativeCall {
     }
     const source = context.createBufferSource();
     source.buffer = audio;
-    source.connect(context.destination);
+    connectReply(this.sources, source, context.destination);
     const start = Math.max(this.nextAudio, context.currentTime);
     this.nextAudio = start + audio.duration;
     this.sources.add(source);
     source.onended = () => {
       source.disconnect();
-      if (this.sources.delete(source) && !this.sources.size && !this.closed) this.callbacks.state('listening');
+      if (this.sources.delete(source) && !this.sources.size && !this.closed) {
+        if (!this.receivingReply) this.transcript.finish();
+        this.callbacks.state('listening');
+      }
     };
     this.callbacks.state('speaking');
     source.start(start);
@@ -184,14 +191,17 @@ export class GeminiNativeCall {
   private finishTurn() {
     if (this.input) this.transcript.receive(String(this.turn), 'user', this.input);
     if (this.output && !this.suppressOutput) this.transcript.receive(String(this.turn), 'model', this.output);
-    this.transcript.finish();
+    if (!this.sources.size) this.transcript.finish();
     this.input = this.output = '';
     this.turn++;
   }
 
   interrupt() {
+    interruptVideoReply(this.sources);
     this.transcript.interrupt();
-    this.suppressOutput = true;
+    // A completed server turn can still be playing. Stopping that tail must
+    // never discard the next server turn.
+    this.suppressOutput = this.receivingReply;
     this.output = '';
     for (const source of this.sources) { source.onended = null; source.stop(); source.disconnect(); }
     this.sources.clear();

@@ -1,3 +1,4 @@
+import { connectReply, interruptVideoReply, prepareReplyPlayer } from '../utils/avatarPlayback';
 import { CallAvatar } from '../components/call-avatar/CallAvatar';
 import { CallReelBar } from '../components/CallReelBar';
 import type { ReelCapture } from '../utils/reelCapture';
@@ -1799,6 +1800,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
   }, []);
 
   const interruptPersona = useCallback(() => {
+    interruptVideoReply(audioRef);
     console.log('[Interrupt] 🛑 Halting persona audio playback and cancelling in-flight request...');
     callTurnIdRef.current += 1;
     if (activeCallAbortControllerRef.current) {
@@ -2137,7 +2139,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
 
       const source = context.createBufferSource();
       source.buffer = audioBuffer;
-      source.connect(context.destination);
+      connectReply(streamingAudioSourcesRef.current, source, context.destination);
       reelCapture.current?.pcm(source);
       streamingAudioSourcesRef.current.add(source);
       source.onended = () => {
@@ -2285,7 +2287,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       if (!isCallActiveRef.current || controller.signal.aborted) { audio.pause(); return; }
       if(needsReusableCallAudio())audio=callAudioPlaybackRef.current.prepare(audio);
       setStudioTempo(audio,currentVoice.voiceModel,studioTempo(currentVoice.persona));
-      audioRef.current = audio;
+      audioRef.current = audio; prepareReplyPlayer(audioRef, audio);
       reelCapture.current?.player(audio);
       audio.volume = 1.0;
 
@@ -2624,7 +2626,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         const playedToEnd = await new Promise<boolean>((resolve) => {
           const audio = needsReusableCallAudio()?callAudioPlaybackRef.current.prepare(preparedAudio):preparedAudio;
           setStudioTempo(audio,targetVoiceRouting.voiceModel,studioTempo(targetVoiceRouting.persona));
-          audioRef.current = audio;
+          audioRef.current = audio; prepareReplyPlayer(audioRef, audio);
           reelCapture.current?.player(audio);
           audio.volume = 1;
           let settled = false;
@@ -2962,7 +2964,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         const preparedAudio = new Audio(data.audioUrl);
         const audio = needsReusableCallAudio()?callAudioPlaybackRef.current.prepare(preparedAudio):preparedAudio;
         setStudioTempo(audio,targetVoiceRouting.voiceModel,studioTempo(targetVoiceRouting.persona));
-        audioRef.current = audio;
+        audioRef.current = audio; prepareReplyPlayer(audioRef, audio);
         reelCapture.current?.player(audio);
         audio.src = data.audioUrl;
         audio.volume = 1.0;
@@ -4224,7 +4226,7 @@ Return ONLY a JSON array of 3 reply strings (no markdown backticks, no wrapping 
         <CallReelBar key={activePersona.id} persona={activePersona.id} direct={directCall} studio={isCallActive}
           avatar={isCallActive && <CallAvatar speaking={callStatus==='speaking'} persona={activePersona} muted={isMuted} onMute={()=>setIsMuted(!isMuted)}
             onEnd={handleEndCall} onInterrupt={interruptPersona}
-            output={()=>({player:audioRef.current, sources:streamingAudioSourcesRef.current})}/>}
+            output={()=>({playerOwner:audioRef, player:audioRef.current, sources:streamingAudioSourcesRef.current})}/>}
           muted={isMuted} capture={reelCapture} mic={vadStreamRef} player={audioRef} sources={streamingAudioSourcesRef}
           hasTranscript={messages.some(m=>m.source==='voice' && m.type==='text' && m.role==='persona')}
           open={()=>nav.push({view:'intelligence',params:{toolMedia:'video',initialTool:'call-reel'}})} />

@@ -1,12 +1,11 @@
+import { AvatarPlayback, type RoutableReply } from '../../utils/avatarPlayback';
 import type { HeadAudio } from '../../vendor/headaudio/headaudio.min.mjs';
 import workletUrl from '../../vendor/headaudio/headworklet.min.mjs?url';
 import classifierUrl from '../../vendor/headaudio/model-en-mixed.bin?url';
 import { clamp, quiet, speechPose } from './motion';
 
-export interface ReplyAudio {
-  player?: HTMLAudioElement | null;
+export interface ReplyAudio extends RoutableReply {
   stream?: MediaStream;
-  sources?: ReadonlySet<AudioBufferSourceNode>;
   spectrum?: () => Uint8Array | undefined;
 }
 
@@ -39,6 +38,34 @@ export class ReplyMeter {
   private generation = 0;
   private closed = false;
   private unavailable = false;
+  private peak = 0.09;
+  private relay?: AvatarPlayback;
+  private workletLoaded?: Promise<void>;
+  async videoOutput() {
+    if (!this.ctx.audioWorklet) throw Error('This browser does not support live video audio.');
+    await (this.workletLoaded ??= this.ctx.audioWorklet.addModule('/call-avatar/replies.js'));
+    if (this.closed) throw Error('Call ended.');
+    return new AudioWorkletNode(this.ctx, 'studio-avatar-replies', {
+      numberOfOutputs: 0,
+      channelCount: 1,
+      channelCountMode: 'explicit',
+    });
+  }
+  divert(output: ReplyAudio, node: AudioWorkletNode, interrupt?: () => void) {
+    if (this.closed || this.relay) throw Error('Call audio unavailable.');
+    this.analyser.connect(node);
+    try {
+      this.relay = new AvatarPlayback(output, (source) => this.attachPcm(source), interrupt);
+    } catch (e) {
+      this.analyser.disconnect(node);
+      throw e;
+    }
+    return () => {
+      this.relay?.close();
+      this.relay = undefined;
+      if (!this.closed) this.analyser.disconnect(node);
+    };
+  }
 
   constructor() {
     this.analyser.fftSize = this.waveform.length;
@@ -56,8 +83,8 @@ export class ReplyMeter {
     ]);
     if (this.closed) return;
     const node: HeadAudio = (this.head = new module.HeadAudio(this.ctx, {
-      visemeMinMs: 42,
-      visemeRampMs: 42,
+      visemeMinMs: 18,
+      visemeRampMs: 22,
     }));
     await node.loadModel(classifierUrl);
     if (this.closed) return;
@@ -148,19 +175,23 @@ export class ReplyMeter {
       this.attached.delete(old);
     }
     if (!sources?.size) return;
-    for (const node of sources) {
-      if (this.attached.has(node)) continue;
-      if (this.bridge?.context !== node.context) {
-        this.dropBridge();
-        this.bridge = (node.context as AudioContext).createMediaStreamDestination();
-        this.mixed = this.ctx.createMediaStreamSource(this.bridge.stream);
-        this.mixed.connect(this.analyser);
-      }
-      node.connect(this.bridge!);
-      this.attached.add(node);
+    for (const node of sources) this.attachPcm(node);
+  }
+  private attachPcm(node: AudioBufferSourceNode) {
+    if (this.attached.has(node)) return;
+    if (this.bridge?.context !== node.context) {
+      this.dropBridge();
+      this.bridge = (node.context as AudioContext).createMediaStreamDestination();
+      this.mixed = this.ctx.createMediaStreamSource(this.bridge.stream);
+      this.mixed.connect(this.analyser);
     }
+    node.connect(this.bridge!);
+    this.attached.add(node);
   }
 
+  checkRoute(output?: ReplyAudio) {
+    this.relay?.check(output);
+  }
   read(output: ReplyAudio | undefined, ms: number) {
     if (this.closed) return quiet;
     const player = output?.player;
@@ -168,8 +199,7 @@ export class ReplyMeter {
       player &&
       !player.paused &&
       !player.ended &&
-      !player.muted &&
-      player.volume > 0 &&
+      ((!player.muted && player.volume > 0) || this.relay?.owns(player)) &&
       player.readyState >= 2
         ? player
         : undefined;
@@ -189,19 +219,33 @@ export class ReplyMeter {
     } else {
       this.analyser.getFloatTimeDomainData(this.waveform);
       this.analyser.getByteFrequencyData(this.bins);
-      for (const v of this.waveform) level += v * v;
-      level = Math.sqrt(level / this.waveform.length);
+      // Keep the full FFT for phonetics. The last 8 ms of the waveform
+      // give jaw onset and lip contact a faster path than the classifier.
+      const count = Math.min(this.waveform.length, Math.round(this.ctx.sampleRate * 0.008));
+      for (let i = this.waveform.length - count; i < this.waveform.length; i++)
+        level += this.waveform[i] ** 2;
+      level = Math.sqrt(level / count);
     }
     const span = Math.max(1, Math.round(bins.length / 32));
     const low = energy(bins, 0, span),
       mid = energy(bins, span, 3 * span);
     const high = energy(bins, 3 * span, Math.min(9 * span, bins.length));
-    return speechPose(level, this.weights, clamp((low - mid) * 3), clamp(high / (mid + 0.12)));
+    // Follow the speaker's recent level. Use a slow release, so a quiet tail
+    // cannot turn into a full-strength vowel when it follows a stressed word.
+    this.peak = Math.max(0.045, level, this.peak * Math.exp(-ms / 1700));
+    const normalized = level < 0.002 ? 0 : (level * 0.115) / this.peak;
+    return speechPose(
+      normalized,
+      external ? {} : this.weights,
+      clamp((low - mid) * 3),
+      clamp(high / (mid + 0.12)),
+    );
   }
 
   close() {
     if (this.closed) return;
     this.closed = true;
+    this.relay?.close();
     this.clearPlayer();
     this.dropBridge();
     this.head?.stop();

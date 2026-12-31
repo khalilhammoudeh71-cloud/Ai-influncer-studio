@@ -41,6 +41,8 @@
     "heic-convert": "^2.1.0",
     "instagram-url-direct": "^2.0.7",
     "jimp": "^1.6.1",
+    "livekit-client": "^2.22.3",
+    "livekit-server-sdk": "^2.21.0",
     "lucide-react": "^0.575.0",
     "mediabunny": "1.66.8",
     "onnxruntime-web": "1.22.0",

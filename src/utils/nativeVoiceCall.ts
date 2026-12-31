@@ -1,3 +1,4 @@
+import { interruptVideoReply } from './avatarPlayback';
 import { nearMic, muteInput } from './nearMic';
 import type { NativeMessage } from '../../shared/nativeVoice';
 import { CallTranscript } from './callTranscript';
@@ -139,6 +140,7 @@ export class OpenAINativeCall {
   }
   interrupt(manual=true){
     if(this.closed)return;
+    interruptVideoReply(this.audio);
     const at=performance.now();if(this.response)this.blocked.add(this.response);
     if(this.playingResponse)this.blocked.add(this.playingResponse);
     this.transcript.interrupt();this.playingResponse='';

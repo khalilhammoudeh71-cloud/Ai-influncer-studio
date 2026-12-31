@@ -1,5 +1,5 @@
 import { selectIdentityReferences, type IdentityPersona } from '../../../shared/personaIdentitySet';
-import { portraitOptions } from '../../utils/avatarPortrait';
+import { portraitKey, portraitOptions } from '../../utils/avatarPortrait';
 
 export function callPortraits(persona?: IdentityPersona, agent = false) {
   if (!persona) return agent ? ['/sample_persona_portrait.jpg'] : [];
@@ -13,7 +13,11 @@ export function callPortraits(persona?: IdentityPersona, agent = false) {
   }
   const selected = selectIdentityReferences(persona, '', 'avatar').map((r) => r.image);
   const main = persona.identityReferences.find(
-    (r) => r.approved === true && r.image === persona.referenceImage,
+    (r) =>
+      r.approved === true &&
+      !!r.image &&
+      !!persona.referenceImage &&
+      portraitKey(r.image) === portraitKey(persona.referenceImage),
   );
   return portraitOptions([main?.image, ...selected]).slice(0, 3);
 }

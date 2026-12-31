@@ -1,3 +1,4 @@
+import { interruptVideoReply } from './avatarPlayback';
 import { Conversation, type PartialOptions } from '@elevenlabs/client';
 import type { NativeCallCallbacks } from './nativeVoiceCall';
 import { CallTranscript } from './callTranscript';
@@ -74,6 +75,7 @@ export class ElevenLabsCall {
         },
         onInterruption: ({ event_id }) => {
           if (this.closed) return;
+          interruptVideoReply(this.remotePlayer());
           this.transcript.interrupt(); this.metric('provider_interruption', 'provider-event');
         },
         onAgentResponseCorrection: ({ event_id, original_agent_response, corrected_agent_response }) => {
@@ -139,6 +141,7 @@ export class ElevenLabsCall {
   // ElevenLabs attaches remote tracks as hidden audio children of body.
   // Switch only on a user gesture. Leave the original stream attached for WebRTC.
   private remotePlayer() {
+    if (typeof document === 'undefined' || typeof MediaStream === 'undefined') return;
     const players = Array.from(document.querySelectorAll<HTMLAudioElement>('body > audio')).filter(audio =>
       !this.existingAudio.has(audio) && audio.style.display === 'none' &&
       audio.srcObject instanceof MediaStream && audio.srcObject.getAudioTracks().some(track => track.readyState === 'live'));
@@ -198,7 +201,7 @@ export class ElevenLabsCall {
     }
   }
   // The SDK handles spoken interruptions. This control silences the current reply locally.
-  interrupt() { if (!this.closed) { const at = performance.now(); this.replyMuted = true; this.setLevel(0); this.transcript.interrupt(); this.metric('playback_muted', 'client-control', performance.now() - at); } }
+  interrupt() { if (!this.closed) { interruptVideoReply(this.remotePlayer()); const at = performance.now(); this.replyMuted = true; this.setLevel(0); this.transcript.interrupt(); this.metric('playback_muted', 'client-control', performance.now() - at); } }
   private release(session: Session) {
     if (this.released.has(session)) return;
     this.released.add(session);

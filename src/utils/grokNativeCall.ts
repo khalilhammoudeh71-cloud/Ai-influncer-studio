@@ -1,3 +1,4 @@
+import { connectReply, interruptVideoReply } from './avatarPlayback';
 import { grokDeliveryInstructions } from '../../shared/grokDelivery';
 import { GROK_MIC_THRESHOLDS, type CallPreferences } from '../../shared/voiceCallPreferences';
 import { nearMic, muteInput } from './nearMic';
@@ -285,7 +286,7 @@ export class GrokNativeCall {
 
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.connect(this.bass ?? context.destination);
+    connectReply(this.sources, source, this.bass ?? context.destination);
     this.sources.add(source);
     const at = this.nextAudio > context.currentTime ? this.nextAudio : context.currentTime;
     this.nextAudio = at + buffer.duration;
@@ -317,6 +318,7 @@ export class GrokNativeCall {
   }
 
   private stopReply() {
+    interruptVideoReply(this.sources);
     if (this.responseId) this.interruptedIds.add(this.responseId);
     this.blocked = true;
     this.waiting = false;

@@ -1,7 +1,10 @@
+import { AvatarClock } from './avatarClock';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fitWindow, resizeWindow } from './windowSize';
 import { quiet, speechPose, easePose } from './motion';
+import { createExpression } from './expression';
+import { shapes } from './performance.json';
 import { callPortraits } from './portraits';
 
 test('floating avatar begins near the right edge and grows from its lower left grip', () => {
@@ -65,7 +68,10 @@ test('start with the main photograph and never fall back to a different person',
 
 test('silence and closed lips override the spectral fallback', () => {
   assert.deepEqual(speechPose(0, { aa: 1 }, 1, 0), quiet);
-  assert.deepEqual(speechPose(0.17, { PP: 0.65 }, 1, 0), quiet);
+  const closed = speechPose(0.17, { PP: 0.65 }, 1, 0);
+  assert.equal(closed.open, 0);
+  assert.equal(closed.seal, 1);
+  assert.ok(closed.voice > 0);
   assert.ok(speechPose(0.17, {}, 1, 0).open > 0.4);
 });
 
@@ -76,4 +82,113 @@ test('distinct vowels and lip contacts follow the spoken sounds', () => {
   assert.ok(pose('E').wide > pose('U').wide);
   assert.ok(pose('FF').bite > 0.8);
   assert.ok(easePose(pose('aa'), quiet, 160).open < 0.01);
+});
+
+test('portrait, square and landscape frames keep room for call controls at both ends', () => {
+  for (const photoAspect of [9 / 16, 0.75, 1, 16 / 9]) {
+    const view = { width: 1160, height: 840, photoAspect };
+    const r = fitWindow(view);
+    const big = resizeWindow(view, r, r.max);
+    for (const p of [r, big]) {
+      assert.ok(Math.abs((p.height - 116) * photoAspect - p.width) < 1);
+      assert.ok(p.x >= 8 && p.y >= 8 && p.y + p.height <= view.height - 8);
+    }
+    const rotated = fitWindow({ width: 740, height: 332, photoAspect }, big);
+    assert.ok(rotated.height <= 316 && rotated.width >= 156);
+  }
+});
+
+test('measured 3D expressions move the chin, cheeks and brows independently of mouth contacts', () => {
+  assert.equal(shapes.length, 468);
+  assert.ok(shapes.every((p) => p.length === 12 && p.every(Number.isFinite)));
+  assert.ok(shapes[152][1] > 1000);
+  assert.ok(shapes[50][6] !== 0);
+  assert.ok(shapes[105][10] < -90);
+  const animated = createExpression();
+  const talking = speechPose(0.09, { E: 0.65 }, 0, 1);
+  const poses = Array.from({ length: 1100 }, (_, i) => animated(i % 36 < 30 ? talking : quiet, i / 60));
+  const range = (values: number[]) => Math.max(...values) - Math.min(...values);
+  assert.ok(range(poses.map((p) => p.roll)) > 0.14);
+  assert.ok(range(poses.map((p) => p.y)) > 0.09);
+  assert.ok(range(poses.map((p) => p.brow)) > 0.45);
+  assert.ok(poses.some((p) => p.blink > 0.9));
+  assert.ok(
+    poses.every(
+      (p, i) =>
+        Object.values(p).every(Number.isFinite) && (!i || Math.abs(p.roll - poses[i - 1].roll) < 0.024),
+    ),
+  );
+});
+
+test('reduced motion disables head and eye gestures while maintaining speech', () => {
+  const animate = createExpression();
+  for (let i = 0; i < 130; i++) {
+    const frame = animate(speechPose(0.1, { E: 1 }, 0.4, 0.2), i / 30, true);
+    for (const v of [
+      frame.roll,
+      frame.yaw,
+      frame.x,
+      frame.y,
+      frame.brow,
+      frame.blink,
+      frame.gaze,
+      frame.shoulder,
+    ])
+      assert.ok(Math.abs(v) < 1e-6);
+    assert.ok(frame.speaking > 0);
+  }
+});
+
+test('Studio transfers the frame loop to the floating document even when the main window never ticks', () => {
+  function frames() {
+    let id = 0;
+    const queue = new Map<number, FrameRequestCallback>();
+    const host = {
+      requestAnimationFrame(cb: FrameRequestCallback) {
+        queue.set(++id, cb);
+        return id;
+      },
+      cancelAnimationFrame(id: number) {
+        queue.delete(id);
+      },
+    } as Window;
+    return {
+      host,
+      count: () => queue.size,
+      tick: () => {
+        const step = queue.get(id)!;
+        queue.delete(id);
+        step(performance.now());
+      },
+    };
+  }
+  const main = frames(),
+    popup = frames();
+  const clock = new AvatarClock(main.host);
+  let rendered = 0;
+  clock.start(() => rendered++);
+  clock.move(popup.host);
+  assert.equal(main.count(), 0);
+  popup.tick();
+  popup.tick();
+  assert.equal(rendered, 2);
+  clock.move(undefined);
+  assert.equal(popup.count(), 0);
+  main.tick();
+  assert.equal(rendered, 3);
+  clock.stop();
+  assert.equal(main.count(), 0);
+});
+
+test('rotating a signed URL cannot silently switch the main portrait to a tighter face crop', () => {
+  const path = 'https://studio.invalid/storage/v1/object/sign/workspace-media/portrait.jpg';
+  const main = path + '?token=renewed';
+  const refs = {
+    referenceImage: path + '?token=stale',
+    identityReferences: [
+      { image: main, view: 'three-quarter' as const, approved: true },
+      { image: 'close-up', view: 'front' as const, approved: true },
+    ],
+  };
+  assert.equal(callPortraits(refs)[0], main);
 });

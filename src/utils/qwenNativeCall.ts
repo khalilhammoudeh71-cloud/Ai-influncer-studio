@@ -1,3 +1,4 @@
+import { interruptVideoReply } from './avatarPlayback';
 import { nearMic, muteInput } from './nearMic';
 import type { NativeCallCallbacks } from './nativeVoiceCall';
 import { CallTranscript } from './callTranscript';
@@ -194,6 +195,7 @@ export class QwenNativeCall {
 
   interrupt(manual = true) {
     if (!this.ready) return;
+    interruptVideoReply(this.audio);
     this.duck(false);
     if (this.activeResponse) {
       this.cancelled.add(this.activeResponse);

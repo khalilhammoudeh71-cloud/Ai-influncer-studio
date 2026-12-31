@@ -1,4 +1,7 @@
-import { FaceLandmarker, FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
+import { background } from './background';
+import { createExpression } from './expression';
+import { shapes } from './performance.json';
+import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 import { clamp, type SpeechPose } from './motion';
 
 type Point = { x: number; y: number; z: number };
@@ -65,7 +68,7 @@ async function detect(photo: HTMLImageElement, signal: AbortSignal) {
     if (Math.abs(tilt) > 0.48 || Math.abs(yaw) > 0.7)
       throw Error('Choose a front-facing photo to animate this face.');
     if (
-      width < 68 ||
+      width < 40 ||
       distance(pts[61], pts[291]) < width * 0.19 ||
       [13, 14, 61, 291, 33, 263].some((i) => pts[i].x < 0 || pts[i].x > w || pts[i].y < 0 || pts[i].y > h)
     )
@@ -76,46 +79,9 @@ async function detect(photo: HTMLImageElement, signal: AbortSignal) {
   }
 }
 
-// Segment the person once, locally. Keep the uncut portrait if the optional mask is unavailable.
-async function backdrop(image: HTMLCanvasElement, signal: AbortSignal) {
-  const runtime = await FilesetResolver.forVisionTasks('/skin/runtime');
-  signal.throwIfAborted();
-  const model = await ImageSegmenter.createFromOptions(runtime, {
-    baseOptions: { modelAssetPath: '/skin/selfie.tflite', delegate: 'CPU' },
-    outputConfidenceMasks: true,
-    outputCategoryMask: false,
-  });
-  try {
-    signal.throwIfAborted();
-    const small = document.createElement('canvas');
-    small.width = 512;
-    small.height = Math.round((512 * image.height) / image.width);
-    small.getContext('2d')!.drawImage(image, 0, 0, small.width, small.height);
-    const result = model.segment(small);
-    try {
-      const background = result.confidenceMasks?.[model.getLabels().indexOf('background')];
-      if (!background) return;
-      const confidence = background.getAsFloat32Array();
-      const mask = document.createElement('canvas');
-      mask.width = background.width;
-      mask.height = background.height;
-      const ctx = mask.getContext('2d')!;
-      const alpha = ctx.createImageData(mask.width, mask.height);
-      for (let i = 0; i < confidence.length; i++)
-        alpha.data[4 * i + 3] = 255 * clamp((confidence[i] - 0.08) * 1.15);
-      ctx.putImageData(alpha, 0, 0);
-      image.getContext('2d')!.drawImage(mask, 0, 0, image.width, image.height);
-    } finally {
-      result.close();
-    }
-  } finally {
-    model.close();
-  }
-}
-
 // The MediaPipe topology leaves three openings. Bridge the eyelids with the original
 // eye texture and give the inner lips a separate recessed oral surface.
-function mesh(pts: Point[]) {
+function mesh(pts: Point[], diagonal: number) {
   const indices = FaceLandmarker.FACE_LANDMARKS_TESSELATION.map((edge) => edge.start);
   function strip(a: number[], b: number[]) {
     for (let i = 1; i < a.length; i++) indices.push(a[i - 1], a[i], b[i - 1], b[i - 1], a[i], b[i]);
@@ -125,7 +91,8 @@ function mesh(pts: Point[]) {
   // Extend the surface to the hair, neck and background. The outside ring is fixed.
   const origin = pts[168];
   let inner = oval;
-  for (const factor of [1.35, 2, 12]) {
+  const far = Math.max(6, (diagonal * 4) / distance(pts[234], pts[454]));
+  for (const factor of [1.35, 1.85, 2.65, 4, far]) {
     const outer = oval.map(
       (i) =>
         pts.push({
@@ -142,32 +109,63 @@ function mesh(pts: Point[]) {
   return { indices: new Uint16Array(indices), mouthStart };
 }
 
-const vertex =
-  'attribute vec3 position; attribute vec4 uv; varying vec2 tex; varying vec2 local; void main(){tex=uv.xy; local=uv.zw; gl_Position=vec4(position,1.0);}';
-const fragment = [
-  'precision mediump float;',
-  'uniform sampler2D portrait; varying vec2 tex;',
-  'varying vec2 local; uniform float original; uniform float interior; uniform float gap;',
-  'void main(){',
-  ' vec3 rgb = texture2D(portrait,tex).rgb;',
-  ' if(interior>0.5){',
-  '  float x = abs(local.x); float y = local.y;',
-  '  float side = 1.0-smoothstep(0.34,0.94,x);',
-  '  float teeth = (1.0-smoothstep(0.24,0.29,y*gap+0.17*x*x))*side;',
-  '  float tongue = smoothstep(0.48,1.0,y)*side;',
-  '  vec3 oral = vec3(0.135,0.048,0.052) + tongue*vec3(0.31,0.091,0.1);',
-  '  float seam = 0.89+0.11*smoothstep(0.0,0.09,abs(fract(x*3.45+0.025)-0.03));',
-  '  oral = mix(oral,vec3(0.89,0.82,0.74)*seam,teeth);',
-  '  oral *= 0.42+0.58*smoothstep(0.0,0.23,y);',
-  '  rgb=mix(oral,rgb,original);',
-  ' }',
-  ' gl_FragColor=vec4(rgb,1.0);',
-  '}',
-].join('\n');
+const vertex = `
+attribute vec3 position;
+attribute vec4 uv;
+varying vec2 tex;
+varying vec2 local;
+varying vec2 screen;
+void main() {
+  tex=uv.xy;
+  local=uv.zw;
+  screen=position.xy*vec2(.5,-.5)+.5;
+  gl_Position=vec4(position,1.0);
+}`;
+const fragment = `
+precision highp float;
+uniform sampler2D portrait;
+uniform sampler2D backdrop;
+uniform float layered;
+uniform float original;
+uniform float interior;
+uniform float gap;
+uniform vec4 leftEye;
+uniform vec4 rightEye;
+uniform vec2 gaze;
+varying vec2 tex;
+varying vec2 local;
+varying vec2 screen;
+
+vec2 look(vec4 eye) {
+  vec2 delta=(tex-eye.xy)/eye.zw;
+  return gaze*eye.zw*(1.0-smoothstep(.16,.48,length(delta)));
+}
+void main() {
+  vec2 uv=tex-look(leftEye)-look(rightEye);
+  vec3 rgb=texture2D(portrait,uv).rgb;
+  if(interior>.5){
+    float x=abs(local.x);
+    float y=local.y;
+    float side=1.0-smoothstep(.32,.96,x);
+    float teeth=(1.0-smoothstep(.19,.24,y*gap+.17*x*x))*side;
+    float tongue=smoothstep(.48,1.0,y)*side;
+    vec3 oral=vec3(.115,.04,.043)+tongue*vec3(.27,.08,.09);
+    float seam=.93+.07*smoothstep(.0,.09,abs(fract(x*3.45+.025)-.03));
+    oral=mix(oral,vec3(.84,.77,.71)*seam,teeth);
+    oral*=.42+.58*smoothstep(.0,.23,y);
+    rgb=mix(oral,rgb,original);
+  } else if(layered>.5){
+    vec4 plate=texture2D(backdrop,screen);
+    vec3 scene=mix(texture2D(portrait,screen).rgb,plate.rgb,smoothstep(.08,.88,plate.a));
+    float alpha=smoothstep(.04,.79,texture2D(backdrop,tex).a);
+    rgb=mix(scene,rgb,alpha);
+  }
+  gl_FragColor=vec4(rgb,1.0);
+}`;
 
 // Duplicate mouth vertices to interpolate local coordinates independently of the photograph.
 function buildSurface(pts: Point[], width: number, height: number) {
-  const { indices, mouthStart } = mesh(pts);
+  const { indices, mouthStart } = mesh(pts, Math.hypot(width, height));
   const local = new Map<number, [number, number]>();
   for (const [row, ids] of lips.entries())
     ids.forEach((id, i) => {
@@ -183,7 +181,7 @@ function buildSurface(pts: Point[], width: number, height: number) {
   return { indices, mouthStart, uv, mouthIDs };
 }
 
-function renderer(canvas: HTMLCanvasElement, photo: HTMLCanvasElement, pts: Point[]) {
+function renderer(canvas: HTMLCanvasElement, photo: HTMLCanvasElement, pts: Point[], plate?: ImageData) {
   const gl = canvas.getContext('webgl', { alpha: false, antialias: true });
   if (!gl) throw Error('Enable WebGL in your browser to show the talking avatar.');
   const { indices, mouthStart, uv, mouthIDs } = buildSurface(pts, photo.width, photo.height);
@@ -207,6 +205,29 @@ function renderer(canvas: HTMLCanvasElement, photo: HTMLCanvasElement, pts: Poin
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, photo);
+  const location = (name: string) => gl.getUniformLocation(program, name);
+  const back = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, back);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, plate ?? new ImageData(1, 1));
+  gl.uniform1i(location('backdrop'), 1);
+  gl.uniform1f(location('layered'), plate ? 1 : 0);
+  for (const [i, [row]] of eyes.entries()) {
+    const a = pts[row[0]],
+      b = pts[row[row.length - 1]],
+      span = distance(a, b);
+    gl.uniform4f(
+      location(i ? 'rightEye' : 'leftEye'),
+      (a.x + b.x) / 2 / photo.width,
+      (a.y + b.y) / 2 / photo.height,
+      span / photo.width,
+      (span * 0.48) / photo.height,
+    );
+  }
+  const gaze = location('gaze');
   const faces = gl.createBuffer(),
     coords = gl.createBuffer(),
     vertices = gl.createBuffer();
@@ -229,7 +250,8 @@ function renderer(canvas: HTMLCanvasElement, photo: HTMLCanvasElement, pts: Poin
   const natural = distance(pts[13], pts[14]) / distance(pts[61], pts[291]);
   return {
     pos,
-    draw(open: number) {
+    draw(open: number, gazeX: number, gazeY: number) {
+      gl.uniform2f(gaze, gazeX, gazeY);
       if (gl.isContextLost()) throw Error('Rendering paused. Try reopening the avatar.');
       mouthIDs.forEach((id, i) => {
         const base = (pts.length + i) * 3;
@@ -243,11 +265,12 @@ function renderer(canvas: HTMLCanvasElement, photo: HTMLCanvasElement, pts: Poin
       gl.drawElements(gl.TRIANGLES, mouthStart, gl.UNSIGNED_SHORT, 0);
       gl.uniform1f(interior, 1);
       gl.uniform1f(gap, Math.max(0.37, open + natural * 2.8));
-      gl.uniform1f(original, clamp(natural * 11) * (1 - open * 0.55));
+      gl.uniform1f(original, clamp(natural * 16) * (1 - clamp(open * 1.15) * 0.9));
       gl.drawElements(gl.TRIANGLES, indices.length - mouthStart, gl.UNSIGNED_SHORT, mouthStart * 2);
     },
     close() {
       gl.deleteTexture(texture);
+      gl.deleteTexture(back);
       gl.deleteBuffer(vertices);
       gl.deleteBuffer(coords);
       gl.deleteBuffer(faces);
@@ -274,84 +297,118 @@ export async function createPortrait(canvas: HTMLCanvasElement, url: string, sig
   signal.throwIfAborted();
   const { image, pts, width } = await detect(photo, signal);
   signal.throwIfAborted();
-  await backdrop(image, signal).catch(() => {});
+  const plate = await background(image, signal).catch(() => undefined);
   signal.throwIfAborted();
-  const surface = renderer(canvas, image, pts);
+  // Use the entire source plane, including the shoulders and lower body.
+  // A recognition crop must never change the camera or the output dimensions.
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const surface = renderer(canvas, image, pts, plate);
+  const expression = createExpression();
   const center = pts[168],
-    chin = pts[152],
     lip = pts[13],
     lipWidth = distance(pts[61], pts[291]);
   const roll = Math.atan2(pts[291].y - pts[61].y, pts[291].x - pts[61].x);
   const c = Math.cos(roll),
     s = Math.sin(roll);
+  const natural = distance(lip, pts[14]);
   const blink = new Float32Array(pts.length);
   for (const [top, bottom] of eyes)
     top.forEach((id, i) => {
       const dy = pts[bottom[i]].y - pts[id].y;
-      blink[id] = dy * 0.75;
-      blink[bottom[i]] = -dy * 0.24;
+      blink[id] = dy * 0.78;
+      blink[bottom[i]] = -dy * 0.21;
     });
-  const oralGap = distance(pts[13], pts[14]);
-  const innerGap = new Map<number, number>();
-  lips[0].forEach((id, i) => {
-    innerGap.set(id, -0.23 * Math.sin((i * Math.PI) / 10));
-    innerGap.set(lips[1][i], 0.77 * Math.sin((i * Math.PI) / 10));
-  });
   const rig = pts.map((p, i) => {
-    const x = ((p.x - lip.x) * c + (p.y - lip.y) * s) / lipWidth;
-    const y = (-(p.x - lip.x) * s + (p.y - lip.y) * c - oralGap / 2) / lipWidth;
-    const jaw = clamp((p.y - lip.y) / (chin.y - lip.y));
-    const mouth = Math.exp(-(x * x * 3.4 + y * y * 10));
-    const upper = [0, 11, 12, 37, 39, 40, 185, 267, 269, 270, 409].includes(i);
-    const lower = [17, 16, 15, 84, 181, 91, 146, 314, 405, 321, 375].includes(i);
-    const vertical = innerGap.get(i) ?? (upper ? -0.18 : lower ? 0.65 : y > 0 ? 0.59 : -0.12) * mouth;
-    const face = i < 468 ? 1 : i < 504 ? 0.77 : i < 540 ? 0.26 : 0;
-    const brow = [70, 63, 105, 66, 107, 336, 296, 334, 293, 300].includes(i);
-    return { x, y, mouth, jaw, vertical, face, brow };
+    const x = p.x - center.x,
+      y = p.y - center.y,
+      z = p.z - center.z;
+    const radius = clamp(Math.min(p.x, image.width - p.x, p.y, image.height - p.y) / (0.18 * width));
+    const ring = Math.floor((i - 468) / 36);
+    const influence = i < 468 ? 1 : ([0.93, 0.64, 0.25, 0.06, 0][ring] ?? 0);
+    const weight = influence * radius;
+    // Where the head meets the neck, transfer some of the translation to
+    // the shoulders while progressively damping rigid rotation.
+    const shoulder = clamp((y / width - 0.66) * 2) * clamp((3.2 - y / width) * 0.67) * radius;
+    const contact =
+      clamp(1 - Math.abs(p.x - lip.x) / (0.45 * lipWidth)) *
+      clamp(1 - Math.abs(p.y - pts[14].y) / (0.33 * lipWidth));
+    return { x, y, z, weight, shoulder, contact, shape: shapes[i] };
   });
-  const viewW = Math.min(image.width * 0.975, image.height * 0.8, width * 2.05);
-  const viewH = viewW * 1.25;
-  const cx = clamp(center.x, viewW * 0.5, image.width - viewW * 0.5);
-  const cy = clamp(center.y + width * 0.17, viewH * 0.5, image.height - viewH * 0.5);
+  const offset = new Float32Array(pts.length * 3);
+  const projection = clamp((pts[263].z - pts[33].z) / distance(pts[263], pts[33]), -0.55, 0.55);
+  const unit = width / 4096;
   return {
+    reference: image,
     close: surface.close,
     frame(pose: SpeechPose, time: number, still: boolean) {
-      const { open, wide, round, bite } = pose;
-      const turn = still ? 0 : Math.sin(time * 1.42) * 0.021 + Math.sin(time * 0.53) * 0.017;
-      const pitch = still ? 0 : Math.sin(time * 1.87) * 0.012 + open * 0.021;
-      const tilt = still ? 0 : 0.024 * Math.sin(time * 0.97) + 0.012 * Math.sin(time * 1.46);
-      const browLift = still ? 0 : width * (0.003 * Math.sin(time * 1.82) + 0.007 * open);
-      const blinkTime = (time + Math.sin(time * 0.71) * 0.33) % 4.13;
-      const shut = still ? 0 : Math.max(0, 1 - Math.abs(blinkTime - 3.8) / 0.101);
-      const gap =
-        open * lipWidth * 0.238 -
-        Math.min(oralGap, lipWidth * 0.24) * clamp(open + wide + round + bite) * 0.89;
-      const pos = surface.pos;
-      for (let i = 0; i < pts.length; i++) {
-        const p = pts[i],
-          r = rig[i];
-        const dx = r.x * lipWidth * (0.12 * wide - 0.39 * round) * r.mouth;
-        const dy = gap * r.vertical - (r.y > 0 ? bite * lipWidth * 0.049 * r.mouth : 0);
-        // Rotate the lower jaw about a hinge just in front of the ears.
-        const a = r.jaw * r.face * open * 0.103;
-        const hinge = pts[234].z;
-        const y = p.y - center.y;
-        const z = p.z - hinge;
-        const jawY = y * (Math.cos(a) - 1) - z * Math.sin(a);
-        const depth = z * Math.cos(a) + y * Math.sin(a) - r.mouth * round * lipWidth * 0.13;
-        const x = p.x - center.x;
-        const X = x + dx * c - dy * s;
-        const Y = y + dy * c + dx * s + blink[i] * shut + jawY - (r.brow ? browLift : 0);
-        const xx = X * Math.cos(turn) + depth * Math.sin(turn);
-        const zz = depth * Math.cos(turn) - X * Math.sin(turn);
-        const yy = Y * Math.cos(pitch) - zz * Math.sin(pitch);
-        const rotatedX = xx * Math.cos(tilt) - yy * Math.sin(tilt);
-        const rotatedY = yy * Math.cos(tilt) + xx * Math.sin(tilt);
-        pos[3 * i] = ((center.x + X + (rotatedX - X) * r.face - cx) * 2) / viewW;
-        pos[3 * i + 1] = ((cy - center.y - Y - (rotatedY - Y) * r.face) * 2) / viewH;
-        pos[3 * i + 2] = ((zz * Math.cos(pitch) + Y * Math.sin(pitch)) / width) * 0.18;
+      const state = expression(pose, time, still);
+      const { open, wide, round, bite, seal } = pose;
+      const articulation = state.speaking;
+      const aperture = lipWidth * (0.306 * open + 0.012 * wide) * (1 - seal);
+      // Fit displacements to this person's own neutral lip separation. In
+      // particular, a smiling photo needs actual closure on M, B and P.
+      const jaw = (aperture - Math.min(natural, 0.24 * lipWidth) * articulation) / width;
+      const spread = 0.45 * wide + 0.35 * state.smile - 0.13 * round;
+      const pout = 0.86 * round;
+      const brow = state.brow;
+      const { pos } = surface;
+      for (let i = 0; i < 468; i++) {
+        const { shape: b, contact } = rig[i];
+        const dx = unit * (b[0] * jaw + b[3] * pout + b[6] * spread + b[9] * brow);
+        const dy =
+          unit * (b[1] * jaw + b[4] * pout + b[7] * spread + b[10] * brow) +
+          blink[i] * state.blink -
+          contact * bite * lipWidth * 0.032;
+        const dz = unit * (b[2] * jaw + b[5] * pout + b[8] * spread + b[11] * brow);
+        offset[3 * i] = dx * c - dy * s + dz * projection;
+        offset[3 * i + 1] = dy * c + dx * s;
+        offset[3 * i + 2] = dz;
       }
-      surface.draw(open);
+      // Fit the inner lip contours as opposing pairs. The expression basis
+      // handles cheek and chin motion while each contact stays watertight.
+      for (let k = 1; k < 10; k++) {
+        const a = lips[0][k],
+          b = lips[1][k];
+        const x = pts[b].x - pts[a].x + offset[3 * b] - offset[3 * a];
+        const y = pts[b].y - pts[a].y + offset[3 * b + 1] - offset[3 * a + 1];
+        const desired =
+          aperture * Math.sin((Math.PI * k) / 10) ** 0.84 + (1 - articulation) * distance(pts[a], pts[b]);
+        const correction = desired - (y * c - x * s);
+        offset[3 * a] += s * 0.19 * correction;
+        offset[3 * a + 1] -= c * 0.19 * correction;
+        offset[3 * b] -= s * 0.81 * correction;
+        offset[3 * b + 1] += c * 0.81 * correction;
+      }
+      const ct = Math.cos(state.yaw),
+        st = Math.sin(state.yaw);
+      const cp = Math.cos(state.pitch),
+        sp = Math.sin(state.pitch);
+      const cr = Math.cos(state.roll),
+        sr = Math.sin(state.roll);
+      for (let i = 0; i < pts.length; i++) {
+        const r = rig[i],
+          weight = r.weight;
+        const x = r.x + offset[3 * i],
+          y = r.y + offset[3 * i + 1],
+          z = r.z + offset[3 * i + 2];
+        const X = ct * x + st * z,
+          Z = ct * z - st * x,
+          Y = cp * y - sp * Z;
+        const tx = (cr * X - sr * Y) * state.scale,
+          ty = (sr * X + cr * Y) * state.scale;
+        const follow = r.shoulder * (1 - weight);
+        const px = center.x + x + (tx - x + state.x * width) * weight + state.x * width * 0.46 * follow;
+        const py =
+          center.y +
+          y +
+          (ty - y + state.y * width) * weight +
+          (state.shoulder * width + state.roll * x * 0.21) * follow;
+        pos[3 * i] = (px * 2) / image.width - 1;
+        pos[3 * i + 1] = 1 - (py * 2) / image.height;
+        pos[3 * i + 2] = clamp(((cp * Z + sp * y) / width) * 0.15, -0.85, 0.85);
+      }
+      surface.draw(open, state.gaze, state.gazeY);
     },
   };
 }

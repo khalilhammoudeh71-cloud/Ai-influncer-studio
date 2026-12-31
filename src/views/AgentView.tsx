@@ -1,3 +1,4 @@
+import { interruptVideoReply, prepareReplyPlayer } from '../utils/avatarPlayback';
 import {Grid2x2} from 'lucide-react';
 import {appShortcut, findStudioApp, readAppDraft, refersToExport, type AppDraft} from '../../shared/agentApps';
 import {originalFile} from '../components/AgentBrief';
@@ -1445,6 +1446,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
   const restartCountRef = useRef<number>(0);
 
   const stopAllAgentAudio = () => {
+    interruptVideoReply(liveVoiceAudioRef);
     if (activeVoiceMessageRef.current && voiceCallBusyRef.current) {
       const id = activeVoiceMessageRef.current;
       setMessages(prev => prev.map(message => message.id === id
@@ -1634,7 +1636,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
 
       audioPlayingRef.current = true;
       clearTimeout(watchdogTimer); // The setup watchdog must not cut off audible replies.
-      liveVoiceAudioRef.current = segment;
+      liveVoiceAudioRef.current = segment; prepareReplyPlayer(liveVoiceAudioRef, segment);
       recentAgentSpeechRef.current = { text: agentSegmentTextRef.current[nextIdx] || '', until: Infinity };
       isAgentSpeakingRef.current = true;
 
@@ -3982,7 +3984,7 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
             {!cloningInCall && <>
             <div className="flex items-center gap-2">
               <CallAvatar speaking={isAgentSpeakingState} agent persona={agentFace} muted={callMicOff} onMute={toggleCallMic}
-                output={()=>({player:liveVoiceAudioRef.current})} onInterrupt={stopAllAgentAudio} onEnd={stopLiveVoiceCall}/>
+                output={()=>({playerOwner:liveVoiceAudioRef, player:liveVoiceAudioRef.current})} onInterrupt={stopAllAgentAudio} onEnd={stopLiveVoiceCall}/>
               {callMicOff && <button type="button" className="text-sm text-amber-200" onClick={toggleCallMic}>Unmute microphone</button>}
             </div>
             {/* Pulsing Circle Indicator */}

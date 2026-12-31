@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { frameGeometry, VideoTurn } from './videoTurn';
+import {
+  AvatarPlayback,
+  connectReply,
+  prepareReplyPlayer,
+  interruptVideoReply,
+} from '../../utils/avatarPlayback';
+
+test('the entire portrait fits without changing camera distance', () => {
+  for (const [w, h] of [
+    [1100, 700],
+    [720, 1280],
+    [570, 850],
+    [600, 600],
+    [460, 1120],
+  ]) {
+    const frame = frameGeometry(w, h);
+    assert.ok(frame.width >= w && frame.height >= h);
+    assert.ok(['1x1', '2x3', '9x16'].includes(frame.aspect));
+    const [cols, rows] = frame.aspect.split('x').map(Number);
+    assert.equal(frame.width / frame.height, cols / rows);
+  }
+});
+test('audio packets include lead-in, finish once after speech, and remain interruptible until remote playback ends', () => {
+  const packets: any[] = [];
+  const activity: boolean[] = [];
+  const turn = new VideoTurn(
+    (packet) => packets.push(packet),
+    (x) => activity.push(x),
+  );
+  const packet = (peak = 0) => turn.read(new ArrayBuffer(2560), peak);
+  for (let n = 0; n < 8; n++) packet();
+  assert.equal(packets.length, 0);
+  packet(0.2);
+  packet(0.3);
+  for (let n = 0; n < 9; n++) packet();
+  assert.equal(packets[0].sampleRate, 16000);
+  assert.equal(Buffer.from(packets[0].audio, 'base64').length, 2560);
+  assert.deepEqual(
+    packets.map((p) => p.command),
+    [...Array(6).fill('audio'), 'audio_end'],
+  );
+  assert.deepEqual(activity, [true]);
+  assert.ok(turn.stalled(performance.now() + 13000));
+  turn.interrupt();
+  assert.equal(packets.at(-1).command, 'interrupt');
+  assert.ok(!turn.stalled(performance.now() + 13000));
+  packet(0.2);
+  for (let n = 0; n < 6; n++) packet();
+  turn.finished();
+  turn.interrupt();
+  assert.equal(packets.at(-1).command, 'audio_end');
+});
+test('a failed video route restores the original source and only mutes the selected call', () => {
+  const sources = new Set<AudioBufferSourceNode>();
+  const connections: AudioNode[] = [];
+  const node = {
+    connect: (target: AudioNode) => connections.push(target),
+  } as unknown as AudioBufferSourceNode;
+  const target = {} as AudioNode;
+  const playerOwner = {};
+  const player = { muted: false, paused: true } as HTMLAudioElement;
+  const other = { muted: false, paused: true } as HTMLAudioElement;
+  const tapped: AudioBufferSourceNode[] = [];
+  const route = new AvatarPlayback({ sources, playerOwner }, (source) => tapped.push(source));
+  prepareReplyPlayer(playerOwner, player);
+  prepareReplyPlayer({}, other);
+  assert.ok(player.muted && !other.muted);
+  connectReply(sources, node, target);
+  sources.add(node);
+  assert.equal(connections.length, 0);
+  assert.deepEqual(tapped, [node]);
+  route.close();
+  route.close();
+  assert.ok(!player.muted);
+  assert.deepEqual(connections, [target]);
+});
+test('a remote voice keeps its original volume when video closes', () => {
+  const player = { volume: 0.77, srcObject: {}, muted: false } as HTMLAudioElement;
+  let interrupted = 0;
+  const route = new AvatarPlayback(
+    { player },
+    () => {},
+    () => {
+      interrupted++;
+    },
+  );
+  interruptVideoReply(player);
+  assert.equal(interrupted, 1);
+  assert.equal(player.volume, 0);
+  assert.ok(route.owns(player));
+  player.muted = true;
+  assert.ok(!route.owns(player));
+  route.close();
+  interruptVideoReply(player);
+  assert.equal(interrupted, 1);
+  assert.equal(player.volume, 0.77);
+  assert.ok(player.muted);
+});

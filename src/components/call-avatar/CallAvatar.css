@@ -39,19 +39,19 @@
   border-radius: 0;
   cursor: default;
 }
-.call-avatar canvas {
+.call-avatar :is(canvas, video) {
   position: absolute;
-  top: 5%;
+  inset: 48px 0 64px;
   width: 100%;
-  height: auto;
-  pointer-events: none;
-  mask-image: linear-gradient(transparent, black 10%, black 79%, transparent 100%);
-}
-.call-avatar.is-full canvas {
-  top: auto;
-  width: min(100%, 72dvh);
-  max-height: 92%;
+  height: calc(100% - 112px);
   object-fit: contain;
+  pointer-events: none;
+}
+@container (min-width:420px) {
+  .call-avatar :is(canvas, video) {
+    top: 62px;
+    height: calc(100% - 132px);
+  }
 }
 .call-avatar button,
 .avatar-grip {
@@ -96,7 +96,7 @@
   display: flex;
   align-items: center;
   position: absolute;
-  bottom: 4%;
+  bottom: 9px;
   padding: 3px 5px;
   border-radius: 32px;
   background: #e1e1e4cf;
@@ -154,7 +154,7 @@
 }
 @container (min-width:420px) {
   .avatar-top {
-    inset: 16px 18px auto;
+    inset: 6px 12px auto;
   }
   .avatar-top button,
   .avatar-controls button {
@@ -196,10 +196,78 @@
     width: 30px;
   }
   .avatar-controls {
-    bottom: 6%;
+    bottom: 12px;
     padding: 1px 2px;
   }
   .avatar-controls button {
     width: 32px;
+  }
+}
+.avatar-top {
+  align-items: center;
+}
+.avatar-name {
+  min-width: 0;
+  flex: 1;
+  margin-left: 9px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.avatar-top .avatar-pop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.avatar-pop span {
+  display: none;
+}
+.call-avatar [hidden] {
+  display: none;
+}
+.avatar-controls .avatar-live[aria-pressed='true'] {
+  color: #126b48;
+}
+.avatar-controls .avatar-live span {
+  display: none;
+}
+@container (min-width:300px) {
+  .avatar-controls .avatar-live {
+    display: flex;
+    width: auto;
+    font-size: 12px;
+    padding-inline: 8px;
+    gap: 5px;
+    border-radius: 26px;
+  }
+  .avatar-controls .avatar-live span {
+    display: inline;
+  }
+}
+.avatar-message {
+  overflow: auto;
+  max-height: calc(100% - 116px);
+  touch-action: pan-y;
+  position: relative;
+  background: #16161af7;
+  border-radius: 16px;
+  padding: 12px;
+}
+@container (max-width:195px) {
+  .avatar-top button {
+    width: 28px;
+  }
+}
+@container (min-width:250px) {
+  .avatar-top .avatar-pop {
+    width: auto;
+    padding-inline: 9px;
+    border-radius: 24px;
+    font-size: 12px;
+  }
+  .avatar-top .avatar-pop span {
+    display: inline;
   }
 }

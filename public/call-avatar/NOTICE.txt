@@ -1,3 +1,3 @@
 HeadAudio by Mika Suominen, MIT license (see LICENSE.txt)
 https://github.com/met4citizen/HeadAudio/tree/fda35c9b21197001787ddebdc877e0cd05ffc52e/dist
-Unmodified browser modules and viseme classifier.
+Studio shortens the worklet prediction window from six to three 16 ms hops for live calls. The model and other browser module are unchanged.

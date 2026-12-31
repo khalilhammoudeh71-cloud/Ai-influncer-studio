@@ -1,5 +1,12 @@
-export type SpeechPose = { open: number; round: number; wide: number; bite: number };
-export const quiet: SpeechPose = { open: 0, round: 0, wide: 0, bite: 0 };
+export type SpeechPose = {
+  open: number;
+  round: number;
+  wide: number;
+  bite: number;
+  voice: number;
+  seal: number;
+};
+export const quiet: SpeechPose = { open: 0, round: 0, wide: 0, bite: 0, voice: 0, seal: 0 };
 export const clamp = (v: number, low = 0, high = 1) => Math.max(low, Math.min(high, v));
 
 // Jaw opening, lip protrusion, horizontal stretch and lower lip tuck, per Oculus viseme.
@@ -26,7 +33,7 @@ export function speechPose(
   low: number,
   high: number,
 ): SpeechPose {
-  const strength = clamp((level - 0.003) * 18);
+  const strength = clamp((level - 0.002) / 0.1);
   if (!strength) return quiet;
   // A spectral estimate bridges the classifier's startup and ports that only supply FFT bins.
   let open = 0,
@@ -48,9 +55,15 @@ export function speechPose(
   open += residual * (0.63 - high * 0.49);
   round += residual * low;
   wide += residual * high;
-  const scale = Math.sqrt(strength) / (total + residual);
+  // Consonants need their contacts even when quiet. Use sound pressure to shape
+  // vowel opening continuously, including during a classifier transition.
+  const voice = Math.sqrt(strength);
+  const scale = (0.28 + 0.72 * voice) / (total + residual);
+  const seal = clamp((weights.PP || 0) / 0.55);
   return {
-    open: clamp(open * scale),
+    voice,
+    seal,
+    open: clamp((open * 0.84 + (total + residual) * 0.16 * voice * voice) * scale) * (1 - seal),
     round: clamp(round * scale),
     wide: clamp(wide * scale),
     bite: clamp(bite * scale),
@@ -60,7 +73,23 @@ export function speechPose(
 export function easePose(last: SpeechPose, target: SpeechPose, ms: number): SpeechPose {
   const pose = { ...last };
   for (const key of Object.keys(pose) as (keyof SpeechPose)[]) {
-    const t = 1 - Math.exp(-ms / (key === 'open' ? 31 : 43));
+    const tau =
+      key === 'voice'
+        ? target.voice > last.voice
+          ? 14
+          : 65
+        : key === 'seal'
+          ? target.seal > last.seal
+            ? 9
+            : 24
+          : key === 'open'
+            ? target.open < last.open
+              ? 20
+              : 23
+            : key === 'bite'
+              ? 21
+              : 45;
+    const t = 1 - Math.exp(-ms / tau);
     pose[key] += (target[key] - pose[key]) * t;
   }
   return pose;

@@ -1,3 +1,4 @@
+import { connectReply, interruptVideoReply } from './avatarPlayback';
 import type { NativeCallCallbacks } from './nativeVoiceCall';
 import { CallTranscript } from './callTranscript';
 export class HumeAudioQueue {
@@ -16,7 +17,7 @@ export class HumeAudioQueue {
       const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
       const buffer=await this.context.decodeAudioData(bytes.buffer);
       if(epoch!==this.epoch)return;
-      const source=this.context.createBufferSource();source.buffer=buffer;source.connect(this.context.destination);
+      const source=this.context.createBufferSource();source.buffer=buffer;connectReply(this.sources, source, this.context.destination);
       this.sources.add(source);const at=Math.max(this.next,this.context.currentTime);this.next=at+buffer.duration;
       source.onended=()=>{source.disconnect();this.sources.delete(source);if(!this.busy && epoch===this.epoch)this.stopped();};
       source.start(at);this.started();
@@ -101,7 +102,7 @@ export class HumeNativeCall {
    catch{if(!this.closed)this.send({type:'tool_error',tool_call_id:e.tool_call_id,error:'Studio request failed.'});}
   }
  }
- interrupt(manual=true){if(this.closed)return;if(manual){this.send({type:'pause_assistant_message'});this.manualPause=true;}const at=performance.now();this.allowAudio=false;this.waiting=false;for(const id of [...this.audioIds,...this.assistantIds])this.blocked.add(id);this.transcript.interrupt();this.audioIds.clear();this.assistantIds.clear();this.queue?.clear();this.playing=false;this.callbacks.state('listening');this.callbacks.metric({event:'playback_queue_cleared',source:'client-control',at,ms:performance.now()-at});}
+ interrupt(manual=true){if(this.closed)return;interruptVideoReply(this.queue?.playingSources);if(manual){this.send({type:'pause_assistant_message'});this.manualPause=true;}const at=performance.now();this.allowAudio=false;this.waiting=false;for(const id of [...this.audioIds,...this.assistantIds])this.blocked.add(id);this.transcript.interrupt();this.audioIds.clear();this.assistantIds.clear();this.queue?.clear();this.playing=false;this.callbacks.state('listening');this.callbacks.metric({event:'playback_queue_cleared',source:'client-control',at,ms:performance.now()-at});}
  mute(muted:boolean){this.capture?.port.postMessage({muted});this.stream?.getAudioTracks().forEach(t=>{t.enabled=!muted;});}
  sendText(value:string):boolean {
   const text=value.trim();if(this.closed||this.socket?.readyState!==WebSocket.OPEN||this.waiting||this.queue?.busy||this.assistantIds.size||!text||text.length>4000)return false;

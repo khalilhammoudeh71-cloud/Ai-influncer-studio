@@ -1,3 +1,4 @@
+import { avatarConfig, validAvatarFrame, startAvatar } from './liveCallAvatar';
 import { hostedReplies } from './hostedReplies';
 import {meteredJson} from './meteredJson';
 import { isCloneCategory } from '../shared/cloneCategory';
@@ -81,6 +82,16 @@ export function createNativeVoiceRouter(deps: { readCallPersona?(userId:string, 
   const router = Router();
   router.use(requireAuth);
   router.use((_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
+  router.get('/avatar/options', (req: AuthenticatedRequest,res) => {
+    res.json({enabled: !!avatarConfig(req.user.id)});
+  });
+  router.post('/avatar/session', async (req: AuthenticatedRequest,res) => {
+    const config = avatarConfig(req.user.id);
+    if (!config) return res.status(403).json({error:'Live video is not configured for this account.'});
+    if (!validAvatarFrame(req.body)) return res.status(400).json({error:'Choose a valid reference photo.'});
+    try { res.json(await startAvatar(config,req.body)); }
+    catch { res.status(503).json({error:'Live video could not connect. Check the video service and plan.'}); }
+  });
   const elevenlabs = elevenLabsCallDependencies(deps.readPersonas);
   const callDependencies = (req: AuthenticatedRequest) => ({ ...elevenlabs,
     authorizeVoice: (persona: any) => deps.assertVoiceAccess(req, persona.voiceId, persona.id),

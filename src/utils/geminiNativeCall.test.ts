@@ -27,3 +27,19 @@ test('Gemini commits both sides of a turn and ignores audio transcript after int
   assert.equal(states[0], 'listening');
   assert.deepEqual(messages, ['User request', 'First reply', 'Interrupted reply\n[Voice reply interrupted; some text may not have played.]']);
 });
+
+test('interrupting queued audio after turnComplete preserves the next reply', () => {
+  const messages = new Map<string,string>();
+  const call = new GeminiNativeCall({ message: m => messages.set(m.id!,m.content), state: () => {}, error: () => {},
+    tool: async () => ({}), metric: () => {} });
+  call.receive({ setupComplete: {} });
+  const sources = call.avatarOutput().sources;
+  sources.add({ stop() {}, disconnect() {} } as AudioBufferSourceNode);
+  const reply = (text:string) => call.receive({ serverContent: { outputTranscription: { text }, turnComplete: true } });
+  reply('First');
+  call.interrupt();
+  assert.equal(sources.size,0);
+  reply('Second');
+  call.end();
+  assert.deepEqual([...messages.values()], ['First\n[Voice reply interrupted; some text may not have played.]', 'Second']);
+});
