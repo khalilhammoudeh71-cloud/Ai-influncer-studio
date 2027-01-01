@@ -47,10 +47,11 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
     ...(preferences.videoCall ? [
       'Wait for the caller to begin. Answer the key detail in a short first sentence with a clear stop. Add a second thought only if useful, or expand on request. Use a name or title only when directly asked or needed to get attention.',
       'When a joke turns serious, address the new event immediately without announcing the change or mentioning the joke. Slow down for loss or worry. Express relief only after the danger has passed. Never invent shared memories, dates or personal facts.',
-      'Vary the first few words and the shape of each reply. Alternate a specific observation, a reaction or one relevant question. Skip stock exclamations, recaps, repeated comfort lines and automatic check-ins. Avoid filler sounds or standalone ellipses during silence.',
+      'Past answers are context, never a script. For a familiar story, take a fresh angle on a different detail. Retain facts exactly on recall or a request to repeat. Otherwise avoid reusing earlier openings, punchlines, questions and endings.',
+      'Stay in the present moment. If the caller interrupts with bad news, drop the unfinished thought. Start with the immediate need or one specific caring question. Skip commentary on the previous mood. For relief, let the relief land before making a new observation. Avoid stock comfort lines, automatic check-ins and filler during silence.',
       ...(speechModel === 'eleven_v3_conversational' ? [
         'For a genuinely funny new punchline, start with [laughs] and jump straight into the joke. For gentle teasing use [chuckles]. Save the laugh for the first telling. Skip laughter on recall, nervous joking or distress.',
-        'Build one fresh punchline from a detail the caller gave. Rhythm example only, never copy it: a dog eats the rent check → “[laughs] He wanted a bigger deposit.” Leave it there. For a requested bit, go straight into character.',
+        'Build one short punchline from a specific detail. Try an unexpected consequence, a dry understatement or the character’s point of view. Rhythm example only, never copy it: a dog eats the rent check → “[laughs] He wanted a bigger deposit.” Leave it there. For a requested bit, go straight into character.',
         'Use at most one unspoken delivery tag at the beginning when it adds meaning. Choose [surprised] for a twist, [worried] for a scare, [sad] for loss or [relieved] once everyone is safe. Most ordinary turns need none. Never narrate a gesture or read the tag aloud.',
       ] : []),
     ] : []),
@@ -72,7 +73,7 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
       disableFirstMessageInterruptions: false,
       dynamicVariables: { dynamic_variable_placeholders: { call_context: '{}' } },
       prompt: {
-        prompt, ...promptModel(replyModel), temperature: .6, maxTokens: 700,
+        prompt, ...promptModel(replyModel), temperature: preferences.videoCall ? .75 : .6, maxTokens: 700,
         builtInTools: {
           endCall: { name: 'end_call', params: { systemToolType: 'end_call' as const } },
           ...(preferences.allowLanguageSwitching ? { languageDetection: { name: 'language_detection', params: { systemToolType: 'language_detection' as const } } } : {}),
@@ -162,6 +163,23 @@ export async function authorizedElevenLabsPersona(owner: string, personaId: unkn
   await deps.authorizeVoice(persona);
   return persona;
 }
+// Repeated exchanges in the saved transcript can become demonstrations the
+// model copies verbatim. Keep the latest identical answer to the same line.
+// This only changes the context sent to the host, never the saved transcript.
+function videoHistory(turns: ReturnType<typeof nativeHistory>) {
+  const latest = new Map<string, number>();
+  const duplicates = new Set<number>();
+  turns.forEach((turn, index) => {
+    const caller = turns[index - 1];
+    if (turn.role !== 'assistant' || caller?.role !== 'user') return;
+    const key = JSON.stringify([caller.content, turn.content]);
+    const previous = latest.get(key);
+    if (previous !== undefined) duplicates.add(previous);
+    latest.set(key, index);
+  });
+  return turns.filter((_, index) => !duplicates.has(index));
+}
+
 export async function prepareElevenLabsCall(owner: string, input: any, deps: Dependencies) {
   const persona = await authorizedElevenLabsPersona(owner, input?.personaId, deps, input?.cloneId);
   const preferences = normalizeCallPreferences(input?.preferences);
@@ -180,14 +198,36 @@ export async function prepareElevenLabsCall(owner: string, input: any, deps: Dep
   if (replyModel !== defaultReply && !catalog?.some(item=>item.id===replyModel)) throw unavailable();
   if ((input?.cloneId !== undefined || input?.cloneOnly) && !isCloneCategory(voice.category)) throw new ElevenLabsCallError('Choose a verified ElevenLabs clone.');
   const dictionary=rules.length?await deps.dictionary?.(owner,persona.id,rules):undefined;
-  const agentId = await deps.ensureAgent(buildElevenLabsCallConfig(owner, persona, preferences, nativeHistory(input?.history).length > 0,model,rules,dictionary,dialect,replyModel));
+  const history = nativeHistory(input?.history);
+  const agentId = await deps.ensureAgent(buildElevenLabsCallConfig(owner, persona, preferences, history.length > 0,model,rules,dictionary,dialect,replyModel));
   const token = await deps.token(agentId);
   const memories = Array.isArray(input?.memories) ? input.memories.filter((item: unknown) => typeof item === 'string').slice(0, 12).map((item: string) => item.slice(0, 800)) : [];
   const effective = hostedElevenLabsModel(model, callLanguageCode(preferences));
   return { token, replyModel, provider: 'elevenlabs' as const, model: effective.id, modelName: effective.name, voice: persona.voiceId,
     verifiedClone: isCloneCategory(voice.category),
     voiceName: voice.name || persona.voiceName || persona.name, voiceAccent: voice.labels?.accent || '', personaName: persona.name,
-    preferences, dynamicVariables: { call_context: JSON.stringify({ history: nativeHistory(input?.history), memories, continuity: callContinuity(input?.history) }) }, userId: hash(owner) };
+    preferences, dynamicVariables: { call_context: JSON.stringify({ history: preferences.videoCall ? videoHistory(history) : history, memories, continuity: callContinuity(input?.history) }) }, userId: hash(owner) };
+}
+
+// After the short verification cache expires, use the last ID as a lookup
+// hint only. A changed name or deleted agent requires a fresh exact match.
+export async function findCallAgent<T extends {name?: string; agentId: string}>(
+  name: string, previous: string | undefined, search: () => Promise<string | undefined>,
+  read: (id: string) => Promise<T>,
+) {
+  if (previous) {
+    try {
+      const candidate = await read(previous);
+      if (candidate.name === name && candidate.agentId === previous) return candidate;
+    } catch (error) {
+      if ((error as {statusCode?: number})?.statusCode !== 404) throw error;
+    }
+  }
+  const id = await search();
+  if (!id) return;
+  const candidate = await read(id);
+  if (candidate.name !== name || candidate.agentId !== id) throw new ElevenLabsCallError('The hosted agent changed during setup. Retry the call.',503);
+  return candidate;
 }
 
 export function elevenLabsCallDependencies(readPersonas: Dependencies['readPersonas']): Omit<Dependencies, 'authorizeVoice'> {
@@ -223,11 +263,12 @@ export function elevenLabsCallDependencies(readPersonas: Dependencies['readPerso
       if (running) return running;
       const job = (async () => {
         const api = client();
-        const listed = await api.conversationalAi.agents.list({ search: config.name, pageSize: 100 }, { timeoutInSeconds: 15, maxRetries: 0 });
-        const match = listed.agents.find(agent => agent.name === config.name);
+        const agent = await findCallAgent(config.name, existing?.id, async () => {
+          const listed = await api.conversationalAi.agents.list({ search: config.name, pageSize: 100 }, { timeoutInSeconds: 15, maxRetries: 0 });
+          return listed.agents.find(item => item.name === config.name)?.agentId;
+        }, id => api.conversationalAi.agents.get(id, {}, { timeoutInSeconds: 15, maxRetries: 0 }));
         let id: string;
-        if (match) {
-          const agent = await api.conversationalAi.agents.get(match.agentId, {}, { timeoutInSeconds: 15, maxRetries: 0 });
+        if (agent) {
           if (agent.platformSettings?.auth?.enableAuth !== true || agent.conversationConfig.tts?.voiceId !== config.conversationConfig.tts.voiceId
             || agent.conversationConfig.tts?.modelId !== config.conversationConfig.tts.modelId
             || agent.conversationConfig.agent?.prompt?.llm !== config.conversationConfig.agent.prompt.llm
@@ -249,7 +290,7 @@ export function elevenLabsCallDependencies(readPersonas: Dependencies['readPerso
           if (!result.agent_id || typeof result.agent_id!=='string') throw new ElevenLabsCallError('Missing hosted agent ID.',502);
           id=result.agent_id;
         }
-        for (const [key, value] of cached) if (value.expires < Date.now()) cached.delete(key);
+        cached.delete(config.name);
         if (cached.size >= 200) cached.delete(cached.keys().next().value!);
         cached.set(config.name, { id, expires: Date.now() + 60000 });
         return id;

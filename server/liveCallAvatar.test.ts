@@ -155,6 +155,18 @@ test('control tickets are short lived, signed and locked to the same account and
   assert.equal(await changeReaction(config,body,async()=>{throw Error('outage')}),503);
 });
 
+test('let the upper body move while speaking and rest on listening, without prompting a repetitive gesture',()=>{
+  for (const pose of [0,1,2]) {
+    const ordinary = directions('conversational',pose);
+    assert.match(ordinary.agent_prompt,/gesture|gesticulat/i);
+    assert.doesNotMatch(ordinary.agent_idle_prompt,/gesture|gesticulat/i);
+    for (const cue of ['concerned','sad','serious'] as const) {
+      assert.doesNotMatch(directions(cue,pose).agent_prompt,/gesticulat|playful|bounce/i);
+    }
+  }
+  assert.match(directions('relieved').agent_prompt,/leans back/i);
+});
+
 test('no persistent speaking, listening or reset direction holds a hand near the head', () => {
   for (const cue of reactions) {
     for (const prompt of Object.values(directions(cue))) {

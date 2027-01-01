@@ -1,3 +1,11 @@
+// Match a Web Audio sample to the performance clock used by the video frames.
+export function audioPresentationTime(ctx: BaseAudioContext, seconds: number) {
+  const stamp = (ctx as AudioContext).getOutputTimestamp?.();
+  return stamp?.performanceTime && stamp.contextTime !== undefined
+    ? stamp.performanceTime + (seconds - stamp.contextTime) * 1000
+    : performance.now() + (seconds - ctx.currentTime) * 1000;
+}
+
 // Inspect only the generated greeting. Both analysers share one audio clock.
 // Never infer success or the offset from the position of the slider.
 export function observeAudio(input: AudioNode, output: AudioNode, onLevel?: (time: number, level: number) => void) {
@@ -13,12 +21,6 @@ export function observeAudio(input: AudioNode, output: AudioNode, onLevel?: (tim
   const after = tap(output);
   let start: number | undefined;
   let end: number | undefined;
-  function presentationTime(seconds: number) {
-    const stamp = (ctx as AudioContext).getOutputTimestamp?.();
-    return stamp?.performanceTime && stamp.contextTime !== undefined
-      ? stamp.performanceTime + (seconds - stamp.contextTime) * 1000
-      : performance.now() + (seconds - ctx.currentTime) * 1000;
-  }
   function onset(node: AnalyserNode) {
     const now = ctx.currentTime;
     node.getFloatTimeDomainData(data);
@@ -34,13 +36,13 @@ export function observeAudio(input: AudioNode, output: AudioNode, onLevel?: (tim
         const count = Math.min(data.length, Math.round(ctx.sampleRate * .03));
         let sum = 0;
         for (let i = data.length - count; i < data.length; i++) sum += data[i] ** 2;
-        const at = presentationTime(ctx.currentTime);
+        const at = audioPresentationTime(ctx, ctx.currentTime);
         onLevel(at - 500 * count / ctx.sampleRate, Math.sqrt(sum / count));
       }
       if (end !== undefined) return;
       start ??= onset(before);
       end = onset(after);
-      if (end !== undefined) return presentationTime(end);
+      if (end !== undefined) return audioPresentationTime(ctx, end);
     },
     measured() {
       if (start !== undefined && end !== undefined && end >= start)

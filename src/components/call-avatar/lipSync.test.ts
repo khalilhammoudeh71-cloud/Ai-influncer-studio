@@ -16,6 +16,20 @@ function greeting(first: number, second = first) {
   return { sound, mouth };
 }
 
+test('manual sync checks sample the speaker output and never disconnect playback',async()=>{
+  const { tapForCheck }=await import('./liveTimingCheck');
+  const events:string[]=[];
+  const analyser={};
+  const ctx={createAnalyser:()=>analyser,createMediaStreamSource(){throw Error('wrong audio route')}};
+  const output={connect(to:unknown){assert.equal(to,analyser);events.push('tap')},disconnect(to:unknown){
+    assert.equal(to,analyser);events.push('release');
+  }};
+  const tap=tapForCheck(ctx as any,{} as MediaStream,output as any);
+  assert.equal(tap.analyser,analyser);
+  tap.close();
+  assert.deepEqual(events,['tap','release']);
+});
+
 test('a live timing check distinguishes early voice from early video and declines an unstable answer',async()=>{
   const {checkResult}=await import('./liveTimingCheck');
   for(const lag of [-120,0,180]){

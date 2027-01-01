@@ -2,6 +2,27 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildElevenLabsCallConfig, hostedAgentBody, prepareElevenLabsCall } from './elevenLabsCalls';
 
+test('a warm redial rechecks the exact hosted agent without a catalog search, falling back only on a missing agent',async()=>{
+  const { findCallAgent }=await import('./elevenLabsCalls');
+  const events:string[]=[];
+  const find=async()=>{events.push('search');return 'current'};
+  const read=async(id:string)=>{
+    events.push(id);
+    if(id==='removed')throw Object.assign(Error('gone'),{statusCode:404});
+    if(id==='denied')throw Object.assign(Error('unauthorized'),{statusCode:403});
+    return {name:id==='other'?'another':'expected',agentId:id};
+  };
+  assert.equal((await findCallAgent('expected','current',find,read))?.agentId,'current');
+  assert.deepEqual(events.splice(0),['current']);
+  for(const old of ['removed','other']){
+    assert.equal((await findCallAgent('expected',old,find,read))?.agentId,'current');
+    assert.deepEqual(events.splice(0),[old,'search','current']);
+  }
+  await assert.rejects(findCallAgent('expected','denied',find,read),/unauthorized/);
+  assert.deepEqual(events.splice(0),['denied']);
+  assert.equal(await findCallAgent('expected',undefined,async()=>undefined,read),undefined);
+});
+
 test('private voice authorization precedes provider access even when the saved engine is missing', async () => {
   let providerCalls = 0;
   await assert.rejects(() => prepareElevenLabsCall('owner', { personaId: 'owned', voiceId: 'browser-override' }, {
@@ -108,6 +129,26 @@ test('session ignores browser voice IDs and keeps conversation context out of pe
   assert.match(result.dynamicVariables.call_context, /Private call context/);
   assert.doesNotMatch(result.dynamicVariables.call_context, /privileged/);
   assert.equal('apiKey' in result, false);
+});
+test('video keeps one copy of repeated answers while retaining caller facts and recall',async()=>{
+  const deps={readPersonas:async()=>[persona],authorizeVoice:async()=>{},verifyVoice:async()=>({}),ensureAgent:async()=> 'agent',token:async()=> 'token'};
+  const previous=[
+    {role:'user',content:'We found him safe in the van.'},
+    {role:'model',content:'That is such a Milo ending.'},
+  ];
+  const history=[{role:'model',content:'I suggested checking the garden.'},...previous,...previous];
+  const begin=async(videoCall:boolean)=>JSON.parse((await prepareElevenLabsCall('owner',{
+    personaId:'owned',history,preferences:{videoCall},
+  },deps)).dynamicVariables.call_context);
+  const video=await begin(true);
+  assert.equal(video.history.filter((t:any)=>t.content===previous[1].content).length,1);
+  assert.equal(video.history.filter((t:any)=>t.content===previous[0].content).length,2);
+  assert.equal(video.history[0].content,history[0].content);
+  assert.equal(video.history.at(-1).content,previous[1].content);
+  assert.equal((await begin(false)).history.length,history.length);
+  const config=buildElevenLabsCallConfig('owner',persona,{videoCall:true},true);
+  assert.match(config.conversationConfig.agent.prompt.prompt,/fresh angle/i);
+  assert.doesNotMatch(JSON.stringify(config),/Milo ending/);
 });
 test('unavailable saved voice does not silently fall back or create an agent', async () => {
   let created = false;

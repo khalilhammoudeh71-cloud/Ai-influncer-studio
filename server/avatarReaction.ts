@@ -8,7 +8,7 @@ type Posture = { listen: string; speak: string };
 const moods: Record<AvatarCue, Posture> = {
   conversational: {
     listen: 'At ease, eyes meeting the caller, shoulders loose and lips resting.',
-    speak: 'Engaged and conversational. Turns one shoulder slightly toward the caller to emphasize a point, then eases back.',
+    speak: 'Animated conversationalist, expressive upper body. A loose gesture below chest level turns one shoulder toward the caller.',
   },
   attentive: {
     listen: 'Leans slightly forward from the waist, shoulders angled toward the caller. A small nod, focused eyes and resting lips.',
@@ -20,7 +20,7 @@ const moods: Record<AvatarCue, Posture> = {
   },
   relieved: {
     listen: 'Visibly relieved. Leans back on an exhale, shoulders dropping as the brow relaxes.',
-    speak: 'Reassured and at ease, shoulders relaxing back, eyes softening into a small smile.',
+    speak: 'Visibly relieved. Leans back with a deep exhale, shoulders drop, eyes soften into a small smile.',
   },
   skeptical: {
     listen: 'Doubtful, leaning slightly back with an eyebrow raised and lips gently pressed.',
@@ -36,7 +36,7 @@ const moods: Record<AvatarCue, Posture> = {
   },
   amused: {
     listen: 'Delighted by a joke, shoulders lift together as the torso rocks back slightly, eyes crinkle and cheeks lift.',
-    speak: 'Genuinely laughing, shoulders and upper body bounce once with a short chuckle, eyes crinkle and cheeks lift.',
+    speak: 'Laughing freely, shoulders and upper body rocking back with the laugh, cheeks high and eyes crinkling.',
   },
   playful: {
     listen: 'In on the joke, a knowing look with lifted brows and an off-center grin.',
@@ -76,9 +76,9 @@ const moods: Record<AvatarCue, Posture> = {
 const alternatives: Partial<Record<AvatarCue, [Posture, Posture]>> = {
   conversational: [
     { listen: 'Comfortable, shoulders settling with an easy breath, gaze steady, lips at rest.',
-      speak: 'A small forward lean through both shoulders with the first thought, brows lifting, then settles upright.' },
+      speak: 'Leans in with both shoulders, eyebrows lifted. A brief open gesture low in frame emphasizes the point.' },
     { listen: 'Relaxed and present, head level, attentive eyes and resting lips.',
-      speak: 'Shifts weight to one side, one shoulder dipping slightly. Glances aside in thought and returns to eye contact.' },
+      speak: 'Thoughtful, shifts weight to one side with an easy shoulder dip. A small low gesture follows the rhythm of speech.' },
   ],
   attentive: [
     { listen: 'Still and intent, head tipped toward the voice, chin slightly lowered. Steady eyes, lips at rest.',
@@ -139,7 +139,7 @@ const framing = 'Hands resting low. Keep the original outfit, camera distance an
 export function directions(cue: AvatarCue, pose = 0) {
   const posture = alternatives[cue]?.[pose - 1] ?? moods[cue];
   return {
-    agent_prompt: [posture.speak, framing].join(' '),
+    agent_prompt: [posture.speak, cue === 'conversational' ? 'Hands resting low between gestures. Keep the original outfit, camera distance and framing.' : framing].join(' '),
     agent_idle_prompt: ['Listening silently.', posture.listen, framing].join(' '),
   };
 }

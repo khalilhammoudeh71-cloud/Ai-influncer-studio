@@ -3,6 +3,11 @@ import { callPhoto, type CallFace } from './portraits';
 
 export const videoPhotoKey = (id: string) => 'video-call-photo_' + id;
 
+export const poseEdits = {
+  relaxed: 'Lower the raised arm and let both hands rest naturally in the lap if seated, or at the sides if standing. Keep hands below the chest. Keep the face, expression, proportions, hairstyle, clothing, setting, lighting and camera position identical. Preserve the exact frame and visible body. Only change arm and hand placement.',
+  gestures: 'Create a natural front-facing video call portrait of the same adult. Preserve the face, features, hair, outfit, jewelry, body proportions, setting and lighting. Keep everything already visible. Extend a tight crop only as needed to include the waist, with both hands relaxed and clearly visible near the waist. Leave a little room around both elbows. Shoulders relaxed, arms free to move, gaze at camera and lips gently closed. Keep the exact clothing coverage and keep the face prominent.',
+} as const;
+
 export function availableCallPhotos(face: CallFace) {
   const primary = callPhoto(face);
   if (!primary) return [];

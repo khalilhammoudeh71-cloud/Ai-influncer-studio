@@ -30,7 +30,7 @@ function TimingCheck({ quality }: { quality: LiveQuality }) {
         {checking ? 'Checking lip sync…' : 'Check lip sync'}
       </button>
     </div>
-    <p className="quality-help" role="status">
+    <p className={checking || result ? 'sync-check-status' : 'quality-help'} role="status">
       {checking ? 'Keep this open while the avatar speaks.' : result
         ? result + ' Estimate excludes headphone latency.'
         : 'Check 8 seconds of a reply on this device. No recording.'}
@@ -90,6 +90,7 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
               ))}
             </div>
           </div>
+          {!automatic && <TimingCheck key={original ? 'original' : manual} quality={quality} />}
           <dl>
             <div><dt>Received</dt><dd>{stats.width} × {stats.height}</dd></div>
             <div><dt>Frame rate</dt><dd>{stats.fps == null ? 'Measuring…' : stats.fps + ' fps'}</dd></div>
@@ -109,7 +110,6 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
           </dl>
           <p className={stats.recovering ? undefined : 'quality-help'}>{stats.recovering ? 'Restoring quality as the connection stabilizes.' :
             stats.hd ? 'Requests the sharpest stream available.' : 'Matches the window and screen density.'}</p>
-          {original && <TimingCheck quality={quality} />}
         </div>
       )}
       {(!floating || open) && (

@@ -1,5 +1,18 @@
 import { estimateDelay, type Sample } from './lipSync';
 import { previewTiming } from './previewTiming';
+import { audioPresentationTime } from './previewAudio';
+
+// Fixed mode already has an output after the delay and interruption gate.
+// Tap that output without touching its connection to the speakers.
+export function tapForCheck(context: AudioContext, stream: MediaStream, output?: AudioNode) {
+  const source = output ?? context.createMediaStreamSource(stream);
+  const analyser = context.createAnalyser();
+  analyser.fftSize = 2048;
+  source.connect(analyser);
+  return { analyser, close() {
+    try { source.disconnect(analyser); } catch { /* Interrupted or already disconnected. */ }
+  } };
+}
 
 export function checkResult(sound: Sample[], mouth: Sample[]) {
   const lag = estimateDelay(sound, mouth, true);
@@ -12,18 +25,17 @@ export function checkResult(sound: Sample[], mouth: Sample[]) {
 // This measures neither the user's mic nor output device latency. Keep only
 // scalar levels and mouth openings for one short, explicitly requested check.
 export async function checkLiveTiming(video: HTMLVideoElement, stream: MediaStream, context: AudioContext,
-                                      signal: AbortSignal, valid: () => boolean) {
+                                      signal: AbortSignal, valid: () => boolean,
+                                      output?: AudioNode, paintedAt?: (at: number) => number | undefined) {
   const sound: Sample[] = [], mouth: Sample[] = [];
   const tracker = await previewTiming(video, (time, opening) => mouth.push([time, opening]), () => true, signal);
   if (!tracker) return 'Lip tracking unavailable.';
-  let source: MediaStreamAudioSourceNode | undefined;
+  let tap: ReturnType<typeof tapForCheck> | undefined;
   try {
     signal.throwIfAborted();
     if (!valid() || context.state !== 'running') return 'Start again during a reply.';
-    const analyser = context.createAnalyser();
-    analyser.fftSize = 2048;
-    source = context.createMediaStreamSource(stream);
-    source.connect(analyser);
+    tap = tapForCheck(context, stream, output);
+    const { analyser } = tap;
     const data = new Float32Array(analyser.fftSize);
     const centerMs = data.length * 500 / context.sampleRate;
     tracker.start();
@@ -44,13 +56,21 @@ export async function checkLiveTiming(video: HTMLVideoElement, stream: MediaStre
         analyser.getFloatTimeDomainData(data);
         let energy = 0;
         for (const value of data) energy += value * value;
-        sound.push([now - centerMs, Math.sqrt(energy / data.length)]);
+        const at = output ? audioPresentationTime(context, context.currentTime) : now;
+        sound.push([at - centerMs, Math.sqrt(energy / data.length)]);
       }, 24);
       signal.addEventListener('abort', stop, { once: true });
     });
-    return uninterrupted ? checkResult(sound, mouth) : 'Check interrupted. Try again.';
+    if (!uninterrupted) return 'Check interrupted. Try again.';
+    if (!paintedAt) return checkResult(sound, mouth);
+    const shown: Sample[] = [];
+    for (const [frame, opening] of mouth) {
+      const at = paintedAt(frame);
+      if (at !== undefined) shown.push([at, opening]);
+    }
+    return checkResult(sound, shown);
   } finally {
-    source?.disconnect();
+    tap?.close();
     tracker.close();
   }
 }

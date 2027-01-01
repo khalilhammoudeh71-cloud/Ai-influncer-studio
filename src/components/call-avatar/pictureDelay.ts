@@ -8,6 +8,9 @@ export function delayPicture(video: HTMLVideoElement) {
   let canvas: HTMLCanvasElement | undefined;
   let last = -Infinity;
   let measured: number[] = [];
+  // Match tracker samples to frames that actually reached the delayed canvas.
+  // Only timestamps, enough for one eight-second check at up to 60 fps.
+  const painted = new Map<number,number>();
   const queued = new Map<number, Window>();
   const pool: HTMLCanvasElement[] = [];
 
@@ -21,6 +24,7 @@ export function delayPicture(video: HTMLVideoElement) {
     canvas = undefined;
     last = -Infinity;
     measured = [];
+    painted.clear();
     ms = 0;
   }
 
@@ -56,7 +60,10 @@ export function delayPicture(video: HTMLVideoElement) {
       queued.delete(id);
       if (at > last) {
         paint();
-        measured.push(win.performance.now() - start);
+        const elapsed = win.performance.now() - start;
+        measured.push(elapsed);
+        painted.set(at, at + elapsed);
+        if (painted.size > 512) painted.delete(painted.keys().next().value!);
         if (measured.length > 30) measured.shift();
       }
       pool.push(copy);
@@ -66,12 +73,14 @@ export function delayPicture(video: HTMLVideoElement) {
 
   return {
     applied: () => ms,
+    paintedAt: (at: number) => painted.get(at),
     set(value: number) {
       if (ms === value) return;
       if (!value || value < 0 || value > maxPictureDelay) return close();
       if (typeof video.requestVideoFrameCallback !== 'function') return;
       ms = value;
       measured = [];
+      painted.clear();
       if (canvas) {
         // Never show a buffered frame from the old setting after a change.
         for (const [id, win] of queued) win.clearTimeout(id);
@@ -87,6 +96,7 @@ export function delayPicture(video: HTMLVideoElement) {
       frame = video.requestVideoFrameCallback(capture);
     },
     flush() {
+      painted.clear();
       for (const [id, win] of queued) win.clearTimeout(id);
       queued.clear();
     },

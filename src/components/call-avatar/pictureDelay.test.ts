@@ -49,10 +49,15 @@ test('delay only the picture, discard old frames on reset and drain the last fra
   next();
   assert.equal(presented, 1);
   assert.equal(timers.get(2)?.after, 60);
+  assert.equal(picture.paintedAt(80),undefined);
+  marker=4;
   timers.get(2)?.run();
   assert.equal(presented, 2);
+  assert.equal(picture.paintedAt(80),160);
+  marker=2;
   next();
   picture.set(0);
+  assert.equal(picture.paintedAt(80),undefined);
   assert.equal(timers.has(3), false);
   assert.equal(removed, true);
   assert.equal(frame, undefined);

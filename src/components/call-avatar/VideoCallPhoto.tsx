@@ -6,9 +6,7 @@ import { automatic } from '../../../shared/studioRouting';
 import { readMode } from '../StudioRouting';
 import { callPhoto, type CallFace } from './portraits';
 import { CallPhotoThumbnail } from './CallPhotoThumbnail';
-import { availableCallPhotos, callPreference, chosenCallPhoto, saveRelaxedPose, videoPhotoKey } from './personaVideoPhoto';
-
-const poseEdit = 'Lower the raised arm and let both hands rest naturally in the lap if seated, or at the sides if standing. Keep hands below the chest. Keep the face, expression, proportions, hairstyle, clothing, setting, lighting and camera position identical. Preserve the exact frame and visible body. Only change arm and hand placement.';
+import { availableCallPhotos, callPreference, chosenCallPhoto, poseEdits, saveRelaxedPose, videoPhotoKey } from './personaVideoPhoto';
 
 export function VideoCallPhoto({face}:{face:CallFace}) {
   const owner = getActiveStorageUserId();
@@ -23,6 +21,7 @@ function PhotoChoices({face,owner,primary}:{face:CallFace;owner:string;primary:s
     try { return accountLocalStorage.getItem(key); } catch { return null; }
   });
   const selected = chosenCallPhoto(face,preference,owner);
+  const [poseType,setPoseType] = useState<keyof typeof poseEdits>('relaxed');
   const [preview, setPreview] = useState('');
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
@@ -42,7 +41,7 @@ function PhotoChoices({face,owner,primary}:{face:CallFace;owner:string;primary:s
   async function edit() {
     if (job.current || getActiveStorageUserId() !== owner) return;
     const {signal} = job.current = new AbortController();
-    setProgress('Creating a hands-down preview…');
+    setProgress(poseType === 'gestures' ? 'Creating a wider preview…' : 'Creating a hands-down preview…');
     setError('');
     try {
       const [{editImage}, {resolvePortraitUrl}] = await Promise.all([
@@ -50,10 +49,11 @@ function PhotoChoices({face,owner,primary}:{face:CallFace;owner:string;primary:s
       ]);
       const source = await resolvePortraitUrl(primary);
       if (!current(signal)) return;
-      const {imageUrl} = await editImage(source, poseEdit, automatic('pose',readMode()), undefined, undefined, 'review');
+      const {imageUrl} = await editImage(source, poseEdits[poseType], automatic('pose',readMode()), undefined, undefined, 'review');
       if (!current(signal)) return;
       if (!imageUrl || portraitKey(imageUrl) === portraitKey(primary)) throw Error('No new image was returned.');
-      setPreview(await resolvePortraitUrl(imageUrl));
+      const resolved = await resolvePortraitUrl(imageUrl);
+      if (current(signal)) setPreview(resolved);
     } catch {
       if (current(signal)) setError('Couldn’t create the preview. Your call photo is unchanged.');
     } finally {
@@ -99,7 +99,7 @@ function PhotoChoices({face,owner,primary}:{face:CallFace;owner:string;primary:s
       </span><ChevronDown size={18} className="shrink-0 transition-transform group-open:rotate-180"/>
     </summary>
     <div className="space-y-3 px-3 pb-3">
-      <p className="text-zinc-300">A raised hand in the photo can repeat during calls. Choose a pose with hands resting low. Your profile stays the same.</p>
+      <p className="text-zinc-300">For more natural gestures, choose a waist-up photo with relaxed shoulders and both hands visible. Your profile stays the same.</p>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Approved call photos">
         {choices.map((photo,index)=><button key={index} type="button" disabled={!!progress}
           aria-pressed={selected===photo} className="relative rounded-xl border border-white/15 p-1 aria-pressed:border-[#E7C477] aria-pressed:text-[#E7C477]"
@@ -113,15 +113,30 @@ function PhotoChoices({face,owner,primary}:{face:CallFace;owner:string;primary:s
         </button>)}
       </div>
       {preview ? <>
-        <img src={preview} alt="Proposed hands-down pose" className="max-h-64 w-full rounded-lg bg-black object-contain"/>
-        <p>Check the hands, face and framing before using this photo.</p>
+        <div className="grid grid-cols-2 gap-2 text-center text-xs text-zinc-300">
+          <figure><CallPhotoThumbnail src={primary} className="h-52 w-full rounded-lg bg-black object-contain"/><figcaption>Profile</figcaption></figure>
+          <figure><img src={preview} alt="Proposed call photo" className="h-52 w-full rounded-lg bg-black object-contain"/><figcaption>Preview</figcaption></figure>
+        </div>
+        <p>Check the face, outfit, hands and framing before using this photo for calls.</p>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={!!progress} className="min-h-11 rounded-xl bg-[#E7C477] px-3 font-semibold text-black" onClick={approve}>Verify and use for calls</button>
           <button type="button" disabled={!!progress} className="min-h-11 px-3" onClick={()=>{setPreview('');setError('');}}>Discard</button>
         </div>
       </> : <>
-        <button type="button" disabled={!!progress} className="min-h-11 w-full rounded-xl border border-[#E7C477]/40 bg-[#E7C477]/10 px-2 font-medium text-[#E7C477]" onClick={edit}>Create hands-down preview</button>
-        <p className="text-xs text-zinc-400">Uses image credits to edit a copy of the profile photo. No video call starts.</p>
+        <div role="group" aria-label="Preview framing" className="grid grid-cols-2 gap-1 rounded-xl bg-black/40 p-1">
+          {(['relaxed','gestures'] as const).map(type=><button key={type} type="button" disabled={!!progress}
+            aria-pressed={poseType===type} onClick={()=>{setPoseType(type);setError('');}}
+            className="min-h-11 rounded-lg px-2 text-zinc-300 aria-pressed:bg-[#E7C477]/15 aria-pressed:text-[#E7C477]">
+            {type==='relaxed'?'Same framing':'Waist-up gestures'}
+          </button>)}
+        </div>
+        <p className="text-xs text-zinc-300">{poseType==='relaxed'
+          ? 'Lower raised hands and keep the current crop.'
+          : 'Extend a close-up to show the hands and elbows. The face may look smaller.'}</p>
+        <button type="button" disabled={!!progress} className="min-h-11 w-full rounded-xl border border-[#E7C477]/40 bg-[#E7C477]/10 px-2 font-medium text-[#E7C477]" onClick={edit}>
+          {poseType==='relaxed'?'Create hands-down preview':'Create waist-up preview'}
+        </button>
+        <p className="text-xs text-zinc-400">Creating a preview uses image credits. Review it before changing your call photo.</p>
       </>}
       {progress && <p role="status">{progress}</p>}
       {error && <p role="alert" className="text-amber-200">{error}</p>}

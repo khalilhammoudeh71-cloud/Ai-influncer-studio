@@ -6,6 +6,16 @@ const base = 'https://example.test/storage/v1/object/sign/workspace-media/owner/
 const alternate = 'https://example.test/storage/v1/object/sign/workspace-media/owner/image/arms.png?token=two';
 const face = {id:'r',name:'R',referenceImage:base,identityReferences:[base, alternate,'hidden'].map((image,i)=>({image,approved:i!==2,view:'front' as const}))};
 
+test('a wider call photo is an explicit alternative to keeping the exact frame',async()=>{
+  const { poseEdits } = await import('./personaVideoPhoto');
+  assert.match(poseEdits.relaxed,/exact frame/);
+  assert.match(poseEdits.gestures,/waist|waistline/);
+  assert.match(poseEdits.gestures,/both hands.*visible/i);
+  assert.match(poseEdits.gestures,/face.*outfit/i);
+  assert.match(poseEdits.gestures,/keep.*already visible/i);
+  assert.doesNotMatch(poseEdits.gestures,/exact frame/);
+});
+
 test('a video-only photo uses live approved references, survives rotating URLs and resets on a new primary',()=>{
   const choice=callPreference(face,alternate);
   assert.doesNotMatch(choice,/token=/);

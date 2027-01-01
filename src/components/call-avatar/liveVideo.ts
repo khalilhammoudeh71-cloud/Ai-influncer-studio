@@ -375,11 +375,16 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
     close, interrupt, sync, stream,
     async checkSync(signal: AbortSignal) {
       const start = generation, stalls = delivery?.stalls;
-      const valid = () => !closed && paired() && start === generation && stalls === delivery?.stalls && !delivery?.stalled;
-      if (!valid() || !relay || !release) return 'Original timing required.';
+      const output = speaker?.path()?.output;
+      const audioMs = speaker?.applied(), pictureMs = picture.applied();
+      const valid = () => !closed && start === generation && stalls === delivery?.stalls && !delivery?.stalled &&
+        speaker?.path()?.output === output && audioMs === speaker?.applied() && pictureMs === picture.applied();
+      if (readAutoSync()) return 'Turn off Track lips before checking sync.';
+      if (!valid() || !relay || !release || (!paired() && !output)) return 'Start again during a reply.';
       const { checkLiveTiming } = await import('./liveTimingCheck');
       signal.throwIfAborted();
-      return checkLiveTiming(video, stream, relay.context as AudioContext, signal, valid);
+      return checkLiveTiming(video, stream, relay.context as AudioContext, signal, valid,
+        output, pictureMs ? picture.paintedAt : undefined);
     },
     setHD: (enabled: boolean) => delivery?.setHD(enabled),
     videoStats: () => delivery && ({ ...delivery.stats(), ...timings.stats(), replyMs: reactions?.replyMs(), audioRate, cueStatus, connection: room.localParticipant.connectionQuality }),
