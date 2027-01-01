@@ -534,3 +534,34 @@ test('two different factual answers with a shared lead remain directly available
   assert.equal(session.videoQuotes,undefined);
   assert.match(session.dynamicVariables.call_context,/10:15.*11:30/);
 });
+
+test('call checks identify a missing clone without revealing its full ID or substituting another voice', async t => {
+  const { elevenLabsCallDependencies, ElevenLabsCallError } = await import('./elevenLabsCalls');
+  const previous = process.env.ELEVENLABS_API_KEY;
+  process.env.ELEVENLABS_API_KEY = 'synthetic-test';
+  t.after(() => {
+    if (previous === undefined) delete process.env.ELEVENLABS_API_KEY;
+    else process.env.ELEVENLABS_API_KEY = previous;
+  });
+  const id = 'abcdefghijklmnop1234';
+  let status = 400;
+  let detail: {status?: string; code?: string} = {};
+  const upstream = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({detail: {...detail, message: 'private ' + id}}, {status}));
+  const { verifyVoice } = elevenLabsCallDependencies(async () => []);
+  for (const response of [
+    {status: 400, detail: {status: 'voice_not_found'}},
+    {status: 400, detail: {code: 'voice_not_found'}},
+    {status: 404, detail: {}},
+  ]) {
+    ({status, detail} = response);
+    await assert.rejects(verifyVoice(id), (error: unknown) =>
+      error instanceof ElevenLabsCallError && error.status === 422 &&
+      error.message.includes('…1234') && !error.message.includes(id) && !error.message.includes('private'));
+  }
+  detail = {status: 'other_error'};
+  for (status of [400, 401, 403, 429, 503]) {
+    await assert.rejects(verifyVoice(id), (error: any) => error.statusCode === status && !(error instanceof ElevenLabsCallError));
+  }
+  assert.equal(upstream.mock.callCount(), 8);
+});

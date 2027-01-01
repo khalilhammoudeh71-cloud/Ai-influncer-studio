@@ -366,7 +366,14 @@ export function elevenLabsCallDependencies(readPersonas: Dependencies['readPerso
     async verifyVoice(id) {
       try { return await client().voices.get(id, {}, { timeoutInSeconds: 15, maxRetries: 0 }); }
       catch (error: any) {
-        if (error?.statusCode === 404) throw new ElevenLabsCallError('Your saved voice is unavailable in ElevenLabs. Select an available voice in the persona’s Voice tab.', 422);
+        const detail = error?.body?.detail;
+        const missing = detail?.status === 'voice_not_found' || detail?.code === 'voice_not_found';
+        if (error?.statusCode === 404 || (error?.statusCode === 400 && missing)) {
+          throw new ElevenLabsCallError(
+            'ElevenLabs could not find the selected voice (…' + id.slice(-4) + '). Choose an available voice in the Voice tab before calling.',
+            422,
+          );
+        }
         throw error;
       }
     },
