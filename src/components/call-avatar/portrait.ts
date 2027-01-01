@@ -3,6 +3,7 @@ import { background } from './background';
 import { createExpression } from './expression';
 import { shapes } from './performance.json';
 import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
+import { withPortraitDetector } from './portraitSetup';
 import { clamp, type SpeechPose } from './motion';
 
 type Point = { x: number; y: number; z: number };
@@ -22,62 +23,60 @@ const eyes = [
   ],
 ];
 
-async function detect(photo: HTMLImageElement, signal: AbortSignal) {
+async function openDetector(signal: AbortSignal) {
   const runtime = await FilesetResolver.forVisionTasks('/skin/runtime');
   signal.throwIfAborted();
-  const model = await FaceLandmarker.createFromOptions(runtime, {
+  return FaceLandmarker.createFromOptions(runtime, {
     baseOptions: { modelAssetPath: '/skin/face_landmarker.task', delegate: 'CPU' },
     numFaces: 2,
     runningMode: 'IMAGE',
   });
-  try {
+}
+
+async function detect(photo: HTMLImageElement, model: FaceLandmarker, signal: AbortSignal) {
+  const image = document.createElement('canvas');
+  const scale = Math.min(1, 1500 / Math.max(photo.naturalWidth, photo.naturalHeight));
+  const w = (image.width = Math.round(photo.naturalWidth * scale));
+  const h = (image.height = Math.round(photo.naturalHeight * scale));
+  image.getContext('2d')!.drawImage(photo, 0, 0, w, h);
+  let faces = model.detect(image).faceLandmarks;
+  // A distant face may be too small at whole-image scale. Only retry with a unique subject.
+  if (!faces.length) {
+    const { findFaces } = await import('../detectFaceFocus');
+    const found = await findFaces(image);
     signal.throwIfAborted();
-    const image = document.createElement('canvas');
-    const scale = Math.min(1, 1500 / Math.max(photo.naturalWidth, photo.naturalHeight));
-    const w = (image.width = Math.round(photo.naturalWidth * scale));
-    const h = (image.height = Math.round(photo.naturalHeight * scale));
-    image.getContext('2d')!.drawImage(photo, 0, 0, w, h);
-    let faces = model.detect(image).faceLandmarks;
-    // A distant face may be too small at whole-image scale. Only retry with a unique subject.
-    if (!faces.length) {
-      const { findFaces } = await import('../detectFaceFocus');
-      const found = await findFaces(image);
-      signal.throwIfAborted();
-      if (found.length === 1) {
-        const face = found[0],
-          size = Math.min(w, h, face.width * w * 1.6);
-        const x = clamp(face.x * w - size / 2, 0, w - size),
-          y = clamp(face.y * h - size / 2, 0, h - size);
-        const crop = document.createElement('canvas');
-        crop.width = crop.height = 512;
-        crop.getContext('2d')!.drawImage(image, x, y, size, size, 0, 0, 512, 512);
-        faces = model.detect(crop).faceLandmarks.map((row) =>
-          row.map((p) => ({
-            ...p,
-            x: (x + p.x * size) / w,
-            y: (y + p.y * size) / h,
-            z: (p.z * size) / w,
-          })),
-        );
-      }
+    if (found.length === 1) {
+      const face = found[0],
+        size = Math.min(w, h, face.width * w * 1.6);
+      const x = clamp(face.x * w - size / 2, 0, w - size),
+        y = clamp(face.y * h - size / 2, 0, h - size);
+      const crop = document.createElement('canvas');
+      crop.width = crop.height = 512;
+      crop.getContext('2d')!.drawImage(image, x, y, size, size, 0, 0, 512, 512);
+      faces = model.detect(crop).faceLandmarks.map((row) =>
+        row.map((p) => ({
+          ...p,
+          x: (x + p.x * size) / w,
+          y: (y + p.y * size) / h,
+          z: (p.z * size) / w,
+        })),
+      );
     }
-    if (faces.length !== 1) throw Error('Choose a reference photo with one clear face.');
-    const pts = faces[0].slice(0, 468).map((p) => ({ x: p.x * w, y: p.y * h, z: p.z * w }));
-    const width = distance(pts[234], pts[454]);
-    const tilt = Math.atan2(pts[263].y - pts[33].y, pts[263].x - pts[33].x);
-    const yaw = Math.atan2(pts[263].z - pts[33].z, distance(pts[33], pts[263]));
-    if (Math.abs(tilt) > 0.48 || Math.abs(yaw) > 0.7)
-      throw Error('Choose a front-facing photo to animate this face.');
-    if (
-      width < 40 ||
-      distance(pts[61], pts[291]) < width * 0.19 ||
-      [13, 14, 61, 291, 33, 263].some((i) => pts[i].x < 0 || pts[i].x > w || pts[i].y < 0 || pts[i].y > h)
-    )
-      throw Error('Choose a closer, front-facing reference photo.');
-    return { image, pts, width };
-  } finally {
-    model.close();
   }
+  if (faces.length !== 1) throw Error('Choose a reference photo with one clear face.');
+  const pts = faces[0].slice(0, 468).map((p) => ({ x: p.x * w, y: p.y * h, z: p.z * w }));
+  const width = distance(pts[234], pts[454]);
+  const tilt = Math.atan2(pts[263].y - pts[33].y, pts[263].x - pts[33].x);
+  const yaw = Math.atan2(pts[263].z - pts[33].z, distance(pts[33], pts[263]));
+  if (Math.abs(tilt) > 0.48 || Math.abs(yaw) > 0.7)
+    throw Error('Choose a front-facing photo to animate this face.');
+  if (
+    width < 40 ||
+    distance(pts[61], pts[291]) < width * 0.19 ||
+    [13, 14, 61, 291, 33, 263].some((i) => pts[i].x < 0 || pts[i].x > w || pts[i].y < 0 || pts[i].y > h)
+  )
+    throw Error('Choose a closer, front-facing reference photo.');
+  return { image, pts, width };
 }
 
 // The MediaPipe topology leaves three openings. Bridge the eyelids with the original
@@ -303,7 +302,7 @@ function renderer(canvas: HTMLCanvasElement, photo: HTMLCanvasElement, pts: Poin
   };
 }
 
-export async function readPortrait(url: string, signal: AbortSignal) {
+async function decodePhoto(url: string, signal: AbortSignal) {
   const photo = new Image();
   photo.crossOrigin = 'anonymous';
   try {
@@ -319,7 +318,12 @@ export async function readPortrait(url: string, signal: AbortSignal) {
     throw Error('Couldn’t open this photo. Try another reference.');
   }
   signal.throwIfAborted();
-  return detect(photo, signal);
+  return photo;
+}
+
+export function readPortrait(url: string, signal: AbortSignal) {
+  return withPortraitDetector(() => decodePhoto(url, signal), () => openDetector(signal),
+    (photo, model) => detect(photo, model, signal), signal);
 }
 
 export async function createPortrait(

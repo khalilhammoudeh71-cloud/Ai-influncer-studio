@@ -348,3 +348,41 @@ test('sub-audible decoder noise does not queue a 120 ms lead before every reply'
   send(133);
   assert.deepEqual(packets,[1,31,40,133],'retain a safety packet and the quiet opening consonant');
 });
+
+test('a stressed syllable after a soft passage can cue a shoulder shift without a silent pause', () => {
+  for (const rate of [16000, 24000] as const) {
+    let beats=0;
+    const turn=new VideoTurn(()=>{},()=>{},rate,()=>beats++);
+    const feed=(n:number,peak:number)=>{
+      for (let i=0;i<n;i++) turn.read(new ArrayBuffer(rate/25),peak,true);
+    };
+    feed(85,.08);
+    feed(9,.012);
+    feed(1,.14);
+    feed(9,.012);
+    assert.equal(beats,0,'ignore a transient');
+    feed(4,.11);
+    assert.equal(beats,1);
+    feed(30,.11);
+    assert.equal(beats,1,'a sustained note is not a second accent');
+    turn.interrupt();
+    feed(10,.012);
+    feed(4,.13);
+    assert.equal(beats,1,'do not carry energy over an interruption');
+  }
+});
+
+test('an old normal completion after interrupt cannot retire a replacement still streaming',()=>{
+  const states:boolean[]=[];
+  const turn=new VideoTurn(()=>{},v=>states.push(v),24000);
+  const start=()=>turn.read(new ArrayBuffer(960),.08,false);
+  const end=()=>{for(let i=0;i<16;i++)turn.read(new ArrayBuffer(960),0,false);};
+  start(); end(); turn.interrupt();
+  start(); turn.finished(false);
+  assert.equal(turn.playbackPending,true);
+  assert.deepEqual(states,[true,false,true]);
+  end(); start(); turn.finished();
+  assert.equal(turn.playbackPending,true,'the previous completed segment must be retired first');
+  end(); turn.finished();
+  assert.deepEqual(states,[true,false,true,true,false],'each segment starts, only the final one stops playback');
+});

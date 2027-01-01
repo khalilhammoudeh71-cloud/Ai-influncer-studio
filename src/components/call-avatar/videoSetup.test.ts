@@ -122,3 +122,38 @@ test('the original performer stream stays intact and manual mode only touches a 
   assert.equal(pairedPlaybackStream(source,mixed),source);
   assert.equal(pairedPlaybackStream(source,{getTracks:()=>[tracks[1],{}]} as MediaStream),source);
 });
+
+test('photo decode and face detector initialization overlap and the detector is always released',async()=>{
+  const { withPortraitDetector }=await import('./portraitSetup');
+  for(const outcome of ['success','invalid','cancel'] as const){
+    let imageStarted = false, detectorStarted = false, closes = 0, detections = 0;
+    let finish!: () => void;
+    const controller=new AbortController();
+    const pending=withPortraitDetector(
+      async()=>{imageStarted=true; await new Promise<void>(r=>{finish=r;}); if(outcome==='invalid')throw Error('decode failed'); return 'portrait';},
+      async()=>{detectorStarted=true; return {close(){closes++;},valid:true};},
+      async(image,model)=>{detections++;assert.equal(model.valid,true);return image;}, controller.signal,
+    );
+    assert.ok(imageStarted && detectorStarted);
+    if(outcome==='cancel')controller.abort();
+    finish();
+    if(outcome==='success')assert.equal(await pending,'portrait');
+    else await assert.rejects(pending,outcome==='invalid'?/decode failed/:/abort/i);
+    assert.equal(closes,1);
+    assert.equal(detections,outcome==='success'?1:0);
+  }
+});
+
+test('abandoned photo does not wait for a slow detector and releases it when it arrives',async()=>{
+  const { withPortraitDetector }=await import('./portraitSetup');
+  let closeCount=0, release!:()=>void;
+  const pending=withPortraitDetector(
+    async()=>{throw Error('bad link');},
+    async()=>{await new Promise<void>(r=>{release=r;});return {close(){closeCount++;}};},
+    async()=>assert.fail('must not process invalid photos'),new AbortController().signal,
+  );
+  await assert.rejects(pending,/bad link/);
+  release();
+  await new Promise(r=>setImmediate(r));
+  assert.equal(closeCount,1);
+});

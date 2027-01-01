@@ -248,7 +248,7 @@ test('new real-time relays ask for a short jitter buffer on the paired stream on
       return Response.json({websocket_address:'wss://test.invalid'});
     });
   }
-  assert.deepEqual(buffers,[undefined,0.1]);
+  assert.deepEqual(buffers,[undefined,0.06]);
 });
 
 test('a speech onset uses an attentive posture without requesting a smile or moving hands up', async()=>{
@@ -284,5 +284,13 @@ test('returning to strong emotions can change posture while preserving original 
       assert.match(pair.agent_prompt,/lean|shoulder|torso|weight/i);
       if(cue==='alarmed') assert.match(pair.agent_prompt,/unsmiling/i);
     }
+  }
+});
+
+test('short portrait replies include distinct upper body movement in both directions without hand cues',()=>{
+  for(const cue of ['conversational','warm','concerned','curious','serious','sad'] as const){
+    const prompts=[0,1,2].map(i=>directions(cue,i).agent_prompt);
+    for(const side of ['left','right'])assert.ok(prompts.some(p=>p.includes(side+' shoulder')),cue+' '+side);
+    for(const p of prompts)assert.doesNotMatch(p,/hand gesture|hair|lift[^.]*hand|gesture (?:below|low)/i);
   }
 });

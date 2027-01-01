@@ -179,7 +179,7 @@ function videoHistory(turns: ReturnType<typeof nativeHistory>) {
   const tellings = new Map<string, number>();
   const latest = new Map<string, number>();
   const duplicates = new Set<number>();
-  const endings = new Map<string, number>();
+  const phrases = new Map<string, number>();
   const repeated = new Set<number>();
   const pastQuotes: string[] = [];
   turns.forEach((turn, index) => {
@@ -189,17 +189,22 @@ function videoHistory(turns: ReturnType<typeof nativeHistory>) {
     tellings.set(question, (tellings.get(question) ?? 0) + 1);
     const answer = speechKey(turn.content);
     const key = JSON.stringify([question, answer]);
-    // A changed opening can still lead to the exact same question or
-    // punchline. Separate long repeated endings from the dialogue examples.
-    const tail = answer.split(' ').slice(-7);
-    if (tail.length === 7 && !turn.content.includes('\n[Voice reply interrupted')) {
-      const ending = JSON.stringify([question, tail]);
-      const first = endings.get(ending);
-      if (first !== undefined) {
-        repeated.add(first);
-        repeated.add(index);
+    // A recycled punchline can have a new lead-in AND a new follow-up.
+    // Compare the assistant's own phrases independently of how the caller
+    // retold a story. Never merge the caller's facts or interrupted replies.
+    if (!turn.content.includes('\n[Voice reply interrupted')) {
+      const words = answer.split(' ');
+      for (let j = 0; words.length >= 7 && j + 6 <= words.length; j++) {
+        const window = words.slice(j, j + 6);
+        if (new Set(window).size < 4) continue;
+        const phrase = window.join(' ');
+        const first = phrases.get(phrase);
+        if (first === undefined) phrases.set(phrase, index);
+        else if (first !== index) {
+          repeated.add(first);
+          repeated.add(index);
+        }
       }
-      endings.set(ending, index);
     }
     const previous = latest.get(key);
     if (previous !== undefined) duplicates.add(previous);
@@ -219,8 +224,9 @@ function videoHistory(turns: ReturnType<typeof nativeHistory>) {
     const usedForm = /[?؟]\s*$/.test(content) ? 'question' : 'statement';
     if (repeated.has(i) && !duplicates.has(i)) {
       const quoteIndex = pastQuotes.push(content) - 1;
-      const nextAngle = usedForm === 'question' ? 'offer one concrete observation or helpful next step' :
-        count % 2 ? 'respond to what this means for the caller' : 'react briefly to a different detail';
+      const nextAngle = usedForm === 'question'
+        ? ['offer one concrete observation or helpful next step', 'acknowledge the immediate need without another question'][quoteIndex % 2]
+        : ['respond to what this means for the caller', 'react briefly to a different detail', 'let a short personal reaction stand alone'][quoteIndex % 3];
       return { role: turn.role, usedForm, tellings: count, quoteIndex, nextAngle };
     }
     return { role: turn.role, content, usedForm, ...(count > 1 ? { tellings: count } : {}) };

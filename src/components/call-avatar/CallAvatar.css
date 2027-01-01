@@ -476,6 +476,14 @@
 .avatar-video-tools { display: flex; gap: 5px; flex-shrink: 0; }
 .call-avatar .voice-delay-panel { min-height: 0; overflow-y: auto; touch-action: pan-y; }
 .call-avatar .video-quality-panel { width: min(220px, 100%); }
+/* Keep the mouth visible while the local check is sampling the video. */
+.video-quality-panel:has(.sync-actions [aria-busy='true']) > :is(.quality-heading, dl, p:not(.sync-check-status)) {
+  display: none;
+}
+.video-quality-panel:has(.sync-actions [aria-busy='true']) .sync-check-status {
+  margin: 3px 0 0;
+  font-size: 12px;
+}
 .video-quality-panel dl { margin: 8px 0; font-variant-numeric: tabular-nums; }
 .video-quality-panel dl div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 3px; padding: 3px 0; }
 .video-quality-panel dd { color: white; margin: 0; }

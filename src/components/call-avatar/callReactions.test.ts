@@ -935,3 +935,36 @@ test('fresh call windows can vary the initial posture without storing any dialog
   }
   assert.deepEqual(poses,['concerned2','concerned0','concerned1']);
 });
+
+test('a laugh or relief can resolve into a warm posture on a second clause before playout catches up',async t=>{
+  for (const [line,cue] of [['We both cracked up!','amused'],['We found him safe!','relieved']] as const) {
+    let now=0;
+    const r=createCallReactions(()=>now), poses:string[]=[];
+    t.after(()=>r.enable(false));
+    r.enable(true);
+    r.attach(async (reaction,_,pose)=>{poses.push(reaction+pose);});
+    r.listen(line,true);
+    await tick();
+    now=450;
+    const hear=r.whenHeard();
+    now=700;
+    r.phraseBreak();
+    await tick();
+    assert.deepEqual(poses,[cue+'0'],'the initial emotion needs time to register');
+    now=1980;
+    r.phraseBreak();
+    await tick();
+    assert.deepEqual(poses,[cue+'0','warm0']);
+    now=2410;
+    hear(true);
+    r.interpret(cue);
+    r.phraseBreak();
+    await tick();
+    assert.deepEqual(poses,[cue+'0','warm0'],'a late final transcript must not repeat the peak');
+    assert.equal(r.replyMs(),2410);
+    r.interrupt();
+    r.listen('We just had an accident.',true);
+    await tick();
+    assert.ok(!poses.at(-1)?.startsWith('warm'));
+  }
+});

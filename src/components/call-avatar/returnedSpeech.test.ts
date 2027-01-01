@@ -125,3 +125,32 @@ test('a noisy return cannot leave the speaker muted, and teardown cancels a queu
   t.mock.timers.tick(3000);
   assert.deepEqual(events,['open','speech']);
 });
+
+test('a quiet gap before the last canceled word cannot reopen an already measured slow renderer', t=>{
+  t.mock.timers.enable({apis:['setInterval','setTimeout']});
+  let level = 0, elapsed = 0;
+  const ctx = {
+    state: 'running', get currentTime(){return elapsed / 1000;},
+    createAnalyser: () => ({ getFloatTimeDomainData(data: Float32Array) { data.fill(level); } }),
+    createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
+  } as unknown as AudioContext;
+  const monitor = returnedSpeech(ctx, {} as MediaStream, () => 0);
+  const events:string[]=[];
+  function play(ms:number, value:number){
+    level=value;
+    for(let i=0;i<ms;i+=20){elapsed+=20;t.mock.timers.tick(20);}
+  }
+  monitor.arm(detected=>events.push(detected?'first':'timeout'));
+  play(1700,0);play(40,.06);
+  assert.deepEqual(events,['first']);
+  // Replacement synthesis arrives 460 ms after the cut. The canceled
+  // word arrives 740 ms after it, despite an initially quiet return.
+  monitor.arm(detected=>events.push(detected?'next':'timeout'),()=>events.push('open'));
+  play(280,0);play(100,.06);
+  assert.deepEqual(events,['first']);
+  play(180,0);
+  assert.deepEqual(events,['first','open']);
+  play(1200,0);play(40,.05);
+  assert.deepEqual(events,['first','open','next']);
+  monitor.close();
+});

@@ -301,3 +301,39 @@ test('a large picture lead cannot be mistaken for a later syllable in the opposi
   const outside=greeting(-590);
   assert.equal(estimateDelay(outside.sound,outside.mouth,true),undefined);
 });
+
+test('independent phrases agree on timing despite a silent smile between them',()=>{
+  function sample(secondLag:number) {
+    const one=greeting(140), two=greeting(secondLag);
+    const sound=one.sound.concat(two.sound.map(([t,v]):Sample=>[t+5800,v]));
+    const mouth=one.mouth.concat(two.mouth.map(([t,v]):Sample=>[t+5800,v]));
+    // Long open smile while the voice is silent, inside the first clip's quiet tail.
+    for(const x of mouth) if(x[0]>4350 && x[0]<5900)x[1]=.39;
+    return estimateDelay(sound,mouth,true);
+  }
+  assert.ok(Math.abs((sample(140)??-999)-140)<=15);
+  assert.equal(sample(500),undefined,'do not recommend one correction when phrases disagree');
+});
+
+test('sync checks identify missing evidence rather than offering an arbitrary correction',async()=>{
+  const {checkResult}=await import('./liveTimingCheck');
+  const {sound,mouth}=greeting(120);
+  assert.match(checkResult([],mouth),/speech/i);
+  assert.match(checkResult(sound,[]),/face|mouth|lips/i);
+  assert.match(checkResult(sound,sound.map(([t]):Sample=>[t,.05])),/mouth|lips/i);
+});
+
+test('live timing allows for a late start but remains bounded if no one speaks',async()=>{
+  const {timingWindow}=await import('./liveTimingCheck');
+  const late=timingWindow(500);
+  assert.equal(late(6100,0),false);
+  assert.equal(late(6500,.03),false);
+  assert.equal(late(8520,0),false);
+  assert.equal(late(14499,0),false);
+  assert.equal(late(14500,0),true);
+  const silent=timingWindow(0);
+  assert.equal(silent(14000,0),true);
+  const immediate=timingWindow(0);
+  immediate(100,.02);
+  assert.equal(immediate(8100,.04),true);
+});

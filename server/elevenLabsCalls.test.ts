@@ -424,3 +424,24 @@ test('familiar stories stop pairing a repeated punchline with the same prompt, w
   assert.equal(voice.history[1].content,history[1].content);
   assert.equal(voice.pastQuotes,undefined);
 });
+
+test('video removes recycled lines from dialogue examples across retellings with different wording',async()=>{
+  const line="That's the most Milo ending possible.";
+  const history=[
+    {role:'user',content:'He was asleep by a baguette in the bakery van.'},
+    {role:'model',content:'He took a nap on the bread. '+line},
+    {role:'user',content:'We found Milo in a bread truck sleeping on a baguette.'},
+    {role:'model',content:'Oh thank goodness! '+line+' Have you got him home?'},
+    {role:'user',content:'What happened then?'},
+    {role:'model',content:line+'\n[Voice reply interrupted before the ending.]'},
+  ];
+  const video=JSON.parse((await prepareElevenLabsCall('owner',{
+    personaId:'owned',history,preferences:{videoCall:true},
+  },videoDeps)).dynamicVariables.call_context);
+  assert.deepEqual(video.pastQuotes,[history[1].content,history[3].content]);
+  assert.equal(video.history[1].content,undefined);
+  assert.equal(video.history[3].content,undefined);
+  assert.notEqual(video.history[1].nextAngle,video.history[3].nextAngle);
+  assert.equal(video.history[5].content,history[5].content);
+  assert.deepEqual(video.history.filter((x:any)=>x.role==='user'),history.filter(x=>x.role==='user'));
+});

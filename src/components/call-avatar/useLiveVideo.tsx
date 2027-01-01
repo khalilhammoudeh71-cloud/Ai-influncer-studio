@@ -76,7 +76,9 @@ export function useLiveVideo(
       const prepared = preparation.get(image, owner);
       // Retry can reuse the encoded photo. Exclude time spent on the error screen.
       const dialStartedAt = attempt ? performance.now() : preparation.startedAt;
-      const { photo, frame, startVideo } = await prepared;
+      // Load the worklet while the local portrait checks finish. Do not
+      // create a paid session if this browser cannot route the reply.
+      const [{ photo, frame, startVideo }] = await Promise.all([prepared, meter.prepareVideoOutput()]);
       if (signal.aborted || !video.current) return;
       if (owner !== getActiveStorageUserId()) return fail('Your account changed. Start a new call.');
       setPhoto(photo);

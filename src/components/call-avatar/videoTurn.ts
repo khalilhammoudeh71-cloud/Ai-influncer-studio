@@ -9,6 +9,9 @@ export class VideoTurn {
   private voicedMs = 0;
   private pauseMs = 0;
   private resumedMs?: number;
+  private recentPeak = 0;
+  private softMs = 0;
+  private accentMs = 0;
   private transmitting = false;
   private pending = 0;
   private lastEnd = 0;
@@ -26,6 +29,24 @@ export class VideoTurn {
       sampleRate: this.sampleRate,
       encoding: 'PCM16',
     });
+  }
+  private resetEmphasis() {
+    this.recentPeak = this.softMs = this.accentMs = 0;
+  }
+  // A connected sentence may have no silence. Listen for a sustained rise
+  // after a softer run, relative to this speaker's recent level. A single
+  // plosive, constant volume or a clock tick alone cannot trigger a gesture.
+  private emphasized(peak: number, ms: number) {
+    this.recentPeak = Math.max(peak, this.recentPeak * Math.exp(-ms / 650));
+    if (peak < this.recentPeak * .4) {
+      this.softMs += ms;
+      this.accentMs = 0;
+    } else if (this.voicedMs >= 1500 && this.softMs >= 100 && peak >= this.recentPeak * .65) {
+      this.accentMs += ms;
+    } else {
+      this.softMs = this.accentMs = 0;
+    }
+    return this.accentMs >= 60;
   }
   read(bytes: ArrayBuffer, peak: number, sourceActive?: boolean) {
     const durationMs = bytes.byteLength * 500 / this.sampleRate;
@@ -49,6 +70,7 @@ export class VideoTurn {
         return;
       }
       this.pauseMs += durationMs;
+      this.resetEmphasis();
       this.resumedMs = undefined;
       if (sourceActive) this.quiet = 0;
       else this.quiet += durationMs;
@@ -63,13 +85,12 @@ export class VideoTurn {
       // A short second clause can carry the point. Wait for a real
       // break and renewed voicing, and let the reaction limit it per turn.
       if (this.pauseMs >= 180 && this.voicedMs >= 1200) this.resumedMs = 0;
-      if (this.resumedMs !== undefined) {
-        this.resumedMs += durationMs;
-        if (this.resumedMs >= 60) {
-          this.resumedMs = undefined;
-          this.voicedMs = 0;
-          this.phraseBreak?.();
-        }
+      if (this.resumedMs !== undefined) this.resumedMs += durationMs;
+      if ((this.resumedMs ?? 0) >= 60 || this.emphasized(peak, durationMs)) {
+        this.resumedMs = undefined;
+        this.voicedMs = 0;
+        this.resetEmphasis();
+        this.phraseBreak?.();
       }
       this.voicedMs += durationMs;
       this.pauseMs = 0;
@@ -88,7 +109,9 @@ export class VideoTurn {
   finished(interrupted = false) {
     // interrupt() already retired this turn. Its acknowledgement may arrive
     // after the next reply starts, even on an ordered socket.
-    if (interrupted || !this.pending) return;
+    // A normal completion may also cross the interrupt in flight. Only
+    // segments for which we already sent audio_end can have completed.
+    if (interrupted || this.pending <= Number(this.transmitting)) return;
     this.pending--;
     if (!this.pending) this.state(false);
   }
@@ -100,6 +123,7 @@ export class VideoTurn {
     if (active) this.send({ command: 'interrupt' });
     this.transmitting = false;
     this.pending = this.quiet = 0;
+    this.resetEmphasis();
     this.resumedMs = undefined;
     this.voicedMs = this.pauseMs = 0;
     this.silentBytes = 0;

@@ -8,7 +8,7 @@ type Posture = { listen: string; speak: string };
 const moods: Record<AvatarCue, Posture> = {
   conversational: {
     listen: 'At ease, eyes meeting the caller, shoulders loose and lips resting.',
-    speak: 'Animated conversationalist, expressive upper body. A loose gesture below chest level turns one shoulder toward the caller.',
+    speak: 'Animated conversationalist. A single expressive shrug through both shoulders punctuates the point, settling back into easy eye contact.',
   },
   attentive: {
     listen: 'Leans slightly forward from the waist, shoulders angled toward the caller. A small nod, focused eyes and resting lips.',
@@ -112,9 +112,9 @@ const alternatives: Partial<Record<AvatarCue, [Posture, Posture]>> = {
   ],
   conversational: [
     { listen: 'Comfortable, shoulders settling with an easy breath, gaze steady, lips at rest.',
-      speak: 'Leans in with both shoulders, eyebrows lifted. A brief open gesture low in frame emphasizes the point.' },
+      speak: 'Turns the torso, leading with the left shoulder. The chin lifts with an open, animated expression.' },
     { listen: 'Relaxed and present, head level, attentive eyes and resting lips.',
-      speak: 'Thoughtful, shifts weight to one side with an easy shoulder dip. A small low gesture follows the rhythm of speech.' },
+      speak: 'Shifts weight onto the other hip. The right shoulder dips as the head tilts thoughtfully, gaze on the caller.' },
   ],
   attentive: [
     { listen: 'Still and intent, head tipped toward the voice, chin slightly lowered. Steady eyes, lips at rest.',
@@ -142,33 +142,33 @@ const alternatives: Partial<Record<AvatarCue, [Posture, Posture]>> = {
   ],
   warm: [
     { listen: 'Receptive, soft direct gaze, breathing evenly with relaxed shoulders.',
-      speak: 'Leans in with a small warm smile, chin lifting as the shoulders relax.' },
+      speak: 'Leans closer with the left shoulder forward, chin lifting into a warm smile.' },
     { listen: 'Kind, head gently angled to one side with a relaxed mouth and soft eyes.',
-      speak: 'Affectionate, shoulders easing back, a gentle nod of acknowledgment.' },
+      speak: 'Affectionate, rocks back as the right shoulder relaxes, nodding once.' },
   ],
   curious: [
     { listen: 'Interested, shoulders turned slightly, eyes fixed on the caller, brows lifting.',
-      speak: 'Inquisitive, one shoulder forward and one brow raised as the head tips to the side.' },
+      speak: 'Inquisitive, brings the left shoulder forward, one eyebrow raised as the head tilts.' },
     { listen: 'Intrigued, chin lifting from a thoughtful pause, gaze returning to the caller.',
-      speak: 'Curious, upper body straightening as the eyes brighten with interest.' },
+      speak: 'Curious, straightens the upper body and turns the right shoulder toward the caller, eyes bright.' },
   ],
   concerned: [
     { listen: 'Worried and unsmiling, leaning forward with a slight crease between the brows, lips pressed together.',
-      speak: 'Concerned and unsmiling. A slight inward turn of the shoulders, head tilting in empathy and eyes steady.' },
+      speak: 'Concerned and unsmiling. Leans in with the left shoulder forward, head tilting in empathy and eyes steady.' },
     { listen: 'Uneasy and unsmiling, chin dropping slightly, attentive eyes under a knitted brow.',
-      speak: 'Visibly concerned and unsmiling, straightens the torso and lifts the chin, eyes soft and brows raised at the center.' },
+      speak: 'Visibly concerned and unsmiling, straightens as the right shoulder draws back, eyes soft and inner brows raised.' },
   ],
   serious: [
     { listen: 'Serious and unsmiling, lips pressed together, shoulders level and eyes attentive.',
-      speak: 'Sober and unsmiling. A purposeful lean forward through the shoulders, steady eye contact and a single nod.' },
+      speak: 'Sober and unsmiling. Leans forward over the left shoulder, steady eye contact and a single nod.' },
     { listen: 'Solemn and unsmiling, chin slightly lowered and shoulders angled toward the caller.',
-      speak: 'Composed and unsmiling, shoulders settling back and head rising to emphasize a point.' },
+      speak: 'Composed and unsmiling. Straightens the torso, right shoulder rolling back as the chin rises.' },
   ],
   sad: [
     { listen: 'Sad and unsmiling, eyes softening, inner brows rising, head still as shoulders drop.',
-      speak: 'Grieving and unsmiling, shoulders draw inward as the chin lowers. A slow return to eye contact.' },
+      speak: 'Grieving and unsmiling, the left shoulder draws inward as the chin lowers. A slow return to eye contact.' },
     { listen: 'Quiet sadness, unsmiling, slight inward curl of the shoulders, gaze briefly downward.',
-      speak: 'Moved and unsmiling, gentle lean forward with a slow nod and a soft gaze.' },
+      speak: 'Moved and unsmiling, leans forward, right shoulder sinking with an exhale, eyes soft.' },
   ],
 };
 const framing = 'Hands resting low. Keep the original outfit, camera distance and framing.';

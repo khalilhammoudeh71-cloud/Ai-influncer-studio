@@ -20,11 +20,29 @@ export function checkResult(sound: Sample[], mouth: Sample[], applied = 0, sugge
   // Use the actual playback delay, including its sign, only once.
   const source = applied ? sound.map(([t, level]): Sample => [t - applied, level]) : sound;
   const target = estimateDelay(source, mouth, true);
-  if (target === undefined) return 'Inconclusive. Try a longer reply.';
+  if (target === undefined) {
+    const speech = sound.filter(([, level]) => level > .004);
+    if (!speech.length || speech[speech.length - 1][0] - speech[0][0] < 1100)
+      return 'Inconclusive. Too little speech. Try a longer reply.';
+    const openings = mouth.map(([, opening]) => opening);
+    if (mouth.length < 25 || Math.max(...openings) - Math.min(...openings) < .02)
+      return 'Inconclusive. Couldn’t track enough lip movement. Try a clearer view of the mouth.';
+    return 'Inconclusive. Speech and mouth movements didn’t match consistently.';
+  }
   const lag = target - applied;
   if (Math.abs(lag) <= 40) return 'Roughly aligned (within 40 ms).';
   suggest?.(target);
   return (lag > 0 ? 'Voice leads' : 'Video leads') + ' by about ' + Math.abs(lag) + ' ms.';
+}
+
+// Allow up to six extra seconds for the renderer to start speaking. An
+// idle check still finishes, even if the avatar never replies.
+export function timingWindow(start: number) {
+  let firstSpeech: number | undefined;
+  return (now: number, level: number) => {
+    if (level > .004) firstSpeech ??= now;
+    return now - start >= 14000 || (firstSpeech !== undefined && now - firstSpeech >= 8000);
+  };
 }
 
 // Compare the incoming performer with displayed frames on one local clock.
@@ -47,8 +65,8 @@ export async function checkLiveTiming(video: HTMLVideoElement, stream: MediaStre
     const centerMs = data.length * 500 / context.sampleRate;
     tracker.start();
     const uninterrupted = await new Promise<boolean>(resolve => {
-      const since = performance.now();
-      let last = since;
+      let last = performance.now();
+      const done = timingWindow(last);
       const stop = () => finish(false);
       function finish(ok: boolean) {
         clearInterval(timer);
@@ -58,13 +76,14 @@ export async function checkLiveTiming(video: HTMLVideoElement, stream: MediaStre
       const timer = setInterval(() => {
         const now = performance.now();
         if (!valid() || context.state !== 'running' || now - last > 250) return finish(false);
-        if (now - since >= 8000) return finish(true);
         last = now;
         analyser.getFloatTimeDomainData(data);
         let energy = 0;
         for (const value of data) energy += value * value;
         const at = output ? audioPresentationTime(context, context.currentTime) : now;
-        sound.push([at - centerMs, Math.sqrt(energy / data.length)]);
+        const level = Math.sqrt(energy / data.length);
+        sound.push([at - centerMs, level]);
+        if (done(now, level)) finish(true);
       }, 24);
       signal.addEventListener('abort', stop, { once: true });
     });

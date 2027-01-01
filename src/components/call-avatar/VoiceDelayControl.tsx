@@ -31,7 +31,7 @@ function TimingCheck({ quality, pending, apply, undo }: {
   }, [quality, checking]);
   return <>
     <div className="sync-actions">
-      <button type="button" style={{gridColumn:'1 / -1'}} disabled={checking} onClick={() => setChecking(true)}>
+      <button type="button" style={{gridColumn:'1 / -1'}} disabled={checking} aria-busy={checking} onClick={() => setChecking(true)}>
         {checking ? 'Checking lip sync…' : 'Check lip sync'}
       </button>
       {!checking && suggested != null && (
@@ -48,9 +48,9 @@ function TimingCheck({ quality, pending, apply, undo }: {
       )}
     </div>
     <p className={checking || result ? 'sync-check-status' : 'quality-help'} role="status">
-      {checking ? 'Keep this open while the avatar speaks.' : result
+      {checking ? 'Listening for a reply · up to 14 seconds' : result
         ? result + (pending && suggested != null ? ' Apply between replies.' : ' Estimate excludes headphone latency.')
-        : undo ? 'Timing saved for this browser.' : 'Check 8 seconds of a reply on this device. No recording.'}
+        : undo ? 'Timing saved for this browser.' : 'Checks 8 seconds from the start of speech. No recording.'}
     </p>
   </>;
 }

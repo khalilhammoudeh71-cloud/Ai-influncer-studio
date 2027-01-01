@@ -76,9 +76,9 @@ export async function startAvatar(
       model: config.model,
       ...directions('neutral'),
       audio_sample_rate: frame.audioSampleRate ?? 16000,
-      // WebRTC delivers speech in real time. Give the renderer five 20 ms
+      // WebRTC delivers speech in real time. Give the renderer three 20 ms
       // packets of headroom for jitter, shared by picture and sound.
-      audio_buffer_size: frame.audioSampleRate === 24000 ? 0.1 : undefined,
+      audio_buffer_size: frame.audioSampleRate === 24000 ? 0.06 : undefined,
       idle_timeout: 60,
       action_engine: config.model?.startsWith('cwm-') ? 'natural' : undefined,
     }),

@@ -405,6 +405,20 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
       // second phrase before we hear the first. Only act on this turn's PCM.
       const rendering = requested?.turn === turn && requested.sentAt !== undefined;
       if (!enabled || shifted === turn || (!playing && !rendering)) return;
+      // The provider can already be animating the next clause while the
+      // browser still waits for the laugh or exhale. Send the recovery
+      // posture with that clause, without restarting the peak at playout.
+      if (current !== 'attentive' && rendering && requested?.sentAt !== undefined) {
+        const beat = beats[current];
+        if (beat && now() - requested.sentAt >= beat[0]) {
+          shifted = turn;
+          clearTimeout(transition);
+          softened = current;
+          current = beat[1];
+          publish?.();
+          return;
+        }
+      }
       // A startled intake gives way to focused concern as the answer
       // develops. A late transcript of the same scare must not replay it.
       if (current === 'alarmed') {

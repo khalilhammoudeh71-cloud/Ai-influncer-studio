@@ -34,7 +34,18 @@ export function estimateDelay(sound: Sample[], mouth: Sample[], signed = false) 
   if (!speech.length) return;
   const start = speech[0][0], end = speech[speech.length - 1][0];
   if (end - start < 1100) return;
-  const span = sound.filter(([t]) => t >= start - 120 && t <= end + 120);
+  // Long gaps can contain a smile, a breath or another listening reaction.
+  // Keep both edges of each pause for alignment, but do not correlate the
+  // middle of a silent interval with lip movement. Preserve absolute times.
+  let next = 0;
+  const span = sound.filter(([t]) => {
+    if (t < start - 120 || t > end + 120) return false;
+    while (next < speech.length && speech[next][0] < t) next++;
+    if (!next || next === speech.length) return true;
+    const before = t - speech[next - 1][0], after = speech[next][0] - t;
+    return before + after < 700 || Math.min(before, after) <= 120;
+  });
+  if (span.length < 40) return;
   const candidates = [];
   // Search just beyond both limits. Otherwise a picture lead near the
   // negative limit can alias to a different syllable in the other direction.
