@@ -24,11 +24,11 @@ const moods: Record<AvatarCue, Posture> = {
   },
   skeptical: {
     listen: 'Doubtful, leaning slightly back with an eyebrow raised and lips gently pressed.',
-    speak: 'Questioning and unconvinced, a sideways look and an inquisitive tilt of the head.',
+    speak: 'Questioning and unconvinced, leaning back with a sideways look and an inquisitive tilt of the head.',
   },
   shy: {
     listen: 'Bashful, eyes lowered briefly and shoulders soft, a shy half smile.',
-    speak: 'A little self-conscious, looking back up with a fleeting smile.',
+    speak: 'A little self-conscious, turning one shoulder inward and looking back up with a fleeting smile.',
   },
   warm: {
     listen: 'Kind and receptive, gentle eye contact, shoulders relaxed and mouth at ease.',
@@ -72,8 +72,44 @@ const moods: Record<AvatarCue, Posture> = {
   },
 };
 // Give repeated conversational beats a different physical emphasis. Keep
-// rare reactions (e.g. sudden alarm) specific rather than adding idle motion.
+// each variation tied to a new cue, never a repeating idle animation.
 const alternatives: Partial<Record<AvatarCue, [Posture, Posture]>> = {
+  alarmed: [
+    { listen: 'Startled and unsmiling. Chin draws back, shoulders lift, brows high.',
+      speak: 'Urgent and unsmiling. Upper torso straightens, gaze fixed on the caller, forehead creased.' },
+    { listen: 'Eyes widen in shock, unsmiling. A sharp inhale lifts the chest.',
+      speak: 'Unsmiling, worried and intent. One shoulder turns forward, forehead tense as the head dips.' },
+  ],
+  relieved: [
+    { listen: 'A visible exhale releases the shoulders. Eyes close briefly in relief.',
+      speak: 'Leans back to one side, tension leaving the shoulders, eyes reopening into a grateful smile.' },
+    { listen: 'Relief washes over the face. Chin dips, a small smile appears.',
+      speak: 'A long breath out, shoulders easing apart. Warm eye contact and a slow nod of relief.' },
+  ],
+  excited: [
+    { listen: 'Elated. Chest lifts with a surprised breath, bright eyes.',
+      speak: 'Leans in eagerly with a quick lift of the shoulders, smiling broadly.' },
+    { listen: 'Eyes widen in delight, head tilts back, shoulders open.',
+      speak: 'Enthusiastic, torso turning with a buoyant nod, eyes sparkling.' },
+  ],
+  surprised: [
+    { listen: 'Taken aback, brows lifting sharply, chin withdrawing.',
+      speak: 'Incredulous. Torso rotates toward the caller, eyebrows still high.' },
+    { listen: 'Eyes open wide as the shoulders pull up in surprise.',
+      speak: 'Amazed and taking it in. Leans back, eyes wide and questioning.' },
+  ],
+  skeptical: [
+    { listen: 'A dubious squint and a slow sideways turn, lips pressed.',
+      speak: 'Skeptical, weight shifted over one shoulder, chin tilted up.' },
+    { listen: 'Quiet disbelief, brows drawn together, shoulders drawing back.',
+      speak: 'Leans forward to question the detail, one brow raised.' },
+  ],
+  shy: [
+    { listen: 'Bashful, eyes flick down as the chin lowers.',
+      speak: 'A shy smile, a small lift of one shoulder as eye contact returns.' },
+    { listen: 'Eyes lower briefly, shoulders draw together in a bashful pause.',
+      speak: 'A hesitant lean to the side, eyes glancing back with a gentle smile.' },
+  ],
   conversational: [
     { listen: 'Comfortable, shoulders settling with an easy breath, gaze steady, lips at rest.',
       speak: 'Leans in with both shoulders, eyebrows lifted. A brief open gesture low in frame emphasizes the point.' },

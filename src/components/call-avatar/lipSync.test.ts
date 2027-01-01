@@ -268,3 +268,36 @@ test('a queue drop at the end of speech cannot reverse a confirmed voice delay o
   }
   assert.ok((sync.result().suggested ?? 0) >= speechLeadIn);
 });
+
+test('live checks correct the measured remainder once, including an overlong saved voice delay',async()=>{
+  const {checkResult}=await import('./liveTimingCheck');
+  for(const [actual,applied,direction] of [[180,65,/voice leads/i],[60,500,/video leads/i],[-120,65,/video leads/i],[80,-260,/voice leads/i]] as const){
+    const {sound,mouth}=greeting(actual);
+    const suggestions:number[]=[];
+    const message=checkResult(sound.map(([t,v]):Sample=>[t+Math.max(0,applied),v]),
+      mouth.map(([t,v]):Sample=>[t+Math.max(0,-applied),v]),applied,ms=>suggestions.push(ms));
+    assert.match(message,direction);
+    assert.equal(suggestions.length,1);
+    assert.ok(Math.abs(suggestions[0]-actual)<=10,JSON.stringify({actual,applied,suggestions}));
+  }
+});
+
+test('uncertain measurements and timing within one video frame leave manual timing alone',async()=>{
+  const {checkResult}=await import('./liveTimingCheck');
+  const suggestions:number[]=[];
+  for(const {sound,mouth} of [greeting(60),greeting(40,480),{sound:[],mouth:[]}]){
+    checkResult(sound.map(([t,v]):Sample=>[t+65,v]),mouth,65,ms=>suggestions.push(ms));
+  }
+  assert.deepEqual(suggestions,[]);
+});
+
+test('a large picture lead cannot be mistaken for a later syllable in the opposite direction',async()=>{
+  const {checkResult}=await import('./liveTimingCheck');
+  const {sound,mouth}=greeting(-480);
+  const suggestions:number[]=[];
+  const result=checkResult(sound,mouth,0,ms=>suggestions.push(ms));
+  assert.match(result,/video leads/i);
+  assert.ok(suggestions[0] <= -460 && suggestions[0] >= -500);
+  const outside=greeting(-590);
+  assert.equal(estimateDelay(outside.sound,outside.mouth,true),undefined);
+});

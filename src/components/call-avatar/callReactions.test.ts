@@ -820,3 +820,68 @@ test('a fresh punchline survives a generic friendly tag and does not repeat on r
   assert.equal(r.reply('Call the fire department!'),'neutral');
   r.enable(false);
 });
+
+test('a scare changes from recoil to focused concern during a short reply and stays there',async t=>{
+  const r=createCallReactions(), sent:string[]=[];
+  r.enable(true);
+  t.after(()=>r.enable(false));
+  r.attach(async cue=>{sent.push(cue);});
+  r.listen('My puppy ran into traffic!');
+  r.whenHeard()(true);
+  await tick();
+  r.phraseBreak();
+  await tick();
+  assert.deepEqual(sent,['alarmed','concerned']);
+  r.interpret('alarmed');
+  r.reply('She is missing!');
+  r.phraseBreak();
+  r.playback(false);
+  await tick();
+  assert.deepEqual(sent,['alarmed','concerned'],'do not replay the shock');
+  r.listen('We found her safe!');
+  await tick();
+  assert.equal(sent.at(-1),'relieved');
+});
+
+test('reply timing splits the voice wait from the avatar return once per turn',t=>{
+  let now=0;
+  const r=createCallReactions(()=>now);
+  r.enable(true);
+  t.after(()=>r.enable(false));
+  r.listen('First line');
+  now=910;
+  const old=r.whenHeard();
+  r.interrupt();
+  r.listen('New topic');
+  now+=1160;
+  const fresh=r.whenHeard();
+  now+=120;
+  old(true);
+  now+=750;
+  fresh(true);
+  now+=200;
+  r.whenHeard()(true);
+  assert.equal(r.replyMs(),2030);
+  assert.equal(r.voiceMs?.(),1160);
+  r.listen('Another');
+  assert.equal(r.voiceMs(),undefined);
+  now+=400;
+  r.whenHeard()(false);
+  assert.equal(r.voiceMs(),undefined);
+});
+
+test('short redials rotate accepted postures without carrying over the previous emotion',async t=>{
+  const call=createCallReactions();
+  const poses:string[]=[];
+  t.after(()=>call.enable(false));
+  for (let i=0;i<3;i++) {
+    call.enable(true);
+    call.attach(async (cue,_,pose)=>{poses.push(cue+pose);});
+    await tick();
+    assert.equal(poses.length,i,'no reaction from a previous call');
+    call.listen('She is missing!');
+    await tick();
+    call.enable(false);
+  }
+  assert.deepEqual(poses,['alarmed0','alarmed1','alarmed2']);
+});

@@ -14,10 +14,16 @@ export function tapForCheck(context: AudioContext, stream: MediaStream, output?:
   } };
 }
 
-export function checkResult(sound: Sample[], mouth: Sample[]) {
-  const lag = estimateDelay(sound, mouth, true);
-  if (lag === undefined) return 'Inconclusive. Try a longer reply.';
+export function checkResult(sound: Sample[], mouth: Sample[], applied = 0, suggest?: (ms: number) => void) {
+  // Measure around the known playback offset. A 500 ms manual hold can
+  // otherwise move the correct match outside the tracker's search range.
+  // Use the actual playback delay, including its sign, only once.
+  const source = applied ? sound.map(([t, level]): Sample => [t - applied, level]) : sound;
+  const target = estimateDelay(source, mouth, true);
+  if (target === undefined) return 'Inconclusive. Try a longer reply.';
+  const lag = target - applied;
   if (Math.abs(lag) <= 40) return 'Roughly aligned (within 40 ms).';
+  suggest?.(target);
   return (lag > 0 ? 'Voice leads' : 'Video leads') + ' by about ' + Math.abs(lag) + ' ms.';
 }
 
@@ -26,7 +32,8 @@ export function checkResult(sound: Sample[], mouth: Sample[]) {
 // scalar levels and mouth openings for one short, explicitly requested check.
 export async function checkLiveTiming(video: HTMLVideoElement, stream: MediaStream, context: AudioContext,
                                       signal: AbortSignal, valid: () => boolean,
-                                      output?: AudioNode, paintedAt?: (at: number) => number | undefined) {
+                                      output?: AudioNode, paintedAt?: (at: number) => number | undefined,
+                                      applied = 0, suggest?: (ms: number) => void) {
   const sound: Sample[] = [], mouth: Sample[] = [];
   const tracker = await previewTiming(video, (time, opening) => mouth.push([time, opening]), () => true, signal);
   if (!tracker) return 'Lip tracking unavailable.';
@@ -62,13 +69,13 @@ export async function checkLiveTiming(video: HTMLVideoElement, stream: MediaStre
       signal.addEventListener('abort', stop, { once: true });
     });
     if (!uninterrupted) return 'Check interrupted. Try again.';
-    if (!paintedAt) return checkResult(sound, mouth);
+    if (!paintedAt) return checkResult(sound, mouth, applied, suggest);
     const shown: Sample[] = [];
     for (const [frame, opening] of mouth) {
       const at = paintedAt(frame);
       if (at !== undefined) shown.push([at, opening]);
     }
-    return checkResult(sound, shown);
+    return checkResult(sound, shown, applied, suggest);
   } finally {
     tap?.close();
     tracker.close();

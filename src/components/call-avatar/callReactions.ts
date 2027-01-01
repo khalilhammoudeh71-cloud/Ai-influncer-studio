@@ -102,12 +102,17 @@ export function createCallReactions(now = () => performance.now()) {
   let ambiguous = false;
   let playing = false;
   let turn = 0;
-  let requested: { turn: number; at: number } | undefined;
+  let requested: { turn: number; at: number; sentAt?: number } | undefined;
   let replyMs: number | undefined;
+  let voiceMs: number | undefined;
   let lastEndedTurn = -1;
   let preparing = -1;
   let shifted = -1;
   let postureVersion = 0;
+  // Redialing the same conversation should not replay every first pose.
+  // Retain only a rotation index, never the last emotion or any dialogue.
+  let firstPose = 0;
+  let usedPose = false;
   let lastLaugh = -Infinity;
   let interpreted: Reaction | undefined;
   let settle: ReturnType<typeof setTimeout> | undefined;
@@ -128,7 +133,7 @@ export function createCallReactions(now = () => performance.now()) {
   }
   function clearTimers() {
     turn++;
-    requested = replyMs = undefined;
+    requested = replyMs = voiceMs = undefined;
     clearPreview();
     clearTimeout(settle);
     cancelBeat();
@@ -213,8 +218,13 @@ export function createCallReactions(now = () => performance.now()) {
   return {
     active: () => enabled,
     replyMs: () => replyMs,
+    voiceMs: () => voiceMs,
     enable(value: boolean) {
       detach?.();
+      if (value && usedPose) {
+        firstPose = (firstPose + 1) % poseCount;
+        usedPose = false;
+      }
       enabled = value;
       lastLaugh = -Infinity;
       ambiguous = false;
@@ -242,8 +252,10 @@ export function createCallReactions(now = () => performance.now()) {
         if (busy || controller.signal.aborted || (last === sent && lastVersion === version)) return;
         busy = true;
         try {
-          const pose = nextPose.get(sent) ?? 0;
+          const pose = nextPose.get(sent) ?? firstPose;
           await send(sent, controller.signal, pose);
+          if (controller.signal.aborted) return;
+          usedPose = true;
           nextPose.set(sent, (pose + 1) % poseCount);
           last = sent;
           lastVersion = version;
@@ -317,7 +329,7 @@ export function createCallReactions(now = () => performance.now()) {
       if (!enabled) return;
       turn++;
       requested = { turn, at: now() };
-      replyMs = undefined;
+      replyMs = voiceMs = undefined;
       // A hosted answer may still be draining after the next caller turn.
       // Its completion must not start the new reaction's release timers.
       playing = false;
@@ -377,7 +389,7 @@ export function createCallReactions(now = () => performance.now()) {
     interrupt() {
       if (!enabled) return;
       turn++;
-      requested = replyMs = undefined;
+      requested = replyMs = voiceMs = undefined;
       clearPreview();
       clearTimeout(settle);
       cancelBeat();
@@ -390,7 +402,17 @@ export function createCallReactions(now = () => performance.now()) {
       if (send) queueMicrotask(send);
     },
     phraseBreak() {
-      if (!enabled || !playing || shifted === turn || current === 'attentive' || !canShift(current)) return;
+      if (!enabled || !playing || shifted === turn || current === 'attentive') return;
+      // A startled intake gives way to focused concern as the answer
+      // develops. A late transcript of the same scare must not replay it.
+      if (current === 'alarmed') {
+        shifted = turn;
+        softened = 'alarmed';
+        current = 'concerned';
+        publish?.();
+        return;
+      }
+      if (!canShift(current)) return;
       shifted = turn;
       postureVersion++;
       publish?.();
@@ -399,13 +421,17 @@ export function createCallReactions(now = () => performance.now()) {
       // Animation instructions go out early, but time their release against
       // the returning video call. A different turn invalidates a late onset.
       const expected = turn;
+      if (requested?.turn === turn) requested.sentAt ??= now();
       prepareSpeech();
       if (!playing && current !== 'attentive' && beats[current]) clearTimeout(transition);
       return (detected = false) => {
         if (expected !== turn) return;
         // Never report a timer fallback or later sentence as the first sound.
         if (requested?.turn === turn) {
-          if (detected) replyMs = now() - requested.at;
+          if (detected) {
+            replyMs = now() - requested.at;
+            if (requested.sentAt !== undefined) voiceMs = requested.sentAt - requested.at;
+          }
           requested = undefined;
         }
         this.playback(true);

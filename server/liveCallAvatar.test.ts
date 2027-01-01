@@ -269,3 +269,20 @@ test('a speech onset uses an attentive posture without requesting a smile or mov
     }
   }
 });
+
+test('returning to strong emotions can change posture while preserving original framing',()=>{
+  for (const cue of ['relieved','alarmed','excited','surprised','skeptical','shy'] as const) {
+    const poses = [0,1,2].map(i=>directions(cue,i));
+    assert.equal(new Set(poses.map(p=>p.agent_prompt)).size,3,cue);
+    assert.equal(new Set(poses.map(p=>p.agent_idle_prompt)).size,3,cue);
+    for(const pair of poses) {
+      for(const text of Object.values(pair)) {
+        assert.ok(text.length<250);
+        assert.match(text,/framing/);
+        assert.doesNotMatch(text,/hair|tuck|zoom/i);
+      }
+      assert.match(pair.agent_prompt,/lean|shoulder|torso|weight/i);
+      if(cue==='alarmed') assert.match(pair.agent_prompt,/unsmiling/i);
+    }
+  }
+});

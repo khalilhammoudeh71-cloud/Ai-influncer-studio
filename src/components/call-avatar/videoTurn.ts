@@ -32,12 +32,13 @@ export class VideoTurn {
     if (peak < 0.003) {
       if (!this.transmitting) {
         // Keep up to 120 ms, including soft consonants just below threshold.
-        // A live stream often sends digital zero between replies. Keep
-        // one packet of that silence but the full lead for quiet phonemes.
+        // Decoders can leave a few PCM units of noise between replies.
+        // Keep one packet of that floor and all quiet word onsets.
+        const floor = peak <= 3 / 32767;
         const limit = 120 * this.sampleRate / 500;
         const onlySilence = this.silentBytes === this.leadBytes;
-        this.silentBytes = peak === 0 ? this.silentBytes + bytes.byteLength : 0;
-        if (peak === 0 && (onlySilence || this.silentBytes >= limit)) {
+        this.silentBytes = floor ? this.silentBytes + bytes.byteLength : 0;
+        if (floor && (onlySilence || this.silentBytes >= limit)) {
           this.lead.length = this.leadBytes = 0;
           this.silentBytes = bytes.byteLength;
         }
@@ -59,8 +60,9 @@ export class VideoTurn {
         return;
       }
     } else {
-      // Shift only when speech resumes after a pause in a long answer.
-      if (this.pauseMs >= 200 && this.voicedMs >= 3000) this.resumedMs = 0;
+      // A short second clause can carry the point. Wait for a real
+      // break and renewed voicing, and let the reaction limit it per turn.
+      if (this.pauseMs >= 180 && this.voicedMs >= 1200) this.resumedMs = 0;
       if (this.resumedMs !== undefined) {
         this.resumedMs += durationMs;
         if (this.resumedMs >= 60) {

@@ -31,7 +31,7 @@ const videoAudioTags = [
   { tag: 'curious', description: 'Genuine interest in a detail the caller just shared.' },
 ];
 
-export function buildElevenLabsCallConfig(owner: string, persona: any, input: unknown, continuing = false, model: unknown = undefined, pronunciations: PronunciationRule[] = [], dictionary?: {pronunciationDictionaryId:string;versionId:string}, dialectGuidance='', replyModel=defaultReply) {
+export function buildElevenLabsCallConfig(owner: string, persona: any, input: unknown, continuing = false, model: unknown = undefined, pronunciations: PronunciationRule[] = [], dictionary?: {pronunciationDictionaryId:string;versionId:string}, dialectGuidance='', replyModel=defaultReply, supportsNoReasoning=false) {
   const preferences = normalizeCallPreferences(input);
   const language = callLanguageCode(preferences);
   const speechModel = hostedElevenLabsModel(model, language).id;
@@ -47,8 +47,8 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
     ...(preferences.videoCall ? [
       'Wait for the caller to begin. Answer the key detail in a short first sentence with a clear stop. Add a second thought only if useful, or expand on request. Use a name or title only when directly asked or needed to get attention.',
       'When a joke turns serious, address the new event immediately without announcing the change or mentioning the joke. Slow down for loss or worry. Express relief only after the danger has passed. Never invent shared memories, dates or personal facts.',
-      'Past answers are context, never a script. For a familiar story, take a fresh angle on a different detail. Retain facts exactly on recall or a request to repeat. Otherwise avoid reusing earlier openings, punchlines, questions and endings.',
-      'Stay in the present moment. If the caller interrupts with bad news, drop the unfinished thought. Start with the immediate need or one specific caring question. Skip commentary on the previous mood. For relief, let the relief land before making a new observation. Avoid stock comfort lines, automatic check-ins and filler during silence.',
+      'Keep facts exact for recall and repeat verbatim when asked. Otherwise take a fresh angle on a familiar story. Earlier replies marked usedForm are already heard. If you asked a question last time, offer a specific observation. If you made a joke, pick a different detail or perspective. Never say the metadata or call out repetition.',
+      'Lead with the new detail, skipping filler and recaps. During a scare go straight to a concrete need. When everyone is safe, let relief land. End as soon as the thought is complete.',
       ...(speechModel === 'eleven_v3_conversational' ? [
         'For a genuinely funny new punchline, start with [laughs] and jump straight into the joke. For gentle teasing use [chuckles]. Save the laugh for the first telling. Skip laughter on recall, nervous joking or distress.',
         'Build one short punchline from a specific detail. Try an unexpected consequence, a dry understatement or the character’s point of view. Rhythm example only, never copy it: a dog eats the rent check → “[laughs] He wanted a bigger deposit.” Leave it there. For a requested bit, go straight into character.',
@@ -73,7 +73,10 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
       disableFirstMessageInterruptions: false,
       dynamicVariables: { dynamic_variable_placeholders: { call_context: '{}' } },
       prompt: {
-        prompt, ...promptModel(replyModel), temperature: preferences.videoCall ? .75 : .6, maxTokens: 700,
+        prompt, ...promptModel(replyModel),
+        ...(preferences.videoCall && supportsNoReasoning && /(?:^|-)flash(?:-|$)/i.test(replyModel)
+          ? { reasoningEffort: 'none' as const } : {}),
+        temperature: preferences.videoCall ? .75 : .6, maxTokens: 700,
         builtInTools: {
           endCall: { name: 'end_call', params: { systemToolType: 'end_call' as const } },
           ...(preferences.allowLanguageSwitching ? { languageDetection: { name: 'language_detection', params: { systemToolType: 'language_detection' as const } } } : {}),
@@ -163,21 +166,43 @@ export async function authorizedElevenLabsPersona(owner: string, personaId: unkn
   await deps.authorizeVoice(persona);
   return persona;
 }
-// Repeated exchanges in the saved transcript can become demonstrations the
-// model copies verbatim. Keep the latest identical answer to the same line.
-// This only changes the context sent to the host, never the saved transcript.
+// Match transcript punctuation variants without merging numbers, names
+// with internal punctuation, or an interrupted and a complete reply.
+function speechKey(text: string) {
+  const key = text.toLowerCase().replace(/’/g,"'").replace(/[,.!?…،؟]+(?=\s|$)/gu,'').replace(/\s+/g,' ').trim();
+  return key || text;
+}
+
+// Preserve the caller's words. Older long replies are excerpts only when
+// needed. Keep both ends so interrupted answers retain their delivery marker.
 function videoHistory(turns: ReturnType<typeof nativeHistory>) {
+  const tellings = new Map<string, number>();
   const latest = new Map<string, number>();
   const duplicates = new Set<number>();
   turns.forEach((turn, index) => {
     const caller = turns[index - 1];
     if (turn.role !== 'assistant' || caller?.role !== 'user') return;
-    const key = JSON.stringify([caller.content, turn.content]);
+    const question = speechKey(caller.content);
+    tellings.set(question, (tellings.get(question) ?? 0) + 1);
+    const key = JSON.stringify([question, speechKey(turn.content)]);
     const previous = latest.get(key);
     if (previous !== undefined) duplicates.add(previous);
     latest.set(key, index);
   });
-  return turns.filter((_, index) => !duplicates.has(index));
+  const compact = turns.reduce((size, t, i) => size + (duplicates.has(i) ? 0 : t.content.length), 0) > 12000;
+  return turns.map((turn, i) => {
+    if (turn.role !== 'assistant') return turn;
+    let content = turn.content;
+    if (compact && i < turns.length - 4 && content.length > 700) {
+      const chars = Array.from(content);
+      if (chars.length > 700) content = chars.slice(0,300).join('') + ' […] ' + chars.slice(-360).join('');
+    }
+    const caller = turns[i - 1];
+    const count = caller?.role === 'user' ? tellings.get(speechKey(caller.content)) : undefined;
+    if (!count || /\n\[Voice reply interrupted[^\]]*\]$/.test(content)) return { role: turn.role, content };
+    const usedForm = /[?؟]\s*$/.test(content) ? 'question' : 'statement';
+    return { role: turn.role, content, usedForm, ...(count > 1 ? { tellings: count } : {}) };
+  }).filter((_, i) => !duplicates.has(i));
 }
 
 export async function prepareElevenLabsCall(owner: string, input: any, deps: Dependencies) {
@@ -199,7 +224,9 @@ export async function prepareElevenLabsCall(owner: string, input: any, deps: Dep
   if ((input?.cloneId !== undefined || input?.cloneOnly) && !isCloneCategory(voice.category)) throw new ElevenLabsCallError('Choose a verified ElevenLabs clone.');
   const dictionary=rules.length?await deps.dictionary?.(owner,persona.id,rules):undefined;
   const history = nativeHistory(input?.history);
-  const agentId = await deps.ensureAgent(buildElevenLabsCallConfig(owner, persona, preferences, history.length > 0,model,rules,dictionary,dialect,replyModel));
+  const selected = catalog?.find(item => item.id === replyModel);
+  const agentId = await deps.ensureAgent(buildElevenLabsCallConfig(owner, persona, preferences, history.length > 0,
+    model,rules,dictionary,dialect,replyModel,selected && 'supportsNoReasoning' in selected && selected.supportsNoReasoning === true));
   const token = await deps.token(agentId);
   const memories = Array.isArray(input?.memories) ? input.memories.filter((item: unknown) => typeof item === 'string').slice(0, 12).map((item: string) => item.slice(0, 800)) : [];
   const effective = hostedElevenLabsModel(model, callLanguageCode(preferences));

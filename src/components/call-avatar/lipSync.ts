@@ -36,11 +36,13 @@ export function estimateDelay(sound: Sample[], mouth: Sample[], signed = false) 
   if (end - start < 1100) return;
   const span = sound.filter(([t]) => t >= start - 120 && t <= end + 120);
   const candidates = [];
-  for (let lag = -350; lag <= maxDelay + 150; lag += 10)
+  // Search just beyond both limits. Otherwise a picture lead near the
+  // negative limit can alias to a different syllable in the other direction.
+  for (let lag = -maxPictureDelay - 150; lag <= maxDelay + 150; lag += 10)
     candidates.push({ lag, score: correlation(span, mouth, lag) });
   candidates.sort((a, b) => b.score - a.score);
   const best = candidates[0];
-  if (best.score < .45 || (!signed && best.lag < -60) || best.lag > maxDelay) return;
+  if (best.score < .45 || (!signed && best.lag < -60) || best.lag < -maxPictureDelay || best.lag > maxDelay) return;
   if (candidates.some(c => Math.abs(c.lag - best.lag) > 150 && c.score > best.score - .08)) return;
 
   // A strong start can hide drift or a stall later in a long reply. Require

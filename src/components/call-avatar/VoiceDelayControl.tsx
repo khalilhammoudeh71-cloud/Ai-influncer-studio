@@ -11,14 +11,19 @@ const step = 5;
 type LiveQuality = Pick<ReturnType<typeof startVideo>, 'videoStats' | 'setHD' | 'checkSync'>;
 type Props = { quality?: LiveQuality; testing?: boolean; floating?: boolean; onAdjust?: () => void; autoDelay?: number };
 
-function TimingCheck({ quality }: { quality: LiveQuality }) {
+function TimingCheck({ quality, pending, apply, undo }: {
+  quality: LiveQuality; pending: boolean; apply: (ms: number) => void; undo?: () => void;
+}) {
+  const [suggested, setSuggested] = useState<number>();
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState('');
   useEffect(() => {
     if (!checking) return;
     const controller = new AbortController();
-    void quality.checkSync(controller.signal).catch(() => 'Lip tracking unavailable.').then(message => {
+    let target: number | undefined;
+    void quality.checkSync(controller.signal, ms => { target = ms; }).catch(() => 'Lip tracking unavailable.').then(message => {
       if (controller.signal.aborted) return;
+      setSuggested(target);
       setResult(message);
       setChecking(false);
     });
@@ -29,11 +34,23 @@ function TimingCheck({ quality }: { quality: LiveQuality }) {
       <button type="button" style={{gridColumn:'1 / -1'}} disabled={checking} onClick={() => setChecking(true)}>
         {checking ? 'Checking lip sync…' : 'Check lip sync'}
       </button>
+      {!checking && suggested != null && (
+        <button type="button" style={{gridColumn:'1 / -1'}} disabled={pending}
+          onClick={() => { if (!quality.videoStats()?.replyPending) apply(suggested); }}>
+          Apply {Math.abs(suggested)} ms {suggested < 0 ? 'video' : 'voice'} delay
+        </button>
+      )}
+      {!checking && undo && (
+        <button type="button" style={{gridColumn:'1 / -1'}} disabled={pending}
+          onClick={() => { if (!quality.videoStats()?.replyPending) undo(); }}>
+          Undo timing change
+        </button>
+      )}
     </div>
     <p className={checking || result ? 'sync-check-status' : 'quality-help'} role="status">
       {checking ? 'Keep this open while the avatar speaks.' : result
-        ? result + ' Estimate excludes headphone latency.'
-        : 'Check 8 seconds of a reply on this device. No recording.'}
+        ? result + (pending && suggested != null ? ' Apply between replies.' : ' Estimate excludes headphone latency.')
+        : undo ? 'Timing saved for this browser.' : 'Check 8 seconds of a reply on this device. No recording.'}
     </p>
   </>;
 }
@@ -49,6 +66,10 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
   const label = offset < 0 ? 'Video delay' : 'Voice delay';
   const [open, setOpen] = useState(false);
   const [details, setDetails] = useState(false);
+  const [lastChange, setLastChange] = useState<{ before: number; original: boolean; after: number }>();
+  useEffect(() => {
+    if (mode !== 'fixed' || manual !== lastChange?.after) setLastChange(undefined);
+  }, [mode, manual, lastChange]);
   const [stats, setStats] = useState(() => quality?.videoStats());
   useEffect(() => {
     if (!quality || !details) return;
@@ -90,7 +111,18 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
               ))}
             </div>
           </div>
-          {!automatic && <TimingCheck key={original ? 'original' : manual} quality={quality} />}
+          {!automatic && <TimingCheck key={original ? 'original' : manual} quality={quality}
+            pending={!!stats.replyPending}
+            apply={ms => {
+              setLastChange({ before: manual, original, after: ms });
+              adjust(ms);
+            }}
+            undo={lastChange && !original && manual === lastChange.after ? () => {
+              setLastChange(undefined);
+              saveDelay(lastChange.before);
+              if (lastChange.original) saveSyncMode('original');
+              onAdjust?.();
+            } : undefined} />}
           <dl>
             <div><dt>Received</dt><dd>{stats.width} × {stats.height}</dd></div>
             <div><dt>Frame rate</dt><dd>{stats.fps == null ? 'Measuring…' : stats.fps + ' fps'}</dd></div>
@@ -99,6 +131,10 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
             {stats.replyMs != null && <div title="Time from submitted text or final transcript to the first detected avatar audio, including any voice delay">
               <dt>Reply audio</dt><dd>{(stats.replyMs / 1000).toFixed(1)} s</dd>
             </div>}
+            {stats.replyMs != null && stats.voiceMs != null && <>
+              <div title="Time to the first voice packet sent to the avatar"><dt>Wait for voice</dt><dd>{(stats.voiceMs / 1000).toFixed(2)} s</dd></div>
+              <div title="From the first packet until avatar audio is detected, including the selected delay"><dt>Avatar playback</dt><dd>{((stats.replyMs - stats.voiceMs) / 1000).toFixed(2)} s</dd></div>
+            </>}
             {stats.audioRate && <div><dt>Voice input</dt><dd>{stats.audioRate / 1000} kHz</dd></div>}
             <div><dt>Connection</dt><dd className="quality-connection">{stats.connection || 'Checking…'}</dd></div>
             {stats.cueStatus && <div><dt>Expression cue</dt><dd>{{

@@ -340,3 +340,66 @@ test('start model lookup alongside the authorized audio reads, require approval 
   assert.ok(beforeRelease.includes('voice') && beforeRelease.includes('catalog'));
   assert.ok(!calls.includes('create'));
 });
+
+const videoDeps = {
+  readPersonas: async()=>[persona], authorizeVoice:async()=>{}, verifyVoice:async()=>({}),
+  ensureAgent:async()=> 'agent', token:async()=> 'token',
+};
+test('returning video separates used delivery patterns from recall, even with transcript punctuation changes',async()=>{
+  const history=[
+    {role:'user',content:'We found him safe in the van.'},
+    {role:'model',content:'Well, what did he do next?'},
+    {role:'user',content:'we found him safe in the van!'},
+    {role:'model',content:'Well what did he do next?'},
+    {role:'user',content:'Monday at 12.30'},
+    {role:'model',content:'The clock says yes.'},
+    {role:'user',content:'Monday at 1230'},
+    {role:'model',content:'The clock says yes.'},
+  ];
+  const before=structuredClone(history);
+  const begin=async(videoCall:boolean)=>JSON.parse((await prepareElevenLabsCall('owner',{
+    personaId:'owned',history,preferences:{videoCall},
+  },videoDeps)).dynamicVariables.call_context);
+  const video=await begin(true);
+  assert.equal(video.history.filter((t:any)=>t.role==='user').length,4);
+  assert.equal(video.history.filter((t:any)=>t.content.includes('did he')).length,1);
+  const prior=video.history.find((t:any)=>t.content===history[3].content);
+  assert.equal(prior.usedForm,'question');
+  assert.equal(prior.tellings,2);
+  assert.equal(video.history.filter((t:any)=>t.content==='The clock says yes.').length,2);
+  assert.deepEqual((await begin(false)).history,history.map(t=>({...t,role:t.role==='model'?'assistant':'user'})));
+  assert.deepEqual(history,before);
+});
+test('a long video history retains caller facts, recent replies and interruption evidence with a smaller prompt',async()=>{
+  const history=Array.from({length:10},(_,i)=>[
+    {role:'user',content:'Story '+i},
+    {role:'assistant',content:'Opening '+i+' '+('long text '.repeat(245))+'Ending '+i+
+      (i===0?'\n[Voice reply interrupted before the ending.]':'')},
+  ]).flat();
+  const context=async(videoCall:boolean)=>JSON.parse((await prepareElevenLabsCall('owner',{
+    personaId:'owned',history,preferences:{videoCall},
+  },videoDeps)).dynamicVariables.call_context);
+  const video=(await context(true)).history;
+  assert.ok(JSON.stringify(video).length<14000);
+  assert.equal(video.at(-1).content,history.at(-1)!.content);
+  assert.match(video[1].content,/Opening 0.*Ending 0\n\[Voice reply interrupted/s);
+  assert.deepEqual(video.filter((t:any)=>t.role==='user'),history.filter(t=>t.role==='user'));
+  assert.deepEqual((await context(false)).history,history);
+});
+
+test('video honors the selected Flash model and disables optional reasoning only with catalog support',async()=>{
+  const {availableReplies}=await import('./hostedReplies');
+  const wire=async(llm:string,videoCall:boolean,efforts:('none'|'high')[])=>{
+    let prompt:any;
+    await prepareElevenLabsCall('owner',{personaId:persona.id,preferences:{videoCall},replyModel:llm},{
+      ...videoDeps,replies:async()=>availableReplies([{llm,availableReasoningEfforts:efforts}]),
+      ensureAgent:async config=>{prompt=(hostedAgentBody(config) as any).conversation_config.agent.prompt;return 'test';},
+    });
+    assert.equal(prompt.llm,llm);
+    return prompt.reasoning_effort;
+  };
+  assert.equal(await wire('deepseek-v41-flash',true,['none','high']),'none');
+  assert.equal(await wire('deepseek-v41-flash',true,['high']),undefined);
+  assert.equal(await wire('deepseek-v41-flash',false,['none','high']),undefined);
+  assert.equal(await wire('example-reasoning',true,['none','high']),undefined);
+});

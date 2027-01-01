@@ -1,11 +1,12 @@
 import { ElevenLabsClient, type ElevenLabs } from '@elevenlabs/elevenlabs-js';
 
 export const defaultReply = 'gemini-3.8-flash';
-type Entry = {llm:string; isCheckpoint?:boolean; deprecationInfo?:{isDeprecated?:boolean}|null; isApprovedForWorkspace?:boolean};
+type Entry = {llm:string; availableReasoningEfforts?: readonly string[]; isCheckpoint?:boolean; deprecationInfo?:{isDeprecated?:boolean}|null; isApprovedForWorkspace?:boolean};
 export function availableReplies(entries: Entry[]) {
   return entries.filter(item => item.llm && item.llm !== 'custom-llm' && !item.deprecationInfo?.isDeprecated &&
     item.isApprovedForWorkspace !== false && Reflect.get(item,'is_approved_for_workspace') !== false)
-    .map(item => ({id:item.llm, group:item.isCheckpoint ? 'Versioned models' :
+    .map(item => ({id:item.llm,
+      ...(item.availableReasoningEfforts?.includes('none') ? { supportsNoReasoning: true } : {}), group:item.isCheckpoint ? 'Versioned models' :
       ({gpt:'OpenAI',gemini:'Google',claude:'Anthropic',deepseek:'DeepSeek',glm:'GLM',nemotron:'NVIDIA'} as Record<string,string>)[item.llm.split('-')[0]] ||
       (item.llm.startsWith('qwen') ? 'Qwen' : 'Other')}));
 }

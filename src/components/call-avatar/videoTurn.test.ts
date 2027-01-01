@@ -318,3 +318,33 @@ test('only one packet of digital silence precedes a new quiet reply',()=>{
   packet(.004);
   assert.equal(events.length,3);
 });
+
+test('a two-clause reply cues posture while the second clause is still being spoken',()=>{
+  for (const rate of [16000,24000] as const) {
+    let shifts=0;
+    const turn=new VideoTurn(()=>{},()=>{},rate,()=>{ shifts++; });
+    const chunk=rate===24000?20:40;
+    const send=(ms:number,peak:number)=>{
+      for(let t=0;t<ms;t+=chunk) turn.read(new ArrayBuffer(rate*chunk/500),peak);
+    };
+    send(1280,.1);
+    send(120,0);
+    send(200,.1);
+    assert.equal(shifts,0,'a brief hesitation is not a new thought');
+    send(200,0);
+    assert.equal(shifts,0,'no gesture during a pause');
+    send(120,.1);
+    assert.equal(shifts,1);
+  }
+});
+
+test('sub-audible decoder noise does not queue a 120 ms lead before every reply',()=>{
+  const packets:number[]=[];
+  const turn=new VideoTurn((p:any)=>packets.push(Buffer.from(p.audio,'base64')[0]),()=>{},24000);
+  const send=(value:number)=>turn.read(new Uint8Array(960).fill(value).buffer,value/32767);
+  for(let n=0;n<15;n++)send(1);
+  send(31);
+  send(40);
+  send(133);
+  assert.deepEqual(packets,[1,31,40,133],'retain a safety packet and the quiet opening consonant');
+});

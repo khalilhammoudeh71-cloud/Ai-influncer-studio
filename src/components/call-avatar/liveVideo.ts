@@ -373,7 +373,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
   void connect().catch(() => fail('Could not connect live video.'));
   return {
     close, interrupt, sync, stream,
-    async checkSync(signal: AbortSignal) {
+    async checkSync(signal: AbortSignal, suggest?: (ms: number) => void) {
       const start = generation, stalls = delivery?.stalls;
       const output = speaker?.path()?.output;
       const audioMs = speaker?.applied(), pictureMs = picture.applied();
@@ -384,10 +384,10 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
       const { checkLiveTiming } = await import('./liveTimingCheck');
       signal.throwIfAborted();
       return checkLiveTiming(video, stream, relay.context as AudioContext, signal, valid,
-        output, pictureMs ? picture.paintedAt : undefined);
+        output, pictureMs ? picture.paintedAt : undefined, (audioMs ?? 0) - pictureMs, suggest);
     },
     setHD: (enabled: boolean) => delivery?.setHD(enabled),
-    videoStats: () => delivery && ({ ...delivery.stats(), ...timings.stats(), replyMs: reactions?.replyMs(), audioRate, cueStatus, connection: room.localParticipant.connectionQuality }),
+    videoStats: () => delivery && ({ ...delivery.stats(), ...timings.stats(), replyPending: turn?.playbackPending, replyMs: reactions?.replyMs(), voiceMs: reactions?.voiceMs(), audioRate, cueStatus, connection: room.localParticipant.connectionQuality }),
     onReply(fn?: () => void) { onReply = fn; },
     delay: () => (speaker?.applied() ?? 0) - picture.applied(),
     pictureReport: picture.report,
