@@ -38,6 +38,7 @@ import { NativeVoiceCall } from '../components/NativeVoiceCall';
 import { createStreamingSpeech } from '../utils/streamingSpeech';
 import { CallAudioPlayback, needsReusableCallAudio } from '../utils/callAudioPlayback';
 import { StudioGrokVoice, savedStudioGrokVoice } from '../components/StudioGrokVoice';
+import { videoSpeechOpening } from '../components/call-avatar/videoSpeech';
 import { setStudioTempo, studioTempo, bindStudioVoice, finalStudioText, studioSpeechRequest, usesWholeReply, type StudioVoice } from '../utils/studioCallSpeech';
 import { getSavedPersonaVoice } from '../utils/personaVoiceEngine';
 import { SpeechEnginePilot } from '../components/SpeechEnginePilot';
@@ -2631,7 +2632,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
           if(data.voiceId && data.voiceId!==targetVoiceRouting.voiceId)throw new Error('The returned voice does not match the selection.');
           return new Audio(data.audioUrl);
         } catch(error:any) {
-          if(error?.name==='AbortError')throw error;
+          if(controller.signal.aborted || callTurnId !== callTurnIdRef.current || error?.name==='AbortError')return undefined;
           reportTerminalTtsError(error?.message || 'The selected voice is unavailable. Your saved voice is unchanged.');
           return undefined;
         }
@@ -2742,7 +2743,9 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         if (finalSegment) queueSpeechSegment(finalSegment);
       };
 
-      // Clones need the final text in one synthesis request to preserve prosody across sentences.
+      const earlySpeech = callVideo.reactions.active() && targetVoiceRouting.voiceId &&
+        targetVoiceRouting.voiceModel.startsWith('eleven')
+        ? videoSpeechOpening(controller.signal, queueSpeechSegment) : undefined;
       const res = await authFetch('/api/agent/voice-chat-stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2793,7 +2796,8 @@ export default function AssistantView({ personas, persona: propActivePersona, on
           }
           streamedReply += payload.text;
           speechBuffer += payload.text;
-          if (!wholeReply && /[.!?]["'”’]?\s*$/.test(speechBuffer)) flushSpeechBuffer();
+          earlySpeech?.offer(payload.text, payload.reviewed);
+          if (!wholeReply && /[.!?؟]["'”’]?\s*$/.test(speechBuffer)) flushSpeechBuffer();
           currentPersonaSpeechRef.current = streamedReply.toLowerCase().trim();
         }
         if (payload.done) {
@@ -2855,7 +2859,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       }
       if (wholeReply) {
         currentPersonaSpeechRef.current = reply.toLowerCase().trim();
-        queueSpeechSegment(reply);
+        queueSpeechSegment(earlySpeech?.finish(reply) ?? reply);
       }
       const personaMsg = { id: uid(), role: 'persona' as const, type: 'text' as const, content: reply };
       
@@ -3089,6 +3093,10 @@ export default function AssistantView({ personas, persona: propActivePersona, on
       }
     } catch (err: any) {
       clearTimeout(watchdogTimer);
+      // Never let a cancelled stream clear the next turn or play a delayed opening.
+      if (callTurnId !== callTurnIdRef.current) return;
+      activeCallAbortControllerRef.current?.abort();
+      interruptVideoReply(audioRef);
       if (err?.name !== 'AbortError') {
         console.error('[Call Voice Network Error, recovering]:', err);
       }

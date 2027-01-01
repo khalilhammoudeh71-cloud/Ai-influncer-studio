@@ -289,3 +289,29 @@ test('a chuckle cannot repeat on queued speech or every short exchange',()=>{
   assert.equal(call.voiceBeat('comforting',true),'opening');
   call.enable(false);
 });
+
+test('an interim laugh still fades after the final transcript and an interruption cancels pending cues',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const call=createCallReactions();
+  const events:string[]=[];
+  call.enable(true);
+  call.attach(async cue=>{events.push(cue)});
+  call.preview('That was hilarious!');
+  t.mock.timers.tick(240);
+  await tick();
+  assert.equal(events.at(-1),'amused');
+  call.listen('That was hilarious!');
+  call.interpret('amused');
+  call.playback(true);
+  t.mock.timers.tick(1500);
+  await tick();
+  assert.equal(events.at(-1),'warm');
+  call.preview('I got the job!');
+  call.interrupt();
+  await tick();
+  call.listen('My friend died');
+  t.mock.timers.tick(3500);
+  await tick();
+  assert.deepEqual(events,['amused','warm','neutral','sad']);
+  call.enable(false);
+});

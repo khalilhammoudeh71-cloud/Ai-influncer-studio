@@ -1,4 +1,4 @@
-// One worklet packet = 80 ms. Keep a short lead-in for initial consonants.
+// Keep a short lead-in for initial consonants. Count silence in ms at 16 kHz PCM16.
 // A playing file or scheduled PCM buffer has a real end. Preserve its
 // internal pauses. Continuous remote streams need a silence threshold.
 export class VideoTurn {
@@ -27,7 +27,8 @@ export class VideoTurn {
         return;
       }
       if (sourceActive) this.quiet = 0;
-      else if (++this.quiet >= (sourceActive === false ? 4 : 10)) {
+      else this.quiet += bytes.byteLength / 32;
+      if (this.quiet >= (sourceActive === false ? 320 : 800)) {
         this.transmitting = false;
         this.send({ command: 'audio_end' });
         this.lastEnd = performance.now();
@@ -48,7 +49,8 @@ export class VideoTurn {
     this.audio(bytes);
   }
   finished() {
-    if (this.pending > 0) this.pending--;
+    if (!this.pending) return; // Late playback_finished after interruption.
+    this.pending--;
     if (!this.pending) this.state(false);
   }
   stalled(now: number) {

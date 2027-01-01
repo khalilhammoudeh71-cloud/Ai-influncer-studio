@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { frameGeometry, VideoTurn } from './videoTurn';
 import {
   AvatarPlayback,
@@ -146,4 +148,42 @@ test('continuous hosted audio spans a short hesitation and still finishes in sil
   assert.ok(!commands.includes('audio_end'));
   for (let i = 0; i < 10; i++) tick();
   assert.equal(commands.at(-1), 'audio_end');
+});
+
+test('reply worklet releases 40 ms PCM, clears partial samples and marks interrupted packets', () => {
+  const packets: { bytes: ArrayBuffer; peak: number; generation: number }[] = [];
+  let processor: any;
+  runInNewContext(readFileSync(new URL('../../../public/call-avatar/replies.js',import.meta.url),'utf8'), {
+    sampleRate: 48000,
+    AudioWorkletProcessor: class {port = {postMessage: (data:any) => packets.push(structuredClone(data))}},
+    registerProcessor(_name:string, Processor:any) { processor = new Processor(); },
+  });
+  const feed = (samples:number, value:number) => processor.process([[new Float32Array(samples).fill(value)]]);
+  feed(1919,.5);
+  assert.equal(packets.length,0);
+  feed(1,.5);
+  assert.equal(packets[0].bytes.byteLength,1280);
+  feed(960,1);
+  processor.port.onmessage();
+  feed(960,.25);
+  assert.equal(packets.length,1);
+  feed(960,.25);
+  assert.deepEqual(packets.map(x=>[x.generation,x.peak]),[[0,.5],[1,.25]]);
+});
+
+test('shorter packets retain silence thresholds and late confirmations cannot reset a new listening face', () => {
+  for (const active of [false,undefined]) {
+    const signals: boolean[] = [];
+    const commands:string[] = [];
+    const turn = new VideoTurn(p=>commands.push((p as {command:string}).command),v=>signals.push(v));
+    const tick = (peak = 0) => turn.read(new ArrayBuffer(1280),peak,active);
+    tick(.2);
+    for (let i=1; i<(active===false?8:20); i++) tick();
+    assert.equal(commands.at(-1),'audio');
+    tick();
+    assert.equal(commands.at(-1),'audio_end');
+    turn.interrupt();
+    turn.finished();
+    assert.deepEqual(signals,[true,false]);
+  }
 });

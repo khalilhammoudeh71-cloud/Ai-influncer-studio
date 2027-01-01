@@ -118,12 +118,15 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
     reactions?.playback(active);
     playing(active);
   });
+  let generation = 0;
   function interrupt() {
     if (!release || closed) return;
     picture.flush();
     speaker?.flush();
+    generation++;
     relay?.port.postMessage('clear');
     turn.interrupt();
+    reactions?.interrupt();
   }
   function sync(reply: ReplyAudio | undefined) {
     if (!release || closed) return;
@@ -209,7 +212,8 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
       updateTiming();
       stopWatching = watchDelay(updateTiming);
       relay!.port.onmessage = ({ data }) => {
-        if (closed) return;
+        // Ignore messages that left the audio thread before the interruption.
+        if (closed || (data.generation !== undefined && data.generation !== generation)) return;
         const reply = output();
         const player = reply?.player;
         const continuous = reply?.stream || player?.srcObject;

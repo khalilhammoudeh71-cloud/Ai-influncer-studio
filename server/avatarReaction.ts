@@ -26,8 +26,12 @@ export function directions(cue: Reaction) {
     ? 'Startled, eyes widen briefly. Settle into unsmiling concern, brows drawn together, lips closed.'
     : moods[cue];
   const motion = cue === 'neutral'
-    ? 'Breathe naturally. Occasionally glance aside, nod or shift posture.'
-    : 'Breathe and blink naturally.';
+    ? 'Breathe naturally. Occasionally glance aside or shift posture. Allow stillness between movements.'
+    : cue === 'sad' || cue === 'concerned'
+      ? 'One slow nod, then stillness and steady eye contact. Breathe naturally.'
+      : cue === 'relieved'
+        ? 'Let the shoulders settle on the exhale. Return to eye contact.'
+        : 'Breathe and blink naturally. Relax after the first movement.';
   return {
     agent_prompt: [moods[cue], posture, 'Speak naturally with responsive eyes and head movement.', framing].join(' '),
     agent_idle_prompt: [listening, posture, 'Listen silently.', motion, framing].join(' '),

@@ -213,7 +213,8 @@ export function createCallReactions() {
       interpreted = undefined;
       const cue = reactionFor(text);
       const next = cue === 'neutral' && followsUp(text) ? previous : cue;
-      if (next !== listening || !playing) cancelBeat();
+      // Preserve a matching interim reaction's fade into the final transcript.
+      if (next !== listening || current === 'excited') cancelBeat();
       listening = next;
       remember(next);
       // A place or past-tense feeling alone does not establish current distress.
@@ -250,6 +251,16 @@ export function createCallReactions() {
         lastLaugh = Date.now();
       }
       return 'opening' as const;
+    },
+    interrupt() {
+      if (!enabled) return;
+      clearPreview();
+      clearTimeout(settle);
+      cancelBeat();
+      playing = ambiguous = false;
+      interpreted = undefined;
+      current = listening = 'neutral';
+      publish?.();
     },
     playback(active: boolean) {
       if (!enabled) return;

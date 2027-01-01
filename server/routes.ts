@@ -3249,9 +3249,9 @@ router.post('/agent/voice-chat-stream', studioTurn(async (req: AuthenticatedRequ
     maxFillers: 1,
   } as const;
   const voicePromptCacheKey = `persona-voice-${String(req.user.id).slice(0, 48)}-${String(activePersona?.id || personaName).slice(0, 48)}`;
-  const writeVoiceText = (text: string, providerOutput=true) => {
+  const writeVoiceText = (text: string, providerOutput=true, reviewed=false) => {
     if (!firstSafeTextAt) firstSafeTextAt = Date.now();
-    res.write(`data: ${JSON.stringify({ text, reaction: providerOutput ? videoCue.take() : undefined })}\n\n`);
+    res.write(`data: ${JSON.stringify({ text, reaction: providerOutput ? videoCue.take() : undefined, reviewed: reviewed && req.body.videoCall === true ? true : undefined })}\n\n`);
     if(providerOutput&&text.trim())delivered();
   };
 
@@ -3328,7 +3328,10 @@ CRITICAL RULES FOR LIVE VOICE CALL:
   // Release complete, reviewed sentences. Once speech starts, never replace it with a retry.
   let incrementalSpeech = false;
   const reviewedSpeech = createReviewedSpeech(chunk => {
-    incrementalSpeech = true; streamedText = reviewedSpeech.text; streamedSuccessfully = true; writeVoiceText(chunk);
+    incrementalSpeech = true;
+    streamedText = reviewedSpeech.text;
+    streamedSuccessfully = true;
+    writeVoiceText(chunk, true, !action && !incompleteMediaRequest);
   }, candidate => reviewVoiceCandidate({ userTurn: currentUserTurn, response: candidate, lawfulAdultConversation, recentAssistantResponses }) === 'accepted', voiceReplySentenceLimit, voiceReplySentenceLimit > 2 ? 90 : 48);
   const publishSentence = (sentence: string) => reviewedSpeech.push(sentence);
 
@@ -3816,7 +3819,7 @@ CRITICAL RULES FOR LIVE VOICE CALL:
   // without the final words. Repair only incomplete endings, preserving the
   // already-streamed text and keeping the continuation short for live speech.
   const cleanStreamedText = streamedText.trim();
-  const hasCompleteEnding = /[.!?][)\]}'\"]*$/.test(cleanStreamedText);
+  const hasCompleteEnding = /[.!?؟][)\]}'\"]*$/.test(cleanStreamedText);
   if (streamedSuccessfully && cleanStreamedText.length >= 20 && !hasCompleteEnding) {
     try {
       const repairResult = await genAI.models.generateContent({
