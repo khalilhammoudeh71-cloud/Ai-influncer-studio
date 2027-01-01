@@ -89,6 +89,7 @@ export class ElevenLabsCall {
       const data = await authenticate(this.controller.signal);
       if (this.closed) return;
       if (typeof document !== 'undefined') this.existingAudio = new Set(document.querySelectorAll('audio'));
+      const quotes: string[] = this.videoCall && Array.isArray(data.videoQuotes) ? data.videoQuotes : [];
       const session = await this.connect({
         conversationToken: data.token, connectionType: 'webrtc', textOnly: false,
         dynamicVariables: data.dynamicVariables, userId: data.userId,
@@ -226,13 +227,20 @@ export class ElevenLabsCall {
           this.end();
         },
         onError: () => this.fail('ElevenLabs could not continue this call. Check the selected voice and provider access, then reconnect.'),
-        clientTools: { ask_studio: async parameters => {
-          if (this.closed) return 'Call ended. Nothing was executed.';
-          try {
-            const result = await this.callbacks.tool('ask_studio', JSON.stringify(parameters), this.controller.signal);
-            return this.closed ? 'Call ended. Nothing was executed.' : JSON.stringify(result);
-          } catch { return 'The studio request failed. Nothing was executed.'; }
-        } },
+        clientTools: {
+          ...(this.videoCall ? { recall_video_reply: async ({ index }: { index?: unknown }) => {
+            const valid = typeof index === 'string' && /^q[1-9]\d?$/.test(index);
+            const quote = !this.closed && valid ? quotes[Number(index.slice(1)) - 1] : undefined;
+            return typeof quote === 'string' ? JSON.stringify({ quote }) : 'Reply unavailable.';
+          } } : {}),
+          ask_studio: async parameters => {
+            if (this.closed) return 'Call ended. Nothing was executed.';
+            try {
+              const result = await this.callbacks.tool('ask_studio', JSON.stringify(parameters), this.controller.signal);
+              return this.closed ? 'Call ended. Nothing was executed.' : JSON.stringify(result);
+            } catch { return 'The studio request failed. Nothing was executed.'; }
+          },
+        },
       });
       if (this.closed) { this.release(session); return; }
       if (this.session !== session && (this.waitingForVideo || this.userMuted)) session.setMicMuted(true);

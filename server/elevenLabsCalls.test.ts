@@ -137,15 +137,17 @@ test('video keeps one copy of repeated answers while retaining caller facts and 
     {role:'model',content:'That is such a Milo ending.'},
   ];
   const history=[{role:'model',content:'I suggested checking the garden.'},...previous,...previous];
-  const begin=async(videoCall:boolean)=>JSON.parse((await prepareElevenLabsCall('owner',{
+  const begin=async(videoCall:boolean)=>prepareElevenLabsCall('owner',{
     personaId:'owned',history,preferences:{videoCall},
-  },deps)).dynamicVariables.call_context);
-  const video=await begin(true);
-  assert.equal(video.history.filter((t:any)=>t.content===previous[1].content).length,1);
+  },deps);
+  const session=await begin(true);
+  const video=JSON.parse(session.dynamicVariables.call_context);
+  assert.equal(video.history.filter((t:any)=>t.content===previous[1].content).length,0);
+  assert.deepEqual(session.videoQuotes,[previous[1].content]);
   assert.equal(video.history.filter((t:any)=>t.content===previous[0].content).length,2);
   assert.equal(video.history[0].content,history[0].content);
-  assert.equal(video.history.at(-1).content,previous[1].content);
-  assert.equal((await begin(false)).history.length,history.length);
+  assert.equal(video.history.at(-1).quoteIndex,"q1");
+  assert.equal(JSON.parse((await begin(false)).dynamicVariables.call_context).history.length,history.length);
   const config=buildElevenLabsCallConfig('owner',persona,{videoCall:true},true);
   assert.match(config.conversationConfig.agent.prompt.prompt,/fresh angle/i);
   assert.doesNotMatch(JSON.stringify(config),/Milo ending/);
@@ -357,17 +359,19 @@ test('returning video separates used delivery patterns from recall, even with tr
     {role:'model',content:'The clock says yes.'},
   ];
   const before=structuredClone(history);
-  const begin=async(videoCall:boolean)=>JSON.parse((await prepareElevenLabsCall('owner',{
+  const begin=async(videoCall:boolean)=>prepareElevenLabsCall('owner',{
     personaId:'owned',history,preferences:{videoCall},
-  },videoDeps)).dynamicVariables.call_context);
-  const video=await begin(true);
+  },videoDeps);
+  const session=await begin(true);
+  const video=JSON.parse(session.dynamicVariables.call_context);
   assert.equal(video.history.filter((t:any)=>t.role==='user').length,4);
-  assert.equal(video.history.filter((t:any)=>t.content.includes('did he')).length,1);
-  const prior=video.history.find((t:any)=>t.content===history[3].content);
+  assert.equal(video.history.filter((t:any)=>t.content?.includes('did he')).length,0);
+  assert.deepEqual(session.videoQuotes,[history[3].content]);
+  const prior=video.history.find((t:any)=>t.quoteIndex==='q1');
   assert.equal(prior.usedForm,'question');
   assert.equal(prior.tellings,2);
   assert.equal(video.history.filter((t:any)=>t.content==='The clock says yes.').length,2);
-  assert.deepEqual((await begin(false)).history,history.map(t=>({...t,role:t.role==='model'?'assistant':'user'})));
+  assert.deepEqual(JSON.parse((await begin(false)).dynamicVariables.call_context).history,history.map(t=>({...t,role:t.role==='model'?'assistant':'user'})));
   assert.deepEqual(history,before);
 });
 test('a long video history retains caller facts, recent replies and interruption evidence with a smaller prompt',async()=>{
@@ -412,15 +416,17 @@ test('familiar stories stop pairing a repeated punchline with the same prompt, w
     {role:'user',content:update}, {role:'model',content:'Such a relief! '+closing},
     {role:'user',content:'What was the time again?'}, {role:'model',content:'Eight thirty.'},
   ];
-  const begin=async(videoCall:boolean)=>JSON.parse((await prepareElevenLabsCall('owner',{
+  const begin=async(videoCall:boolean)=>prepareElevenLabsCall('owner',{
     personaId:'owned',history,preferences:{videoCall},
-  },videoDeps)).dynamicVariables.call_context);
-  const video=await begin(true);
+  },videoDeps);
+  const session=await begin(true);
+  const video=JSON.parse(session.dynamicVariables.call_context);
   assert.equal(video.history.filter((t:any)=>t.content===update).length,2);
   assert.ok(!JSON.stringify(video.history).includes(closing));
-  assert.deepEqual(video.pastQuotes,[history[1].content,history[3].content]);
+  assert.equal(video.pastQuotes,undefined);
+  assert.deepEqual(session.videoQuotes,[history[1].content,history[3].content]);
   assert.equal(video.history.at(-1).content,'Eight thirty.');
-  const voice=await begin(false);
+  const voice=JSON.parse((await begin(false)).dynamicVariables.call_context);
   assert.equal(voice.history[1].content,history[1].content);
   assert.equal(voice.pastQuotes,undefined);
 });
@@ -435,13 +441,42 @@ test('video removes recycled lines from dialogue examples across retellings with
     {role:'user',content:'What happened then?'},
     {role:'model',content:line+'\n[Voice reply interrupted before the ending.]'},
   ];
-  const video=JSON.parse((await prepareElevenLabsCall('owner',{
+  const session=await prepareElevenLabsCall('owner',{
     personaId:'owned',history,preferences:{videoCall:true},
-  },videoDeps)).dynamicVariables.call_context);
-  assert.deepEqual(video.pastQuotes,[history[1].content,history[3].content]);
+  },videoDeps);
+  const video=JSON.parse(session.dynamicVariables.call_context);
+  assert.deepEqual(session.videoQuotes,[history[1].content,history[3].content,history[5].content]);
+  assert.ok(!session.dynamicVariables.call_context.includes(line));
   assert.equal(video.history[1].content,undefined);
   assert.equal(video.history[3].content,undefined);
   assert.notEqual(video.history[1].nextAngle,video.history[3].nextAngle);
-  assert.equal(video.history[5].content,history[5].content);
+  assert.equal(video.history[5].interrupted,true);
+  assert.equal(video.history[5].quoteIndex,'q3');
   assert.deepEqual(video.history.filter((x:any)=>x.role==='user'),history.filter(x=>x.role==='user'));
+});
+
+test('a returning video call keeps familiar reactions out of the entire live prompt, including cut-off answers', async () => {
+  const history=[
+    {role:'user',content:'My brother accidentally hosted the call in a cat filter. The whole team burst out laughing.'},
+    {role:'model',content:'That is a purrfect performance review.\n[Voice reply interrupted; some text may not have played.]'},
+    {role:'user',content:'Wait, this is serious. He ran into traffic.'},
+    {role:'model',content:'Okay, no jokes. Where did he run from?'},
+    {role:'user',content:'We found him safe!'},
+    {role:'model',content:'Oh thank goodness, the whole neighborhood can breathe again.'},
+    {role:'user',content:'What time did you suggest?'},
+    {role:'model',content:'Tomorrow at 4:15.'},
+  ];
+  const session=await prepareElevenLabsCall('owner',{personaId:'owned',history,preferences:{videoCall:true}},videoDeps);
+  const live=JSON.parse(session.dynamicVariables.call_context);
+  assert.doesNotMatch(JSON.stringify(session.dynamicVariables), /purrfect|no jokes|neighborhood can breathe/i);
+  assert.deepEqual(live.history.filter((t:any)=>t.role==='user'),history.filter(t=>t.role==='user'));
+  assert.equal(live.history.at(-1).content,'Tomorrow at 4:15.');
+  assert.equal(live.history[1].interrupted,true);
+  assert.deepEqual(live.history.filter((t:any)=>t.quoteIndex).map((t:any)=>t.quoteIndex),['q1','q2','q3']);
+  assert.deepEqual(session.videoQuotes, [history[1].content,history[3].content,history[5].content]);
+  for(const videoCall of [false,true]){
+    const body=hostedAgentBody(buildElevenLabsCallConfig('owner',persona,{videoCall})) as any;
+    const tools=body.conversation_config.agent.prompt.tools;
+    assert.equal(tools.some((t:any)=>t.name==='recall_video_reply' && t.expects_response),videoCall);
+  }
 });

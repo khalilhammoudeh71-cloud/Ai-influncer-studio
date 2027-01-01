@@ -337,3 +337,45 @@ test('live timing allows for a late start but remains bounded if no one speaks',
   immediate(100,.02);
   assert.equal(immediate(8100,.04),true);
 });
+
+function expressiveSpeech(lag:number, lastLag=lag) {
+  const sound:Sample[]=[], mouth:Sample[]=[];
+  // A moving baseline (smile, then concern) masks syllables for the
+  // whole-level correlation. The short rises and falls stay in time.
+  const syllables=Array.from({length:31},(_,i)=>[320+i*237+73*Math.sin(i*31.11),.65+.32*Math.cos(i*2.13)]);
+  const envelope=(t:number)=>syllables.reduce((v,[at,h])=>Math.max(v,h*(1-Math.abs(at-t)/116)),0);
+  for(let t=0;t<8000;t+=24) sound.push([t,envelope(t)**2*.15]);
+  for(let t=0;t<8000;t+=40){
+    const smile=.14+.13*Math.sin(t/1240);
+    mouth.push([t,smile+.1*envelope(t-(t<3950?lag:lastLag))]);
+  }
+  return {sound,mouth};
+}
+
+test('manual checks can distinguish voice and picture leads under a changing expression',async()=>{
+  const {checkResult}=await import('./liveTimingCheck');
+  for(const expected of [170,-220,0]){
+    const {sound,mouth}=expressiveSpeech(expected);
+    assert.equal(estimateDelay(sound,mouth,true),undefined);
+    const suggested:number[]=[];
+    const result=checkResult(sound,mouth,0,v=>suggested.push(v));
+    if(!expected){
+      assert.match(result,/aligned/);
+      assert.equal(suggested.length,0);
+    }else{
+      assert.match(result,expected>0?/Voice leads/:/Video leads/);
+      assert.ok(Math.abs(suggested[0]-expected)<=20);
+    }
+  }
+});
+
+test('manual checks stay inconclusive for changing lag, long tracking gaps and repetitive movements',async()=>{
+  const {checkResult}=await import('./liveTimingCheck');
+  const shifted=expressiveSpeech(120,470), good=expressiveSpeech(80);
+  const periodic=good.sound.map(([t]):Sample=>[t,.08*(1+Math.sin(t*Math.PI/160))]);
+  const cases=[shifted,{sound:good.sound,mouth:good.mouth.filter(([t])=>t<2600||t>5250)},
+    {sound:periodic,mouth:periodic.map(([t,v]):Sample=>[t,.2+.16*Math.cos(t/1100)+v])}];
+  for(const {sound,mouth} of cases){
+    assert.match(checkResult(sound,mouth,0,()=>assert.fail('unstable recommendation')),/inconclusive/i);
+  }
+});

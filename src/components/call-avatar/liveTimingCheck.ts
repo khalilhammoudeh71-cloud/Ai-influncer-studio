@@ -1,4 +1,5 @@
 import { estimateDelay, type Sample } from './lipSync';
+import { motionDelay } from './motionDelay';
 import { previewTiming } from './previewTiming';
 import { audioPresentationTime } from './previewAudio';
 
@@ -19,7 +20,7 @@ export function checkResult(sound: Sample[], mouth: Sample[], applied = 0, sugge
   // otherwise move the correct match outside the tracker's search range.
   // Use the actual playback delay, including its sign, only once.
   const source = applied ? sound.map(([t, level]): Sample => [t - applied, level]) : sound;
-  const target = estimateDelay(source, mouth, true);
+  const target = estimateDelay(source, mouth, true) ?? motionDelay(source, mouth);
   if (target === undefined) {
     const speech = sound.filter(([, level]) => level > .004);
     if (!speech.length || speech[speech.length - 1][0] - speech[0][0] < 1100)

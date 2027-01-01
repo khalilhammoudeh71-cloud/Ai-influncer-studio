@@ -968,3 +968,39 @@ test('a laugh or relief can resolve into a warm posture on a second clause befor
     assert.ok(!poses.at(-1)?.startsWith('warm'));
   }
 });
+
+test('a long story can make a second distinct posture change on emphasis without looping',async t=>{
+  let now=0;
+  const r=createCallReactions(()=>now),poses:string[]=[];
+  r.enable(true);
+  t.after(()=>r.enable(false));
+  r.attach(async (cue,_,pose)=>{poses.push(cue+pose);});
+  r.listen('Tell the story back to me in three sentences.',true);
+  await tick();
+  r.whenHeard()(true);
+  await tick();
+  now=1800;
+  r.phraseBreak();
+  await tick();
+  now=3400;
+  r.phraseBreak();
+  await tick();
+  assert.deepEqual(poses,['attentive0','conversational0','conversational1']);
+  now=10400;
+  await tick();
+  assert.equal(poses.length,3,'a clock tick alone is not a cue');
+  r.phraseBreak();
+  await tick();
+  assert.equal(poses.at(-1),'conversational2');
+  now=24500;
+  r.phraseBreak();
+  await tick();
+  assert.equal(poses.length,4,'no repeated cycle');
+  r.interrupt();
+  r.listen('I am worried about my friend.',true);
+  await tick();
+  now=35000;
+  r.phraseBreak();
+  await tick();
+  assert.equal(poses.at(-1),'concerned0','no carryover before the next reply');
+});

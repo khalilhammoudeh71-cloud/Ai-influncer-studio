@@ -536,3 +536,23 @@ test('a laugh in a warm answer reaches the avatar unless the answer turns seriou
   assert.deepEqual(hostedDelivery('[starts laughing] Wow! [worried] Are you OK?'),{text:'Wow! Are you OK?',reaction:'concerned'});
   assert.equal(hostedDelivery('[sad] Oh. [laughs] Hey.').reaction,'sad');
 });
+
+test('video recall provides only one requested saved reply in an active session and never forwards the archive',async t=>{
+  permission(t, async () => ({getTracks:()=>[]}));
+  let options:any;
+  const call=new ElevenLabsCall(callbacks(),async value=>{
+    options=value; return {endSession:async()=>{},setMicMuted(){},setVolume(){}};
+  });
+  const quote='Could you check the blue envelope?';
+  call.prepareVideo(Promise.resolve());
+  await call.start(async()=>({token:'video',dynamicVariables:{call_context:'{}'},videoQuotes:[quote,'another reply']}));
+  t.after(()=>call.end());
+  assert.doesNotMatch(JSON.stringify(options),/envelope|another reply/);
+  const recall=options.clientTools.recall_video_reply;
+  assert.deepEqual(JSON.parse(await recall({index:'q1'})),{quote});
+  for (const index of ['q0','q3','__proto__','q1, q2',1,undefined]){
+    assert.match(await recall({index}),/unavailable/i);
+  }
+  call.end();
+  assert.match(await recall({index:'q1'}),/unavailable/i);
+});
