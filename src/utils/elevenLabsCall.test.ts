@@ -194,6 +194,7 @@ test('video ignores a silence marker and holds old audio through listening until
     call.prepareVideo(Promise.resolve());
     await call.start(async()=>({token:'fixture'}));
     options.onMessage({role:'user',message:'...',event_id:1});
+    options.onMessage({role:'agent',message:'[pause] . . .',event_id:10});
     assert.deepEqual(messages,[]);
     assert.equal(states.at(-1),'listening');
     options.onMessage({role:'agent',message:'A long story.',event_id:2});
@@ -201,6 +202,9 @@ test('video ignores a silence marker and holds old audio through listening until
     assert.equal(call.sendText('Wait!'),true);
     options.onModeChange({mode:'listening'});
     options.onInterruption({event_id:2});
+    options.onMessage({role:'agent',message:'[warm] …',event_id:11});
+    options.onMessage({role:'user',message:'...',event_id:12});
+    assert.equal(messages.at(-1),'Wait!');
     assert.deepEqual(levels,[0]);
     assert.equal(states.at(-1),'thinking');
     const answer=()=>options.onMessage({role:'agent',message:'What happened?',event_id:3});
@@ -214,4 +218,17 @@ test('video ignores a silence marker and holds old audio through listening until
     assert.equal(messages.at(-1),'...');
     call.end();
   }
+});
+
+test('a delivery shift can override a playful opening without removing real brackets',async()=>{
+  const {hostedDelivery}=await import('./hostedDelivery');
+  assert.deepEqual(hostedDelivery('[chuckling] Oh! [worried] Where is she? [soft] Tell me.'),{
+    text:'Oh! Where is she? Tell me.',reaction:'concerned',
+  });
+  assert.deepEqual(hostedDelivery('[sighs in relief] Good. [report](url) [draft]'),{
+    text:'Good. [report](url) [draft]',reaction:'relieved',
+  });
+  assert.deepEqual(hostedDelivery('[laughs] Who gave him the mic?'),{
+    text:'Who gave him the mic?',reaction:'amused',
+  });
 });

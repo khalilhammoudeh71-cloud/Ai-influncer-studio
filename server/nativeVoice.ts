@@ -100,6 +100,7 @@ export function createNativeVoiceRouter(deps: { readCallPersona?(userId:string, 
   });
   const elevenlabs = elevenLabsCallDependencies(deps.readPersonas);
   const callDependencies = (req: AuthenticatedRequest) => ({ ...elevenlabs,
+    readCallPersona: deps.readCallPersona,
     authorizeVoice: (persona: any) => deps.assertVoiceAccess(req, persona.voiceId, persona.id),
   });
   function elevenLabsError(error: any, res: Response) {

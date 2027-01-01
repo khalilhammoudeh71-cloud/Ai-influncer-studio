@@ -201,6 +201,12 @@ test('video waits for the first turn, uses normal turn taking and only requests 
   assert.equal(video.agent.firstMessage,'');
   assert.equal(video.turn.turnEagerness,'normal');
   assert.match(video.agent.prompt.prompt,/\[chuckles\]/);
+  assert.match(video.agent.prompt.prompt,/\[laughs\]/);
+  assert.match(video.agent.prompt.prompt,/first telling/);
+  assert.match(video.agent.prompt.prompt,/\[worried\]/);
+  for (const c of [config(true,'eleven_flash_v2_5'),config(false,'eleven_v3_conversational')]) {
+    assert.doesNotMatch(c.agent.prompt.prompt,/\[laughs\]|\[worried\]|\[chuckles\]/);
+  }
   assert.match(video.agent.prompt.prompt,/only after the danger/);
   assert.doesNotMatch(config(true,'eleven_flash_v2_5').agent.prompt.prompt,/occasional brief \[chuckles\]/);
   const voice = config(false,'eleven_v3_conversational');
@@ -217,4 +223,23 @@ test('hosted video gives the caller time to begin without extending the call lim
   assert.equal(wire(true).turn_timeout,25);
   assert.equal(wire(true).silence_end_call_timeout,90);
   assert.equal(wire(false).turn_timeout,10);
+});
+
+test('call setup resolves one owned persona without loading gallery media or losing voice authorization',async()=>{
+  const reads:string[]=[];
+  const deps={
+    readPersonas:async()=>assert.fail('unnecessary gallery read'),
+    readCallPersona:async(owner:string,id:string)=>{reads.push(owner+'/'+id);return persona;},
+    authorizeVoice:async(p:typeof persona)=>{assert.equal(p.voiceId,persona.voiceId);reads.push('authorized');},
+    verifyVoice:async()=>{reads.push('verified');return {category:'cloned'};},
+    token:async()=> 'token', ensureAgent:async()=> 'agent',
+  };
+  await prepareElevenLabsCall('owner',{personaId:persona.id},deps);
+  assert.deepEqual(reads,['owner/'+persona.id,'authorized','verified']);
+  for(const result of [undefined, {...persona,id:'other'}]){
+    await assert.rejects(prepareElevenLabsCall('owner',{personaId:persona.id},{
+      ...deps,readCallPersona:async()=>result,
+    }),/not available in your account/);
+  }
+  assert.equal(reads.length,3);
 });

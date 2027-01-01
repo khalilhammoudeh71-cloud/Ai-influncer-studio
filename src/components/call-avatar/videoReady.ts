@@ -135,14 +135,19 @@ export function watchVideoDelivery(
     // picture. Keep the requested tier during normal startup. Still let a
     // completely stalled subscription recover after the startup grace.
     if (lastMedia < 0 && gap < 1400) return;
+    // A short loss of HD gets one step down. Don't request the smallest
+    // layer unless the middle layer also stalls or the freeze persists.
     if (gap >= 320 && quality !== 'low') {
-      // Count stable frames from the first frame that actually returns.
-      // Back off when the link keeps dropping instead of oscillating.
-      recoveryMs = time - lastDrop < 10000 ? Math.min(recoveryMs * 2, 4800) : 1200;
-      lastDrop = time;
-      recovering = true;
-      stableSince = Infinity;
-      select('low');
+      const sameGap = recovering && stableSince === Infinity;
+      if (!sameGap) {
+        recoveryMs = time - lastDrop < 10000 ? Math.min(recoveryMs * 2, 4800) : 1200;
+        lastDrop = time;
+        recovering = true;
+        stableSince = Infinity;
+        select(quality === 'high' && gap < 700 ? 'medium' : 'low');
+      } else if (gap >= 700) {
+        select('low');
+      }
     }
     if (gap < 500) {
       if (gap < 320) {

@@ -8,7 +8,7 @@ import { delayPicture } from './pictureDelay';
 import { playbackDelay, readAutoSync, readPictureDelay, readSyncMode, watchDelay } from './voiceDelaySetting';
 import { frameGeometry, VideoTurn } from './videoTurn';
 
-function photoFrame(photo: HTMLCanvasElement) {
+export function photoFrame(photo: HTMLCanvasElement) {
   const canvas = document.createElement('canvas');
   const { width, height, aspect } = frameGeometry(photo.width, photo.height);
   canvas.width = width;
@@ -16,13 +16,14 @@ function photoFrame(photo: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!;
   ctx.fillRect(0, 0, width, height);
   ctx.drawImage(photo, (width - photo.width) / 2, (height - photo.height) / 2);
-  return { aspect, image: canvas.toDataURL('image/jpeg', 0.94).split(',')[1] };
+  return { aspect, audioSampleRate: 24000, image: canvas.toDataURL('image/jpeg', 0.94).split(',')[1] };
 }
 
 type Settings = {
   reactions?: CallReactions;
   owner?: string;
   photo: HTMLCanvasElement;
+  frame?: ReturnType<typeof photoFrame>;
   video: HTMLVideoElement;
   previewContext?: AudioContext;
   meter: ReplyMeter;
@@ -33,10 +34,15 @@ type Settings = {
 };
 
 // The viewer has no publish grant. Only avatar reply packets travel out.
-export function startVideo({ photo, video, reactions, owner, previewContext, meter, output, ready, playing, error }: Settings) {
+export function startVideo({ photo, frame, video, reactions, owner, previewContext, meter, output, ready, playing, error }: Settings) {
+  const requestedAt = performance.now();
+  let firstFrameMs: number | undefined;
+  let audioRate = 16000;
+  let cueStatus: 'idle' | 'sending' | 'accepted' | 'unavailable' | undefined = reactions ? 'unavailable' : undefined;
   const room = new Room({ adaptiveStream: false });
   const stream = new MediaStream();
   let performerStream: MediaStream | undefined;
+  const originalMute = video.muted;
   const picture = delayPicture(video);
   // Only the split Web Audio path needs a silent WebRTC decoder in Chromium.
   let decoder: HTMLAudioElement | undefined;
@@ -92,6 +98,7 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
     stopDecoder();
     stopWatching?.();
     speaker?.close();
+    video.muted = originalMute;
     release?.();
     relay?.port.close();
     if (ws?.readyState === WebSocket.OPEN) {
@@ -114,15 +121,30 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
     }
     ws.send(JSON.stringify(packet));
   }
+  let interruptedAudio: MediaStreamTrack | undefined;
   let onReply: (() => void) | undefined;
-  const turn = new VideoTurn(send, active => {
-    if (active) onReply?.();
+  let turn: VideoTurn;
+  function playback(active: boolean) {
+    if (active) {
+      // A new reply is only now being sent to the renderer. Let its first
+      // returned syllable through on the original track and clock.
+      if (interruptedAudio) interruptedAudio.enabled = true;
+      interruptedAudio = undefined;
+      onReply?.();
+    }
     reactions?.playback(active);
     playing(active);
-  });
+  }
   let generation = 0;
   function interrupt() {
     if (!release || closed) return;
+    // Stop the old remote tail locally while the interrupt crosses the
+    // network. Keep receiving and decoding video and never touch mic input.
+    const track = stream.getAudioTracks()[0];
+    if (track?.enabled) {
+      interruptedAudio = track;
+      track.enabled = false;
+    }
     picture.flush();
     speaker?.flush();
     generation++;
@@ -154,22 +176,17 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
       return;
     starting = true;
     try {
-      // Keep the performer's two original tracks on one media element.
-      if (paired()) {
-        video.srcObject = pairedPlaybackStream(stream, performerStream);
-        try {
-          await video.play();
-        } catch (err) {
-          if (closed) return;
-          if (!(err instanceof DOMException && err.name === 'NotAllowedError')) throw err;
-          // A browser can block unmuted autoplay after session negotiation.
-          // Use the already unlocked call context with no added delay.
-          autoplayBlocked = true;
-        }
-      }
-      if (!closed && !paired()) {
-        startDecoder();
-        video.srcObject = new MediaStream(stream.getVideoTracks());
+      // Keep the same remote pair through every mode switch. Web Audio owns
+      // output during adjustments, so mute the element before its first frame.
+      video.muted = originalMute || !paired();
+      video.srcObject = pairedPlaybackStream(stream, performerStream);
+      try {
+        await video.play();
+      } catch (err) {
+        if (closed) return;
+        if (video.muted || !(err instanceof DOMException && err.name === 'NotAllowedError')) throw err;
+        autoplayBlocked = true;
+        video.muted = true;
         await video.play();
       }
       if (closed) return;
@@ -189,6 +206,7 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
   }
   function activate() {
     if (closed) return;
+    firstFrameMs ??= performance.now() - requestedAt;
     // Recover slow starts too, but only count gaps during actual playback.
     warmupStalls = delivery?.stalls ?? 0;
     try {
@@ -203,7 +221,7 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
       // The preview has its own resumed clock. Calls reuse the reply worklet's
       // context. Neither output connects back to the avatar input.
       speaker = avatarSpeaker(video, stream, previewContext ?? relay!.context as AudioContext,
-        previewContext ? 'preview' : 'call');
+        previewContext ? 'preview' : 'call', originalMute);
       const updateTiming = () => {
         if (paired()) {
           picture.set(0);
@@ -245,7 +263,7 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
   async function connect() {
     const [headers, body] = await Promise.all([
       getAuthHeaders(owner),
-      Promise.resolve().then(() => JSON.stringify(photoFrame(photo))),
+      Promise.resolve().then(() => JSON.stringify(frame ?? photoFrame(photo))),
       meter.videoOutput().then(node => {
         if (closed) node.port.close();
         else relay = node;
@@ -267,7 +285,13 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
       fail('The video service could not start a session.');
       return;
     }
-    const { socket, url, token, reactionTicket } = await response.json();
+    const { socket, url, token, reactionTicket, audioSampleRate } = await response.json();
+    // A cached / older server may not support negotiation. Never label 16 kHz
+    // samples as 24 kHz or start the audio tap before the rate is known.
+    const rate = audioSampleRate === 24000 ? 24000 : 16000;
+    if (!closed && rate === 24000) relay!.port.postMessage({ sampleRate: rate });
+    audioRate = rate;
+    turn = new VideoTurn(send, playback, rate);
     const channel = (ws = new WebSocket(socket));
     channel.onopen = () => {
       if (closed) {
@@ -277,16 +301,24 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
       }
       connected = true;
       if (reactionTicket && reactions) {
+        cueStatus = 'idle';
         detachReactions = reactions.attach(async (reaction, signal) => {
-          const auth = await getAuthHeaders(owner);
-          signal.throwIfAborted();
-          const result = await fetch('/api/native-voice/avatar/reaction', {
-            method: 'POST',
-            headers: { ...auth, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ reactionTicket, reaction }),
-            signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
-          });
-          if (!result.ok) throw Error('Expression update unavailable');
+          cueStatus = 'sending';
+          try {
+            const auth = await getAuthHeaders(owner);
+            signal.throwIfAborted();
+            const result = await fetch('/api/native-voice/avatar/reaction', {
+              method: 'POST',
+              headers: { ...auth, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ reactionTicket, reaction }),
+              signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
+            });
+            if (!result.ok) throw Error('Expression update unavailable');
+            cueStatus = 'accepted';
+          } catch (err) {
+            cueStatus = 'unavailable';
+            throw err;
+          }
         });
       }
       alive = performance.now();
@@ -303,7 +335,7 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
       alive = performance.now();
       try {
         const event = JSON.parse(data);
-        if (event.command === 'playback_finished') turn.finished();
+        if (event.command === 'playback_finished') turn.finished(event.interrupted === true);
         if (event.command === 'error') fail();
       } catch {
         fail();
@@ -328,7 +360,7 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
   return {
     close, interrupt, sync, stream,
     setHD: (enabled: boolean) => delivery?.setHD(enabled),
-    videoStats: () => delivery && ({ ...delivery.stats(), connection: room.localParticipant.connectionQuality }),
+    videoStats: () => delivery && ({ ...delivery.stats(), audioRate, firstFrameMs, cueStatus, connection: room.localParticipant.connectionQuality }),
     onReply(fn?: () => void) { onReply = fn; },
     delay: () => (speaker?.applied() ?? 0) - picture.applied(),
     pictureReport: picture.report,

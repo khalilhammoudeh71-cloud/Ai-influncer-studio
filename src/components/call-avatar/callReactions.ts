@@ -14,8 +14,8 @@ function immediateAlarm(text: string) {
 // laughing nervously. Do not match ordinary uses of "missing" or "lost".
 function activeDanger(part: string) {
   return /\b(?:ran|darted|walked|rushed|stepped) (?:right |straight )?(?:out )?into (?:oncoming )?traffic\b/.test(part)
-    || /\b(?:he|she|they|(?:my|our|the) (?:child|kid|son|daughter|friend|dog|cat|puppy|sister|brother|mom|dad))(?:'s|'re| is| are| went| has gone| have gone) (?:still )?missing(?! (?:you|me|the|a|an|my|his|her|their|us|him|them|school|work)\b)\b/.test(part)
-    || /\b(?:can't|cannot|couldn't) find (?:my|our) (?:dog|cat|puppy|child|kid|son|daughter)\b/.test(part)
+    || /\b(?:he|she|they|(?:my|our|the) (?:child|kid|son|daughter|friend|dog|cat|puppy|kitten|bird|parrot|pet|sister|brother|mom|dad))(?:'s|'re| is| are| went| has gone| have gone) (?:still )?missing(?! (?:you|me|the|a|an|my|his|her|its|their|us|him|them|school|work)\b)\b/.test(part)
+    || /\b(?:can't|cannot|couldn't) find (?:my|our) (?:dog|cat|puppy|kitten|bird|parrot|pet|child|kid|son|daughter)\b/.test(part)
     || /(?:ابني|بنتي|كلبي|قطتي|اخي|اختي) (?:ضاع|ضاعت|مفقود|مفقودة|اختفى|اختفت)(?!\p{L})/u.test(part);
 }
 
@@ -42,6 +42,8 @@ export function reactionFor(input: string): Reaction {
   if (/\b(?:passed away|died|funeral|heartbroken|grieving|devastated|miss (?:him|her|them)|lost my (?:dog|cat|friend|mom|dad|wife|husband)|(?:feel|so|very|really|i'm|am) sad|in tears)\b|💔|😢|😭|توفي|وفاة|زعلان|حزين|الله يرحم/.test(text)) return 'sad';
   if (/\b(?:not (?:that |even |very )?(?:funny|a joke|kidding|joking)|no laughing|stop (?:smiling|laughing)|seriously|serious|no joke)\b|(?:مش|مو) (?:مضحك|مزح)|بجد|بلا مزح/.test(text)) return 'serious';
   if (/\b(?:bad news|terrified|panicking|frightened|hospital|accident|hurt|worried|anxious|scared|afraid|upset|terrible|struggling|angry|frustrated|lost my job|failed|rejected|laid off|did(?:n't| not) (?:win|get|pass)|not (?:so |very )?(?:good|happy|okay|ok|fine|great)|i'm sorry to hear)\b|😟|😡|خايف|قلقان|تعبان|مريض|خبر (?:سيء|سيئ|عاطل)|(?:مش|مو) (?:مبسوط|فرحان|منيح|كويس|بخير|حلو)|(?:ب?ال|عال)مستشفى|صار (?:معي |معنا )?حادث|خسرت شغلي|فقدت شغلي|انطردت من الشغل/.test(text)) return 'concerned';
+  if (/\b(?:laughed at me|laughing at me|laughing nervously|laughed because i was nervous|trying not to cry|i got fired|they let me go from work)\b/.test(text)) return 'concerned';
+  if (/\b(?:we (?:both |all )?cracked up|(?:everyone|the whole (?:room|place)|we (?:all|both)) (?:burst out laughing|lost it laughing|couldn't stop laughing)|i was in stitches|you crack me up)\b/.test(text)) return 'amused';
   if (/\b(?:ha(?:ha)+|lol|lmao|hilarious|cracked me up|very funny|so funny|that's funny|can't stop laughing|made me laugh|laughing so hard)\b|😂|🤣|ههه+|ضحكتني|بموت من الضحك/.test(text)) return 'amused';
   if (/\b(?:i (?:just )?(?:won|got the job|got promoted|passed|got engaged)|we (?:won|did it)|great news|good news|amazing|thrilled|so happy|fantastic|proud of you|congrats|celebrate)\b|🎉|🥳|نجحت|مبسوط|فرحان|خبر حلو|فزت/.test(text)) return 'excited';
   if (/\b(?:surprise[ds]?|shock(?:ed|ing)?|wow|no way|you won't believe|didn't expect|unexpected|guess what|unbelievable)\b|😮|😲|🤯|معقول|مش مصدق|يا الهي|مفاجاة/.test(text)) return 'surprised';
@@ -118,18 +120,28 @@ export function createCallReactions() {
       publish?.();
     }, ms);
   }
-  function show(cue: Reaction) {
+  function softenAfter(cue: Reaction, ms: number) {
+    const beat = beats[cue];
+    if (!beat) return;
+    clearTimeout(transition);
+    transition = setTimeout(() => {
+      softened = cue;
+      current = beat[1];
+      publish?.();
+    }, ms);
+  }
+  function show(cue: Reaction, fromReply = false) {
     const beat = beats[cue];
     // Playback can visit the same sentence again after synthesis. Don't
     // restart a laugh just because the next packet or sentence arrived.
     if (softened !== cue && current !== cue) {
       cancelBeat();
       current = cue;
-      if (beat) transition = setTimeout(() => {
-        softened = cue;
-        current = beat[1];
-        publish?.();
-      }, beat[0]);
+      // Listening can start seconds ahead of synthesized speech. Don't
+      // finish a smile before the first sound. Still bound the wait on a
+      // slow or failed reply. Surprise while listening stays brief.
+      const carry = fromReply || cue === 'amused' || cue === 'relieved' || cue === 'playful';
+      if (beat) softenAfter(cue, !playing && carry ? 3200 : beat[0]);
     }
     publish?.();
     if (!playing) resetAfter(12000);
@@ -213,7 +225,7 @@ export function createCallReactions() {
           interpreted = undefined;
           listening = cue;
         }
-        show(caller ? cue : respond(cue));
+        show(caller ? cue : respond(cue), !caller);
       }, 220);
     },
     listen(text: string) {
@@ -241,14 +253,14 @@ export function createCallReactions() {
       clearPreview();
       interpreted = listening = value;
       remember(value);
-      show(value);
+      show(value, true);
     },
     reply(text: string, present = true): VoiceEmotion | undefined {
       if (!enabled) return;
       const cue = respond(reactionFor(text));
       if (present) {
         clearPreview();
-        show(cue);
+        show(cue, true);
       }
       return tone(cue);
     },
@@ -276,8 +288,12 @@ export function createCallReactions() {
     },
     playback(active: boolean) {
       if (!enabled) return;
+      const onset = active && !playing;
       playing = active;
       if (active) {
+        // Start the release from the actual onset, once for the whole turn.
+        const beat = beats[current];
+        if (onset && beat) softenAfter(current, beat[0]);
         clearTimeout(settle);
         if (current === 'excited') clearTimeout(transition);
       }

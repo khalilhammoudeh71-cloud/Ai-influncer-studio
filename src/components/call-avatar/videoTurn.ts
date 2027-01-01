@@ -1,8 +1,9 @@
-// Keep a short lead-in for initial consonants. Count silence in ms at 16 kHz PCM16.
+// Keep a short lead-in for initial consonants. Measure silence in milliseconds of mono PCM16.
 // A playing file or scheduled PCM buffer has a real end. Preserve its
 // internal pauses. Continuous remote streams need a silence threshold.
 export class VideoTurn {
   private readonly lead: ArrayBuffer[] = [];
+  private silentBytes = 0;
   private leadBytes = 0;
   private quiet = 0;
   private transmitting = false;
@@ -11,12 +12,13 @@ export class VideoTurn {
   constructor(
     private send: (packet: object) => void,
     private state: (playing: boolean) => void,
+    private readonly sampleRate: 16000 | 24000 = 16000,
   ) {}
   private audio(bytes: ArrayBuffer) {
     this.send({
       command: 'audio',
       audio: btoa(String.fromCharCode(...new Uint8Array(bytes))),
-      sampleRate: 16000,
+      sampleRate: this.sampleRate,
       encoding: 'PCM16',
     });
   }
@@ -24,14 +26,19 @@ export class VideoTurn {
     if (peak < 0.003) {
       if (!this.transmitting) {
         // Keep up to 120 ms, including soft consonants just below threshold.
+        // A live stream often sends digital zero between replies. Keep
+        // one packet of that silence but the full lead for quiet phonemes.
+        const limit = 120 * this.sampleRate / 500;
+        this.silentBytes = peak === 0 ? this.silentBytes + bytes.byteLength : 0;
+        if (this.silentBytes >= limit) this.lead.length = this.leadBytes = 0;
         this.lead.push(bytes);
         this.leadBytes += bytes.byteLength;
-        while (this.lead.length > 1 && this.leadBytes > 120 * 32)
+        while (this.lead.length > 1 && this.leadBytes > limit)
           this.leadBytes -= this.lead.shift()!.byteLength;
         return;
       }
       if (sourceActive) this.quiet = 0;
-      else this.quiet += bytes.byteLength / 32;
+      else this.quiet += bytes.byteLength * 500 / this.sampleRate;
       if (this.quiet >= (sourceActive === false ? 320 : 800)) {
         this.transmitting = false;
         this.send({ command: 'audio_end' });
@@ -47,11 +54,14 @@ export class VideoTurn {
       this.state(true);
       for (const packet of this.lead) this.audio(packet);
       this.lead.length = this.leadBytes = 0;
+      this.silentBytes = 0;
     }
     this.audio(bytes);
   }
-  finished() {
-    if (!this.pending) return; // Late playback_finished after interruption.
+  finished(interrupted = false) {
+    // interrupt() already retired this turn. Its acknowledgement may arrive
+    // after the next reply starts, even on an ordered socket.
+    if (interrupted || !this.pending) return;
     this.pending--;
     if (!this.pending) this.state(false);
   }
@@ -63,6 +73,7 @@ export class VideoTurn {
     if (active) this.send({ command: 'interrupt' });
     this.transmitting = false;
     this.pending = this.quiet = 0;
+    this.silentBytes = 0;
     // The worklet generation rejects stale packets, even for quiet replies.
     this.lead.length = this.leadBytes = 0;
     if (active) this.state(false);

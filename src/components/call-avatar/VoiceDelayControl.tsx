@@ -62,6 +62,11 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
           <dl>
             <div><dt>Received</dt><dd>{stats.width} × {stats.height}</dd></div>
             <div><dt>Frame rate</dt><dd>{stats.fps == null ? 'Measuring…' : stats.fps + ' fps'}</dd></div>
+            {stats.firstFrameMs != null && <div><dt>Video setup</dt><dd>{(stats.firstFrameMs / 1000).toFixed(1)} s</dd></div>}
+            {stats.audioRate && <div><dt>Voice input</dt><dd>{stats.audioRate / 1000} kHz</dd></div>}
+            {stats.cueStatus && <div><dt>Expression cue</dt><dd>{{
+              idle: 'Waiting', sending: 'Sending…', accepted: 'Accepted', unavailable: 'Unavailable',
+            }[stats.cueStatus]}</dd></div>}
             <div><dt>Connection</dt><dd>{stats.connection || 'Checking…'}</dd></div>
           </dl>
           <p>{stats.recovering ? 'Restoring quality as the connection stabilizes.' :

@@ -72,7 +72,7 @@ test('failed provider sessions expose no API keys or raw errors', async () => {
 });
 
 test('control tickets are short lived, signed and locked to the same account and session', async () => {
-  const config = avatarConfig('test-1', env)!;
+  const config = avatarConfig('test-1', { ...env, LEMONSLICE_MODEL: 'pro' })!;
   const ticket = reactionTicket(config, 'session-id')!;
   const calls: Record<string,string>[] = [];
   const request: typeof fetch = async (url, options) => {
@@ -109,7 +109,7 @@ test('no persistent speaking, listening or reset direction holds a hand near the
 });
 
 test('alarming news changes both prompts from a startled look to attentive concern', async () => {
-  const config = avatarConfig('test-1',env)!;
+  const config = avatarConfig('test-1',{...env,LEMONSLICE_MODEL:''})!;
   const events: Record<string,string>[] = [];
   const status = await changeReaction(config, {
     reaction: 'alarmed', reactionTicket: reactionTicket(config,'session-1'),
@@ -125,5 +125,48 @@ test('alarming news changes both prompts from a startled look to attentive conce
   for (const prompt of [idle,speaking]) {
     assert.match(prompt,/unsmiling/i);
     assert.match(prompt,/concern/i);
+  }
+});
+
+test('new clients negotiate 24 kHz before sending any PCM', async () => {
+  const next = { ...frame, audioSampleRate: 24000 as const };
+  assert.equal(validAvatarFrame(next), true);
+  assert.equal(validAvatarFrame({ ...frame, audioSampleRate: 48000 }), false);
+  const result = await startAvatar(avatarConfig('test-1',env)!, next, async (_,opts) => {
+    assert.equal(JSON.parse(String(opts?.body)).audio_sample_rate,24000);
+    return Response.json({websocket_address:'wss://test.invalid'});
+  });
+  assert.equal(result.audioSampleRate,24000);
+});
+
+test('each emotion has distinct silent and speaking directions with space for posture changes', () => {
+  const listening = new Set<string>(), speaking = new Set<string>();
+  for (const cue of reactions) {
+    const {agent_prompt,agent_idle_prompt}=directions(cue);
+    assert.ok(agent_idle_prompt.startsWith('Listening silently.'));
+    assert.doesNotMatch(agent_idle_prompt,/chuckle|speaking/i);
+    assert.ok(Math.max(agent_prompt.length,agent_idle_prompt.length)<250);
+    listening.add(agent_idle_prompt);
+    speaking.add(agent_prompt);
+  }
+  assert.equal(listening.size,reactions.length);
+  assert.equal(speaking.size,reactions.length);
+  assert.match(directions('amused').agent_prompt,/shoulders and upper body/);
+  assert.match(directions('sad').agent_idle_prompt,/shoulders sinking/);
+});
+
+test('CWM renders one allowed body action per cue and receives neither prompts nor arbitrary actions', async () => {
+  for (const model of ['cwm-1','cwm-1-lite']) {
+    const config=avatarConfig('test-1',{...env,LEMONSLICE_MODEL:model})!;
+    const ticket=reactionTicket(config,'session-id');
+    const events:unknown[]=[];
+    for (const reaction of ['amused','alarmed','sad','neutral']) {
+      const result=await changeReaction(config,{reaction,reactionTicket:ticket,action:'touch_hair'},async (_,opts)=>{
+        events.push(JSON.parse(String(opts?.body)));
+        return new Response(null,{status:204});
+      });
+      assert.equal(result,204);
+    }
+    assert.deepEqual(events,['laugh','lean_strong','glance_down','clear_action'].map(action=>({event:'action',action})));
   }
 });

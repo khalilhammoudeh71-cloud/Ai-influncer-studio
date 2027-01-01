@@ -23,10 +23,12 @@ export function avatarConfig(user: string, env = process.env) {
 }
 
 type Config = NonNullable<ReturnType<typeof avatarConfig>>;
-export function validAvatarFrame(body: unknown): body is { image: string; aspect: string } {
+type AvatarFrame = { image: string; aspect: string; audioSampleRate?: 24000 };
+export function validAvatarFrame(body: unknown): body is AvatarFrame {
   if (!body || typeof body !== 'object') return false;
-  const { image, aspect } = body as Record<string, unknown>;
+  const { image, aspect, audioSampleRate } = body as Record<string, unknown>;
   return (
+    (audioSampleRate === undefined || audioSampleRate === 24000) &&
     typeof image === 'string' &&
     image.length > 32 &&
     image.length <= 3_500_000 &&
@@ -40,7 +42,7 @@ export function validAvatarFrame(body: unknown): body is { image: string; aspect
 // can publish. The browser never receives either service's long-lived key.
 export async function startAvatar(
   config: Config,
-  frame: { image: string; aspect: string },
+  frame: AvatarFrame,
   request = fetch,
 ) {
   const room = 'studio-avatar-' + randomUUID();
@@ -73,7 +75,7 @@ export async function startAvatar(
       edit_image: false,
       model: config.model,
       ...directions('neutral'),
-      audio_sample_rate: 16000,
+      audio_sample_rate: frame.audioSampleRate ?? 16000,
       idle_timeout: 60,
       action_engine: config.model?.startsWith('cwm-') ? 'natural' : undefined,
     }),
@@ -83,5 +85,7 @@ export async function startAvatar(
   if (typeof socket !== 'string' || new URL(socket).protocol !== 'wss:')
     throw Error('Missing avatar connection');
   const control = reactionTicket(config, session_id);
-  return { url: config.url, token, socket, ...(control ? {reactionTicket:control} : {}) };
+  return { url: config.url, token, socket,
+    ...(frame.audioSampleRate ? { audioSampleRate: frame.audioSampleRate } : {}),
+    ...(control ? {reactionTicket:control} : {}) };
 }

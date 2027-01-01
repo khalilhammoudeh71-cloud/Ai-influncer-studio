@@ -30,13 +30,14 @@ export async function prepareCallVideo(image: string, signal: AbortSignal, owner
     if (!response.ok || (await response.json()).enabled !== true)
       throw Error('Live video is unavailable for this account.');
   };
-  const [{ image: photo }, { startVideo }] = await Promise.all([
+  const [{ image: photo }, { startVideo, photoFrame }] = await Promise.all([
     import('./portrait').then(({ readPortrait }) => readPortrait(image, signal)),
     import('./liveVideo'),
     access(),
   ]);
   signal.throwIfAborted();
-  return { photo, startVideo };
+  // Encode during voice setup, outside the path from microphone ready to session creation.
+  return { photo, frame: photoFrame(photo), startVideo };
 }
 
 export type VideoPreparation = ReturnType<typeof videoPreparation<Awaited<ReturnType<typeof prepareCallVideo>>>>;

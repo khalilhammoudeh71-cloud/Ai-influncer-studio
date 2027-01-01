@@ -174,9 +174,13 @@ test('HD follows the display, recovers in stages and reports actual frames rathe
   assert.equal(d.stats().fps,20);
   assert.equal(d.stats().width,320);
   ms=1450; d.check();
+  assert.equal(tiers.at(-1),'medium');
+  ms=1620; d.check();
+  assert.equal(tiers.at(-1),'medium');
+  ms=1780; d.check();
   assert.equal(tiers.at(-1),'low');
   Object.assign(video,{clientWidth:820,clientHeight:1100});
-  for(ms=1500;ms<=2400;ms+=50) frame();
+  for(ms=1800;ms<=2400;ms+=50) frame();
   assert.equal(tiers.at(-1),'low');
   for(;ms<=3100;ms+=50) frame();
   assert.equal(tiers.at(-1),'medium');
@@ -210,7 +214,11 @@ test('a small HD call waits for the first keyframe without an immediate downgrad
   present(.01);
   now=1200;
   d.check();
-  assert.deepEqual(tiers,['high','low']);
+  assert.deepEqual(tiers,['high','medium']);
+  now=1280; present(.09); d.check();
+  for (;now<2600;now+=40) { present(now/1000); d.check(); }
+  assert.deepEqual(tiers,['high','medium','high']);
+  assert.equal(d.stalls,0);
   d.close();
 });
 
@@ -228,7 +236,7 @@ test('late callbacks keep HD when frames are still being displayed, dropped fram
   assert.deepEqual(tiers,['high']);
   assert.equal(d.stalls,0);
   now=1400;total+=5;dropped+=5;d.check();
-  assert.deepEqual(tiers,['high','low']);
+  assert.deepEqual(tiers,['high','medium']);
   now=1620;d.check();
   assert.equal(d.stalls,1);
   d.close();

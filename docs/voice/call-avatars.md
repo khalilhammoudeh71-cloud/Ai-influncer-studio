@@ -7,8 +7,10 @@ Select **Pop out** before minimizing Studio. Desktop Chrome supports a [separate
 ## Rendering choices
 
 - **On device** uses the call’s reply audio, a speech sound classifier, facial landmarks and a local WebGL renderer. The avatar adds no camera or microphone access. The existing voice call still uses its normal providers. Reduced motion suppresses idle gestures.
-- **Live video** is optional. A [LemonSlice session](https://lemonslice.com/docs/websocket/index) receives a padded JPEG of the reference and 16 kHz mono PCM from the reply player. Studio disables automatic reframing. A private LiveKit room returns the generated picture and sound together. The viewer token cannot publish. Only the avatar's reply audio enters the video connection. Video generation may change small details of the portrait.
+- **Live video** is optional. A [LemonSlice session](https://lemonslice.com/docs/websocket/index) receives a padded JPEG of the reference and mono PCM from the reply player. New clients negotiate 24 kHz in 20 ms packets. Older sessions keep 16 kHz. Studio disables automatic reframing. A private LiveKit room returns the generated picture and sound together. The viewer token cannot publish. Only the avatar's reply audio enters the video connection. Video generation may change small details of the portrait.
 - The live option appears on enabled accounts. A call with only frequency measurements or an alternate speaker route may need to stay on device. Starting live video requires a separate button press and provider charges may apply. Switching back, hiding the avatar or ending the call terminates the video session. On disconnect Studio restores local playback. A reply in flight can be cut short.
+
+The video quality panel shows received dimensions, frame rate, and the sample rate sent to the avatar. Video setup measures from starting the renderer connection until the first advancing frames, excluding earlier voice authorization. “Expression cue accepted” means the service accepted the latest direction. Check the resulting motion visually.
 
 ## Server setup
 
@@ -20,7 +22,7 @@ Install dependencies from the project lockfile. Set the following only in the se
 | `LIVEKIT_URL` | Secure WebSocket URL for the LiveKit project |
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Server credentials for that project |
 | `CALL_AVATAR_USER_IDS` | Comma-separated Studio user IDs allowed to start sessions. Set to `*` only if all signed-in accounts should be able to incur provider charges. |
-| `LEMONSLICE_MODEL` | Leave empty for the provider default. Set to `cwm-1` for whole-body actions on an [eligible plan](https://lemonslice.com/docs/reference/cwm-1). Studio enables automatic natural actions for CWM. |
+| `LEMONSLICE_MODEL` | Leave empty for the provider default. Set to `cwm-1` for whole-body actions on an [eligible plan](https://lemonslice.com/docs/reference/cwm-1). Studio sends separate listening and speaking directions for the standard renderer. When configured for CWM, Studio uses its natural engine and sends one predefined action per expression change. The viewer has no publish permissions. |
 
 Check the authenticated `GET /api/native-voice/avatar/options` endpoint for the enabled flag. It checks configuration without opening a session. It does not validate plan eligibility or account credit. Never log session WebSocket addresses, tokens, audio or photos.
 

@@ -73,13 +73,13 @@ export function useLiveVideo(
       if (!image) return fail('Choose an approved, front-facing primary photo before starting video.');
       meter = new ReplyMeter();
       const owner = getActiveStorageUserId();
-      const { photo, startVideo } = await preparation.get(image, owner);
+      const { photo, frame, startVideo } = await preparation.get(image, owner);
       if (signal.aborted || !video.current) return;
       if (owner !== getActiveStorageUserId()) return fail('Your account changed. Start a new call.');
       setPhoto(photo);
       window.clearTimeout(timeout);
       session.current = startVideo({
-        photo, meter, reactions, owner: owner ?? undefined, video: video.current, output: () => output.current(),
+        photo, frame, meter, reactions, owner: owner ?? undefined, video: video.current, output: () => output.current(),
         ready() {
           if (signal.aborted) return;
           setAutoDelay(readAutoSync() ? session.current?.delay() : undefined);

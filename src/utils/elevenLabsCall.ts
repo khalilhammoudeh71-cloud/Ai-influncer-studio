@@ -4,6 +4,9 @@ import { Conversation, type PartialOptions } from '@elevenlabs/client';
 import type { NativeCallCallbacks } from './nativeVoiceCall';
 import { CallTranscript } from './callTranscript';
 
+function silence(text: string) {
+  return /^(?:\.{2,}|…[.…]*)$/.test(text.replace(/\s/g, ''));
+}
 type Session = { endSession(): Promise<void>; setMicMuted(value: boolean): void; setVolume(value: { volume: number }): void; sendUserMessage?(text: string): void; getOutputByteFrequencyData?(): Uint8Array; getOutputVolume?(): number };
 type Connect = (options: PartialOptions) => Promise<Session>;
 export class ElevenLabsCall {
@@ -102,9 +105,12 @@ export class ElevenLabsCall {
           if (this.waitingForVideo) return;
           // A provider silence nudge is not a caller utterance. A deliberately
           // typed ellipsis still gets the normal echo/deduplication treatment.
-          if (isUser && this.videoCall && !this.pendingTyped && /^(?:\.\.\.|…)$/.test(message.trim())) return;
+          if (isUser && this.videoCall && this.pendingTyped?.text !== message && silence(message)) return;
           if (!isUser) {
             const { text, reaction } = hostedDelivery(message);
+            // A silence marker is not the next answer. Don't let it reopen
+            // audio from a canceled turn, create a row or displace a draft.
+            if (this.videoCall && silence(text)) return;
             // The new answer can start without an intermediate listening event.
             if (this.replacing) {
               this.resumeReply();

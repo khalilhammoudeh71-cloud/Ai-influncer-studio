@@ -378,3 +378,46 @@ test('alarm settles into quiet concern until the caller resolves the scare or th
     detach();
   }
 });
+
+test('laughter and relief survive synthesis latency then fade once from the first audio packet',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  for(const line of ['The whole room burst out laughing!', 'She is home safe.']){
+    const r=createCallReactions(), sent:string[]=[];
+    r.enable(true);
+    r.attach(async cue=>{sent.push(cue)});
+    r.listen(line);
+    const peak=line.includes('laughing')?'amused':'relieved';
+    await tick();
+    t.mock.timers.tick(2100);
+    r.interpret(peak);
+    r.reply('Oh, wow.');
+    r.playback(true);
+    t.mock.timers.tick(800);
+    r.playback(true);
+    await tick();
+    assert.deepEqual(sent,[peak]);
+    t.mock.timers.tick(720);
+    await tick();
+    assert.deepEqual(sent,[peak,'warm']);
+    r.enable(false);
+  }
+});
+
+test('an interrupted joke, a nervous laugh and a missing pet do not prompt a grin',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const r=createCallReactions(), cues:string[]=[];
+  r.enable(true);
+  r.attach(async cue=>{cues.push(cue)});
+  r.listen('We both cracked up.');
+  await tick();
+  r.interrupt();
+  r.listen('Wait, our parrot is missing!');
+  r.interpret('amused');
+  r.playback(true);
+  t.mock.timers.tick(4000);
+  await tick();
+  assert.deepEqual(cues,['amused','alarmed']);
+  assert.equal(reactionFor('I was laughing nervously, lol'),'concerned');
+  assert.equal(reactionFor('The bird is missing its tail feathers'),'neutral');
+  r.enable(false);
+});

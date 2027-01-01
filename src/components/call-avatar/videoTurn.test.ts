@@ -213,3 +213,57 @@ test('clearing an idle route does not fake a completed reply',()=>{
   turn.interrupt();
   assert.deepEqual(states,[true,false]);
 });
+
+test('late remote interruption cannot finish the new turn, including a quiet restart', () => {
+  const states:boolean[] = [], packets:any[] = [];
+  const turn = new VideoTurn(p => packets.push(p), v => states.push(v), 24000);
+  const tick = (peak=0) => turn.read(new ArrayBuffer(960),peak);
+  tick(.5);
+  turn.interrupt();
+  for(let n=0;n<10;n++) tick(.001);
+  tick(.02);
+  assert.equal(packets.filter(p=>p.sampleRate === 24000).length,8);
+  turn.finished(true);
+  assert.deepEqual(states,[true,false,true]);
+  for(let n=0;n<39;n++) tick();
+  assert.equal(packets.at(-1).command,'audio');
+  tick();
+  assert.equal(packets.at(-1).command,'audio_end');
+  turn.finished(false);
+  assert.deepEqual(states,[true,false,true,false]);
+});
+
+test('20 ms high quality PCM stays on time across device clocks and interrupts', () => {
+  for (const sampleRate of [16000, 44100, 48000, 96000]) {
+    const packets:any[] = [];
+    let processor:any;
+    runInNewContext(readFileSync(new URL('../../../public/call-avatar/replies.js',import.meta.url),'utf8'), {
+      sampleRate,
+      AudioWorkletProcessor: class { port = {postMessage: (v:any) => packets.push(structuredClone(v))} },
+      registerProcessor(_name:string, Processor:any) { processor = new Processor(); },
+    });
+    processor.port.onmessage({data:{sampleRate:24000}});
+    const feed=(size:number,x:number)=>processor.process([[new Float32Array(size).fill(x)]]);
+    feed(sampleRate/50 - 1,.25);
+    assert.equal(packets.length,0);
+    feed(1,.25);
+    feed(43,1);
+    processor.port.onmessage({data:'clear'});
+    for (let i=0;i<sampleRate;i+=128) feed(Math.min(128,sampleRate-i),-.5);
+    assert.equal(packets.length,51);
+    assert.equal(packets[0].generation,0);
+    assert.ok(packets.slice(1).every(p=>p.generation===1 && p.bytes.byteLength===960 &&
+      p.peak===.5 && new DataView(p.bytes).getInt16(0,true)===-16383));
+  }
+});
+
+test('only one packet of digital silence precedes a new quiet reply',()=>{
+  const events:any[]=[];
+  const turn=new VideoTurn(p=>events.push(p),()=>{},24000);
+  const packet=(peak:number)=>turn.read(new ArrayBuffer(960),peak);
+  packet(.001);
+  for(let n=0;n<30;n++)packet(0);
+  packet(.002);
+  packet(.004);
+  assert.equal(events.length,3);
+});

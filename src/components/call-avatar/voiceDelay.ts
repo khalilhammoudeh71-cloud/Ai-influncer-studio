@@ -21,8 +21,8 @@ export function pairedPlaybackStream(selected: MediaStream, remote?: MediaStream
 // to the renderer would just shift both tracks by the same amount.
 export function avatarSpeaker(
   video: HTMLVideoElement, stream: MediaStream, context: AudioContext, mode: 'call' | 'preview' = 'call',
+  originalMute = video.muted,
 ) {
-  const originalMute = video.muted;
   const originalStream = video.srcObject as MediaStream | null;
   const pairedAtStart = originalStream?.getAudioTracks().length;
   const preview = mode === 'preview';

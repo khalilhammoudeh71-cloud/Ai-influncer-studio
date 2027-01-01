@@ -1,47 +1,87 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { isReaction, type Reaction } from '../shared/avatarReaction';
 
-const moods: Record<Reaction, string> = {
-  neutral: 'Relax the cheeks and mouth into a neutral, attentive expression. Let any smile fade completely.',
-  relieved: 'The tension lifts. Let the shoulders drop on an exhale, soften the brow, then allow a small smile of relief.',
-  skeptical: 'A questioning look, one eyebrow slightly raised, lips relaxed. Listen with interest.',
-  shy: 'Glance down briefly, with a small bashful smile, then return to eye contact.',
-  warm: 'Soften the eyes. Let a small warm smile appear briefly and ease away.',
-  amused: 'Eyes crinkle as a genuine grin builds. A brief chuckle moves the shoulders, then relax.',
-  playful: 'A teasing eyebrow lift and a quick sideways smile, then soften.',
-  surprised: 'Widen the eyes, lift the brows and lean back slightly for a moment, then settle.',
-  excited: 'Light up with a bright spontaneous smile, lively eyes and a little forward movement.',
-  curious: 'Lean in a little, tilt the head and raise one eyebrow with interest. Relax the mouth.',
-  alarmed: 'Speak with serious concern. Stay unsmiling, eyes focused, inner brows pinched together.',
-  concerned: 'Lean slightly forward, genuinely worried and unsmiling, brows drawn together, mouth corners lowered.',
-  sad: 'Stay unsmiling. Soften the gaze, lift the inner brows and dip the chin with quiet empathy.',
-  serious: 'Stay unsmiling with steady eye contact, relaxed lips and a composed posture.',
+// The prompt renderer responds to the character's general demeanor. Give
+// each moment a listening expression and a related speaking posture instead
+// of asking it to repeat a sequence of movements throughout the turn.
+const moods: Record<Reaction, { listen: string; speak: string }> = {
+  neutral: {
+    listen: 'Quietly attentive, lips at rest. Let any smile fade completely. Relaxed shoulders, natural blinks and occasional shifts of gaze.',
+    speak: 'At ease in conversation, expressive eyes, relaxed mouth between phrases. Natural shifts of weight through the shoulders and upper body.',
+  },
+  relieved: {
+    listen: 'Visibly relieved, tension leaving the brow and shoulders with a deep exhale.',
+    speak: 'Reassured and at ease, shoulders relaxing back, eyes softening into a small smile.',
+  },
+  skeptical: {
+    listen: 'Doubtful, leaning slightly back with an eyebrow raised and lips gently pressed.',
+    speak: 'Questioning and unconvinced, a sideways look and an inquisitive tilt of the head.',
+  },
+  shy: {
+    listen: 'Bashful, eyes lowered briefly and shoulders soft, a shy half smile.',
+    speak: 'A little self-conscious, looking back up with a fleeting smile.',
+  },
+  warm: {
+    listen: 'Kind and receptive, gentle eye contact, shoulders relaxed and mouth at ease.',
+    speak: 'Warm and sincere, soft eyes, an easy tilt toward the listener and a fleeting smile.',
+  },
+  amused: {
+    listen: 'Caught off guard by something funny, eyes crinkling with delight, a grin spreading across the cheeks.',
+    speak: 'Genuinely laughing, eyes creased and cheeks lifted, a brief chuckle through the shoulders and upper body.',
+  },
+  playful: {
+    listen: 'In on the joke, a knowing look with lifted brows and an off-center grin.',
+    speak: 'Playfully teasing, a quick side glance, a small shoulder tilt and a wry smile.',
+  },
+  surprised: {
+    listen: 'Suddenly surprised, eyes wide, brows high, upper body drawn back.',
+    speak: 'Still amazed, bright alert eyes and a forward shift of the shoulders as curiosity takes over.',
+  },
+  excited: {
+    listen: 'Delighted by good news, eyes lighting up, lifting out of a relaxed posture.',
+    speak: 'Animated and joyful, a bright spontaneous smile with an energetic lean toward the listener.',
+  },
+  curious: {
+    listen: 'Intrigued, head angled slightly, brows raised, leaning in to catch the details.',
+    speak: 'Engaged and curious, alert eye contact with a gentle turn of the shoulders.',
+  },
+  alarmed: {
+    listen: 'Sudden shock and concern. Eyes widen, shoulders tense, upper body recoils. Visibly unsmiling and alert.',
+    speak: 'Urgent concern, visibly worried and unsmiling, brows drawn tight, leaning forward with focused eyes.',
+  },
+  concerned: {
+    listen: 'Deeply concerned and unsmiling, furrowed brow, mouth corners lowered and shoulders drawn in.',
+    speak: 'Genuinely worried and unsmiling, leaning toward the listener with steady eyes and a knitted brow.',
+  },
+  sad: {
+    listen: 'Moved by sad news, unsmiling, eyes lowered, chin dipping and shoulders sinking.',
+    speak: 'Quiet empathy and sadness, unsmiling, inner brows lifted, soft eye contact and subdued posture.',
+  },
+  serious: {
+    listen: 'Sober and attentive, unsmiling, posture straightening, eyes steadily focused.',
+    speak: 'Serious and composed, unsmiling with deliberate head movement and grounded shoulders.',
+  },
 };
-// Both prompts persist until replaced. Keep momentary hand gestures out of
-// resting directions, particularly when returning to neutral after every turn.
-const posture = 'Hands resting low. Let shoulders and torso move freely.';
-const framing = 'Keep the original outfit, camera distance and framing. Keep the entire visible subject in frame.';
+const framing = 'Hands resting low. Keep the original outfit, camera distance and framing.';
 export function directions(cue: Reaction) {
-  const listening = cue === 'alarmed'
-    ? 'Startled, eyes widen briefly and shoulders draw back. Settle into unsmiling concern, brows drawn together, lips closed.'
-    : moods[cue];
-  const motion = cue === 'neutral'
-    ? 'Breathe gently through the shoulders. Occasionally shift weight or glance aside, then return to eye contact. Pause between movements.'
-    : cue === 'sad' || cue === 'concerned'
-      ? 'One slow nod, then stillness and steady eye contact. Breathe naturally.'
-      : cue === 'relieved'
-        ? 'Hold a soft gaze and let the movement settle.'
-        : 'Breathe and blink naturally. Relax after the first movement.';
   return {
-    agent_prompt: [moods[cue], posture,
-      'Speak naturally. Let the eyes lead a slight head turn. Settle between phrases without repeating the gesture.', framing].join(' '),
-    agent_idle_prompt: [listening, posture, 'Listen silently.', motion, framing].join(' '),
+    agent_prompt: [moods[cue].speak, framing].join(' '),
+    agent_idle_prompt: ['Listening silently.', moods[cue].listen, framing].join(' '),
   };
 }
 
+// CWM uses one-shot actions, not the prompt channel. Only allow fixed
+// actions suitable during speech. The natural engine resumes afterwards.
+const actions: Record<Reaction, string> = {
+  neutral: 'clear_action', relieved: 'move_subtle', skeptical: 'raise_eyebrow',
+  shy: 'glance_down', warm: 'move_subtle', amused: 'laugh', playful: 'glance_sideways',
+  surprised: 'raise_eyebrow', excited: 'excited', curious: 'lean_slow',
+  alarmed: 'lean_strong', concerned: 'lean_slow', sad: 'glance_down', serious: 'lean_long',
+};
+
 // The session and control requests can land on different serverless instances.
 // Authenticate the session, account and expiry without accepting a callback URL.
-type Credentials = { user: string; secret: string; key: string };
+type Credentials = { user: string; secret: string; key: string; model?: string };
 const sessionPattern = /^[a-zA-Z0-9_-]{1,128}$/;
 function signature({secret, user}: Credentials, scope: string) {
   return createHmac('sha256',secret).update(JSON.stringify(['studio-avatar-reaction-v1',user,scope])).digest('base64url');
@@ -63,10 +103,13 @@ export async function changeReaction(config: Credentials, body: unknown, request
   const {agent_prompt, agent_idle_prompt} = directions(reaction);
   const signal = AbortSignal.timeout(2000);
   try {
-    const accepted = await Promise.all([
+    const events = config.model?.startsWith('cwm-') ? [
+      {event:'action', action:actions[reaction]},
+    ] : [
       {event:'update-agent-prompt', agent_prompt},
       {event:'update-idle-prompt', idle_prompt:agent_idle_prompt},
-    ].map(async event => {
+    ];
+    const accepted = await Promise.all(events.map(async event => {
       const response = await request('https://lemonslice.com/api/liveai/sessions/'+session+'/control', {
         method:'POST', redirect:'error', signal,
         headers:{'X-API-Key':config.key, 'Content-Type':'application/json'},

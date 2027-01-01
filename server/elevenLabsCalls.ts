@@ -33,7 +33,11 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
     ...(preferences.videoCall ? [
       'Wait for the caller to begin. Respond to the specific detail that matters in one or two short spoken sentences unless they ask for more. Vary the rhythm. Leave room for a reply without always ending in a question. Use a name or title only when directly asked or needed to get attention. Avoid adding it to a question or reassurance.',
       'Let a serious turn immediately replace any joking mood. Slow down for loss or worry. Let relief come only after the danger has passed. Respond to the specific event rather than repeating a comfort line from the history. Never invent shared memories, dates or personal facts.',
-      ...(speechModel === 'eleven_v3_conversational' ? ['When a punchline catches you by surprise, an occasional brief [chuckles] can precede a playful comeback. Skip this on a factual recap or during a scare. Use at most one vocal cue per reply. Never narrate facial expressions or movements.'] : []),
+      'React before elaborating. When someone recounts a funny interruption or absurd reversal, play off the unexpected detail in your own words. Skip the recap, advice and automatic check-in. Vary the first few words from your last two answers. Avoid filler sounds or standalone ellipses during silence.',
+      ...(speechModel === 'eleven_v3_conversational' ? [
+        'For a genuinely funny new punchline, lead with [chuckles] or for a big laugh [laughs], then a quick comeback. Save the laugh for the first telling. Skip laughter on recall, nervous joking or distress.',
+        'Use at most one unspoken delivery tag at the beginning when it adds meaning. Choose [surprised] for a twist, [worried] for a scare, [sad] for loss or [relieved] once everyone is safe. Most ordinary turns need none. Never narrate a gesture or read the tag aloud.',
+      ] : []),
     ] : []),
     '# Goal',
     'In Persona Chat, the app handles selfie requests separately from your spoken reply. You cannot see the screen. Never say a card has appeared. For a simple selfie request, say the caller can tap Generate if a preview appears in chat. Never claim an image was sent, refused by a provider, or generated without a result. Do not call ask_studio for selfies.',
@@ -97,6 +101,7 @@ export function hostedAgentBody(config:ReturnType<typeof buildElevenLabsCallConf
 type Dependencies = {
   replies?: typeof hostedReplies;
   readPersonas(owner: string): Promise<any[]>;
+  readCallPersona?(owner: string, id: string): Promise<any>;
   authorizeVoice(persona: any): Promise<void>;
   verifyVoice(id: string): Promise<{ category?: string; name?: string; labels?: Record<string, string> }>;
   ensureAgent(config: ReturnType<typeof buildElevenLabsCallConfig>): Promise<string>;
@@ -105,10 +110,14 @@ type Dependencies = {
   dialectContext?(owner:string):Promise<string>;
   dictionary?(owner:string,personaId:string,rules:PronunciationRule[]):Promise<{pronunciationDictionaryId:string;versionId:string}|undefined>;
 };
-export async function ownedElevenLabsPersona(owner: string, personaId: unknown, read: Dependencies['readPersonas'], cloneId?: unknown) {
+export async function ownedElevenLabsPersona(owner: string, personaId: unknown, read: Dependencies['readPersonas'], cloneId?: unknown, readOne?: Dependencies['readCallPersona']) {
   if (typeof personaId !== 'string' || !personaId || personaId === 'empty') throw new ElevenLabsCallError('Select a persona with a saved ElevenLabs voice to start this call.');
-  let persona = (await read(owner)).find(item => item.id === personaId);
-  if (!persona) throw new ElevenLabsCallError('This persona is not available in your account.');
+  // The list endpoint also loads every generated image and each persona's
+  // voice library. Use the scoped reader for both voice options and dialing.
+  const selected = readOne ? await readOne(owner, personaId)
+    : (await read(owner)).find(item => item.id === personaId);
+  if (!selected || selected.id !== personaId) throw new ElevenLabsCallError('This persona is not available in your account.');
+  let persona = selected;
   if (cloneId !== undefined) {
     if (typeof cloneId !== 'string' || !/^[a-zA-Z0-9]{18,24}$/.test(cloneId)) throw new ElevenLabsCallError('Invalid ElevenLabs clone.');
     persona = { ...persona, voiceId: cloneId, voiceEngine: 'elevenlabs' };
@@ -118,8 +127,8 @@ export async function ownedElevenLabsPersona(owner: string, personaId: unknown, 
   }
   return persona;
 }
-export async function authorizedElevenLabsPersona(owner: string, personaId: unknown, deps: Pick<Dependencies, 'readPersonas' | 'authorizeVoice'>, cloneId?: unknown) {
-  const persona = await ownedElevenLabsPersona(owner, personaId, deps.readPersonas, cloneId);
+export async function authorizedElevenLabsPersona(owner: string, personaId: unknown, deps: Pick<Dependencies, 'readPersonas' | 'readCallPersona' | 'authorizeVoice'>, cloneId?: unknown) {
+  const persona = await ownedElevenLabsPersona(owner, personaId, deps.readPersonas, cloneId, deps.readCallPersona);
   await deps.authorizeVoice(persona);
   return persona;
 }

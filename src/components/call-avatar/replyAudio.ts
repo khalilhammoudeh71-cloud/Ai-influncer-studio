@@ -29,7 +29,7 @@ export class ReplyMeter {
   private workletLoaded?: Promise<void>;
   async videoOutput() {
     if (!this.ctx.audioWorklet) throw Error('This browser does not support live video audio.');
-    await (this.workletLoaded ??= this.ctx.audioWorklet.addModule('/call-avatar/replies.js?v=2'));
+    await (this.workletLoaded ??= this.ctx.audioWorklet.addModule('/call-avatar/replies.js?v=3'));
     if (this.closed) throw Error('Call ended.');
     return new AudioWorkletNode(this.ctx, 'studio-avatar-replies', {
       numberOfOutputs: 0,
