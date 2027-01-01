@@ -17,6 +17,38 @@ export function pairedPlaybackStream(selected: MediaStream, remote?: MediaStream
     ? remote : selected;
 }
 
+// Increasing delay moves the read position backwards. Silence just the
+// samples already played, even during a rapid drag. Keep the same clock
+// and queue so speech awaiting its first playback isn't thrown away.
+export function speechDelay(context: AudioContext, initialMs: number) {
+  const input = context.createDelay(maxDelay / 1000);
+  const output = context.createGain();
+  let applied = voiceDelay(initialMs);
+  let resumeAt = 0;
+  input.delayTime.value = applied / 1000;
+  input.connect(output);
+  return {
+    input, output,
+    applied: () => applied,
+    set(ms: number) {
+      const next = voiceDelay(ms);
+      if (next === applied) return;
+      const now = context.currentTime;
+      resumeAt = Math.max(now, resumeAt) + (next - applied) / 1000;
+      // Schedule the jump and the gate on the same render clock.
+      output.gain.cancelScheduledValues(now);
+      output.gain.setValueAtTime(resumeAt > now ? 0 : 1, now);
+      input.delayTime.setValueAtTime(next / 1000, now);
+      if (resumeAt > now) output.gain.setValueAtTime(1, resumeAt);
+      applied = next;
+    },
+    disconnect() {
+      input.disconnect();
+      output.disconnect();
+    },
+  };
+}
+
 // Delay only the sound returned with the rendered video. Delaying the input
 // to the renderer would just shift both tracks by the same amount.
 export function avatarSpeaker(
@@ -29,7 +61,7 @@ export function avatarSpeaker(
   let paired = true;
   let requested = 0;
   let source: MediaStreamAudioSourceNode | undefined;
-  let delay: DelayNode | undefined;
+  let delay: ReturnType<typeof speechDelay> | undefined;
   function nativeAudio(enabled: boolean) {
     // Keep the remote stream intact when changing playback modes. Never stop
     // the remote track, which belongs to the LiveKit session.
@@ -47,7 +79,8 @@ export function avatarSpeaker(
   function disconnect() {
     source?.disconnect();
     delay?.disconnect();
-    source = delay = undefined;
+    source = undefined;
+    delay = undefined;
   }
   function route() {
     if (paired) {
@@ -60,13 +93,12 @@ export function avatarSpeaker(
       try {
         if (!delay) {
           source = context.createMediaStreamSource(stream);
-          delay = context.createDelay(maxDelay / 1000);
-          delay.delayTime.value = requested / 1000;
-          source.connect(delay);
+          delay = speechDelay(context, requested);
+          source.connect(delay.input);
           nativeAudio(false);
-          delay.connect(context.destination);
+          delay.output.connect(context.destination);
         } else {
-          delay.delayTime.value = requested / 1000;
+          delay.set(requested);
         }
         return;
       } catch (error) {
@@ -92,7 +124,7 @@ export function avatarSpeaker(
       route();
     },
     applied: () => delay ? requested : 0,
-    path: () => source && delay ? { input: source, output: delay } : undefined,
+    path: () => source && delay ? { input: source, output: delay.output } : undefined,
     flush() {
       if (!delay) return;
       disconnect();

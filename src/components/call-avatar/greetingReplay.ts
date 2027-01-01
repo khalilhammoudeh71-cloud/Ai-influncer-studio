@@ -2,7 +2,7 @@ import { delayReport, observeAudio } from './previewAudio';
 import { delayPicture } from './pictureDelay';
 import { readAutoSync, playbackDelay, readPictureDelay, readSyncMode, watchDelay } from './voiceDelaySetting';
 import { onVideoAdvancing } from './videoReady';
-import { maxDelay } from './voiceDelay';
+import { speechDelay } from './voiceDelay';
 import { LipSyncCheck } from './lipSync';
 import { previewTiming } from './previewTiming';
 
@@ -50,7 +50,7 @@ export async function replayGreeting(
 ) {
   signal.throwIfAborted();
   let ctx: AudioContext | undefined;
-  let output: DelayNode | undefined;
+  let output: ReturnType<typeof speechDelay> | undefined;
   const url = URL.createObjectURL(clip);
   let stopWatching: (() => void) | undefined;
   let stopFrames: (() => void) | undefined;
@@ -83,14 +83,15 @@ export async function replayGreeting(
         if (!sync && readSyncMode() === 'original') return;
         ctx ??= new AudioContext({ latencyHint: 'interactive' });
         const input = ctx.createMediaElementSource(video);
-        output = ctx.createDelay(maxDelay / 1000);
-        input.connect(output).connect(ctx.destination);
-        observer = observeAudio(input, output, sync?.level);
+        output = speechDelay(ctx, ms);
+        input.connect(output.input);
+        output.output.connect(ctx.destination);
+        observer = observeAudio(input, output.output, sync?.level);
         interval = window.setInterval(() => {
           if (observer?.sample() !== undefined) heard = true;
         }, 16);
       }
-      output.delayTime.value = ms / 1000;
+      output.set(ms);
     }
     route(initial);
     stopWatching = watchDelay(() => {
@@ -104,7 +105,7 @@ export async function replayGreeting(
       signal.addEventListener('abort', () => reject(signal.reason), opts);
       video.addEventListener('error', () => reject(Error('Replay unavailable')), opts);
       video.addEventListener('ended', () => {
-        tail = window.setTimeout(resolve, Math.max((output?.delayTime.value ?? 0) * 1000, picture.applied()) + 80);
+        tail = window.setTimeout(resolve, Math.max(output?.applied() ?? 0, picture.applied()) + 80);
       }, opts);
       timer = window.setTimeout(() => reject(Error('Replay timed out')), 90000);
     });
@@ -127,6 +128,7 @@ export async function replayGreeting(
     stopFrames?.();
     probe?.close();
     observer?.close();
+    output?.disconnect();
     picture.close();
     video.pause();
     video.removeAttribute('src');

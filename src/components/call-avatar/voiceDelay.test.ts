@@ -17,27 +17,40 @@ function setup(mode: 'call' | 'preview' = 'call') {
       disconnect() { links.delete(this); },
     };
   }
+  const changes: [number, number][] = [];
+  const gates: object[] = [];
   const ctx = Object.assign(new EventTarget(), {
+    currentTime: 0,
+    createGain: () => {
+      const node = { ...audioNode(), gain: {
+        cancelScheduledValues(now: number) {
+          while (changes.length && changes.at(-1)![1] >= now) changes.pop();
+        },
+        setValueAtTime(level:number, time:number) { changes.push([level,time]); },
+      }};
+      gates.push(node);
+      return node;
+    },
     state: 'running', destination: {},
     createMediaStreamSource: () => audioNode(),
     createDelay: () => {
-      const delay = { ...audioNode(), delayTime: { value: 0 } };
+      const delay = { ...audioNode(), delayTime: { value: 0, setValueAtTime(v:number) { this.value = v; } } };
       nodes.push(delay);
       return delay;
     },
   });
   const speaker = avatarSpeaker(video as HTMLVideoElement, {} as MediaStream, ctx as unknown as AudioContext, mode);
-  return { ctx, speaker, video, links, nodes };
+  return { ctx, speaker, video, links, nodes, gates, changes };
 }
 
 test('a preview keeps one measured path through zero, live adjustments and device suspension', () => {
-  const { speaker, ctx, video, links, nodes } = setup('preview');
+  const { speaker, ctx, video, links, nodes, gates } = setup('preview');
   for (const ms of [0, 5, 10, 15, 20, 60, 440, 800, 1500, 60, 0]) {
     speaker.set(ms);
     assert.equal(video.muted, true);
-    assert.equal(speaker.path()?.output, nodes[0]);
+    assert.equal(speaker.path()?.output, gates[0]);
     assert.equal(nodes[0].delayTime.value, ms / 1000);
-    assert.equal(links.size, 2);
+    assert.equal(links.size, 3);
     ctx.state = 'suspended';
     ctx.dispatchEvent(new Event('statechange'));
     assert.equal(video.muted, true);
@@ -62,7 +75,7 @@ test('a failed preview route cannot play undelayed audio while claiming a delay'
 test('delay affects only the returned audio, leaving exactly one audible path', () => {
   const { speaker, video, links, nodes } = setup();
   speaker.set(0);
-  assert.equal(links.size, 2);
+  assert.equal(links.size, 3);
   assert.equal(video.muted, true);
   assert.equal(nodes[0].delayTime.value, 0);
   speaker.set(120);
@@ -70,9 +83,9 @@ test('delay affects only the returned audio, leaving exactly one audible path', 
   assert.equal(nodes[0].delayTime.value, 0.12);
   speaker.set(200);
   assert.equal(nodes[0].delayTime.value, 0.2);
-  assert.equal(links.size, 2);
+  assert.equal(links.size, 3);
   speaker.set(0);
-  assert.equal(links.size, 2);
+  assert.equal(links.size, 3);
   assert.equal(video.muted, true);
   assert.equal(nodes.length, 1);
   assert.equal(nodes[0].delayTime.value, 0);
@@ -164,3 +177,19 @@ for (const mode of ['preview', 'call'] as const) {
     speaker.close();
   });
 }
+
+test('raising delay never replays speech, even with several changes before the gate opens',()=>{
+  const {ctx,speaker,changes}=setup();
+  speaker.set(65);
+  ctx.currentTime=1;
+  speaker.set(440);
+  assert.deepEqual(changes,[[0,1],[1,1.375]]);
+  ctx.currentTime=1.1;
+  speaker.set(565);
+  assert.deepEqual(changes.slice(-2),[[0,1.1],[1,1.5]]);
+  ctx.currentTime=1.25;
+  speaker.set(60);
+  assert.deepEqual(changes.at(-1),[1,1.25]);
+  assert.equal(speaker.applied(),60);
+  speaker.close();
+});
