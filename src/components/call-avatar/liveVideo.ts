@@ -73,6 +73,7 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
   let delivery: ReturnType<typeof watchVideoDelivery> | undefined;
   let warmupStalls = 0;
   let healthTimer: number | undefined;
+  let pendingTrack: number | undefined;
   let detachReactions: (() => void) | undefined;
   function close() {
     if (closed) return;
@@ -81,6 +82,7 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
     window.clearTimeout(timeout);
     window.clearInterval(monitor);
     window.clearInterval(healthTimer);
+    window.clearTimeout(pendingTrack);
     delivery?.close();
     window.removeEventListener('pagehide', close);
     cancelFrames?.();
@@ -178,8 +180,7 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
         delivery = watchVideoDelivery(video, {
           quality: tier => publication.setVideoQuality(layers[tier]),
           enabled: active => publication.setEnabled(active),
-        });
-        delivery.setHD(true);
+        }, undefined, true);
         healthTimer = window.setInterval(delivery.check, 100);
       }
     } catch {
@@ -192,8 +193,13 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
     warmupStalls = delivery?.stalls ?? 0;
     try {
       const reply = output();
+      if (reply?.waitingForTrack) {
+        pendingTrack = window.setTimeout(activate, 50);
+        return;
+      }
       if (!reply) throw Error('Call playback is unavailable.');
       release = meter.divert(reply, relay!, interrupt);
+      meter.follow(reply);
       // The preview has its own resumed clock. Calls reuse the reply worklet's
       // context. Neither output connects back to the avatar input.
       speaker = avatarSpeaker(video, stream, previewContext ?? relay!.context as AudioContext,
@@ -215,7 +221,15 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
         // Ignore messages that left the audio thread before the interruption.
         if (closed || (data.generation !== undefined && data.generation !== generation)) return;
         const reply = output();
-        const player = reply?.player;
+        // A muted/interrupted host has no current source. Never transmit a
+        // packet still draining from that remote track into the next reply.
+        if (!reply) {
+          // Other call providers can drop their output object at the end
+          // of a reply. Silence still needs to close their active turn.
+          turn.read(new ArrayBuffer(data.bytes.byteLength), 0, false);
+          return;
+        }
+        const player = reply.player;
         const continuous = reply?.stream || player?.srcObject;
         const sourceActive = continuous ? undefined
           : !!reply?.sources?.size || !!(player && !player.paused && !player.ended);
@@ -238,7 +252,7 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
     ]);
     if (closed) return;
     const reply = output();
-    if (!reply?.playerOwner && !reply?.sources && !reply?.player?.srcObject) {
+    if (!reply?.waitingForTrack && !reply?.playerOwner && !reply?.sources && !reply?.player?.srcObject) {
       fail('This audio connection cannot supply live video.');
       return;
     }

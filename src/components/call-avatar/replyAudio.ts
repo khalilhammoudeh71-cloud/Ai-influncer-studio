@@ -2,6 +2,7 @@ import { AvatarPlayback, type RoutableReply } from '../../utils/avatarPlayback';
 
 export interface ReplyAudio extends RoutableReply {
   stream?: MediaStream;
+  waitingForTrack?: boolean;
   spectrum?: () => Uint8Array | undefined;
 }
 
@@ -165,9 +166,12 @@ export class ReplyMeter {
       player.readyState >= 2
         ? player
         : undefined;
-    const remote =
-      output?.stream || (audible?.srcObject instanceof MediaStream ? audible.srcObject : undefined);
-    this.attach(audible, remote);
+    // The SDK's hidden audio element can still be paused or buffering when
+    // its remote track begins. Keep that track connected through readyState
+    // changes. Only use the specific stream belonging to the routed player.
+    const routed = player?.srcObject instanceof MediaStream && this.relay?.owns(player) ? player : audible;
+    const remote = output?.stream || (routed?.srcObject instanceof MediaStream ? routed.srcObject : undefined);
+    this.attach(routed, remote);
     this.pcm(output?.sources);
     if (this.unavailable && !output?.spectrum) throw Error('No audio analysis');
   }

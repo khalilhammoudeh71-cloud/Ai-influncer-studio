@@ -113,6 +113,7 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
   useEffect(() => {
     if (cloning || status === 'idle' && !open) callVideo.select(false);
   }, [cloning, status, open, callVideo.select]);
+  const [videoAuthorized, setVideoAuthorized] = useState(false);
   const typedTurn = useRef(false);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
@@ -122,6 +123,7 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
   const stop = useCallback((preserveTranscript = true) => {
     directClone?.end('native');
     setChecking(null);
+    setVideoAuthorized(false);
     const previous = call.current;
     if (!preserveTranscript) call.current = null;
     previous?.end(); call.current = null;
@@ -279,11 +281,14 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
       nearMic: preferences.nearMic && !holdToSpeak,
       state: value => {
         if (call.current !== session) return;
-        if (value === 'idle') { directClone?.end('native'); setMuted(false); }
+        if (value === 'idle') { directClone?.end('native'); setMuted(false); setVideoAuthorized(false); }
         if (recordingClone && value === 'speaking') { session.interrupt(); return; }
         setStatus(value);
       },
       error: value => { if (call.current === session) setError(value); },
+      reaction: cue => {
+        if (call.current === session && !recordingClone) callVideo.reactions.interpret(cue);
+      },
       preview: message => {
         if (call.current !== session || recordingClone) return;
         callVideo.reactions.preview(message.content, message.role === 'user');
@@ -354,6 +359,14 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
         }, speechModel, ...(sdp ? { sdp } : {}), ...(provider === 'openai' && openaiModel ? { realtimeModel: openaiModel } : {}) }), signal });
       const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Call setup failed.');
       if (!signal.aborted && call.current === session) {
+        // Voice authorization and local mic permission have both succeeded.
+        // Start LiveKit alongside the hosted connection, with input held
+        // until the renderer has presented frames and attached reply audio.
+        const waiting = callVideo.waiting();
+        if (session instanceof ElevenLabsCall && waiting) {
+          session.prepareVideo(waiting);
+          setVideoAuthorized(true);
+        }
         setLabel(`${data.personaName} · ${data.voiceName || data.voice}${data.modelName?' · '+data.modelName:''}`);
         setMetrics(previous => [...previous, { event: 'session_preparation', source: 'client-control', at: performance.now(), ms: performance.now() - setupAt }]);
       }
@@ -385,10 +398,14 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
     };
     toast(notices[result], {id: 'hosted-call-output'});
   }
-  const audioButton = status !== 'connecting' && call.current instanceof ElevenLabsCall &&
+  // A second local player would bypass the avatar's synchronized audio.
+  const audioButton = status !== 'connecting' && !callVideo.enabled && call.current instanceof ElevenLabsCall &&
     <button type="button" title={voiceSignal ? 'Voice signal detected · Switch audio playback' : 'No sound? Switch audio playback'} aria-label="Switch audio playback" onClick={restoreCallAudio}
       className="inline-flex size-11 items-center justify-center rounded-xl hover:bg-white/10"><Volume2 size={17} className={voiceSignal ? 'text-emerald-400' : undefined}/></button>;
-  const avatar = active && status !== 'connecting' && !cloning && <CallAvatar callVideo={callVideo} speaking={status==='speaking'} agent={superAgent} persona={superAgent ? agentFace : voiceSource}
+  const acceptsText = status === 'listening' || (provider === 'elevenlabs' && status === 'speaking');
+  const avatar = active && (status !== 'connecting' || videoAuthorized) && !cloning && <CallAvatar callVideo={callVideo} speaking={status==='speaking'} agent={superAgent} persona={superAgent ? agentFace : voiceSource}
+    callStatus={videoAuthorized && status === 'listening' && !liveText
+      ? (muted ? 'Mic off · Type to start' : 'Ready · Say hello') : undefined}
     output={() => call.current?.avatarOutput()} muted={muted}
     onMute={holdToSpeak ? undefined : () => {call.current?.mute(!muted);setMuted(!muted);}}
     onInterrupt={() => call.current?.interrupt()} onEnd={() => {stop();setOpen(false);}}/>;
@@ -397,14 +414,16 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
     const session=call.current;
     onChatCall({
       avatar, muted, remoteAudio:session instanceof ElevenLabsCall ? ()=>session.remoteAudio() : undefined,
-      canType:provider!=='qwen', ready:status==='listening',
+      canType:provider!=='qwen', ready:acceptsText,
       send(text) {
+        typedTurn.current = true;
         try { return Boolean(call.current?.sendText(text)); }
         catch { return false; }
+        finally { typedTurn.current = false; }
       },
     });
     return ()=>onChatCall(null);
-  },[inline,provider,status,onChatCall,muted,voiceSource,holdToSpeak,callVideo]);
+  },[inline,provider,status,onChatCall,muted,voiceSource,holdToSpeak,callVideo,videoAuthorized,Boolean(liveText)]);
   const humeArabicUnavailable = provider === 'hume' && !!options && options.eviVersion !== '4-mini' && (preferences.mode !== 'english' || preferences.allowLanguageSwitching);
   const providerName = { elevenlabs: 'ElevenLabs', openai: 'OpenAI', gemini: 'Gemini', hume: 'Hume', qwen: 'Qwen Omni', grok: 'Grok' }[provider];
   const ready = allowsCall(locked, provider, options?.verifiedClone) && !(provider === 'elevenlabs' && cloneId && (!options?.verifiedClone || options.voice !== cloneId)) && (provider !== 'gemini' || catalog.includes(geminiVoice)) && !loading && !humeArabicUnavailable && (provider === 'openai' || provider === 'gemini' || (provider === 'qwen' ? !!qwenVoice : provider === 'grok' ? !!grokVoice : !!options));
@@ -489,7 +508,7 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
               }}
               className="min-h-11 shrink-0 touch-none select-none rounded-xl bg-zinc-800 px-2 py-2 text-xs disabled:opacity-40"
             >{muted ? 'Hold to talk' : 'Release to mute'}</button>;
-  if (inline || (onChatCall && checking)) return <ActiveCallButton route={providerName} status={checking ? 'connecting' : status} muted={muted}
+  if (inline || (onChatCall && checking)) return <ActiveCallButton allowMuteWhileConnecting={!checking && provider === 'elevenlabs' && callVideo.enabled} route={providerName} status={checking ? 'connecting' : status} muted={muted}
     settings={audioButton || (status !== 'connecting' && call.current instanceof GrokNativeCall &&
       <LiveGrokSettings session={call.current} preferences={preferences} holdToSpeak={holdToSpeak} save={updatePreferences}/>)}
     onMute={()=>{call.current?.mute(!muted);setMuted(!muted);}}
@@ -732,13 +751,16 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
         {active && !cloning && provider !== 'qwen' && <form onSubmit={event => {
           event.preventDefault();
           typedTurn.current = true;
-          try { if (call.current?.sendText(draft)) { setDraft(''); setError(''); } }
+          try {
+            if (call.current?.sendText(draft)) { setDraft(''); setError(''); }
+            else setError('Could not send yet. Your draft is still here.');
+          }
           catch { setError('The message could not be sent. Your draft is still here; reconnect to try again.'); }
           finally { typedTurn.current = false; }
         }} className="space-y-2">
           <label htmlFor="call-typed-message" className="text-sm text-zinc-300">Type in this call</label>
-          <div className="flex gap-2"><input id="call-typed-message" dir="auto" maxLength={4000} disabled={status === 'connecting'} value={draft} onChange={event => setDraft(event.target.value)} className={`${fieldClass} min-w-0 mt-0`} placeholder="Write a message…" /><button type="submit" disabled={status !== 'listening' || !draft.trim()} className="rounded-xl bg-[#E7C477] text-[#19160f] px-4 text-sm font-semibold disabled:opacity-40">Send</button></div>
-          <p className="text-xs text-zinc-400">Send when the call is listening. Typed messages stay in this conversation.</p>
+          <div className="flex gap-2"><input id="call-typed-message" dir="auto" maxLength={4000} disabled={status === 'connecting'} value={draft} onChange={event => setDraft(event.target.value)} className={`${fieldClass} min-w-0 mt-0`} placeholder="Write a message…" /><button type="submit" disabled={!acceptsText || !draft.trim()} className="rounded-xl bg-[#E7C477] text-[#19160f] px-4 text-sm font-semibold disabled:opacity-40">Send</button></div>
+          <p className="text-xs text-zinc-400">{provider === 'elevenlabs' ? 'Send a message to interrupt the current reply.' : 'Send when the call is listening.'} Typed messages stay in this conversation.</p>
         </form>}
         {active && <button ref={endButton} type="button" onClick={() => { stop(); setOpen(false); }} className={`w-full flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold ${active ? 'bg-red-600 hover:bg-red-500' : 'border border-white/15 text-zinc-300 hover:bg-white/5'}`}>{active && <PhoneOff size={16} />}{active ? 'End call' : 'Close'}</button>}
         {active && <p className="text-center text-xs text-zinc-500">Press Escape to hang up.{provider === 'elevenlabs' ? ' Up to 15 minutes per call.' : ''}</p>}

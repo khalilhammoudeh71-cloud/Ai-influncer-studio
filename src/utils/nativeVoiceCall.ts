@@ -9,6 +9,7 @@ export interface NativeCallCallbacks {
   grokInput?: Pick<import('../../shared/voiceCallPreferences').CallPreferences, 'grokMicSensitivity' | 'grokPauseMs'>;
   state(value: string): void;
   message(value: NativeMessage): void;
+  reaction?(cue: import('../../shared/avatarReaction').Reaction): void;
   preview?(value: NativeMessage): void;
   metric(value: VoiceMetric): void;
   tool(name: string, args: string, signal: AbortSignal): Promise<unknown>;

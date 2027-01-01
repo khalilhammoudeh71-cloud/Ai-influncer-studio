@@ -3,7 +3,7 @@ import { isReaction, type Reaction } from '../shared/avatarReaction';
 
 const moods: Record<Reaction, string> = {
   neutral: 'Relax the cheeks and mouth into a neutral, attentive expression. Let any smile fade completely.',
-  relieved: 'The tension lifts. Exhale gently, soften the brow and allow a small smile of relief.',
+  relieved: 'The tension lifts. Let the shoulders drop on an exhale, soften the brow, then allow a small smile of relief.',
   skeptical: 'A questioning look, one eyebrow slightly raised, lips relaxed. Listen with interest.',
   shy: 'Glance down briefly, with a small bashful smile, then return to eye contact.',
   warm: 'Soften the eyes. Let a small warm smile appear briefly and ease away.',
@@ -13,27 +13,28 @@ const moods: Record<Reaction, string> = {
   excited: 'Light up with a bright spontaneous smile, lively eyes and a little forward movement.',
   curious: 'Lean in a little, tilt the head and raise one eyebrow with interest. Relax the mouth.',
   alarmed: 'Speak with serious concern. Stay unsmiling, eyes focused, inner brows pinched together.',
-  concerned: 'Look genuinely worried and unsmiling, brows drawn together, mouth corners lowered.',
+  concerned: 'Lean slightly forward, genuinely worried and unsmiling, brows drawn together, mouth corners lowered.',
   sad: 'Stay unsmiling. Soften the gaze, lift the inner brows and dip the chin with quiet empathy.',
   serious: 'Stay unsmiling with steady eye contact, relaxed lips and a composed posture.',
 };
 // Both prompts persist until replaced. Keep momentary hand gestures out of
 // resting directions, particularly when returning to neutral after every turn.
-const posture = 'Both arms stay lowered, hands resting low in the lap or at the sides.';
+const posture = 'Hands resting low. Let shoulders and torso move freely.';
 const framing = 'Keep the original outfit, camera distance and framing. Keep the entire visible subject in frame.';
 export function directions(cue: Reaction) {
   const listening = cue === 'alarmed'
-    ? 'Startled, eyes widen briefly. Settle into unsmiling concern, brows drawn together, lips closed.'
+    ? 'Startled, eyes widen briefly and shoulders draw back. Settle into unsmiling concern, brows drawn together, lips closed.'
     : moods[cue];
   const motion = cue === 'neutral'
-    ? 'Breathe naturally. Occasionally glance aside or shift posture. Allow stillness between movements.'
+    ? 'Breathe gently through the shoulders. Occasionally shift weight or glance aside, then return to eye contact. Pause between movements.'
     : cue === 'sad' || cue === 'concerned'
       ? 'One slow nod, then stillness and steady eye contact. Breathe naturally.'
       : cue === 'relieved'
-        ? 'Let the shoulders settle on the exhale. Return to eye contact.'
+        ? 'Hold a soft gaze and let the movement settle.'
         : 'Breathe and blink naturally. Relax after the first movement.';
   return {
-    agent_prompt: [moods[cue], posture, 'Speak naturally with responsive eyes and head movement.', framing].join(' '),
+    agent_prompt: [moods[cue], posture,
+      'Speak naturally. Let the eyes lead a slight head turn. Settle between phrases without repeating the gesture.', framing].join(' '),
     agent_idle_prompt: [listening, posture, 'Listen silently.', motion, framing].join(' '),
   };
 }

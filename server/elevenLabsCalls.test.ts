@@ -193,3 +193,17 @@ test('new provider model IDs survive agent serialization with authentication and
   assert.equal(body.conversation_config?.tts?.voice_id,persona.voiceId);
   assert.equal(body.platform_settings?.auth?.enable_auth,true);
 });
+
+test('video waits for the first turn, uses normal turn taking and only requests audible cues on v3',()=>{
+  const config = (videoCall:boolean,model:string) => buildElevenLabsCallConfig('owner',persona,
+    {mode:'english',videoCall},false,model).conversationConfig;
+  const video = config(true,'eleven_v3_conversational');
+  assert.equal(video.agent.firstMessage,'');
+  assert.equal(video.turn.turnEagerness,'normal');
+  assert.match(video.agent.prompt.prompt,/\[chuckles\]/);
+  assert.match(video.agent.prompt.prompt,/only after the danger/);
+  assert.doesNotMatch(config(true,'eleven_flash_v2_5').agent.prompt.prompt,/occasional brief \[chuckles\]/);
+  const voice = config(false,'eleven_v3_conversational');
+  assert.ok(voice.agent.firstMessage);
+  assert.equal(voice.turn.turnEagerness,'patient');
+});

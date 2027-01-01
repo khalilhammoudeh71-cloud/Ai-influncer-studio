@@ -45,8 +45,8 @@ export function watchVideoDelivery(
   video: HTMLVideoElement,
   subscription: Subscription,
   now = () => performance.now(),
+  hd = false,
 ) {
-  let hd = false;
   const preferred = () => {
     const density = video.ownerDocument?.defaultView?.devicePixelRatio || 1;
     return hd || Math.max(video.clientWidth, video.clientHeight) * density > 480 ? 'high' : 'medium';
@@ -109,7 +109,7 @@ export function watchVideoDelivery(
       const total = stats.totalVideoFrames - stats.droppedVideoFrames;
       frameBase ??= total;
       presented = total - frameBase;
-      advance(total);
+      if (total > 0) advance(total);
     }
     if (time - sampleStart >= 1000) {
       fps = Math.max(0, Math.round(1000 * (presented - sampleFrames) / (time - sampleStart)));
@@ -119,6 +119,10 @@ export function watchVideoDelivery(
     const gap = time - last;
     // Ask for a smaller layer while there is still time to recover before
     // the half-second reporting threshold. Don't reset the stream here.
+    // Negotiating the first keyframe is different from losing an active
+    // picture. Keep the requested tier during normal startup. Still let a
+    // completely stalled subscription recover after the startup grace.
+    if (lastMedia < 0 && gap < 1400) return;
     if (gap >= 320 && quality !== 'low') {
       // Count stable frames from the first frame that actually returns.
       // Back off when the link keeps dropping instead of oscillating.

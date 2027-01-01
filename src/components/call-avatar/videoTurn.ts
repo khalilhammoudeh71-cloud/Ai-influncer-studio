@@ -2,12 +2,12 @@
 // A playing file or scheduled PCM buffer has a real end. Preserve its
 // internal pauses. Continuous remote streams need a silence threshold.
 export class VideoTurn {
-  private previous?: ArrayBuffer;
+  private readonly lead: ArrayBuffer[] = [];
+  private leadBytes = 0;
   private quiet = 0;
   private transmitting = false;
   private pending = 0;
   private lastEnd = 0;
-  private discard = false;
   constructor(
     private send: (packet: object) => void,
     private state: (playing: boolean) => void,
@@ -23,7 +23,11 @@ export class VideoTurn {
   read(bytes: ArrayBuffer, peak: number, sourceActive?: boolean) {
     if (peak < 0.003) {
       if (!this.transmitting) {
-        this.previous = bytes;
+        // Keep up to 120 ms, including soft consonants just below threshold.
+        this.lead.push(bytes);
+        this.leadBytes += bytes.byteLength;
+        while (this.lead.length > 1 && this.leadBytes > 120 * 32)
+          this.leadBytes -= this.lead.shift()!.byteLength;
         return;
       }
       if (sourceActive) this.quiet = 0;
@@ -35,16 +39,14 @@ export class VideoTurn {
         return;
       }
     } else {
-      if (peak > 0.007) this.discard = false;
       this.quiet = 0;
     }
-    if (this.discard) return;
     if (!this.transmitting) {
       this.transmitting = true;
       this.pending++;
       this.state(true);
-      if (this.previous) this.audio(this.previous);
-      this.previous = undefined;
+      for (const packet of this.lead) this.audio(packet);
+      this.lead.length = this.leadBytes = 0;
     }
     this.audio(bytes);
   }
@@ -57,12 +59,13 @@ export class VideoTurn {
     return this.pending > 0 && !this.transmitting && now - this.lastEnd > 12000;
   }
   interrupt() {
-    if (this.pending) this.send({ command: 'interrupt' });
+    const active = this.pending > 0;
+    if (active) this.send({ command: 'interrupt' });
     this.transmitting = false;
     this.pending = this.quiet = 0;
-    this.previous = undefined;
-    this.discard = true;
-    this.state(false);
+    // The worklet generation rejects stale packets, even for quiet replies.
+    this.lead.length = this.leadBytes = 0;
+    if (active) this.state(false);
   }
 }
 

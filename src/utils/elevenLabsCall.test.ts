@@ -17,9 +17,10 @@ test('muting an ElevenLabs reply marks its transcript, and typed echoes do not d
   await call.start(async()=>({token:'fixture'}));options.onConnect({conversationId:'fixture'});
   options.onMessage({role:'agent',source:'ai',message:'A long answer.',event_id:4});options.onModeChange({mode:'speaking'});
   call.interrupt();assert.match(messages.at(-1).content,/interrupted/);
-  assert.equal(call.sendText('هلأ نحكي عربي'),false); // typing waits for the current reply to finish
+  assert.equal(call.sendText('هلأ نحكي عربي'),true);
+  assert.equal(call.sendText('duplicate'),false);
   options.onModeChange({mode:'listening'});
-  assert.equal(call.sendText('هلأ نحكي عربي'),true);assert.deepEqual(sent,['هلأ نحكي عربي']);
+  assert.deepEqual(sent,['هلأ نحكي عربي']);
   options.onMessage({role:'user',source:'user',message:'هلأ نحكي عربي',event_id:5});
   options.onMessage({role:'user',source:'user',message:'هلأ نحكي عربي',event_id:5});
   assert.equal(messages.filter(m=>m.role==='user').length,1);
@@ -93,4 +94,89 @@ test('restart targets only new call audio and reports blocked or missing playbac
   call.end();
   assert.equal(await call.restoreAudio(),'ended');
   assert.equal(starts,2);
+});
+
+test('send once while speaking, stop previous playback and retain cues without printing them', async t => {
+  permission(t,async()=>({getTracks:()=>[]}));
+  const messages:any[]=[],sent:string[]=[],levels:number[]=[],emotions:string[]=[];
+  let options:any;
+  const call=new ElevenLabsCall({...callbacks(),message:m=>messages.push(m),reaction:r=>emotions.push(r)},async o=>{
+    options=o;
+    o.onConnect?.({conversationId:'fixture'});
+    return {endSession:async()=>{},setMicMuted(){},setVolume:x=>levels.push(x.volume),sendUserMessage:text=>sent.push(text)};
+  });
+  call.prepareVideo(Promise.resolve());
+  await call.start(async()=>({token:'fixture'}));
+  options.onMessage({role:'agent',message:'[amused] Nice! [warm] How?',event_id:4});
+  options.onModeChange({mode:'speaking'});
+  assert.equal(call.sendText('But he is missing!'),true);
+  assert.equal(call.sendText('duplicate'),false);
+  assert.deepEqual(sent,['But he is missing!']);
+  assert.match(messages[1].content,/interrupted/);
+  assert.equal(messages[0].content,'Nice! How?');
+  options.onInterruption({event_id:4});
+  options.onModeChange({mode:'listening'});
+  options.onMessage({role:'user',message:'But he is missing!',event_id:5});
+  options.onMessage({role:'agent',message:'[soft] Oh no. [concerned] Is he safe?',event_id:6});
+  options.onModeChange({mode:'speaking'});
+  options.onModeChange({mode:'listening'});
+  assert.deepEqual(levels,[0,1]);
+  assert.deepEqual(emotions,['amused','concerned']);
+  assert.equal(messages.filter(m=>m.role==='user').length,1);
+  assert.equal(messages.at(-1).content,'Oh no. Is he safe?');
+  assert.ok(call.sendText('[warm] stays in user text.'));
+  assert.equal(messages.at(-1).content,'[warm] stays in user text.');
+  call.end();
+});
+
+test('video input waits for the avatar and respects a requested mute or hangup',async t=>{
+  permission(t,async()=>({getTracks:()=>[]}));
+  for (const action of ['talk','mute','hangup']) {
+    const states:string[]=[],mutes:boolean[]=[],texts:string[]=[];
+    let options:any;
+    let settle!: () => void;
+    const ready = new Promise<void>(resolve => { settle = resolve; });
+    const call=new ElevenLabsCall({...callbacks(),state:s=>states.push(s),message:m=>texts.push(m.content)},async o=>{
+      options=o;
+      const session={endSession:async()=>{},setMicMuted:(value:boolean)=>mutes.push(value),setVolume(){},sendUserMessage(){}};
+      options.onConversationCreated(session);
+      o.onConnect?.({conversationId:'fixture'});
+      return session;
+    });
+    call.prepareVideo(ready);
+    await call.start(async()=>({token:'fixture'}));
+    options.onMessage({role:'user',message:'background before video'});
+    assert.equal(call.sendText('premature'),false);
+    assert.deepEqual(mutes,[true]);
+    assert.deepEqual(texts,[]);
+    assert.deepEqual(states,[]);
+    if(action==='mute')call.mute(true);
+    if(action==='hangup')call.end();
+    settle();
+    await ready;
+    assert.equal(mutes.at(-1),action!=='talk');
+    assert.equal(states.at(-1),action==='hangup'?'idle':'listening');
+    call.end();
+  }
+});
+
+test('host can replace a reply without sending listening between the two answers',async t=>{
+  permission(t,async()=>({getTracks:()=>[]}));
+  let options:any;
+  const states:string[]=[],levels:number[]=[];
+  const call=new ElevenLabsCall({...callbacks(),state:s=>states.push(s)},async o=>{
+    options=o;
+    o.onConnect?.({conversationId:'fixture'});
+    return {endSession:async()=>{},setMicMuted(){},setVolume:x=>levels.push(x.volume),sendUserMessage(){}};
+  });
+  await call.start(async()=>({token:'fixture'}));
+  options.onMessage({role:'agent',message:'First response',event_id:1});
+  options.onModeChange({mode:'speaking'});
+  assert.ok(call.sendText('Hold on'));
+  options.onMessage({role:'agent',message:'Go ahead',event_id:2});
+  options.onModeChange({mode:'listening'});
+  assert.deepEqual(levels,[0,1]);
+  assert.equal(states.at(-1),'listening');
+  assert.ok(call.sendText('Next turn'));
+  call.end();
 });

@@ -1,4 +1,5 @@
-import { interruptVideoReply } from './avatarPlayback';
+import { hostedDelivery } from './hostedDelivery';
+import { interruptVideoReply, routedToVideo } from './avatarPlayback';
 import { Conversation, type PartialOptions } from '@elevenlabs/client';
 import type { NativeCallCallbacks } from './nativeVoiceCall';
 import { CallTranscript } from './callTranscript';
@@ -14,6 +15,10 @@ export class ElevenLabsCall {
   private timeout: ReturnType<typeof setTimeout> | undefined;
   private transcript: CallTranscript;
   private replyMuted = false;
+  private replacing = false;
+  private waitingForVideo = false;
+  private userMuted = false;
+  private videoCall = false;
   private output?: { context: AudioContext; gain: GainNode; analyser: AnalyserNode; player: HTMLAudioElement; samples: Uint8Array<ArrayBuffer> };
   private restoring = false;
   private mode = 'listening';
@@ -35,6 +40,22 @@ export class ElevenLabsCall {
     this.callbacks.metric({ event, source, at: performance.now(), ms });
   }
 
+  // Hold the microphone at the earliest SDK lifecycle event. The user's
+  // choice during setup always wins, even when the renderer falls back.
+  prepareVideo(ready: Promise<void>) {
+    this.videoCall = this.waitingForVideo = true;
+    void ready.then(() => {
+      if (this.closed) return;
+      this.waitingForVideo = false;
+      this.session?.setMicMuted(this.userMuted);
+      if (this.connected) this.callbacks.state(this.mode);
+    });
+  }
+  private resumeReply() {
+    if (!this.replyMuted) return;
+    this.replyMuted = false;
+    if (!routedToVideo(this.remotePlayer())) this.setLevel(1);
+  }
   async start(authenticate: (signal: AbortSignal) => Promise<any>) {
     try {
       // Check permission before creating a paid provider session. The SDK owns the actual call microphone.
@@ -48,19 +69,41 @@ export class ElevenLabsCall {
       const session = await this.connect({
         conversationToken: data.token, connectionType: 'webrtc', textOnly: false,
         dynamicVariables: data.dynamicVariables, userId: data.userId,
-        onConversationCreated: value => { if (this.closed) this.release(value); else this.session = value; },
-        onConnect: () => { if (!this.closed) { this.connected = true; clearTimeout(this.timeout); this.callbacks.state('listening'); this.metric('connected', 'client-control'); } },
+        onConversationCreated: value => {
+          if (this.closed) return this.release(value);
+          this.session = value;
+          if (this.userMuted || this.waitingForVideo) value.setMicMuted(true);
+        },
+        onConnect: () => { if (!this.closed) { this.connected = true; clearTimeout(this.timeout); if (!this.waitingForVideo) this.callbacks.state('listening'); this.metric('connected', 'client-control'); } },
         onModeChange: ({ mode }) => {
           if (this.closed) return;
           const previous = this.mode; this.mode = mode;
-          if (mode === 'listening' && this.replyMuted) { this.replyMuted = false; this.setLevel(1); }
-          if (mode === 'listening' && previous === 'speaking') { this.waiting = false; this.transcript.finish(); }
+          if (this.waitingForVideo) return;
+          if (mode === 'listening') {
+            this.resumeReply();
+            if (previous === 'speaking' && !this.replacing) {
+              this.waiting = false;
+              this.transcript.finish();
+            }
+            this.replacing = false;
+          }
           if (mode === 'speaking' && this.transcriptAt !== undefined && !this.modeMeasured) { this.modeMeasured = true; this.metric(`${this.inputKind}_to_speaking`, 'provider-event', performance.now() - this.transcriptAt); }
           this.callbacks.state(this.waiting && mode === 'listening' ? 'thinking' : mode);
         },
         onMessage: ({ role, source, message, event_id }) => {
           if (this.closed) return;
           const isUser = role === 'user' || source === 'user';
+          if (this.waitingForVideo) return;
+          if (!isUser) {
+            const { text, reaction } = hostedDelivery(message);
+            // The new answer can start without an intermediate listening event.
+            if (this.replacing) {
+              this.resumeReply();
+              this.replacing = false;
+            }
+            if (this.videoCall && reaction) this.callbacks.reaction?.(reaction);
+            message = text;
+          }
           const providerKey = String(event_id ?? `local-${++this.counter}`);
           if (isUser && this.pendingTyped?.text === message) this.userAliases.set(providerKey, this.pendingTyped.key);
           const key = isUser ? this.userAliases.get(providerKey) || providerKey : providerKey;
@@ -75,12 +118,17 @@ export class ElevenLabsCall {
         },
         onInterruption: ({ event_id }) => {
           if (this.closed) return;
-          interruptVideoReply(this.remotePlayer());
-          this.transcript.interrupt(); this.metric('provider_interruption', 'provider-event');
+          // A typed interruption has already flushed the previous turn.
+          if (!this.replacing && !this.pendingTyped) {
+            interruptVideoReply(this.remotePlayer());
+            this.transcript.interrupt();
+          }
+          this.metric('provider_interruption', 'provider-event');
         },
         onAgentResponseCorrection: ({ event_id, original_agent_response, corrected_agent_response }) => {
           if (this.closed) return;
-          this.transcript.correct(String(event_id), corrected_agent_response, original_agent_response);
+          this.transcript.correct(String(event_id), hostedDelivery(corrected_agent_response).text,
+            original_agent_response && hostedDelivery(original_agent_response).text);
         },
         onDisconnect: details => {
           if (this.closed) return;
@@ -97,6 +145,7 @@ export class ElevenLabsCall {
         } },
       });
       if (this.closed) { this.release(session); return; }
+      if (this.session !== session && (this.waitingForVideo || this.userMuted)) session.setMicMuted(true);
       this.session = session;
       if (session.getOutputVolume) this.meter = setInterval(() => {
         if (!this.closed && !this.replyMuted && this.mode === 'speaking' && !this.measured && this.transcriptAt !== undefined && session.getOutputVolume!() > .05) {
@@ -105,12 +154,27 @@ export class ElevenLabsCall {
       }, 50);
     } catch (error) { if (!this.closed) this.fail(error instanceof Error ? error.message : 'Microphone or connection unavailable.'); }
   }
-  mute(value: boolean) { if (!this.closed) this.session?.setMicMuted(value); }
+  mute(value: boolean) {
+    if (this.closed) return;
+    this.userMuted = value;
+    this.session?.setMicMuted(this.waitingForVideo || value);
+  }
   sendText(value: string): boolean {
     const text = value.trim();
-    if (this.closed || !this.connected || this.mode !== 'listening' || this.waiting || !text || text.length > 4000 || !this.session?.sendUserMessage) return false;
+    const speaking = this.mode === 'speaking';
+    if (this.closed || !this.connected || this.waitingForVideo || this.replacing ||
+        (!speaking && this.waiting) || !text || text.length > 4000 || !this.session?.sendUserMessage) return false;
     const key = `typed-${++this.counter}`;
+    // Hand the text to the provider before discarding current playback. A
+    // synchronous send failure must leave the draft and old reply intact.
     this.session.sendUserMessage(text);
+    if (speaking) {
+      this.replacing = true;
+      if (!this.replyMuted) this.interrupt();
+    } else if (this.videoCall) {
+      // The host can already be listening while LemonSlice still has a tail.
+      interruptVideoReply(this.remotePlayer());
+    }
     this.pendingTyped = { key, text }; this.seenUsers.add(key); this.inputKind = 'text';
     this.waiting = true; this.transcriptAt = performance.now(); this.measured = false; this.modeMeasured = false;
     this.transcript.receive(key, 'user', text); this.callbacks.state('thinking'); this.metric('text_sent', 'client-control');
@@ -148,11 +212,12 @@ export class ElevenLabsCall {
     return players.length===1 ? players[0] : undefined;
   }
   avatarOutput() {
-    if (this.closed || !this.connected || this.replyMuted) return;
+    if (this.closed || this.replyMuted) return;
+    if (!this.connected) return this.videoCall ? { waitingForTrack: true } : undefined;
     if (this.output) return this.output.context.state === 'running' ? { stream: this.remoteAudio() } : undefined;
     const player = this.remotePlayer();
     if (player) return { player };
-    return { spectrum: () => this.session?.getOutputByteFrequencyData?.() };
+    return { waitingForTrack: this.videoCall, spectrum: () => this.session?.getOutputByteFrequencyData?.() };
   }
   remoteAudio() {
     if (this.closed || !this.connected) return;
@@ -201,7 +266,16 @@ export class ElevenLabsCall {
     }
   }
   // The SDK handles spoken interruptions. This control silences the current reply locally.
-  interrupt() { if (!this.closed) { interruptVideoReply(this.remotePlayer()); const at = performance.now(); this.replyMuted = true; this.setLevel(0); this.transcript.interrupt(); this.metric('playback_muted', 'client-control', performance.now() - at); } }
+  interrupt() {
+    if (this.closed) return;
+    const at = performance.now();
+    const player = this.remotePlayer();
+    this.replyMuted = true;
+    interruptVideoReply(player);
+    if (!routedToVideo(player)) this.setLevel(0);
+    this.transcript.interrupt();
+    this.metric('playback_muted', 'client-control', performance.now() - at);
+  }
   private release(session: Session) {
     if (this.released.has(session)) return;
     this.released.add(session);

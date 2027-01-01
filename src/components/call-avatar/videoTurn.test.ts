@@ -187,3 +187,29 @@ test('shorter packets retain silence thresholds and late confirmations cannot re
     assert.deepEqual(signals,[true,false]);
   }
 });
+
+test('a new quiet answer keeps its low onset and cannot replay audio from before interruption', () => {
+  const samples: number[] = [];
+  const turn = new VideoTurn((p: any) => {
+    if (p.command === 'audio') samples.push(Buffer.from(p.audio,'base64')[0]);
+  }, () => {});
+  const tick = (marker: number, peak = .002) => turn.read(new Uint8Array(1280).fill(marker).buffer,peak);
+  tick(1,.3);
+  turn.interrupt();
+  tick(2);
+  turn.interrupt();
+  for (let n=3;n<7;n++) tick(n);
+  tick(7,.004);
+  assert.deepEqual(samples,[1,4,5,6,7]);
+});
+
+test('clearing an idle route does not fake a completed reply',()=>{
+  const states:boolean[]=[];
+  const turn=new VideoTurn(()=>{},active=>states.push(active));
+  turn.interrupt();
+  assert.deepEqual(states,[]);
+  turn.read(new ArrayBuffer(1280),.08);
+  turn.interrupt();
+  turn.interrupt();
+  assert.deepEqual(states,[true,false]);
+});

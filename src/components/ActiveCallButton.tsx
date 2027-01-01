@@ -4,11 +4,11 @@ import { Mic, MicOff, PhoneOff, Square } from 'lucide-react';
 export type ChatCall = { avatar?: ReactNode; muted?:boolean; remoteAudio?:()=>MediaStream|undefined; canType:boolean; ready:boolean; send:(text:string)=>boolean };
 
 type Props = {
-  route?:string; settings?:ReactNode; status:string; muted:boolean; onMute:()=>void; onEnd:()=>void;
+  allowMuteWhileConnecting?: boolean; route?:string; settings?:ReactNode; status:string; muted:boolean; onMute:()=>void; onEnd:()=>void;
   onInterrupt:()=>void; holdButton?:ReactNode;
 };
 
-export function ActiveCallButton({route, settings, status, muted, onMute, onEnd, onInterrupt, holdButton}:Props) {
+export function ActiveCallButton({allowMuteWhileConnecting, route, settings, status, muted, onMute, onEnd, onInterrupt, holdButton}:Props) {
   const connecting = status === 'connecting';
   const action = connecting ? 'Cancel call' : 'End call';
   const mic = muted ? 'Unmute' : 'Mute';
@@ -16,7 +16,7 @@ export function ActiveCallButton({route, settings, status, muted, onMute, onEnd,
   return <div className="flex items-center rounded-xl border border-white/15 bg-white/5 text-white">
     {settings}
     {status === 'speaking' && <button type="button" title="Stop speaking" aria-label="Stop speaking" className={control} onClick={onInterrupt}><Square size={15}/></button>}
-    {holdButton || <button type="button" className={control} disabled={connecting} title={mic} aria-label={mic} onClick={onMute}>
+    {holdButton || <button type="button" className={control} disabled={connecting && !allowMuteWhileConnecting} title={mic} aria-label={mic} onClick={onMute}>
       {muted ? <MicOff size={17} className="text-amber-300"/> : <Mic size={17}/>}
     </button>}
     <button type="button" aria-label={action} title={action} onClick={onEnd}

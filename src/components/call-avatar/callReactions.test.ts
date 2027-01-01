@@ -315,3 +315,45 @@ test('an interim laugh still fades after the final transcript and an interruptio
   assert.deepEqual(events,['amused','warm','neutral','sad']);
   call.enable(false);
 });
+
+test('sudden danger interrupts a joke, stays through a warm reply and releases only on safe news',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const reactions=createCallReactions(), sent:string[]=[];
+  reactions.enable(true);
+  const detach=reactions.attach(async cue=>{sent.push(cue)});
+  reactions.listen('My dog sang karaoke. It was hilarious!');
+  await tick();
+  assert.equal(sent.at(-1),'amused');
+  reactions.listen('He ran out into traffic. He’s missing! Everyone is terrified.');
+  reactions.interpret('warm');
+  assert.equal(reactions.reply('Oh no! Tell me more.'),'comforting');
+  await tick();
+  assert.ok(['alarmed','concerned'].includes(sent.at(-1)!));
+  reactions.listen('He’s back home safe and sound.');
+  await tick();
+  assert.equal(sent.at(-1),'relieved');
+  detach();
+});
+test('separate danger from ordinary missed events and uncertain outcomes',()=>{
+  for(const s of ['She’s missing','Our dog ran into traffic','I can’t find my daughter','My friend went missing']) assert.equal(reactionFor(s),'alarmed',s);
+  for(const s of ['I am missing a deadline','He is missing his keys','She is missing you', 'He is missing school']) assert.notEqual(reactionFor(s),'alarmed',s);
+  for(const s of ['I hope she is home safe','I wish he was safe at home','She is not safe at home','He was home safe, but now he is missing']) assert.notEqual(reactionFor(s),'relieved',s);
+  assert.equal(reactionFor('The puppy ran into traffic, but now she is home safe.'),'relieved');
+});
+
+test('an interruption with new context goes directly from laughter to alarm',async()=>{
+  const calls:string[]=[];
+  const r=createCallReactions();
+  r.enable(true);
+  const stop=r.attach(async cue=>{calls.push(cue)});
+  r.listen('Hilarious!');
+  await tick();
+  r.interrupt();
+  r.listen("He's missing!");
+  await tick();
+  assert.deepEqual(calls,['amused','alarmed']);
+  r.interrupt();
+  await tick();
+  assert.equal(calls.at(-1),'neutral');
+  stop();
+});

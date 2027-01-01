@@ -21,6 +21,10 @@ export function prepareReplyPlayer(owner: object, player: HTMLAudioElement) {
   routes.get(owner)?.hold(player);
 }
 
+export function routedToVideo(owner?: object | null) {
+  return !!owner && routes.has(owner);
+}
+
 export function interruptVideoReply(owner?: object | null) {
   if (owner) routes.get(owner)?.interrupt();
 }

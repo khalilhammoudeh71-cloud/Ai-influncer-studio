@@ -196,3 +196,20 @@ test('enlarging the window raises the quality ceiling on the next check', async(
   assert.deepEqual(tiers,['medium','high']);
   d.close();
 });
+
+test('a small HD call waits for the first keyframe without an immediate downgrade',async()=>{
+  const {watchVideoDelivery}=await import('./videoReady');
+  const {video,present}=frameVideo();
+  const tiers:string[]=[];
+  let now=0;
+  const d=watchVideoDelivery(video,{quality:q=>tiers.push(q),enabled:()=>{}},()=>now,true);
+  now=810;
+  d.check();
+  assert.deepEqual(tiers,['high']);
+  assert.equal(d.stalls,0);
+  present(.01);
+  now=1200;
+  d.check();
+  assert.deepEqual(tiers,['high','low']);
+  d.close();
+});
