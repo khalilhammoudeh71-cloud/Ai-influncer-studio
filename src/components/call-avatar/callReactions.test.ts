@@ -3,6 +3,40 @@ import assert from 'node:assert/strict';
 import { reactionFor, createCallReactions } from './callReactions';
 import { setImmediate as tick } from 'node:timers/promises';
 
+test('movement varies across real turns, never across packets, retries or sessions', async t => {
+  const call = createCallReactions();
+  call.enable(true);
+  t.after(() => call.enable(false));
+  const poses: string[] = [];
+  let rejectFirst = true;
+  const send = async (cue: string, _signal: AbortSignal, pose: number) => {
+    if (cue === 'neutral') return;
+    poses.push(cue + pose);
+    if (rejectFirst) { rejectFirst = false; throw Error('offline'); }
+  };
+  call.attach(send);
+  for (let turn = 0; turn < 4; turn++) {
+    call.attend();
+    call.attend();
+    await tick();
+    call.listen('I am worried');
+    await tick();
+    call.interpret('concerned');
+    call.reply('Tell me more');
+    call.playback(true);
+    await tick();
+    call.interrupt();
+    await tick();
+  }
+  call.attach(send);
+  call.attend();
+  await tick();
+  assert.deepEqual(poses, [
+    'attentive0','concerned0','attentive0','concerned1','attentive1','concerned2',
+    'attentive2','concerned0','attentive0',
+  ]);
+});
+
 test('expression follows the topic, with serious and negated statements ahead of laughter', () => {
   for (const [text, expected] of [
     ['I got the job!', 'excited'], ['That was hilarious 😂', 'amused'], ['This is not funny', 'serious'],
@@ -58,6 +92,77 @@ test('no transcript in control messages, only the most recent change is sent aft
   assert.deepEqual(events, ['amused','sad']);
   stop();
   control.enable(false);
+});
+
+test('ordinary caller speech gets one attentive response without VAD and yields to real news', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const r = createCallReactions(), sent: string[] = [];
+  r.enable(true);
+  t.after(() => r.enable(false));
+  r.attach(async cue => { sent.push(cue); });
+  r.preview('I was on my way', false);
+  r.preview('...');
+  t.mock.timers.tick(400);
+  assert.deepEqual(sent,[]);
+  r.preview('I was');
+  t.mock.timers.tick(80);
+  r.preview('I was on my way');
+  t.mock.timers.tick(180);
+  await tick();
+  assert.deepEqual(sent,['attentive']);
+  r.preview('I was on my way home');
+  r.attend();
+  r.preview('I was on my way home and I got robbed');
+  t.mock.timers.tick(95);
+  await tick();
+  assert.deepEqual(sent,['attentive','alarmed']);
+  r.preview('I was on my way');
+  t.mock.timers.tick(300);
+  await tick();
+  assert.deepEqual(sent,['attentive','alarmed']);
+});
+
+test('new speech releases the previous smile but neutral partials never erase a reaction in progress', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const r = createCallReactions(), sent: string[] = [];
+  r.enable(true);
+  t.after(() => r.enable(false));
+  r.attach(async cue => { sent.push(cue); });
+  r.listen('Just kidding');
+  r.playback(true);
+  await tick();
+  t.mock.timers.tick(1500);
+  r.playback(false);
+  await tick();
+  r.preview('I was walking');
+  t.mock.timers.tick(200);
+  await tick();
+  assert.deepEqual(sent,['playful','warm','attentive']);
+  r.preview('I got the job');
+  t.mock.timers.tick(250);
+  await tick();
+  r.preview('just yesterday');
+  t.mock.timers.tick(250);
+  await tick();
+  assert.equal(sent.at(-1),'excited');
+});
+
+test('the neutral attention fallback never survives a final, interruption, or closed call', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const r = createCallReactions(), sent: string[] = [];
+  r.enable(true);
+  r.attach(async cue => { sent.push(cue); });
+  r.preview('I was walking');
+  r.listen('I was walking');
+  t.mock.timers.tick(500);
+  r.preview('I was walking');
+  r.interrupt();
+  t.mock.timers.tick(500);
+  r.preview('I was walking');
+  r.enable(false);
+  t.mock.timers.tick(500);
+  await tick();
+  assert.deepEqual(sent,[]);
 });
 
 test('unstable partial words do not flash a smile and a partial settles before the final transcript', async t => {

@@ -1,10 +1,11 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { isReaction, type AvatarCue } from '../shared/avatarReaction';
+import { isReaction, poseCount, type AvatarCue } from '../shared/avatarReaction';
 
 // The prompt renderer responds to the character's general demeanor. Give
 // each moment a listening expression and a related speaking posture instead
 // of asking it to repeat a sequence of movements throughout the turn.
-const moods: Record<AvatarCue, { listen: string; speak: string }> = {
+type Posture = { listen: string; speak: string };
+const moods: Record<AvatarCue, Posture> = {
   attentive: {
     listen: 'Leans slightly forward from the waist, shoulders angled toward the caller. A small nod, focused eyes and resting lips.',
     speak: 'Attentive, torso turned toward the listener, shoulders loose and eyes focused.',
@@ -35,7 +36,7 @@ const moods: Record<AvatarCue, { listen: string; speak: string }> = {
   },
   playful: {
     listen: 'In on the joke, a knowing look with lifted brows and an off-center grin.',
-    speak: 'Playfully teasing, a quick side glance, a small shoulder tilt and a wry smile.',
+    speak: 'Playfully teasing, a smile in the eyes and a brief shoulder tilt with a soft chuckle.',
   },
   surprised: {
     listen: 'Suddenly surprised, eyes wide, brows high, upper body drawn back.',
@@ -66,11 +67,64 @@ const moods: Record<AvatarCue, { listen: string; speak: string }> = {
     speak: 'Serious and composed, unsmiling with deliberate head movement and grounded shoulders.',
   },
 };
+// Give repeated conversational beats a different physical emphasis. Keep
+// rare reactions (e.g. sudden alarm) specific rather than adding idle motion.
+const alternatives: Partial<Record<AvatarCue, [Posture, Posture]>> = {
+  attentive: [
+    { listen: 'Still and intent, head tipped toward the voice, chin slightly lowered. Steady eyes, lips at rest.',
+      speak: 'Engaged, chin lifting slightly into direct eye contact, shoulders settling.' },
+    { listen: 'Upright and alert, shoulders settling back, a slight lift of the brows, mouth relaxed.',
+      speak: 'Responsive and focused, a slight shift of weight forward, relaxed brow.' },
+  ],
+  neutral: [
+    { listen: 'At rest, lips relaxed, gaze briefly drifting aside and returning. Easy breathing through relaxed shoulders.',
+      speak: 'Conversational, shifting weight to one side, eyes engaged and mouth resting between phrases.' },
+    { listen: 'Calm, head level, relaxed mouth and shoulders settling gently with a breath.',
+      speak: 'Casual and present, an easy change of head angle with the cadence of the words.' },
+  ],
+  amused: [
+    { listen: 'Caught off guard by the joke, eyes narrowing with delight, cheeks lifting as the shoulders bounce briefly.',
+      speak: 'A spontaneous laugh, leaning forward briefly with crinkled eyes and a short shake of the shoulders.' },
+    { listen: 'Delighted, head tipping to one side as a broad grin reaches the eyes, a brief lift through the chest.',
+      speak: 'Laughing with eyes squeezed slightly and cheeks high, head tipping back briefly as shoulders relax.' },
+  ],
+  playful: [
+    { listen: 'Quietly amused, a small sideways look and one lifted brow, lips curling at one corner.',
+      speak: 'A light chuckle, a small head tilt and a knowing look back toward the listener.' },
+    { listen: 'Sharing a joke, a fleeting half smile and gentle dip of the chin.',
+      speak: 'Wry amusement, one brow up, smiling eyes and a tiny sideways shift of the shoulders.' },
+  ],
+  warm: [
+    { listen: 'Receptive, soft direct gaze, breathing evenly with relaxed shoulders.',
+      speak: 'Sincere, chin lifting slightly, soft eyes and a small warm smile that fades.' },
+    { listen: 'Kind, head gently angled to one side with a relaxed mouth and soft eyes.',
+      speak: 'Affectionate, shoulders easing back, a gentle nod of acknowledgment.' },
+  ],
+  curious: [
+    { listen: 'Interested, shoulders turned slightly, eyes fixed on the caller, brows lifting.',
+      speak: 'Inquisitive, one brow raised and head dipping forward slightly.' },
+    { listen: 'Intrigued, chin lifting from a thoughtful pause, gaze returning to the caller.',
+      speak: 'Curious, leaning in a little as the eyes brighten with interest.' },
+  ],
+  concerned: [
+    { listen: 'Worried and unsmiling, leaning forward with a slight crease between the brows, lips pressed together.',
+      speak: 'Concerned and unsmiling, head tilted in empathy, brows drawn together, gaze steady.' },
+    { listen: 'Uneasy and unsmiling, chin dropping slightly, attentive eyes under a knitted brow.',
+      speak: 'Visibly concerned and unsmiling, posture still, eyes soft and brows raised at the center.' },
+  ],
+  sad: [
+    { listen: 'Sad and unsmiling, eyes softening, inner brows rising, head still as shoulders drop.',
+      speak: 'Grieving and unsmiling, lowered chin and a slow return to eye contact.' },
+    { listen: 'Quiet sadness, unsmiling, slight inward curl of the shoulders, gaze briefly downward.',
+      speak: 'Moved and unsmiling, slow nod, gentle eye contact and a subdued expression.' },
+  ],
+};
 const framing = 'Hands resting low. Keep the original outfit, camera distance and framing.';
-export function directions(cue: AvatarCue) {
+export function directions(cue: AvatarCue, pose = 0) {
+  const posture = alternatives[cue]?.[pose - 1] ?? moods[cue];
   return {
-    agent_prompt: [moods[cue].speak, framing].join(' '),
-    agent_idle_prompt: ['Listening silently.', moods[cue].listen, framing].join(' '),
+    agent_prompt: [posture.speak, framing].join(' '),
+    agent_idle_prompt: ['Listening silently.', posture.listen, framing].join(' '),
   };
 }
 
@@ -82,6 +136,11 @@ const actions: Record<AvatarCue, string> = {
   shy: 'glance_down', warm: 'move_subtle', amused: 'laugh', playful: 'glance_sideways',
   surprised: 'raise_eyebrow', excited: 'excited', curious: 'lean_slow',
   alarmed: 'lean_strong', concerned: 'lean_slow', sad: 'glance_down', serious: 'lean_long',
+};
+const alternateActions: Partial<Record<AvatarCue, [string, string]>> = {
+  attentive: ['lean_slow','move_subtle'], curious: ['raise_eyebrow','listen'],
+  playful: ['raise_eyebrow','move_subtle'], warm: ['listen','lean_slow'],
+  concerned: ['listen','lean_long'], sad: ['lean_slow','listen'],
 };
 
 // The session and control requests can land on different serverless instances.
@@ -99,17 +158,18 @@ export function reactionTicket(config: Credentials, session: unknown, now = Date
 
 export async function changeReaction(config: Credentials, body: unknown, request = fetch) {
   if (!body || typeof body !== 'object') return 400;
-  const {reaction, reactionTicket: ticket} = body as Record<string,unknown>;
+  const {reaction, reactionTicket: ticket, pose = 0} = body as Record<string,unknown>;
+  if (typeof pose !== 'number' || !Number.isInteger(pose) || pose < 0 || pose >= poseCount) return 400;
   if ((reaction !== 'attentive' && !isReaction(reaction)) || typeof ticket !== 'string' || ticket.length > 200) return 400;
   const [session, expiry, mac, ...extra] = ticket.split('.');
   if (extra.length || !sessionPattern.test(session) || !/^\d{1,16}$/.test(expiry) || Number(expiry) <= Date.now() ||
     !/^[a-zA-Z0-9_-]{43}$/.test(mac || '') ||
     !timingSafeEqual(Buffer.from(mac),Buffer.from(signature(config,session+'.'+expiry)))) return 403;
-  const {agent_prompt, agent_idle_prompt} = directions(reaction);
+  const {agent_prompt, agent_idle_prompt} = directions(reaction, pose);
   const signal = AbortSignal.timeout(2000);
   try {
     const events = config.model?.startsWith('cwm-') ? [
-      {event:'action', action:actions[reaction]},
+      {event:'action', action:alternateActions[reaction]?.[pose - 1] ?? actions[reaction]},
     ] : [
       {event:'update-agent-prompt', agent_prompt},
       {event:'update-idle-prompt', idle_prompt:agent_idle_prompt},

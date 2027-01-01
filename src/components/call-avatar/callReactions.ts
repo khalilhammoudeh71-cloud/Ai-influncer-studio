@@ -1,11 +1,11 @@
-import { isReaction, type AvatarCue, type Reaction } from '../../../shared/avatarReaction';
+import { isReaction, poseCount, type AvatarCue, type Reaction } from '../../../shared/avatarReaction';
 import { inferVoiceEmotion, type VoiceEmotion } from '../../../shared/voiceDelivery';
 
 // Match a situation involving the caller, not a standalone word like
 // "police". Keep negations and unrelated searches out of the alarm cue.
 function immediateAlarm(text: string) {
   return /\b(?:police|cops)\s+(?:are\s+)?(?:looking for|searching for|after|chasing|following)\s+(?:me|us)\b/.test(text)
-    || /\b(?:(?:someone|somebody|a stranger) is (?:chasing|following|threatening) me|i(?:'m| am) (?:being followed|in danger)|i just got (?:robbed|mugged))\b/.test(text)
+    || /\b(?:(?:someone|somebody|a stranger) is (?:chasing|following|threatening) me|i(?:'m| am) (?:being followed|in danger)|i (?:just )?got (?:robbed|mugged))\b/.test(text)
     || /(?:الشرط[ةه]|البوليس|الدرك|الامن)\s+(?:عم\s+|قاعدين\s+)?(?:[بتين]{1,2}(?:دور|فتش|بحث)(?:وا?|ون)?\s+(?:علي[اي]?|علينا|عني|عنا)|[بتين]{1,2}لاحق(?:و)?(?:ني|نا)|وراي[اي]?|ورانا)(?!\p{L})/u.test(text)
     || /(?:في (?:حدا|حد|شخص) (?:عم )?[بي]{1,2}(?:لحقني|لاحقني|هددني)|انا (?:بخطر|في خطر)|انسرقت|تعرضت لاعتداء)(?!\p{L})/u.test(text);
 }
@@ -89,7 +89,7 @@ function followsUp(text: string) {
   return /^(?:(?:yes|yeah|yep|right|okay|ok|exactly|i know|it is|i did|tell me more|go on|and then|ايه|اه|ايوه|صح|هيك|تمام|بالزبط|بالضبط|مزبوط|مظبوط|كمل|كملي|وبعدين|بعدين)(?: |$)){1,4}$/.test(words);
 }
 
-type Publisher = (cue: AvatarCue, signal: AbortSignal) => Promise<void>;
+type Publisher = (cue: AvatarCue, signal: AbortSignal, pose: number) => Promise<void>;
 
 export function createCallReactions() {
   let enabled = false;
@@ -98,6 +98,7 @@ export function createCallReactions() {
   let ambiguous = false;
   let playing = false;
   let turn = 0;
+  let lastEndedTurn = -1;
   let lastLaugh = -Infinity;
   let interpreted: Reaction | undefined;
   let settle: ReturnType<typeof setTimeout> | undefined;
@@ -127,6 +128,12 @@ export function createCallReactions() {
   let pendingPreview: Reaction | undefined;
   let publish: (() => void) | undefined;
   let detach: (() => void) | undefined;
+
+  function canAttend() {
+    // A friendly expression can linger briefly after an answer. Let new
+    // speech take its place, but keep a reaction to the current sentence.
+    return !playing && !distress(listening) && (current === 'neutral' || turn === lastEndedTurn);
+  }
 
   function clearPreview() {
     clearTimeout(interim);
@@ -198,6 +205,9 @@ export function createCallReactions() {
     attach(send: Publisher) {
       detach?.();
       const controller = new AbortController();
+      // Only advance on a real, accepted change. Retransmission, audio packets
+      // and elapsed time alone must never trigger motion or extra requests.
+      const nextPose = new Map<AvatarCue, number>();
       let last: AvatarCue | undefined = 'neutral';
       let busy = false;
       async function flush() {
@@ -205,7 +215,9 @@ export function createCallReactions() {
         busy = true;
         const sent = current;
         try {
-          await send(sent, controller.signal);
+          const pose = nextPose.get(sent) ?? 0;
+          await send(sent, controller.signal, pose);
+          nextPose.set(sent, (pose + 1) % poseCount);
           last = sent;
         } catch {
           // A failed update can leave only one of the two prompts applied.
@@ -231,6 +243,7 @@ export function createCallReactions() {
       return stop;
     },
     attend() {
+      if (pendingPreview === 'neutral') clearPreview();
       if (!enabled || current === 'attentive' || distress(listening) || pendingPreview) return;
       turn++;
       cancelBeat();
@@ -244,7 +257,18 @@ export function createCallReactions() {
       const cue = caller ? callerCue(text, previous) : reactionFor(text);
       if (cue === pendingPreview) return;
       clearPreview();
-      if (cue === 'neutral') return;
+      if (cue === 'neutral') {
+        // Studio and Super Agent can have partial transcripts without any
+        // voice activity events. A short stable stretch of ordinary speech
+        // deserves attention, without overriding speech or a stronger cue.
+        if (!caller || !canAttend() || !/[\p{L}\p{N}]/u.test(text)) return;
+        pendingPreview = cue;
+        interim = setTimeout(() => {
+          pendingPreview = undefined;
+          if (canAttend()) this.attend();
+        }, 180);
+        return;
+      }
       pendingPreview = cue;
       // Ignore unstable single partials, e.g. a negation arriving a beat later.
       interim = setTimeout(() => {
@@ -349,6 +373,7 @@ export function createCallReactions() {
         if (current === 'excited') clearTimeout(transition);
       }
       else {
+        lastEndedTurn = turn;
         remember(listening);
         // Give concern more space than a playful expression. Avoid
         // carrying a startled look or a laugh into the next exchange.

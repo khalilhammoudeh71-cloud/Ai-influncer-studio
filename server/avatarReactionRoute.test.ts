@@ -64,6 +64,9 @@ test('reaction updates verify each caller and session without waiting for the cr
   assert.equal(profiles,0);
   const options=await localFetch('http://127.0.0.1:'+addr.port+'/avatar/options',{headers:{Authorization:'Bearer owner'}});
   assert.equal(options.status,200);
-  await options.text();
+  assert.deepEqual(await options.json(),{enabled:true,livekitUrl:'wss://room.invalid'});
   assert.equal(profiles,1);
+  const denied = await localFetch('http://127.0.0.1:'+addr.port+'/avatar/options',{headers:{Authorization:'Bearer excluded'}});
+  assert.deepEqual(await denied.json(),{enabled:false});
+  assert.equal(events.length,2);
 });

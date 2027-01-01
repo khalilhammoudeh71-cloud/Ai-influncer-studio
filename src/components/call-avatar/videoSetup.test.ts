@@ -1,9 +1,35 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {videoPreparation} from './videoSetup';
+import {videoPreparation,prepareVideoTransport} from './videoSetup';
 import {videoTimings} from './videoReady';
 import {stageLayout, fitWindow} from './windowSize';
 import {pairedPlaybackStream} from './voiceDelay';
+
+test('warm only the authorized media host without a token, room, or waiting for the network', async () => {
+  const controller = new AbortController();
+  const calls: Array<[unknown,RequestInit|undefined]> = [];
+  const request: typeof fetch = async (url,init) => {
+    calls.push([url,init]);
+    throw Error('offline');
+  };
+  for (const url of [undefined, null, false, 'ws://bad','wss://user:pass@example.net','wss://example.net/?key=secret','wss://host/token']) {
+    prepareVideoTransport(url, controller.signal, request);
+  }
+  assert.equal(calls.length,0);
+  assert.equal(prepareVideoTransport('wss://room.invalid/',controller.signal,request),undefined);
+  const [url, opts] = calls[0];
+  assert.equal(url,'https://room.invalid/');
+  assert.equal(opts?.method,'HEAD');
+  assert.equal(opts?.credentials,'omit');
+  assert.equal(opts?.redirect,'error');
+  assert.equal(opts?.body,undefined);
+  assert.equal(opts?.headers,undefined);
+  assert.equal(opts?.signal?.aborted,false);
+  controller.abort();
+  assert.equal(opts?.signal?.aborted,true);
+  prepareVideoTransport('wss://room.invalid/',controller.signal,request);
+  assert.equal(calls.length,1);
+});
 
 test('expanded call uses all available height for the photo and clips only transport padding', () => {
   const stage = stageLayout(700, 604, 700, 1000, 1);

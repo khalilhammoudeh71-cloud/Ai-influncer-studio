@@ -313,7 +313,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
       connected = true;
       if (reactionTicket && reactions) {
         cueStatus = 'idle';
-        detachReactions = reactions.attach(async (reaction, signal) => {
+        detachReactions = reactions.attach(async (reaction, signal, pose) => {
           cueStatus = 'sending';
           timings.sendCue();
           try {
@@ -322,7 +322,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
             const result = await fetch('/api/native-voice/avatar/reaction', {
               method: 'POST',
               headers: { ...auth, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ reactionTicket, reaction }),
+              body: JSON.stringify({ reactionTicket, reaction, pose }),
               signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
             });
             if (!result.ok) throw Error('Expression update unavailable');

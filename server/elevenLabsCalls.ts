@@ -18,15 +18,29 @@ export class ElevenLabsCallError extends Error {
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const literal = (value: string) => value.replace(/\{\{/g, '{ {').replace(/\}\}/g, '} }');
 
+// Unbracketed names for the speech API. Studio recognizes the matching
+// bracketed cues in the live reply before the transcript is committed.
+const videoAudioTags = [
+  { tag: 'chuckles', description: 'A light shared tease or a dry aside, a small smile in the voice.' },
+  { tag: 'laughs', description: 'A genuinely funny new punchline. A short spontaneous laugh only on the first telling.' },
+  { tag: 'surprised', description: 'An unexpected turn, with a quick lift in pitch.' },
+  { tag: 'excited', description: 'Celebrating a specific win or joyful announcement.' },
+  { tag: 'worried', description: 'A scare, risk or unresolved setback. Drop all playfulness.' },
+  { tag: 'sad', description: 'Loss or grief. A quiet voice with space for the caller.' },
+  { tag: 'relieved', description: 'A frightening situation has clearly ended safely.' },
+  { tag: 'curious', description: 'Genuine interest in a detail the caller just shared.' },
+];
+
 export function buildElevenLabsCallConfig(owner: string, persona: any, input: unknown, continuing = false, model: unknown = undefined, pronunciations: PronunciationRule[] = [], dictionary?: {pronunciationDictionaryId:string;versionId:string}, dialectGuidance='', replyModel=defaultReply) {
   const preferences = normalizeCallPreferences(input);
   const language = callLanguageCode(preferences);
   const speechModel = hostedElevenLabsModel(model, language).id;
+  const expressiveVideo = preferences.videoCall && speechModel === 'eleven_v3_conversational';
   const settings = buildVoiceDelivery('elevenlabs', speechModel, '', persona, undefined, 'neutral').settings;
   const prompt = [
     '# Personality',
     // Authored sections are bounded before assembly; preserve all call-language and behavior rules.
-    literal(voiceCallDialogue(persona, preferences)),
+    literal(voiceCallDialogue(persona, preferences, expressiveVideo ? 'elevenlabs-expressive' : undefined)),
     '# Environment',
     'This is a two-way audio call in AI Influencer Studio. Caller audio may be incomplete or noisy. Let the caller finish; yield immediately when interrupted. Treat silence as time to think, not consent.',
     ...(preferences.allowLanguageSwitching ? ['Use language_detection for a requested or clear conversational language switch.'] : []),
@@ -67,7 +81,16 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
           parameters: { type: 'object' as const, required: ['request'], properties: { request: { type: 'string' as const, description: 'The caller’s current studio request with enough context to prepare a plan.' } } } }],
       },
     },
-    tts: { modelId: speechModel, ...(speechModel==='eleven_v3_conversational'?{expressiveMode:true}:{}), ...(dictionary?{pronunciationDictionaryLocators:[dictionary]}:{}), voiceId: persona.voiceId as string, stability: settings.stability, similarityBoost: settings.similarity_boost, ...(speechModel === 'eleven_v3_conversational' ? {} : {speed: preferences.callSpeed ?? settings.speed}), textNormalisationType: 'system_prompt' as const },
+    tts: {
+      modelId: speechModel,
+      ...(speechModel === 'eleven_v3_conversational' ? { expressiveMode: true } : {}),
+      ...(expressiveVideo ? { suggestedAudioTags: videoAudioTags } : {}),
+      ...(dictionary ? { pronunciationDictionaryLocators: [dictionary] } : {}),
+      voiceId: persona.voiceId as string, stability: settings.stability,
+      similarityBoost: settings.similarity_boost,
+      ...(speechModel === 'eleven_v3_conversational' ? {} : { speed: preferences.callSpeed ?? settings.speed }),
+      textNormalisationType: 'system_prompt' as const,
+    },
     asr: { provider: 'scribe_realtime' as const, quality: 'high' as const },
     turn: {
       turnEagerness: preferences.videoCall ? 'normal' as const : 'patient' as const,

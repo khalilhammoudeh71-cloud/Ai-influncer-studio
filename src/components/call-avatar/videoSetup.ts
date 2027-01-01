@@ -1,5 +1,5 @@
 // Owned by one call, including the time spent negotiating the voice connection.
-// This prepares local assets only. The paid session still requires live audio.
+// The image and transport can prepare early. A paid session still requires live audio.
 export function videoPreparation<T>(
   load: (image: string, signal: AbortSignal, owner: string | null) => Promise<T>,
   now = () => performance.now(),
@@ -25,14 +25,25 @@ export function videoPreparation<T>(
   return { get, clear, get startedAt() { return job?.startedAt; } };
 }
 
+// Mirror LiveKit's tokenless prepareConnection HEAD while the voice call
+// authenticates. A dropped hint must never delay dialing or open a room.
+export function prepareVideoTransport(url: unknown, signal: AbortSignal, request = fetch) {
+  if (signal.aborted || typeof url !== 'string' || !/^wss:\/\/[a-zA-Z0-9.-]+(:\d+)?\/?$/.test(url)) return;
+  void request(url.replace(/^wss:/, 'https:'), {
+    method: 'HEAD', mode: 'no-cors', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+  }).catch(() => {});
+}
+
 export async function prepareCallVideo(image: string, signal: AbortSignal, owner: string | null) {
   const access = async () => {
     const { getAuthHeaders } = await import('../../services/apiService');
     const response = await fetch('/api/native-voice/avatar/options', {
       headers: await getAuthHeaders(owner ?? undefined), signal,
     });
-    if (!response.ok || (await response.json()).enabled !== true)
-      throw Error('Live video is unavailable for this account.');
+    const options = response.ok ? await response.json() : undefined;
+    if (options?.enabled !== true) throw Error('Live video is unavailable for this account.');
+    prepareVideoTransport(options.livekitUrl, signal);
   };
   const [{ image: photo }, { startVideo, photoFrame }] = await Promise.all([
     import('./portrait').then(({ readPortrait }) => readPortrait(image, signal)),

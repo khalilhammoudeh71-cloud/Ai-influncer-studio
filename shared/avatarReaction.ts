@@ -4,6 +4,8 @@ export const reactions = [
 export type Reaction = typeof reactions[number];
 // Attention comes from actual speech activity, never from model text.
 export type AvatarCue = Reaction | 'attentive';
+// The client can select only a bounded variation of a server-defined pose.
+export const poseCount = 3;
 export function isReaction(value: unknown): value is Reaction {
   return typeof value === 'string' && reactions.some(cue => cue === value);
 }

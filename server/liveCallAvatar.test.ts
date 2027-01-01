@@ -15,6 +15,44 @@ const env = {
 };
 const frame = { image: '/9j/' + Buffer.alloc(100).toString('base64'), aspect: '2x3' };
 
+test('each turn varies posture while retaining emotion, photo framing and hands at rest', async () => {
+  const config = avatarConfig('test-1', { ...env, LEMONSLICE_MODEL: 'pro' })!;
+  const ticket = reactionTicket(config, 'session-id');
+  const events: Record<string,string>[] = [];
+  const request: typeof fetch = async (_, opts) => {
+    events.push(JSON.parse(String(opts?.body)));
+    return new Response(null, { status: 204 });
+  };
+  for (const pose of [-1, 3, 0.5, '1', null, ['touch_hair'], {}]) {
+    assert.equal(await changeReaction(config, { reaction:'warm', pose, reactionTicket:ticket }, request), 400);
+  }
+  assert.equal(events.length, 0);
+  for (const reaction of ['attentive','neutral','amused','playful','warm','curious','concerned','sad'] as const) {
+    const idle = new Set<string>(), speaking = new Set<string>();
+    for (const pose of [0,1,2]) {
+      events.length = 0;
+      assert.equal(await changeReaction(config, { reaction, pose, reactionTicket:ticket }, request), 204);
+      assert.equal(events.length, 2);
+      for (const e of events) {
+        const prompt = e.idle_prompt || e.agent_prompt;
+        assert.ok(prompt.length < 250);
+        assert.match(prompt, /Hands resting low.*original outfit, camera distance and framing/);
+        assert.doesNotMatch(prompt, /hair|tuck|ears?\b/i);
+        if (reaction === 'sad' || reaction === 'concerned') assert.match(prompt, /unsmiling/);
+        (e.idle_prompt ? idle : speaking).add(prompt);
+      }
+    }
+    assert.equal(idle.size, 3);
+    assert.equal(speaking.size, 3);
+  }
+  const cwm = avatarConfig('test-1',env)!;
+  events.length = 0;
+  for (const pose of [0,1,2]) {
+    await changeReaction(cwm, { reaction:'attentive', pose, reactionTicket:ticket, action:'touch_hair' }, request);
+  }
+  assert.deepEqual(events.map(e => e.action), ['listen','lean_slow','move_subtle']);
+});
+
 test('chargeable video sessions need server credentials and an enabled account', () => {
   assert.ok(avatarConfig('test-1', env));
   assert.equal(avatarConfig('test-3', env), undefined);

@@ -3,8 +3,8 @@ import { isReaction, type Reaction } from '../../shared/avatarReaction';
 // v3 tags are vocal directions. Use them for the face before saving the
 // dialogue. Preserve user text, links and unrecognized bracketed content.
 const voiceTags = new Map<string, Reaction | undefined>([
-  ['laughs','amused'], ['laughing','amused'], ['chuckles','amused'], ['giggles','amused'],
-  ['laugh','amused'], ['chuckling','amused'], ['giggle','amused'], ['laughs softly','amused'],
+  ['laughs','amused'], ['laughing','amused'], ['chuckles','playful'], ['giggles','playful'],
+  ['laugh','amused'], ['chuckling','playful'], ['giggle','playful'], ['laughs softly','playful'],
   ['starts laughing','amused'], ['laughs harder','amused'],
   ['gasps','surprised'], ['astonished','surprised'], ['shocked','surprised'], ['delighted','excited'],
   ['sighs in relief','relieved'], ['concern','concerned'], ['anxious','concerned'], ['somber','sad'],
@@ -64,8 +64,9 @@ export class HostedDeliveryStream {
     if (typeof part.text !== 'string' || !part.text || active.opening.length >= 384) return;
     active.opening += part.text.slice(0, 384 - active.opening.length);
     const { text, reaction } = hostedDelivery(active.opening.replace(/\[[^\]]*$/, ''));
-    if (!/[\p{L}\p{N}]/u.test(text)) return;
-    if (!reaction) return { text };
+    // A complete vocal direction can be a packet of its own. Send it as
+    // soon as it resolves, even if speech has not reached the first word.
+    if (!reaction) return /[\p{L}\p{N}]/u.test(text) ? { text } : undefined;
     if (reaction === active.cue) return;
     active.cue = reaction;
     return { reaction };

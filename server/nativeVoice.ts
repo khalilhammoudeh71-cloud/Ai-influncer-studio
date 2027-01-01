@@ -89,7 +89,10 @@ export function createNativeVoiceRouter(deps: { readCallPersona?(userId:string, 
   });
   router.use(requireAuth);
   router.get('/avatar/options', (req: AuthenticatedRequest,res) => {
-    res.json({enabled: !!avatarConfig(req.user.id)});
+    const config = avatarConfig(req.user.id);
+    // Only the validated public host can be warmed before voice setup.
+    // Room creation, tokens and the viewer grant still require /session.
+    res.json(config ? { enabled: true, livekitUrl: config.url } : { enabled: false });
   });
   router.post('/avatar/session', async (req: AuthenticatedRequest,res) => {
     const config = avatarConfig(req.user.id);

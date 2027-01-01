@@ -214,6 +214,27 @@ test('video waits for the first turn, uses normal turn taking and only requests 
   assert.equal(voice.turn.turnEagerness,'patient');
 });
 
+test('only expressive video suggests opening tags that the reaction stream understands', async () => {
+  const {hostedDelivery} = await import('../src/utils/hostedDelivery');
+  const tts = (videoCall:boolean, model:string) => hostedAgentBody(
+    buildElevenLabsCallConfig('owner',persona,{videoCall},false,model)
+  ).conversation_config?.tts;
+  const tags = tts(true,'eleven_v3_conversational')?.suggested_audio_tags;
+  assert.ok(tags && tags.length >= 6);
+  const cues = Object.fromEntries(tags.map(({tag,description}) => {
+    assert.ok(description);
+    const result = hostedDelivery('[' + tag + '] Hi.');
+    assert.equal(result.text,'Hi.');
+    assert.ok(result.reaction);
+    return [tag,result.reaction];
+  }));
+  assert.equal(cues.chuckles,'playful');
+  assert.equal(cues.laughs,'amused');
+  assert.equal(cues.worried,'concerned');
+  assert.equal(tts(false,'eleven_v3_conversational')?.suggested_audio_tags,undefined);
+  assert.equal(tts(true,'eleven_flash_v2_5')?.suggested_audio_tags,undefined);
+});
+
 test('hosted video gives the caller time to begin without extending the call limit',()=>{
   const wire=(videoCall:boolean)=>{
     const config=buildElevenLabsCallConfig('owner',persona,{mode:'english',videoCall},true);

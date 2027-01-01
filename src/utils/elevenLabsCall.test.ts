@@ -1,4 +1,19 @@
-import { hostedDelivery } from './hostedDelivery';
+import { hostedDelivery, HostedDeliveryStream } from './hostedDelivery';
+
+test('the first complete audio cue reaches the face even before the first spoken word', () => {
+  for (const [tag, reaction] of [['chuckles','playful'],['laughs','amused'],['sad','sad'],['worried','concerned']]) {
+    const stream = new HostedDeliveryStream();
+    const part = (text: string) => stream.part({event_id:1,type:'delta',text});
+    stream.part({event_id:1,type:'start',text:''});
+    assert.equal(part('[' + tag.slice(0,3)), undefined);
+    assert.deepEqual(part(tag.slice(3) + ']'), { reaction });
+    assert.equal(part(' Hey'), undefined);
+    assert.equal(stream.finish(1), reaction);
+  }
+  assert.equal(hostedDelivery('[laughs softly] Hey.').reaction, 'playful');
+  assert.equal(hostedDelivery('[worried] Hey. [chuckles]').reaction, 'concerned');
+  assert.deepEqual(hostedDelivery('[chuckles](url)'), {text:'[chuckles](url)',reaction:undefined});
+});
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ElevenLabsCall } from './elevenLabsCall';
