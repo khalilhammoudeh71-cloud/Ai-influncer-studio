@@ -275,6 +275,14 @@ test('20 ms high quality PCM stays on time across device clocks and interrupts',
   }
 });
 
+test('a short digital pause adds at most one silent packet before a quiet onset',()=>{
+  const sizes:number[]=[];
+  const turn=new VideoTurn(()=>sizes.push(1),()=>{},24000);
+  for(let n=0;n<5;n++)turn.read(new ArrayBuffer(960),0);
+  turn.read(new ArrayBuffer(960),.002);
+  turn.read(new ArrayBuffer(960),.008);
+  assert.equal(sizes.length,3);
+});
 test('only one packet of digital silence precedes a new quiet reply',()=>{
   const events:any[]=[];
   const turn=new VideoTurn(p=>events.push(p),()=>{},24000);

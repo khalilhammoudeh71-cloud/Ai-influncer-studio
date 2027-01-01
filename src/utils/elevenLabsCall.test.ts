@@ -248,8 +248,9 @@ test('a delivery shift can override a playful opening without removing real brac
   });
 });
 
-test('sending during hosted listening lets the last video syllable play, while speaking still interrupts',async t=>{
+test('a typed turn cuts pending video even when the host has returned to listening',async t=>{
   const {AvatarPlayback}=await import('./avatarPlayback');
+  const {VideoTurn}=await import('../components/call-avatar/videoTurn');
   permission(t,async()=>({getTracks:()=>[]}));
   class Remote {getAudioTracks(){return [{readyState:'live'}];}}
   const player = {srcObject:new Remote(),style:{display:'none'},volume:1,muted:false} as unknown as HTMLAudioElement;
@@ -269,13 +270,22 @@ test('sending during hosted listening lets the last video syllable play, while s
   call.prepareVideo(Promise.resolve());
   await call.start(async()=>({token:'fixture'}));
   players.push(player);
-  const route=new AvatarPlayback({player},()=>{},()=>{cuts++});
+  const commands:string[]=[];
+  const turn=new VideoTurn(p=>commands.push((p as {command:string}).command),()=>{},24000);
+  const route=new AvatarPlayback({player},()=>{},()=>{cuts++;turn.interrupt()},undefined,()=>turn.playbackPending);
+  function sentence() {
+    turn.read(new ArrayBuffer(960),0.2);
+    for(let i=0;i<16;i++) turn.read(new ArrayBuffer(960),0,false);
+    assert.equal(commands.at(-1),'audio_end');
+  }
   t.after(()=>{route.close();call.end()});
   options.onModeChange({mode:'speaking'});
   options.onMessage({role:'agent',message:'Where was she last seen?',event_id:1});
   options.onModeChange({mode:'listening'});
+  sentence();
+  turn.finished();
   assert.ok(call.sendText('We found her.'));
-  assert.equal(cuts,0,'the renderer is still playing the end of a complete sentence');
+  assert.equal(cuts,0,'the renderer acknowledged the entire answer');
   assert.equal(call.avatarOutput()?.hostFinished,true);
   assert.equal(player.volume,0);
   assert.equal(call.avatarOutput()?.player,player);
@@ -285,6 +295,23 @@ test('sending during hosted listening lets the last video syllable play, while s
   assert.equal(cuts,1);
   assert.equal(messages.filter(m=>m.includes('interrupted')).length,1);
   assert.deepEqual(sent,['We found her.','Wait, there is more.']);
+  options.onModeChange({mode:'listening'});
+  options.onModeChange({mode:'speaking'});
+  options.onMessage({role:'agent',message:'Go on.',event_id:5});
+  options.onModeChange({mode:'listening'});
+  sentence();
+  assert.ok(call.sendText('Actually, I need help.'));
+  assert.equal(cuts,2);
+  assert.equal(commands.at(-1),'interrupt');
+  assert.equal(call.avatarOutput()?.suppressRelay,true);
+  assert.equal(call.sendText('Duplicate'),false);
+  options.onModeChange({mode:'speaking'});
+  assert.ok(!call.avatarOutput()?.suppressRelay);
+  sentence();
+  turn.finished(true);
+  assert.ok(turn.playbackPending);
+  turn.finished();
+  assert.ok(!turn.playbackPending);
 });
 
 test('hosted video notices sustained speech before text, once per turn, never while muted or speaking',async t=>{

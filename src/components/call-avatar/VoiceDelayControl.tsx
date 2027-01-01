@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import type { startVideo } from './liveVideo';
 import { SlidersHorizontal } from 'lucide-react';
 import { maxDelay, speechLeadIn } from './voiceDelay';
@@ -8,15 +8,44 @@ import './CallAvatar.css';
 
 const step = 5;
 
-type LiveQuality = Pick<ReturnType<typeof startVideo>, 'videoStats' | 'setHD'>;
+type LiveQuality = Pick<ReturnType<typeof startVideo>, 'videoStats' | 'setHD' | 'checkSync'>;
 type Props = { quality?: LiveQuality; testing?: boolean; floating?: boolean; onAdjust?: () => void; autoDelay?: number };
+
+function TimingCheck({ quality }: { quality: LiveQuality }) {
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState('');
+  useEffect(() => {
+    if (!checking) return;
+    const controller = new AbortController();
+    void quality.checkSync(controller.signal).catch(() => 'Lip tracking unavailable.').then(message => {
+      if (controller.signal.aborted) return;
+      setResult(message);
+      setChecking(false);
+    });
+    return () => controller.abort();
+  }, [quality, checking]);
+  return <>
+    <div className="sync-actions">
+      <button type="button" style={{gridColumn:'1 / -1'}} disabled={checking} onClick={() => setChecking(true)}>
+        {checking ? 'Checking lip sync…' : 'Check lip sync'}
+      </button>
+    </div>
+    <p className="quality-help" role="status">
+      {checking ? 'Keep this open while the avatar speaks.' : result
+        ? result + ' Estimate excludes headphone latency.'
+        : 'Check 8 seconds of a reply on this device. No recording.'}
+    </p>
+  </>;
+}
 
 export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDelay, quality }: Props) {
   const manual = useSyncExternalStore(watchDelay, readOffset);
   const mode = useSyncExternalStore(watchDelay, readSyncMode);
   const automatic = mode === 'adaptive';
   const original = mode === 'original';
-  const offset = original ? 0 : automatic ? autoDelay ?? speechLeadIn : manual;
+  const dragging = useRef(false);
+  const [draft, setDraft] = useState<number>();
+  const offset = draft ?? (original ? 0 : automatic ? autoDelay ?? speechLeadIn : manual);
   const label = offset < 0 ? 'Video delay' : 'Voice delay';
   const [open, setOpen] = useState(false);
   const [details, setDetails] = useState(false);
@@ -66,6 +95,9 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
             <div><dt>Frame rate</dt><dd>{stats.fps == null ? 'Measuring…' : stats.fps + ' fps'}</dd></div>
             {stats.dialMs != null && <div><dt>Dial to video</dt><dd>{(stats.dialMs / 1000).toFixed(1)} s</dd></div>}
             {stats.firstFrameMs != null && <div><dt>Video setup</dt><dd>{(stats.firstFrameMs / 1000).toFixed(1)} s</dd></div>}
+            {stats.replyMs != null && <div title="Time from submitted text or final transcript to the first detected avatar audio, including any voice delay">
+              <dt>Reply audio</dt><dd>{(stats.replyMs / 1000).toFixed(1)} s</dd>
+            </div>}
             {stats.audioRate && <div><dt>Voice input</dt><dd>{stats.audioRate / 1000} kHz</dd></div>}
             <div><dt>Connection</dt><dd className="quality-connection">{stats.connection || 'Checking…'}</dd></div>
             {stats.cueStatus && <div><dt>Expression cue</dt><dd>{{
@@ -77,6 +109,7 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
           </dl>
           <p className={stats.recovering ? undefined : 'quality-help'}>{stats.recovering ? 'Restoring quality as the connection stabilizes.' :
             stats.hd ? 'Requests the sharpest stream available.' : 'Matches the window and screen density.'}</p>
+          {original && <TimingCheck quality={quality} />}
         </div>
       )}
       {(!floating || open) && (
@@ -96,7 +129,19 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
               aria-label="Move video 5 ms later">−5</button>
             <input id={id} type="range" min={-maxPictureDelay} max={maxDelay} step={step} value={offset}
               aria-label="Lip sync" aria-valuetext={label + ' ' + Math.abs(offset) + ' milliseconds'}
-              onChange={event => adjust(event.currentTarget.valueAsNumber)} />
+              onPointerDown={event => {
+                dragging.current = true;
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerCancel={() => { dragging.current = false; setDraft(undefined); }}
+              onLostPointerCapture={event => {
+                // Commit one change per drag. Every intermediate delay jump
+                // would otherwise skip or repeat a piece of speech.
+                if (dragging.current && draft !== undefined) adjust(event.currentTarget.valueAsNumber);
+                dragging.current = false;
+                setDraft(undefined);
+              }}
+              onChange={event => dragging.current ? setDraft(event.currentTarget.valueAsNumber) : adjust(event.currentTarget.valueAsNumber)} />
             <button type="button" disabled={offset >= maxDelay} onClick={() => adjust(nudgeOffset(offset, step))}
               aria-label="Move voice 5 ms later">+5</button>
           </div>

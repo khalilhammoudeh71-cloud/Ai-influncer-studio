@@ -17,7 +17,8 @@ test('the return monitor only reads performer audio, includes output delay, and 
     },
   } as unknown as AudioContext;
   const monitor = returnedSpeech(ctx, stream, () => 65);
-  const start = () => monitor.arm(() => { heard++; });
+  const detections:boolean[]=[];
+  const start = () => monitor.arm(detected => { heard++; detections.push(detected); });
   start();
   level = 0.0001;
   t.mock.timers.tick(640);
@@ -39,6 +40,7 @@ test('the return monitor only reads performer audio, includes output delay, and 
   start();
   t.mock.timers.tick(2600);
   assert.equal(heard, 2, 'very quiet speech has a bounded fallback');
+  assert.deepEqual(detections,[true,false],'the fallback cannot count as a measured reply');
   start();
   monitor.close();
   t.mock.timers.tick(5000);

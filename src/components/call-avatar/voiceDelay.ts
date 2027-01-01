@@ -59,6 +59,7 @@ export function avatarSpeaker(
   const pairedAtStart = originalStream?.getAudioTracks().length;
   const preview = mode === 'preview';
   let paired = true;
+  let interrupted = false;
   let requested = 0;
   let source: MediaStreamAudioSourceNode | undefined;
   let delay: ReturnType<typeof speechDelay> | undefined;
@@ -83,6 +84,13 @@ export function avatarSpeaker(
     delay = undefined;
   }
   function route() {
+    // A remote track can already have decoded samples waiting in the
+    // element. Silence both playback paths until new reply audio arrives.
+    if (interrupted) {
+      video.muted = true;
+      disconnect();
+      return;
+    }
     if (paired) {
       disconnect();
       nativeAudio(true);
@@ -125,9 +133,13 @@ export function avatarSpeaker(
     },
     applied: () => delay ? requested : 0,
     path: () => source && delay ? { input: source, output: delay.output } : undefined,
-    flush() {
-      if (!delay) return;
-      disconnect();
+    interrupt() {
+      interrupted = true;
+      route();
+    },
+    resume() {
+      if (!interrupted) return;
+      interrupted = false;
       route();
     },
     close() {

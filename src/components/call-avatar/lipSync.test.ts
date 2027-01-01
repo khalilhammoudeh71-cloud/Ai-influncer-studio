@@ -16,6 +16,18 @@ function greeting(first: number, second = first) {
   return { sound, mouth };
 }
 
+test('a live timing check distinguishes early voice from early video and declines an unstable answer',async()=>{
+  const {checkResult}=await import('./liveTimingCheck');
+  for(const lag of [-120,0,180]){
+    const {sound,mouth}=greeting(lag);
+    const result=checkResult(sound,mouth);
+    assert.match(result,lag===0?/aligned/i:lag>0?/voice leads/i:/video leads/i);
+  }
+  const {sound,mouth}=greeting(40,480);
+  assert.match(checkResult(sound,mouth),/inconclusive/i);
+  assert.match(checkResult([],[]),/inconclusive/i);
+});
+
 for (const lag of [0, 20, 400, 780, 1200]) {
   test('estimate a consistent ' + lag + ' ms voice lead over several phrases', () => {
     const { sound, mouth } = greeting(lag);

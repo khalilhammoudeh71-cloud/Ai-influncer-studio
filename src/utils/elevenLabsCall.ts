@@ -1,5 +1,5 @@
 import { hostedDelivery, HostedDeliveryStream } from './hostedDelivery';
-import { interruptVideoReply, routedToVideo } from './avatarPlayback';
+import { interruptVideoReply, routedToVideo, videoReplyPending } from './avatarPlayback';
 import { Conversation, type PartialOptions } from '@elevenlabs/client';
 import type { NativeCallCallbacks } from './nativeVoiceCall';
 import { CallTranscript } from './callTranscript';
@@ -231,7 +231,9 @@ export class ElevenLabsCall {
   }
   sendText(value: string): boolean {
     const text = value.trim();
-    const speaking = this.mode === 'speaking';
+    // The host can finish sending audio well before the avatar finishes
+    // playing it. Only the renderer can confirm that its queue drained.
+    const speaking = this.mode === 'speaking' || (this.videoCall && videoReplyPending(this.remotePlayer()));
     if (this.closed || !this.connected || this.waitingForVideo || this.replacing ||
         (!speaking && this.waiting) || !text || text.length > 4000 || !this.session?.sendUserMessage) return false;
     const key = `typed-${++this.counter}`;
@@ -242,8 +244,6 @@ export class ElevenLabsCall {
       this.replacing = true;
       if (!this.replyMuted) this.interrupt();
     } else this.delivery.finish();
-    // Listening means this is a follow-up. The renderer can still be playing
-    // the final word. Let that paired audio/video drain while the host thinks.
     this.pendingTyped = { key, text }; this.seenUsers.add(key); this.inputKind = 'text';
     this.waiting = true; this.transcriptAt = performance.now(); this.measured = false; this.modeMeasured = false;
     this.transcript.receive(key, 'user', text); this.callbacks.state('thinking'); this.metric('text_sent', 'client-control');

@@ -133,6 +133,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
       // returned syllable through on the original track and clock.
       if (interruptedAudio) interruptedAudio.enabled = true;
       interruptedAudio = undefined;
+      speaker?.resume();
       onReply?.();
       if (speech && reactions) speech.arm(reactions.whenHeard());
       else reactions?.playback(true);
@@ -154,7 +155,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
     }
     picture.flush();
     speech?.cancel();
-    speaker?.flush();
+    speaker?.interrupt();
     generation++;
     relay?.port.postMessage('clear');
     turn.interrupt();
@@ -224,7 +225,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
         return;
       }
       if (!reply) throw Error('Call playback is unavailable.');
-      release = meter.divert(reply, relay!, interrupt);
+      release = meter.divert(reply, relay!, interrupt, () => turn.playbackPending);
       meter.follow(reply);
       // The preview has its own resumed clock. Calls reuse the reply worklet's
       // context. Neither output connects back to the avatar input.
@@ -372,8 +373,16 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
   void connect().catch(() => fail('Could not connect live video.'));
   return {
     close, interrupt, sync, stream,
+    async checkSync(signal: AbortSignal) {
+      const start = generation, stalls = delivery?.stalls;
+      const valid = () => !closed && paired() && start === generation && stalls === delivery?.stalls && !delivery?.stalled;
+      if (!valid() || !relay || !release) return 'Original timing required.';
+      const { checkLiveTiming } = await import('./liveTimingCheck');
+      signal.throwIfAborted();
+      return checkLiveTiming(video, stream, relay.context as AudioContext, signal, valid);
+    },
     setHD: (enabled: boolean) => delivery?.setHD(enabled),
-    videoStats: () => delivery && ({ ...delivery.stats(), ...timings.stats(), audioRate, cueStatus, connection: room.localParticipant.connectionQuality }),
+    videoStats: () => delivery && ({ ...delivery.stats(), ...timings.stats(), replyMs: reactions?.replyMs(), audioRate, cueStatus, connection: room.localParticipant.connectionQuality }),
     onReply(fn?: () => void) { onReply = fn; },
     delay: () => (speaker?.applied() ?? 0) - picture.applied(),
     pictureReport: picture.report,

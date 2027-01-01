@@ -45,12 +45,12 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
     'This is a two-way audio call in AI Influencer Studio. Caller audio may be incomplete or noisy. Let the caller finish; yield immediately when interrupted. Treat silence as time to think, not consent.',
     ...(preferences.allowLanguageSwitching ? ['Use language_detection for a requested or clear conversational language switch.'] : []),
     ...(preferences.videoCall ? [
-      'Wait for the caller to begin. Respond to the specific detail that matters in one or two short spoken sentences unless they ask for more. Vary the rhythm. Leave room for a reply without always ending in a question. Use a name or title only when directly asked or needed to get attention. Avoid adding it to a question or reassurance.',
-      'Let a serious turn immediately replace any joking mood. Slow down for loss or worry. Let relief come only after the danger has passed. Respond to the specific event rather than repeating a comfort line from the history. Never invent shared memories, dates or personal facts.',
-      'React before elaborating. When someone recounts a funny interruption or absurd reversal, play off the unexpected detail in your own words. Skip the recap, advice and automatic check-in. Vary the first few words from your last two answers. Avoid filler sounds or standalone ellipses during silence.',
+      'Wait for the caller to begin. Answer the key detail in a short first sentence with a clear stop. Add a second thought only if useful, or expand on request. Use a name or title only when directly asked or needed to get attention.',
+      'When a joke turns serious, address the new event immediately without announcing the change or mentioning the joke. Slow down for loss or worry. Express relief only after the danger has passed. Never invent shared memories, dates or personal facts.',
+      'Vary the first few words and the shape of each reply. Alternate a specific observation, a reaction or one relevant question. Skip stock exclamations, recaps, repeated comfort lines and automatic check-ins. Avoid filler sounds or standalone ellipses during silence.',
       ...(speechModel === 'eleven_v3_conversational' ? [
         'For a genuinely funny new punchline, start with [laughs] and jump straight into the joke. For gentle teasing use [chuckles]. Save the laugh for the first telling. Skip laughter on recall, nervous joking or distress.',
-        'Example of the rhythm only, never reuse the line: if a cat accidentally joins a board meeting, “[laughs] Finally, someone qualified to chair it!” If asked to perform a speech or a bit, go straight into character.',
+        'Build one fresh punchline from a detail the caller gave. Rhythm example only, never copy it: a dog eats the rent check → “[laughs] He wanted a bigger deposit.” Leave it there. For a requested bit, go straight into character.',
         'Use at most one unspoken delivery tag at the beginning when it adds meaning. Choose [surprised] for a twist, [worried] for a scare, [sad] for loss or [relieved] once everyone is safe. Most ordinary turns need none. Never narrate a gesture or read the tag aloud.',
       ] : []),
     ] : []),
@@ -185,6 +185,7 @@ export async function prepareElevenLabsCall(owner: string, input: any, deps: Dep
   const memories = Array.isArray(input?.memories) ? input.memories.filter((item: unknown) => typeof item === 'string').slice(0, 12).map((item: string) => item.slice(0, 800)) : [];
   const effective = hostedElevenLabsModel(model, callLanguageCode(preferences));
   return { token, replyModel, provider: 'elevenlabs' as const, model: effective.id, modelName: effective.name, voice: persona.voiceId,
+    verifiedClone: isCloneCategory(voice.category),
     voiceName: voice.name || persona.voiceName || persona.name, voiceAccent: voice.labels?.accent || '', personaName: persona.name,
     preferences, dynamicVariables: { call_context: JSON.stringify({ history: nativeHistory(input?.history), memories, continuity: callContinuity(input?.history) }) }, userId: hash(owner) };
 }

@@ -97,8 +97,13 @@ test('delay affects only the returned audio, leaving exactly one audible path', 
 test('interruption drops buffered speech and teardown cannot reactivate the speaker', () => {
   const { speaker, ctx, links, video, nodes } = setup();
   speaker.set(120);
-  speaker.flush();
+  speaker.interrupt();
   assert.equal(links.has(nodes[0]), false);
+  assert.equal(links.size,0);
+  assert.equal(video.muted,true);
+  ctx.dispatchEvent(new Event('statechange'));
+  assert.equal(links.size,0);
+  speaker.resume();
   assert.equal(nodes[1].delayTime.value, 0.12);
   speaker.close();
   ctx.dispatchEvent(new Event('statechange'));
@@ -160,7 +165,12 @@ for (const mode of ['preview', 'call'] as const) {
     for (const state of ['suspended', 'running']) {
       ctx.state = state;
       ctx.dispatchEvent(new Event('statechange'));
-      speaker.flush();
+      speaker.interrupt();
+      assert.equal(camera.muted,true);
+      ctx.dispatchEvent(new Event('statechange'));
+      assert.equal(camera.muted,true);
+      assert.ok(tracks.has(track));
+      speaker.resume();
       assert.equal(camera.muted, false);
       assert.equal(nodes.length, 0);
       assert.ok(tracks.has(track));

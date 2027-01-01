@@ -38,13 +38,13 @@ export class ReplyMeter {
       channelCountMode: 'explicit',
     });
   }
-  divert(output: ReplyAudio, node: AudioWorkletNode, interrupt?: () => void) {
+  divert(output: ReplyAudio, node: AudioWorkletNode, interrupt?: () => void, pending?: () => boolean) {
     if (this.closed || this.relay) throw Error('Call audio unavailable.');
     this.analyser.connect(node);
     try {
       // A short reply can finish before the next draw in a busy or hidden tab.
       this.relay = new AvatarPlayback(output, source => this.attachPcm(source), interrupt,
-        player => this.attach(player, undefined));
+        player => this.attach(player, undefined), pending);
     } catch (e) {
       this.analyser.disconnect(node);
       throw e;

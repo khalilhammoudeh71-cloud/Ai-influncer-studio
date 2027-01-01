@@ -27,7 +27,7 @@ test('each turn varies posture while retaining emotion, photo framing and hands 
     assert.equal(await changeReaction(config, { reaction:'warm', pose, reactionTicket:ticket }, request), 400);
   }
   assert.equal(events.length, 0);
-  for (const reaction of ['attentive','neutral','amused','playful','warm','curious','concerned','sad'] as const) {
+  for (const reaction of ['attentive','conversational','neutral','amused','playful','warm','curious','concerned','sad'] as const) {
     const idle = new Set<string>(), speaking = new Set<string>();
     for (const pose of [0,1,2]) {
       events.length = 0;
@@ -39,6 +39,7 @@ test('each turn varies posture while retaining emotion, photo framing and hands 
         assert.match(prompt, /Hands resting low.*original outfit, camera distance and framing/);
         assert.doesNotMatch(prompt, /hair|tuck|ears?\b/i);
         if (reaction === 'sad' || reaction === 'concerned') assert.match(prompt, /unsmiling/);
+        if (reaction === 'conversational' && e.agent_prompt) assert.match(prompt, /shoulder/);
         (e.idle_prompt ? idle : speaking).add(prompt);
       }
     }

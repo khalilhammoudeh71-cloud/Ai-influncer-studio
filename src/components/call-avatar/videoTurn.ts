@@ -9,6 +9,7 @@ export class VideoTurn {
   private transmitting = false;
   private pending = 0;
   private lastEnd = 0;
+  get playbackPending() { return this.pending > 0; }
   constructor(
     private send: (packet: object) => void,
     private state: (playing: boolean) => void,
@@ -29,8 +30,12 @@ export class VideoTurn {
         // A live stream often sends digital zero between replies. Keep
         // one packet of that silence but the full lead for quiet phonemes.
         const limit = 120 * this.sampleRate / 500;
+        const onlySilence = this.silentBytes === this.leadBytes;
         this.silentBytes = peak === 0 ? this.silentBytes + bytes.byteLength : 0;
-        if (this.silentBytes >= limit) this.lead.length = this.leadBytes = 0;
+        if (peak === 0 && (onlySilence || this.silentBytes >= limit)) {
+          this.lead.length = this.leadBytes = 0;
+          this.silentBytes = bytes.byteLength;
+        }
         this.lead.push(bytes);
         this.leadBytes += bytes.byteLength;
         while (this.lead.length > 1 && this.leadBytes > limit)

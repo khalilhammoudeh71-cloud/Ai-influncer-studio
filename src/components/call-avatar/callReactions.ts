@@ -91,13 +91,15 @@ function followsUp(text: string) {
 
 type Publisher = (cue: AvatarCue, signal: AbortSignal, pose: number) => Promise<void>;
 
-export function createCallReactions() {
+export function createCallReactions(now = () => performance.now()) {
   let enabled = false;
   let listening: Reaction = 'neutral';
-  let current: AvatarCue = 'neutral';
+  let current: Reaction | 'attentive' = 'neutral';
   let ambiguous = false;
   let playing = false;
   let turn = 0;
+  let requested: { turn: number; at: number } | undefined;
+  let replyMs: number | undefined;
   let lastEndedTurn = -1;
   let lastLaugh = -Infinity;
   let interpreted: Reaction | undefined;
@@ -119,6 +121,7 @@ export function createCallReactions() {
   }
   function clearTimers() {
     turn++;
+    requested = replyMs = undefined;
     clearPreview();
     clearTimeout(settle);
     cancelBeat();
@@ -192,6 +195,7 @@ export function createCallReactions() {
   }
   return {
     active: () => enabled,
+    replyMs: () => replyMs,
     enable(value: boolean) {
       detach?.();
       enabled = value;
@@ -210,10 +214,13 @@ export function createCallReactions() {
       const nextPose = new Map<AvatarCue, number>();
       let last: AvatarCue | undefined = 'neutral';
       let busy = false;
+      // Rotate posture during ordinary conversation too. Keep it independent
+      // from emotional interpretation, voice delivery and follow-up memory.
+      const poseCue = (): AvatarCue => playing && current === 'neutral' ? 'conversational' : current;
       async function flush() {
-        if (busy || controller.signal.aborted || last === current) return;
+        const sent = poseCue();
+        if (busy || controller.signal.aborted || last === sent) return;
         busy = true;
-        const sent = current;
         try {
           const pose = nextPose.get(sent) ?? 0;
           await send(sent, controller.signal, pose);
@@ -225,7 +232,7 @@ export function createCallReactions() {
           last = undefined;
         } finally {
           busy = false;
-          if (sent !== current && !controller.signal.aborted) void flush();
+          if (sent !== poseCue() && !controller.signal.aborted) void flush();
         }
       }
       publish = () => { void flush(); };
@@ -287,6 +294,8 @@ export function createCallReactions() {
     listen(text: string) {
       if (!enabled) return;
       turn++;
+      requested = { turn, at: now() };
+      replyMs = undefined;
       // A hosted answer may still be draining after the next caller turn.
       // Its completion must not start the new reaction's release timers.
       playing = false;
@@ -338,6 +347,7 @@ export function createCallReactions() {
     interrupt() {
       if (!enabled) return;
       turn++;
+      requested = replyMs = undefined;
       clearPreview();
       clearTimeout(settle);
       cancelBeat();
@@ -354,8 +364,14 @@ export function createCallReactions() {
       // the returning video call. A different turn invalidates a late onset.
       const expected = turn;
       if (!playing && current !== 'attentive' && beats[current]) clearTimeout(transition);
-      return () => {
-        if (expected === turn) this.playback(true);
+      return (detected = false) => {
+        if (expected !== turn) return;
+        // Never report a timer fallback or later sentence as the first sound.
+        if (requested?.turn === turn) {
+          if (detected) replyMs = now() - requested.at;
+          requested = undefined;
+        }
+        this.playback(true);
       };
     },
     playback(active: boolean) {
@@ -365,6 +381,7 @@ export function createCallReactions() {
       if (active) {
         // Start the release from the actual onset, once for the whole turn.
         if (current === 'attentive') show('neutral');
+        else if (onset && current === 'neutral') publish?.();
         else if (onset) {
           const beat = beats[current];
           if (beat) softenAfter(current, beat[0]);

@@ -6,7 +6,7 @@ export function returnedSpeech(context: AudioContext, performer: MediaStream, de
   let interval: ReturnType<typeof setInterval> | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const samples = new Float32Array(2048);
-  let waiting: (() => void) | undefined;
+  let waiting: ((detected: boolean) => void) | undefined;
   let closed = false;
 
   function cancel() {
@@ -14,10 +14,10 @@ export function returnedSpeech(context: AudioContext, performer: MediaStream, de
     clearTimeout(timeout);
     waiting = undefined;
   }
-  function finish() {
+  function finish(detected = false) {
     const heard = waiting;
     cancel();
-    heard?.();
+    heard?.(detected);
   }
   function sample() {
     if (!analyser || !waiting) return;
@@ -30,12 +30,12 @@ export function returnedSpeech(context: AudioContext, performer: MediaStream, de
       clearTimeout(timeout);
       // The analyser sees the raw return, ahead of any manual speaker delay.
       const delay = delayMs();
-      if (delay > 0) timeout = setTimeout(finish, delay);
-      else finish();
+      if (delay > 0) timeout = setTimeout(() => finish(true), delay);
+      else finish(true);
     } catch { finish(); }
   }
   return {
-    arm(heard: () => void) {
+    arm(heard: (detected: boolean) => void) {
       if (closed) return;
       cancel();
       waiting = heard;

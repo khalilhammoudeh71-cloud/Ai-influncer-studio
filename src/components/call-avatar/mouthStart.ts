@@ -27,8 +27,11 @@ export class MouthStart {
     this.lastFrame = time;
     this.idle.push(opening);
     if (this.idle.length > 3) this.idle.shift();
-    if (this.baseline === undefined || this.start === undefined) return;
-    if (Math.abs(opening - this.baseline) < .045) this.previous = undefined;
+    if (this.baseline === undefined) return;
+    if (Math.abs(opening - this.baseline) < .045) {
+      this.previous = undefined;
+      if (this.start === undefined) this.motion = undefined;
+    }
     else {
       if (this.previous !== undefined && time - this.previous < 170) this.motion ??= this.previous;
       this.previous = time;
@@ -40,6 +43,10 @@ export class MouthStart {
     if (rms >= .003 && this.start === undefined) {
       this.start = now;
       this.presented = presented;
+      // A camera frame can beat the audio poll. Keep only a fresh pair of
+      // changed frames, never an earlier expression from before this word.
+      if (this.motion !== undefined && now - this.motion > 120) this.motion = undefined;
+      if (this.previous !== undefined && now - this.previous > 120) this.previous = undefined;
     }
     if (this.start === undefined) return;
     const elapsed = now - this.start;

@@ -25,6 +25,10 @@ export function routedToVideo(owner?: object | null) {
   return !!owner && routes.has(owner);
 }
 
+export function videoReplyPending(owner?: object | null) {
+  return !!owner && routes.get(owner)?.pending() === true;
+}
+
 export function interruptVideoReply(owner?: object | null) {
   if (owner) routes.get(owner)?.interrupt();
 }
@@ -42,6 +46,7 @@ export class AvatarPlayback {
     private tap: (source: AudioBufferSourceNode) => void,
     readonly interrupt: () => void = () => {},
     private onPlaying?: (player: HTMLAudioElement) => void,
+    readonly pending: () => boolean = () => false,
   ) {
     this.sources = reply.sources;
     if (reply.sources) this.owners.push(reply.sources);

@@ -12,6 +12,29 @@ function setup() {
   return { gate, delay: () => delay };
 }
 
+test('a mouth already moving when the first sound is sampled releases promptly', () => {
+  const {gate,delay}=setup();
+  gate.arm(130);
+  gate.frame(420,.24);
+  gate.frame(460,.25);
+  gate.sample(485,.05,530);
+  assert.equal(gate.waiting,false);
+  assert.equal(delay(),speechLeadIn);
+});
+
+test('an earlier smile, or a smile that has faded, cannot open the next word', () => {
+  for(const faded of [true,false]) {
+    const {gate,delay}=setup();
+    gate.arm(130);
+    gate.frame(160,.24);
+    gate.frame(200,.25);
+    if(faded) gate.frame(230,.12);
+    gate.sample(faded?245:385,.05);
+    assert.equal(gate.waiting,true);
+    assert.equal(delay(),maxDelay);
+  }
+});
+
 test('buffer speech until visible motion even when sound arrives 700 ms before the lips', () => {
   const { gate, delay } = setup();
   gate.arm(120);

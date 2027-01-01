@@ -213,6 +213,9 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
   }, [open, stop, onChatCall, checking, status !== 'idle']);
   useEffect(() => {
     if (!open || studio || provider === 'openai' || provider === 'gemini' || provider === 'qwen' || provider === 'grok') { setLoading(false); return; }
+    // The direct video session verifies the very same voice and returns its
+    // metadata. Settings and retries still need the standalone options check.
+    if (provider === 'elevenlabs' && status !== 'idle' && callVideo.reactions.active()) return;
     const controller = new AbortController(); setError(''); setLoading(true); setOptions(null);
     const timeout = window.setTimeout(() => {
       controller.abort(); setLoading(false); setError('The provider voice check timed out. Retry the check when your connection is ready.');
@@ -256,9 +259,11 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
     const saved = settings.map(([key, value]) => rememberSetting(key, value)).every(Boolean);
     if (!saved) setSettingsMessage('Could not save all settings on this device. Your choices remain here; retry Save settings.');
   }
-  async function start() {
-    if (status !== 'idle' || disabled || !ready) return;
-    if (lockKey && accountLocalStorage.getItem(lockKey) === '1' && !allowsCall(true, provider, options?.verifiedClone)) {
+  async function start(directVideo = false) {
+    const verifyInSession = directVideo && provider === 'elevenlabs' && callVideo.reactions.active() && !studio && !walletCalls;
+    if (status !== 'idle' || disabled || (!verifyInSession && !ready)) return;
+    const requireClone = locked || Boolean(lockKey && accountLocalStorage.getItem(lockKey) === '1');
+    if (!verifyInSession && requireClone && !allowsCall(true, provider, options?.verifiedClone)) {
       setLocked(true);
       return;
     }
@@ -360,13 +365,17 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
     try { await session.start(async (signal, sdp?: string) => {
       const setupAt = performance.now();
       const response = await fetch(`/api/native-voice/${provider}/session`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...await getAuthHeaders() },
-        body: JSON.stringify({ personaId: context.personaId, history: context.history.map(({id, role, content, timestamp}) => ({id, role, content, timestamp})), memories: context.memories, voice: selectedVoice, ...(provider === 'elevenlabs' ? {replyModel, cloneOnly: locked, cloneId: cloneId || undefined} : {}), preferences: {
+        body: JSON.stringify({ personaId: context.personaId, history: context.history.map(({id, role, content, timestamp}) => ({id, role, content, timestamp})), memories: context.memories, voice: verifyInSession ? undefined : selectedVoice, ...(provider === 'elevenlabs' ? {replyModel, cloneOnly: requireClone, cloneId: cloneId || undefined} : {}), preferences: {
           ...preferences,
           videoCall: callVideo.reactions.active(),
           ...(provider === 'openai' ? {quickOpenAI:!holdToSpeak && preferences.quickOpenAI!==false} : {}),
         }, speechModel, ...(sdp ? { sdp } : {}), ...(provider === 'openai' && openaiModel ? { realtimeModel: openaiModel } : {}) }), signal });
       const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Call setup failed.');
       if (!signal.aborted && call.current === session) {
+        if (verifyInSession) {
+          const { voice, voiceName, voiceAccent, personaName, verifiedClone } = data;
+          setOptions({ voice, voiceName, voiceAccent, personaName, verifiedClone });
+        }
         // Voice authorization and local mic permission have both succeeded.
         // Start LiveKit alongside the hosted connection, with input held
         // until the renderer has presented frames and attached reply audio.
@@ -470,7 +479,11 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
     callVideo.select(video);
     setError(''); setLabel(''); setLiveText(''); setSettingsMessage(''); setAttempted(false);
     setOpen(true);
-    if (provider === 'elevenlabs' || provider === 'hume') {
+    if (video && provider === 'elevenlabs' && !walletCalls) {
+      setOptions(null);
+      setLoading(false);
+      void start(true);
+    } else if (provider === 'elevenlabs' || provider === 'hume') {
       setOptions(null);
       setLoading(true);
       setChecking(providerStorageKey);

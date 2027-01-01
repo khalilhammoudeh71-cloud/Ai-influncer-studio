@@ -6,6 +6,10 @@ import { isReaction, poseCount, type AvatarCue } from '../shared/avatarReaction'
 // of asking it to repeat a sequence of movements throughout the turn.
 type Posture = { listen: string; speak: string };
 const moods: Record<AvatarCue, Posture> = {
+  conversational: {
+    listen: 'At ease, eyes meeting the caller, shoulders loose and lips resting.',
+    speak: 'Engaged and conversational. Turns one shoulder slightly toward the caller to emphasize a point, then eases back.',
+  },
   attentive: {
     listen: 'Leans slightly forward from the waist, shoulders angled toward the caller. A small nod, focused eyes and resting lips.',
     speak: 'Attentive, torso turned toward the listener, shoulders loose and eyes focused.',
@@ -32,7 +36,7 @@ const moods: Record<AvatarCue, Posture> = {
   },
   amused: {
     listen: 'Delighted by a joke, shoulders lift together as the torso rocks back slightly, eyes crinkle and cheeks lift.',
-    speak: 'Genuinely laughing, eyes creased and cheeks lifted, a brief chuckle through the shoulders and upper body.',
+    speak: 'Genuinely laughing, shoulders and upper body bounce once with a short chuckle, eyes crinkle and cheeks lift.',
   },
   playful: {
     listen: 'In on the joke, a knowing look with lifted brows and an off-center grin.',
@@ -70,6 +74,12 @@ const moods: Record<AvatarCue, Posture> = {
 // Give repeated conversational beats a different physical emphasis. Keep
 // rare reactions (e.g. sudden alarm) specific rather than adding idle motion.
 const alternatives: Partial<Record<AvatarCue, [Posture, Posture]>> = {
+  conversational: [
+    { listen: 'Comfortable, shoulders settling with an easy breath, gaze steady, lips at rest.',
+      speak: 'A small forward lean through both shoulders with the first thought, brows lifting, then settles upright.' },
+    { listen: 'Relaxed and present, head level, attentive eyes and resting lips.',
+      speak: 'Shifts weight to one side, one shoulder dipping slightly. Glances aside in thought and returns to eye contact.' },
+  ],
   attentive: [
     { listen: 'Still and intent, head tipped toward the voice, chin slightly lowered. Steady eyes, lips at rest.',
       speak: 'Engaged, chin lifting slightly into direct eye contact, shoulders settling.' },
@@ -131,6 +141,7 @@ export function directions(cue: AvatarCue, pose = 0) {
 // CWM uses one-shot actions, not the prompt channel. Only allow fixed
 // actions suitable during speech. The natural engine resumes afterwards.
 const actions: Record<AvatarCue, string> = {
+  conversational: 'move_subtle',
   attentive: 'listen',
   neutral: 'clear_action', relieved: 'move_subtle', skeptical: 'raise_eyebrow',
   shy: 'glance_down', warm: 'move_subtle', amused: 'laugh', playful: 'glance_sideways',
@@ -138,6 +149,7 @@ const actions: Record<AvatarCue, string> = {
   alarmed: 'lean_strong', concerned: 'lean_slow', sad: 'glance_down', serious: 'lean_long',
 };
 const alternateActions: Partial<Record<AvatarCue, [string, string]>> = {
+  conversational: ['lean_slow','move_subtle'],
   attentive: ['lean_slow','move_subtle'], curious: ['raise_eyebrow','listen'],
   playful: ['raise_eyebrow','move_subtle'], warm: ['listen','lean_slow'],
   concerned: ['listen','lean_long'], sad: ['lean_slow','listen'],
@@ -160,7 +172,8 @@ export async function changeReaction(config: Credentials, body: unknown, request
   if (!body || typeof body !== 'object') return 400;
   const {reaction, reactionTicket: ticket, pose = 0} = body as Record<string,unknown>;
   if (typeof pose !== 'number' || !Number.isInteger(pose) || pose < 0 || pose >= poseCount) return 400;
-  if ((reaction !== 'attentive' && !isReaction(reaction)) || typeof ticket !== 'string' || ticket.length > 200) return 400;
+  if ((reaction !== 'attentive' && reaction !== 'conversational' && !isReaction(reaction)) ||
+      typeof ticket !== 'string' || ticket.length > 200) return 400;
   const [session, expiry, mac, ...extra] = ticket.split('.');
   if (extra.length || !sessionPattern.test(session) || !/^\d{1,16}$/.test(expiry) || Number(expiry) <= Date.now() ||
     !/^[a-zA-Z0-9_-]{43}$/.test(mac || '') ||

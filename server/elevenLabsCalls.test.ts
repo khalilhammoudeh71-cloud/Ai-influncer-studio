@@ -147,7 +147,9 @@ test('a named clone is owner checked and verified before dialing, without replac
   await assert.rejects(prepareElevenLabsCall('owner',input,{...deps,authorizeVoice:async()=>{throw Error('denied')}}),/denied/);
   await assert.rejects(prepareElevenLabsCall('owner',input,{...deps,verifyVoice:async()=>({category:'premade'})}),/verified/);
   assert.equal(agents,0);
-  assert.equal((await prepareElevenLabsCall('owner',input,deps)).voice,cloneId);
+  const directVideo=await prepareElevenLabsCall('owner',{...input,preferences:{videoCall:true}},deps);
+  assert.equal(directVideo.voice,cloneId);
+  assert.equal(directVideo.verifiedClone,true);
   assert.equal(agents,1);
   assert.notEqual(persona.voiceId,cloneId);
 });
@@ -203,6 +205,9 @@ test('video waits for the first turn, uses normal turn taking and only requests 
   assert.match(video.agent.prompt.prompt,/\[chuckles\]/);
   assert.match(video.agent.prompt.prompt,/\[laughs\]/);
   assert.match(video.agent.prompt.prompt,/first telling/);
+  assert.match(video.agent.prompt.prompt,/short first sentence/);
+  assert.match(video.agent.prompt.prompt,/without announcing the change/);
+  assert.doesNotMatch(video.agent.prompt.prompt,/qualified to chair/);
   assert.match(video.agent.prompt.prompt,/\[worried\]/);
   for (const c of [config(true,'eleven_flash_v2_5'),config(false,'eleven_v3_conversational')]) {
     assert.doesNotMatch(c.agent.prompt.prompt,/\[laughs\]|\[worried\]|\[chuckles\]/);
