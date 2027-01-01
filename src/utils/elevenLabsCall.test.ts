@@ -261,6 +261,7 @@ test('sending during hosted listening lets the last video syllable play, while s
   options.onModeChange({mode:'listening'});
   assert.ok(call.sendText('We found her.'));
   assert.equal(cuts,0,'the renderer is still playing the end of a complete sentence');
+  assert.equal(call.avatarOutput()?.hostFinished,true);
   assert.equal(player.volume,0);
   assert.equal(call.avatarOutput()?.player,player);
   options.onModeChange({mode:'speaking'});
@@ -302,6 +303,98 @@ test('hosted video notices sustained speech before text, once per turn, never wh
     call.end();
     scores(0,0,.98,.99);
     assert.equal(attention,video?2:0);
+  }
+});
+
+test('video reacts to streamed voice cues without publishing uncommitted text or reviving an interrupted reply', async t => {
+  permission(t, async () => ({getTracks: () => []}));
+  let options: any;
+  const cues: string[] = [], rows: string[] = [], early: string[] = [];
+  const call = new ElevenLabsCall({
+    ...callbacks(), message: m => rows.push(m.content), reaction: cue => cues.push(cue),
+    previewReaction: (text, caller) => early.push((caller ? 'caller ' : 'agent ') + text),
+    preview: () => assert.fail('interim words leaked to chat'),
+  }, async o => {
+    options = o;
+    o.onConnect?.({conversationId:'fixture'});
+    return {endSession:async()=>{},setMicMuted(){},setVolume(){},sendUserMessage(){}};
+  });
+  call.prepareVideo(Promise.resolve());
+  await call.start(async()=>({token:'fixture'}));
+  t.after(() => call.end());
+  const part = (event_id: number, type: string, text: string) =>
+    options.onAgentChatResponsePart?.({event_id, type, text, response_id: 'reply-' + event_id});
+  assert.ok(call.sendText('Tell me a joke.'));
+  part(11, 'start', '');
+  part(11, 'delta', '[lau');
+  assert.deepEqual(cues, []);
+  part(11, 'delta', 'ghs] Wait,');
+  part(11, 'delta', ' how many?');
+  assert.deepEqual(cues, ['amused']);
+  assert.deepEqual(rows, ['Tell me a joke.']);
+  assert.deepEqual(early, []);
+  options.onModeChange({mode:'speaking'});
+  assert.ok(call.sendText('Actually, stop.'));
+  part(11, 'delta', ' [sad] no');
+  part(11, 'stop', '');
+  part(12, 'start', '');
+  part(12, 'delta', 'Are you okay?');
+  options.onMessage({role:'agent',message:'[laughs] Old punchline',event_id:11});
+  // The raw response id survives across parts even when the event number
+  // changes. The SDK's normalized onMessage leaves that response id out.
+  options.onIncomingEvent({type:'agent_response', agent_response_event:{event_id:118, response_id:'reply-11'}});
+  options.onMessage({role:'agent',message:'[laughs] Another late packet',event_id:118});
+  part(12, 'delta', ' [worried] What happened?');
+  part(11, 'delta', ' [sad] too late');
+  part(12, 'stop', '');
+  assert.deepEqual(early, ['agent Are you okay?']);
+  assert.deepEqual(cues, ['amused', 'concerned']);
+  assert.equal(rows.length, 2);
+  options.onIncomingEvent({type:'agent_response', agent_response_event:{event_id:120, response_id:'reply-12'}});
+  options.onMessage({role:'agent',message:'Are you okay? [worried] What happened?',event_id:120});
+  assert.deepEqual(rows,['Tell me a joke.', 'Actually, stop.', 'Are you okay? What happened?']);
+  assert.deepEqual(cues, ['amused', 'concerned']);
+  call.end();
+  part(13, 'start', '');
+  part(13, 'delta', '[laughs] Hello.');
+  assert.equal(cues.length,2);
+});
+
+test('tentative caller words are only for live, unmuted video reactions and never create a turn', async t => {
+  permission(t, async () => ({getTracks: () => []}));
+  for (const video of [true, false]) {
+    const early: string[] = [], rows: string[] = [];
+    let options: any, ready!: () => void;
+    const call = new ElevenLabsCall({
+      ...callbacks(), message: m => rows.push(m.content), preview: () => assert.fail('partial displayed'),
+      previewReaction: (text, caller) => { assert.ok(caller); early.push(text); },
+    }, async o => {
+      options = o;
+      o.onConnect?.({conversationId:'fixture'});
+      return {endSession:async()=>{},setMicMuted(){},setVolume(){}};
+    });
+    if (video) call.prepareVideo(new Promise(resolve => {ready=resolve;}));
+    await call.start(async()=>({token:'fixture'}));
+    const tentative = (user_transcript: unknown) => options.onIncomingEvent?.({type:'tentative_user_transcript',
+      tentative_user_transcription_event:{user_transcript,event_id:1}});
+    tentative('too soon');
+    if (video) ready();
+    await Promise.resolve();
+    call.mute(true);
+    tentative('mic off');
+    call.mute(false);
+    tentative(null);
+    tentative('...');
+    tentative('She ran into traffic');
+    assert.deepEqual(rows, []);
+    options.onMessage({role:'user',message:'She ran into traffic but she is safe now.',event_id:1});
+    tentative('out of order');
+    options.onModeChange({mode:'speaking'});
+    tentative('echo');
+    call.end();
+    tentative('after hangup');
+    assert.deepEqual(early,video ? ['She ran into traffic'] : []);
+    assert.deepEqual(rows,['She ran into traffic but she is safe now.']);
   }
 });
 

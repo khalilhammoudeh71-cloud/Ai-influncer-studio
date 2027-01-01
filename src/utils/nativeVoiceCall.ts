@@ -10,6 +10,7 @@ export interface NativeCallCallbacks {
   state(value: string): void;
   message(value: NativeMessage): void;
   reaction?(cue: import('../../shared/avatarReaction').Reaction): void;
+  previewReaction?(text: string, caller: boolean): void;
   attend?(): void;
   preview?(value: NativeMessage): void;
   metric(value: VoiceMetric): void;

@@ -171,6 +171,24 @@ test('reply worklet releases 40 ms PCM, clears partial samples and marks interru
   assert.deepEqual(packets.map(x=>[x.generation,x.peak]),[[0,.5],[1,.25]]);
 });
 
+test('a hosted end trims only silence and lets a late final syllable renew the quiet period', () => {
+  const packets: string[] = [], states: boolean[] = [];
+  const turn = new VideoTurn((p:any) => packets.push(p.command), state => states.push(state), 24000);
+  const send = (peak: number, finished = false) => turn.read(new ArrayBuffer(960), peak, finished ? false : undefined);
+  send(.20);
+  for (let i=0; i<25; i++) send(0); // long pause while the host is still speaking
+  send(.01);
+  for (let i=0; i<14; i++) send(0,true);
+  send(.004,true); // last consonant arrived after listening began
+  for (let i=0; i<15; i++) send(0,true);
+  assert.ok(packets.every(command => command === 'audio'));
+  send(0,true);
+  assert.equal(packets.at(-1), 'audio_end');
+  assert.deepEqual(states, [true]);
+  turn.finished();
+  assert.deepEqual(states, [true,false]);
+});
+
 test('shorter packets retain silence thresholds and late confirmations cannot reset a new listening face', () => {
   for (const active of [false,undefined]) {
     const signals: boolean[] = [];

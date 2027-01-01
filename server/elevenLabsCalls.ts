@@ -79,7 +79,9 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
     conversation: {
       maxDurationSeconds: 900, textOnly: false,
       clientEvents: ['audio', 'interruption', 'user_transcript', 'agent_response', 'agent_response_correction',
-        'client_tool_call', 'ping', ...(preferences.videoCall ? ['vad_score' as const] : [])] satisfies import('@elevenlabs/elevenlabs-js').ElevenLabs.ClientEvent[],
+        'client_tool_call', 'ping', ...(preferences.videoCall
+          ? ['vad_score', 'tentative_user_transcript', 'agent_chat_response_part'] as const
+          : [])] satisfies import('@elevenlabs/elevenlabs-js').ElevenLabs.ClientEvent[],
     },
     languagePresets: preferences.allowLanguageSwitching ? Object.fromEntries(['ar','en','fr','es','de','tr','it','pt','hi','ja','ko'].filter(code=>code!==language).map(code=>[code,{overrides:{agent:{language:code}}}])) : {},
   };

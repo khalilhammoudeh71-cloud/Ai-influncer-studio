@@ -248,7 +248,9 @@ test('only hosted video requests speech activity and the expressive voice gets a
   for(const videoCall of [true,false]){
     const config=buildElevenLabsCallConfig('owner',persona,{mode:'english',videoCall},false,'eleven_v3_conversational');
     const wire=hostedAgentBody(config) as any;
-    assert.equal(wire.conversation_config.conversation.client_events.includes('vad_score'),videoCall);
+    for (const event of ['vad_score', 'tentative_user_transcript', 'agent_chat_response_part']) {
+      assert.equal(wire.conversation_config.conversation.client_events.includes(event), videoCall, event);
+    }
     if(videoCall) assert.match(config.conversationConfig.agent.prompt.prompt,/\[laughs\] [A-Z]/);
   }
 });

@@ -14,6 +14,8 @@ function immediateAlarm(text: string) {
 // laughing nervously. Do not match ordinary uses of "missing" or "lost".
 function activeDanger(part: string) {
   return /\b(?:ran|darted|walked|rushed|stepped) (?:right |straight )?(?:out )?into (?:oncoming )?traffic\b/.test(part)
+    || /\b(?:got|was|were) (?:just )?hit by (?:a |an |the )?(?:car|truck|bus|motorcycle)\b/.test(part)
+    || /\b(?:i|he|she|they|my \w+|our \w+) (?:can't breathe(?! (?:from )?laughing)|(?:isn't|aren't|stopped|is not|are not) breathing|won't wake up|is unconscious)\b/.test(part)
     || /\b(?:he|she|they|(?:my|our|the) (?:child|kid|son|daughter|friend|dog|cat|puppy|kitten|bird|parrot|pet|sister|brother|mom|dad))(?:'s|'re| is| are| went| has gone| have gone) (?:still )?missing(?! (?:you|me|the|a|an|my|his|her|its|their|us|him|them|school|work)\b)\b/.test(part)
     || /\b(?:can't|cannot|couldn't) find (?:my|our) (?:dog|cat|puppy|kitten|bird|parrot|pet|child|kid|son|daughter)\b/.test(part)
     || /(?:ابني|بنتي|كلبي|قطتي|اخي|اختي) (?:ضاع|ضاعت|مفقود|مفقودة|اختفى|اختفت)(?!\p{L})/u.test(part);
@@ -25,6 +27,9 @@ function outcome(text: string): Reaction | undefined {
   const parts = text.split(/(?:[.!?؟;،,]|\b(?:but|however|except|yet)\b|\s(?:بس|لكن)\s)/u);
   for (const part of parts.reverse()) {
     if (immediateAlarm(part) || activeDanger(part)) return 'alarmed';
+    if (/\bfound (?:him|her|them) (?:unconscious|unresponsive|bleeding|not breathing)\b/.test(part)) return 'alarmed';
+    if (/\bfound (?:(?:him|her|them) dead|(?:his|her|their) bod(?:y|ies))\b/.test(part)) return 'sad';
+    if (/\b(?:(?:nobody|no one) can find (?:him|her|them)|(?:hasn't|haven't) (?:come|made it) home|(?:they|my company) (?:just )?laid me off)\b/.test(part)) return 'concerned';
     if (/\b(?:(?:not|isn't|aren't) (?:safe|fine|okay|ok|better|well)|still (?:very )?(?:sick|hurting|in danger|in (?:the )?hospital)|back in (?:the )?hospital|got worse|(?:didn't|did not) (?:make a )?(?:full )?recover|no improvement)|(?:بعده|لسا|لسه|بعدها) (?:تعبان|مريض|بالمستشفى)|(?:مش|مو) (?:بخير|منيح)|ما (?:تحسن|تعافى)/u.test(part)) return 'concerned';
     if (/\b(?:safe (?:and sound|at home|back home)|(?:back )?home (?:and )?safe|found (?:him|her|them) safe|made a full recovery|fully recovered|out of (?:the )?(?:hospital|danger)|(?:is|are|'s|'re|'m|am) (?:finally )?(?:safe|okay|ok|fine|better) now|false alarm|what a relief|all clear)\b|(?:طلع|طلعت|طلعوا) من (?:ال)?مستشفى|(?:صار|طلع|صارت|طلعت) (?:بخير|منيح|تمام)|الحمد لله (?:على السلامة|سليم)|(?:لقيته|لقيتها|رجع|رجعت) (?:بخير|بالسلامة)/u.test(part)
       && !/\b(?:not|never|if|wish|hope|hasn't|isn't|wasn't|is he|is she|are they|is it|wonder whether|might be|may be)\b|(?:مش|مو|ما|اذا|يا ريت) /u.test(part)) return 'relieved';
@@ -39,6 +44,7 @@ export function reactionFor(input: string): Reaction {
   const result = outcome(text);
   if (result) return result;
   if (immediateAlarm(text)) return 'alarmed';
+  if (/\bcan't breathe (?:from )?laughing\b/.test(text)) return 'amused';
   if (/\b(?:passed away|died|funeral|heartbroken|grieving|devastated|miss (?:him|her|them)|lost my (?:dog|cat|friend|mom|dad|wife|husband)|(?:feel|so|very|really|i'm|am) sad|in tears)\b|💔|😢|😭|توفي|وفاة|زعلان|حزين|الله يرحم/.test(text)) return 'sad';
   if (/\b(?:not (?:that |even |very )?(?:funny|a joke|kidding|joking)|no laughing|stop (?:smiling|laughing)|seriously|serious|no joke)\b|(?:مش|مو) (?:مضحك|مزح)|بجد|بلا مزح/.test(text)) return 'serious';
   if (/\b(?:bad news|terrified|panicking|frightened|hospital|accident|hurt|worried|anxious|scared|afraid|upset|terrible|struggling|angry|frustrated|lost my job|failed|rejected|laid off|did(?:n't| not) (?:win|get|pass)|not (?:so |very )?(?:good|happy|okay|ok|fine|great)|i'm sorry to hear)\b|😟|😡|خايف|قلقان|تعبان|مريض|خبر (?:سيء|سيئ|عاطل)|(?:مش|مو) (?:مبسوط|فرحان|منيح|كويس|بخير|حلو)|(?:ب?ال|عال)مستشفى|صار (?:معي |معنا )?حادث|خسرت شغلي|فقدت شغلي|انطردت من الشغل/.test(text)) return 'concerned';
@@ -60,6 +66,19 @@ function distress(cue: Reaction) {
   return cue === 'sad' || cue === 'concerned' || cue === 'serious' || cue === 'alarmed';
 }
 
+// Interpret short updates in the context of a recent scare. A hypothetical
+// reunion or a question is not confirmation that someone is safe.
+function callerCue(text: string, previous: Reaction): Reaction {
+  const cue = reactionFor(text);
+  if (previous !== 'concerned' || distress(cue) || cue === 'relieved') return cue;
+  const words = text.slice(-500).toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ').trim();
+  if (/\b(?:no (?:sign|word|news)|still (?:looking|searching|waiting)|(?:isn't|aren't|not) back|(?:did|can) (?:they|you) find (?:him|her|them))\b/.test(words)) return 'concerned';
+  if (/\b(?:(?:we|i|they)(?:'ve)? (?:finally |just )?found (?:him|her|them)|(?:he|she|they)(?:'s|'re| is| are) (?:finally )?back home)\b/.test(words)) {
+    return /\?|\b(?:if|hope|wish|maybe|wonder|thought|dreamed|not|never|hasn't|haven't)\b/.test(words) ? 'concerned' : 'relieved';
+  }
+  return cue;
+}
+
 // A peak is a moment, not a pose to hold for every sentence.
 const beats: Partial<Record<Reaction, [number, Reaction]>> = {
   amused: [1300, 'warm'], surprised: [950, 'curious'], shy: [1150, 'warm'],
@@ -78,6 +97,7 @@ export function createCallReactions() {
   let current: AvatarCue = 'neutral';
   let ambiguous = false;
   let playing = false;
+  let turn = 0;
   let lastLaugh = -Infinity;
   let interpreted: Reaction | undefined;
   let settle: ReturnType<typeof setTimeout> | undefined;
@@ -97,6 +117,7 @@ export function createCallReactions() {
     softened = undefined;
   }
   function clearTimers() {
+    turn++;
     clearPreview();
     clearTimeout(settle);
     cancelBeat();
@@ -211,6 +232,7 @@ export function createCallReactions() {
     },
     attend() {
       if (!enabled || current === 'attentive' || distress(listening) || pendingPreview) return;
+      turn++;
       cancelBeat();
       playing = false;
       current = 'attentive';
@@ -219,7 +241,7 @@ export function createCallReactions() {
     },
     preview(text: string, caller = true) {
       if (!enabled || !text.trim()) return;
-      const cue = reactionFor(text);
+      const cue = caller ? callerCue(text, previous) : reactionFor(text);
       if (cue === pendingPreview) return;
       clearPreview();
       if (cue === 'neutral') return;
@@ -228,6 +250,8 @@ export function createCallReactions() {
       interim = setTimeout(() => {
         pendingPreview = undefined;
         if (caller) {
+          turn++;
+          playing = false;
           if (listening !== cue) cancelBeat();
           ambiguous = false;
           interpreted = undefined;
@@ -238,21 +262,23 @@ export function createCallReactions() {
     },
     listen(text: string) {
       if (!enabled) return;
+      turn++;
       // A hosted answer may still be draining after the next caller turn.
       // Its completion must not start the new reaction's release timers.
       playing = false;
       clearPreview();
       interpreted = undefined;
-      const cue = reactionFor(text);
+      const cue = callerCue(text, previous);
       const next = cue === 'neutral' && followsUp(text) ? previous : cue;
       // Preserve a matching interim reaction's fade into the final transcript.
       if (next !== listening || current === 'excited') cancelBeat();
       listening = next;
       remember(next);
       // A place or past-tense feeling alone does not establish current distress.
-      ambiguous = listening === 'concerned' && reactionFor(text.replace(
+      const withoutContext = text.replace(
         /\b(?:hospital|was (?:scared|worried|afraid|anxious)|used to be (?:afraid|scared))\b|(?:ب|عال)?المستشفى|كنت (?:قلقان|خايف)/giu, ''
-      )) === 'neutral';
+      );
+      ambiguous = listening === 'concerned' && withoutContext !== text && reactionFor(withoutContext) === 'neutral';
       if (current !== 'attentive' || listening !== 'neutral') show(listening);
     },
     interpret(value: unknown) {
@@ -260,7 +286,7 @@ export function createCallReactions() {
       // entire turn. Keep clear distress ahead of a cheerful acknowledgement.
       if (!enabled || !isReaction(value)) return;
       if (distress(listening) && !ambiguous && (!distress(value) || listening === 'alarmed' || listening === 'sad')) return;
-      if (listening === 'relieved' && value === 'neutral') return;
+      if (listening === 'relieved' && (value === 'neutral' || value === 'warm')) return;
       if (listening === 'amused' && (value === 'neutral' || value === 'warm')) return;
       clearPreview();
       interpreted = listening = value;
@@ -287,6 +313,7 @@ export function createCallReactions() {
     },
     interrupt() {
       if (!enabled) return;
+      turn++;
       clearPreview();
       clearTimeout(settle);
       cancelBeat();
@@ -297,6 +324,15 @@ export function createCallReactions() {
       // Skip the detour through neutral so it cannot delay urgent news.
       const send = publish;
       if (send) queueMicrotask(send);
+    },
+    whenHeard() {
+      // Animation instructions go out early, but time their release against
+      // the returning video call. A different turn invalidates a late onset.
+      const expected = turn;
+      if (!playing && current !== 'attentive' && beats[current]) clearTimeout(transition);
+      return () => {
+        if (expected === turn) this.playback(true);
+      };
     },
     playback(active: boolean) {
       if (!enabled || (!active && !playing)) return;

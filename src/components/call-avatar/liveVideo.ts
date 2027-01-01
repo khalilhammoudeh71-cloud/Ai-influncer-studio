@@ -7,6 +7,7 @@ import { avatarSpeaker, pairedPlaybackStream } from './voiceDelay';
 import { delayPicture } from './pictureDelay';
 import { playbackDelay, readAutoSync, readPictureDelay, readSyncMode, watchDelay } from './voiceDelaySetting';
 import { frameGeometry, VideoTurn } from './videoTurn';
+import { returnedSpeech } from './returnedSpeech';
 
 export function photoFrame(photo: HTMLCanvasElement) {
   const canvas = document.createElement('canvas');
@@ -71,6 +72,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
   let release: (() => void) | undefined;
   let cancelFrames: (() => void) | undefined;
   let speaker: ReturnType<typeof avatarSpeaker> | undefined;
+  let speech: ReturnType<typeof returnedSpeech> | undefined;
   let stopWatching: (() => void) | undefined;
   let alive = performance.now();
   const timeout = window.setTimeout(() => fail('Live video took too long to start.'), 35000);
@@ -97,6 +99,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
     video.srcObject = null;
     stopDecoder();
     stopWatching?.();
+    speech?.close();
     speaker?.close();
     video.muted = originalMute;
     release?.();
@@ -131,8 +134,12 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
       if (interruptedAudio) interruptedAudio.enabled = true;
       interruptedAudio = undefined;
       onReply?.();
+      if (speech && reactions) speech.arm(reactions.whenHeard());
+      else reactions?.playback(true);
+    } else {
+      speech?.finish();
+      reactions?.playback(false);
     }
-    reactions?.playback(active);
     playing(active);
   }
   let generation = 0;
@@ -146,6 +153,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
       track.enabled = false;
     }
     picture.flush();
+    speech?.cancel();
     speaker?.flush();
     generation++;
     relay?.port.postMessage('clear');
@@ -222,6 +230,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
       // context. Neither output connects back to the avatar input.
       speaker = avatarSpeaker(video, stream, previewContext ?? relay!.context as AudioContext,
         previewContext ? 'preview' : 'call', originalMute);
+      if (reactions) speech = returnedSpeech(relay!.context as AudioContext, stream, () => speaker?.applied() ?? 0);
       const updateTiming = () => {
         if (paired()) {
           picture.set(0);
@@ -250,7 +259,9 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
         }
         const player = reply.player;
         const continuous = reply?.stream || player?.srcObject;
-        const sourceActive = continuous ? undefined
+        // A hosted stream stays open across turns. Once it reports listening,
+        // use the same quiet tail as a finished clip, keeping any late syllables.
+        const sourceActive = continuous ? (reply.hostFinished ? false : undefined)
           : !!reply?.sources?.size || !!(player && !player.paused && !player.ended);
         turn.read(data.bytes, data.peak, sourceActive);
       };

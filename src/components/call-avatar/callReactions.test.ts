@@ -467,6 +467,110 @@ test('listening starts before the transcript, yields to a serious cue and preser
   r.enable(false);
 });
 
+test('a delayed renderer keeps the laugh until returned speech, without replaying it in later sentences', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const r = createCallReactions(), cues: string[] = [];
+  r.enable(true);
+  r.attach(async cue => { cues.push(cue); });
+  r.listen('Everybody was in stitches.');
+  r.interpret('amused');
+  await tick();
+  t.mock.timers.tick(2600);
+  const audible = r.whenHeard();
+  t.mock.timers.tick(1100);
+  await tick();
+  assert.deepEqual(cues, ['amused']);
+  audible();
+  t.mock.timers.tick(1000);
+  await tick();
+  assert.deepEqual(cues, ['amused']);
+  t.mock.timers.tick(350);
+  r.reply('Wait till they see tomorrow’s agenda.');
+  await tick();
+  assert.deepEqual(cues, ['amused','warm']);
+  r.enable(false);
+});
+
+test('an old audio onset cannot reset a new expression, even after reattaching', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const r = createCallReactions(), cues: string[] = [];
+  r.enable(true);
+  const send = async (cue:string) => { cues.push(cue); };
+  r.attach(send);
+  const old = r.whenHeard();
+  r.listen('She is missing!');
+  old();
+  r.playback(false);
+  await tick();
+  assert.deepEqual(cues, ['alarmed']);
+  const abandoned = r.whenHeard();
+  r.enable(false);
+  r.enable(true);
+  r.attach(send);
+  r.attend();
+  abandoned();
+  await tick();
+  assert.deepEqual(cues, ['alarmed','attentive']);
+  r.enable(false);
+});
+
+test('the same short follow-up means relief only after a scare, with a setback winning over the reunion', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const r = createCallReactions(), sent: string[] = [];
+  r.enable(true);
+  r.attach(async cue => { sent.push(cue); });
+  r.listen('We found him!');
+  assert.equal(r.reply('Tell me more.'), 'curious');
+  r.listen('He went missing.');
+  await tick();
+  r.listen('Still no sign of him.');
+  r.interpret('warm');
+  await tick();
+  assert.equal(sent.at(-1), 'concerned');
+  r.listen('We found him!');
+  r.interpret('warm');
+  await tick();
+  assert.equal(sent.at(-1), 'relieved');
+  r.listen('He ran into traffic.');
+  r.listen("We found him, but he isn't breathing.");
+  await tick();
+  assert.equal(sent.at(-1), 'alarmed');
+  r.listen('They found him unconscious.');
+  await tick();
+  assert.equal(sent.at(-1), 'alarmed');
+  r.listen('They found him dead.');
+  r.interpret('warm');
+  await tick();
+  assert.equal(sent.at(-1), 'sad');
+  r.enable(false);
+});
+
+test('a scare cuts through a joke and uncertainty does not bring the smile back', async () => {
+  for (const text of [
+    "We were all laughing but now she can't breathe.",
+    'LOL my brother just got hit by a car.',
+    "He collapsed and he won't wake up.",
+  ]) assert.equal(reactionFor(text), 'alarmed', text);
+  for (const text of [
+    'My bird flew out the window and nobody can find him.',
+    'Funny story, my puppy ran away and hasn’t come home.',
+    'They laid me off this morning. Great news, right?',
+  ]) assert.equal(reactionFor(text), 'concerned', text);
+  for (const line of ["I hope they found him", 'What if we found him?', "He isn't back yet", 'Did they find him?']) {
+    const r = createCallReactions(), sent: string[] = [];
+    r.enable(true);
+    r.attach(async cue => {sent.push(cue);});
+    r.listen('My son is missing.');
+    r.listen(line);
+    await tick();
+    assert.equal(sent.at(-1), 'concerned', line);
+    r.enable(false);
+  }
+  assert.equal(reactionFor("I can't breathe from laughing!"), 'amused');
+  assert.equal(reactionFor('We finally found the remote'), 'neutral');
+  assert.equal(reactionFor('The stock market collapsed last year'), 'neutral');
+});
+
 test('a fresh punchline survives a generic friendly tag and does not repeat on recall',async()=>{
   const r=createCallReactions();
   r.enable(true);

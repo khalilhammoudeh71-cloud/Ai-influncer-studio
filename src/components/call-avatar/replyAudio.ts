@@ -4,6 +4,7 @@ export interface ReplyAudio extends RoutableReply {
   stream?: MediaStream;
   waitingForTrack?: boolean;
   suppressRelay?: boolean;
+  hostFinished?: boolean;
   spectrum?: () => Uint8Array | undefined;
 }
 

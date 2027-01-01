@@ -28,3 +28,53 @@ export function hostedDelivery(message: string) {
   }).trim();
   return { text, reaction };
 }
+
+// Keep only the opening of one reply. The agent may split a direction like
+// "[laughs]" across packets. Its final agent_response alone owns the transcript.
+type ReplyPart = { type: 'start' | 'delta' | 'stop'; text: string; event_id: number; response_id?: string };
+export class HostedDeliveryStream {
+  private active?: { id?: string; event: number; opening: string; cue?: Reaction; stopped: boolean };
+  private interrupted: Array<{ id?: string; event: number }> = [];
+
+  abandon() {
+    // A final agent_response can race the caller's interruption. Retain the
+    // identifiers only, so it cannot reopen the old sound or expression.
+    if (this.active) this.interrupted.push({ id: this.active.id, event: this.active.event });
+    if (this.interrupted.length > 16) this.interrupted.shift();
+    this.active = undefined;
+  }
+
+  canceled(event?: number, id?: string) {
+    return this.interrupted.some(old => id && old.id ? old.id === id : old.event === event);
+  }
+
+  part(part: ReplyPart) {
+    const id = part.response_id;
+    if (this.canceled(part.event_id, id)) return;
+    if (part.type === 'start') {
+      this.active = { id, event: part.event_id, opening: '', stopped: false };
+    }
+    const active = this.active;
+    if (!active || active.stopped || (id && active.id ? active.id !== id : active.event !== part.event_id)) return;
+    if (part.type === 'stop') {
+      active.stopped = true;
+      active.opening = '';
+      return;
+    }
+    if (typeof part.text !== 'string' || !part.text || active.opening.length >= 384) return;
+    active.opening += part.text.slice(0, 384 - active.opening.length);
+    const { text, reaction } = hostedDelivery(active.opening.replace(/\[[^\]]*$/, ''));
+    if (!/[\p{L}\p{N}]/u.test(text)) return;
+    if (!reaction) return { text };
+    if (reaction === active.cue) return;
+    active.cue = reaction;
+    return { reaction };
+  }
+
+  finish(event?: number, id?: string) {
+    if (event !== undefined && (id && this.active?.id ? this.active.id !== id : this.active?.event !== event)) return;
+    const cue = this.active?.cue;
+    this.active = undefined;
+    return cue;
+  }
+}

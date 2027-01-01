@@ -292,6 +292,11 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
       reaction: cue => {
         if (call.current === session && !recordingClone) callVideo.reactions.interpret(cue);
       },
+      previewReaction: (text, caller) => {
+        if (call.current === session && !recordingClone && !(caller && mutedRef.current)) {
+          callVideo.reactions.preview(text, caller);
+        }
+      },
       preview: message => {
         if (call.current !== session || recordingClone) return;
         callVideo.reactions.preview(message.content, message.role === 'user');
