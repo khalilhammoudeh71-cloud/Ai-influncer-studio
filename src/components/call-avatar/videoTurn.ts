@@ -9,6 +9,7 @@ export class VideoTurn {
   private voicedMs = 0;
   private pauseMs = 0;
   private resumedMs?: number;
+  private onsetPeak = 0;
   private recentPeak = 0;
   private softMs = 0;
   private accentMs = 0;
@@ -48,9 +49,15 @@ export class VideoTurn {
     }
     return this.accentMs >= 60;
   }
-  read(bytes: ArrayBuffer, peak: number, sourceActive?: boolean) {
+  read(bytes: ArrayBuffer, peak: number, sourceActive?: boolean, hostSpeaking = false) {
     const durationMs = bytes.byteLength * 500 / this.sampleRate;
-    if (peak < 0.003) {
+    // A hosted voice can begin with several quiet packets. During confirmed
+    // speech, forward a rising onset without waiting for the first loud vowel.
+    // Require two adjacent full packets and preserve the usual lead-in.
+    const opening = hostSpeaking && !this.transmitting && durationMs >= 20 && peak >= .001 && peak < .003;
+    const rising = opening && this.onsetPeak > 0 && peak >= this.onsetPeak * 1.5;
+    this.onsetPeak = opening && !rising ? peak : 0;
+    if (peak < 0.003 && !rising) {
       if (!this.transmitting) {
         // Keep up to 120 ms, including soft consonants just below threshold.
         // Decoders can leave a few PCM units of noise between replies.
@@ -122,7 +129,7 @@ export class VideoTurn {
     const active = this.pending > 0;
     if (active) this.send({ command: 'interrupt' });
     this.transmitting = false;
-    this.pending = this.quiet = 0;
+    this.onsetPeak = this.pending = this.quiet = 0;
     this.resetEmphasis();
     this.resumedMs = undefined;
     this.voicedMs = this.pauseMs = 0;

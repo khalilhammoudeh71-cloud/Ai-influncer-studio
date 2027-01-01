@@ -65,6 +65,18 @@ export function prepareVideoTransport(url: unknown, signal: AbortSignal, request
   }).catch(() => {});
 }
 
+type ConnectionEstimate = { saveData?: boolean; effectiveType?: string; downlink?: number; rtt?: number };
+
+// Use the existing access check when the browser has no connection metrics.
+// Only the buffer choice leaves this device. No extra round trip at dial time.
+export function fastRelay(accessMs: number, connection?: ConnectionEstimate) {
+  if (connection?.saveData || (connection?.effectiveType && connection.effectiveType !== '4g') ||
+      (connection?.rtt ?? 0) > 100 || (connection?.downlink ?? Infinity) < 3) return false;
+  const quickRoute = accessMs > 0 && accessMs <= 120;
+  const quickNetwork = (connection?.rtt ?? 0) > 0 && (connection?.downlink ?? 0) >= 3;
+  return quickRoute || quickNetwork;
+}
+
 export async function prepareCallVideo(image: string, signal: AbortSignal, owner: string | null, report: (step: SetupStep) => void) {
   const pending = new Set<SetupStep>(['access', 'photo', 'player']);
   function complete(step: SetupStep) {
@@ -73,15 +85,17 @@ export async function prepareCallVideo(image: string, signal: AbortSignal, owner
   }
   const access = async () => {
     const { getAuthHeaders } = await import('../../services/apiService');
-    const response = await fetch('/api/native-voice/avatar/options', {
-      headers: await getAuthHeaders(owner ?? undefined), signal,
-    });
+    const headers = await getAuthHeaders(owner ?? undefined);
+    const started = performance.now();
+    const response = await fetch('/api/native-voice/avatar/options', { headers, signal });
+    const elapsed = performance.now() - started;
     const options = response.ok ? await response.json() : undefined;
     if (options?.enabled !== true) throw Error('Live video is unavailable for this account.');
     prepareVideoTransport(options.livekitUrl, signal);
     complete('access');
+    return fastRelay(elapsed, (navigator as Navigator & { connection?: ConnectionEstimate }).connection);
   };
-  const [{ image: photo }, { startVideo, photoFrame }] = await Promise.all([
+  const [{ image: photo }, { startVideo, photoFrame }, quick] = await Promise.all([
     import('./portrait').then(async ({ readPortrait }) => {
       const portrait = await readPortrait(image, signal);
       complete('photo');
@@ -92,7 +106,7 @@ export async function prepareCallVideo(image: string, signal: AbortSignal, owner
   ]);
   signal.throwIfAborted();
   // Encode during voice setup, outside the path from microphone ready to session creation.
-  return { photo, frame: photoFrame(photo), startVideo };
+  return { photo, frame: { ...photoFrame(photo), fastRelay: quick }, startVideo };
 }
 
 export type VideoPreparation = ReturnType<typeof videoPreparation<Awaited<ReturnType<typeof prepareCallVideo>>>>;

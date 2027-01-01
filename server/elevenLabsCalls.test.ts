@@ -480,3 +480,57 @@ test('a returning video call keeps familiar reactions out of the entire live pro
     assert.equal(tools.some((t:any)=>t.name==='recall_video_reply' && t.expects_response),videoCall);
   }
 });
+
+test('video history stops teaching the next reply short refrains, chained questions and story recaps', async () => {
+  const history = [
+    {role:'user',content:'A neighbor rang about my cat.'},
+    {role:'model',content:'Okay, no jokes. Where? Was it today?'},
+    {role:'user',content:'The dog is running down the street.'},
+    {role:'model',content:'Okay, no jokes. Which way?'},
+    {role:'user',content:'They spotted him at the window.'},
+    {role:'model',content:'Did they see him? Is the door open?'},
+    {role:'user',content:'Retell the story in three sentences.'},
+    {role:'model',content:'The bakery saved the day. He stole the baguette. Captain Crumbs strikes again!'},
+    {role:'user',content:'Do you remember the name of the shop?'},
+    {role:'model',content:'It was Pine Bakery.'},
+  ];
+  const session=await prepareElevenLabsCall('owner',{personaId:'owned',history,preferences:{videoCall:true}},videoDeps);
+  const live=JSON.parse(session.dynamicVariables.call_context);
+  assert.deepEqual(session.videoQuotes,history.filter(t=>t.role==='model').slice(0,4).map(t=>t.content));
+  assert.doesNotMatch(session.dynamicVariables.call_context,/no jokes|door open|strikes again/i);
+  assert.deepEqual(live.history.filter((t:any)=>t.role==='user'),history.filter(t=>t.role==='user'));
+  assert.equal(live.history.at(-1).content,'It was Pine Bakery.');
+  assert.notEqual(live.history[1].nextAngle,live.history[3].nextAngle);
+  const prompt=buildElevenLabsCallConfig('owner',persona,{videoCall:true},true).conversationConfig.agent.prompt.prompt;
+  assert.match(prompt,/at most one question/i);
+});
+
+test('a familiar situation gets different approaches even when the caller rephrases a story', async () => {
+  const history=[
+    {role:'user',content:'I was so worried about him!'},
+    {role:'model',content:'Where did he go?'},
+    {role:'user',content:'We found him safe in the bakery.'},
+    {role:'model',content:'What a day!'},
+    {role:'user',content:'I am scared my puppy got out.'},
+    {role:'model',content:'Which gate was open?'},
+    {role:'user',content:'I am worried about my puppy.'},
+    {role:'model',content:'What street are you on?'},
+  ];
+  const session=await prepareElevenLabsCall('owner',{personaId:'owned',history,preferences:{videoCall:true}},videoDeps);
+  const live=JSON.parse(session.dynamicVariables.call_context);
+  const approaches=[1,5,7].map(i=>live.history[i].nextAngle);
+  assert.equal(new Set(approaches).size,3);
+  assert.ok(approaches.every(a=>/need|support|immediate|worry|safety/i.test(a)));
+});
+
+test('two different factual answers with a shared lead remain directly available',async()=>{
+  const history=[
+    {role:'user',content:'What time is the first meeting?'},
+    {role:'model',content:'It starts at 10:15.'},
+    {role:'user',content:'What about the next one?'},
+    {role:'model',content:'It starts at 11:30.'},
+  ];
+  const session=await prepareElevenLabsCall('owner',{personaId:'owned',history,preferences:{videoCall:true}},videoDeps);
+  assert.equal(session.videoQuotes,undefined);
+  assert.match(session.dynamicVariables.call_context,/10:15.*11:30/);
+});

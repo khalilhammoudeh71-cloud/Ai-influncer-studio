@@ -9,3 +9,9 @@ export const poseCount = 3;
 export function isReaction(value: unknown): value is Reaction {
   return typeof value === 'string' && reactions.some(cue => cue === value);
 }
+
+// A brief emphasis belongs to speech only. An emotional peak already
+// has its own motion, and distress should stay composed.
+export function canGesture(cue: AvatarCue) {
+  return cue === 'conversational' || cue === 'curious' || cue === 'warm';
+}

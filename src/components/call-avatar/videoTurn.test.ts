@@ -386,3 +386,32 @@ test('an old normal completion after interrupt cannot retire a replacement still
   end(); turn.finished();
   assert.deepEqual(states,[true,false,true,true,false],'each segment starts, only the final one stops playback');
 });
+
+test('a confirmed rising soft onset starts the paired relay early, preserving the exact packet order',()=>{
+  const packets:number[]=[];
+  const turn=new VideoTurn((p:any)=>packets.push(Buffer.from(p.audio,'base64')[0]),()=>{},24000);
+  const send=(value:number, speaking=true)=>turn.read(new Uint8Array(960).fill(value).buffer,value/32767,undefined,speaking);
+  send(0,false);
+  send(40);
+  assert.equal(packets.length,0);
+  send(71);
+  assert.deepEqual(packets,[0,40,71]);
+  for (const n of [64,65,79,88,120]) send(n);
+  assert.deepEqual(packets,[0,40,71,64,65,79,88,120]);
+});
+
+test('steady noise, unconfirmed rises, and packets from a canceled turn cannot start the shortcut',()=>{
+  let starts=0;
+  const turn=new VideoTurn(()=>{},active=>{if(active)starts++},24000);
+  const read=(value:number,speaking=true)=>turn.read(new ArrayBuffer(960),value/32767,undefined,speaking);
+  for(let n=0;n<20;n++)read(45);
+  turn.interrupt();
+  read(40,false);read(80,false);
+  read(40);
+  turn.interrupt();
+  read(80);
+  read(4);
+  assert.equal(starts,0);
+  read(170,false);
+  assert.equal(starts,1);
+});

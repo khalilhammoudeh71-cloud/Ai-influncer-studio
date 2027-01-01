@@ -281,8 +281,8 @@ test('a typed turn cuts pending video even when the host has returned to listeni
   t.after(()=>{route.close();call.end()});
   options.onModeChange({mode:'speaking'});
   options.onMessage({role:'agent',message:'Where was she last seen?',event_id:1});
-  options.onModeChange({mode:'listening'});
   sentence();
+  options.onModeChange({mode:'listening'});
   turn.finished();
   assert.ok(call.sendText('We found her.'));
   assert.equal(cuts,0,'the renderer acknowledged the entire answer');
@@ -555,4 +555,89 @@ test('video recall provides only one requested saved reply in an active session 
   }
   call.end();
   assert.match(await recall({index:'q1'}),/unavailable/i);
+});
+
+test('an interruption during actual avatar speech keeps a bounded, marked opening before the next turn',async t=>{
+  permission(t,async()=>({getTracks:()=>[]}));
+  class Remote {getAudioTracks(){return [{readyState:'live'}];}}
+  const player={srcObject:new Remote(),style:{display:'none'},muted:false,volume:1} as unknown as HTMLAudioElement;
+  const players:HTMLAudioElement[]=[];
+  for(const [key,value] of Object.entries({MediaStream:Remote,document:{querySelectorAll:()=>players}})){
+    const before=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>before?Object.defineProperty(globalThis,key,before):Reflect.deleteProperty(globalThis,key));
+  }
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  let options:any, pending=false;
+  const rows=new Map<string,string>();
+  const call=new ElevenLabsCall({...callbacks(),message:m=>rows.set(m.id,m.content)},async o=>{
+    options=o;
+    o.onConnect?.({conversationId:'test'});
+    return {endSession:async()=>{},setVolume(){},setMicMuted(){},sendUserMessage(){}};
+  });
+  call.prepareVideo(Promise.resolve());
+  await call.start(async()=>({token:'fixture'}));
+  players.push(player);
+  const {AvatarPlayback}=await import('./avatarPlayback');
+  const route=new AvatarPlayback({player},()=>{},()=>{pending=false},undefined,()=>pending);
+  t.after(()=>{call.end();route.close()});
+  const part=(event_id:number,type:string,text='')=>options.onAgentChatResponsePart({event_id,type,text,response_id:'r'+event_id});
+  assert.ok(call.sendText('Guess what?'));
+  part(1,'start');
+  part(1,'delta','[chuckles] That little rascal stole the show. This sentence is still queued.');
+  part(1,'stop');
+  options.onModeChange({mode:'speaking'});
+  pending=true;
+  now=1600;
+  const first=call.avatarOutput()?.onVideoSpeech;
+  first?.();
+  now=3200;
+  assert.ok(call.sendText('Hold on'));
+  assert.equal(rows.size,3);
+  assert.match([...rows.values()][1],/^That little.*\n\[Voice reply interrupted.*approximate/i);
+  assert.doesNotMatch([...rows.values()][1],/chuckles|queued|show/);
+  assert.equal([...rows.values()][2],'Hold on');
+  options.onIncomingEvent({type:'agent_response',agent_response_event:{event_id:16,response_id:'r1'}});
+  options.onMessage({event_id:16,role:'agent',message:'[chuckles] That little rascal stole the show. This sentence is still queued.'});
+  assert.equal(rows.size,3);
+  assert.doesNotMatch([...rows.values()][1],/queued/);
+  options.onAgentResponseCorrection({event_id:16,original_agent_response:'That little rascal stole the show. This sentence is still queued.',corrected_agent_response:'That little'});
+  assert.equal(rows.size,3);
+  assert.match([...rows.values()][1],/^That little\n\[Voice reply interrupted/);
+  assert.doesNotMatch([...rows.values()][1],/approximate/);
+  part(2,'start');
+  part(2,'delta','You can tell me the rest of the story later.');
+  options.onIncomingEvent({type:'agent_response',agent_response_event:{event_id:25,response_id:'r2'}});
+  options.onMessage({event_id:25,role:'agent',message:'You can tell me the rest of the story later.'});
+  pending=true;
+  call.avatarOutput()?.onVideoSpeech?.();
+  now+=1100;
+  options.onModeChange({mode:'listening'});
+  assert.ok(call.sendText('One more thing'));
+  assert.equal(rows.size,5);
+  assert.match([...rows.values()][3],/^You can….*\n\[Voice reply interrupted.*approximate/i);
+  options.onIncomingEvent({type:'agent_response',agent_response_event:{event_id:26,response_id:'r2'}});
+  options.onMessage({event_id:26,role:'agent',message:'Duplicate'});
+  options.onAgentResponseCorrection({event_id:26,corrected_agent_response:'You can tell'});
+  assert.match([...rows.values()][3],/^You can tell\n\[Voice reply interrupted/);
+  part(3,'start');
+  part(3,'delta','These words never played.');
+  first?.(); // stale return from the previous playback generation
+  now+=1700;
+  call.end();
+  assert.equal(rows.size,5);
+});
+
+test('interrupted excerpts exclude a trailing uncompleted word, voice cues and unplayed silence',()=>{
+  const d=new HostedDeliveryStream();
+  d.part({event_id:2,type:'start',text:''});
+  d.part({event_id:2,type:'delta',text:'[laughs] That little ca'});
+  assert.equal(d.excerpt(0),undefined);
+  assert.equal(d.excerpt(90),undefined);
+  assert.equal(d.excerpt(5000)?.content,'That little…');
+  d.abandon();
+  assert.equal(d.excerpt(5000),undefined);
+  d.part({event_id:3,type:'start',text:'[worried] ...'});
+  assert.equal(d.excerpt(3000),undefined);
 });

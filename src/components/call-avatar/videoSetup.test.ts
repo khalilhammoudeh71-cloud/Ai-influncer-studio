@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {videoPreparation,prepareVideoTransport} from './videoSetup';
+import {videoPreparation,prepareVideoTransport,fastRelay} from './videoSetup';
 import {videoTimings} from './videoReady';
 import {stageLayout, fitWindow} from './windowSize';
 import {pairedPlaybackStream} from './voiceDelay';
@@ -223,4 +223,15 @@ test('start the vision runtime without waiting for the model body and cancel fai
     async()=>new Response(new ReadableStream<Uint8Array>({cancel(){canceled=true;}}))),/runtime failed/);
   assert.equal(canceled,true);
   await assert.rejects(loadFaceModel(signal,async()=>assert.fail('must not open'),async()=>new Response('',{status:503})),/photo/i);
+});
+
+test('only a quick call preflight or a good network estimate permits the short renderer buffer',()=>{
+  assert.ok(fastRelay(93));
+  assert.ok(fastRelay(320,{effectiveType:'4g',rtt:50,downlink:8}));
+  assert.equal(fastRelay(500),false);
+  assert.equal(fastRelay(0),false);
+  assert.equal(fastRelay(54,{saveData:true}),false);
+  assert.equal(fastRelay(54,{effectiveType:'3g'}),false);
+  assert.equal(fastRelay(54,{rtt:220}),false);
+  assert.equal(fastRelay(54,{downlink:.1}),false);
 });

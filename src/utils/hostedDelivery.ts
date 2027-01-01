@@ -1,3 +1,4 @@
+import { heardOpening } from './callTranscript';
 import { isReaction, type Reaction } from '../../shared/avatarReaction';
 
 // v3 tags are vocal directions. Use them for the face before saving the
@@ -30,7 +31,8 @@ export function hostedDelivery(message: string) {
 }
 
 // Keep only the opening of one reply. The agent may split a direction like
-// "[laughs]" across packets. Its final agent_response alone owns the transcript.
+// "[laughs]" across packets. Preserve the opening until the final response
+// in case playback is interrupted between the last delta and the final.
 type ReplyPart = { type: 'start' | 'delta' | 'stop'; text: string; event_id: number; response_id?: string };
 export class HostedDeliveryStream {
   private active?: { id?: string; event: number; opening: string; cue?: Reaction; stopped: boolean };
@@ -38,6 +40,24 @@ export class HostedDeliveryStream {
   // final and streaming identifiers (never the text) until the caller turns.
   private finalized: Array<{ id?: string; event: number }> = [];
   private interrupted: Array<{ id?: string; event: number }> = [];
+
+  // The WebRTC text stream runs ahead of the video. With no word clock,
+  // limit an interrupted excerpt to roughly two words per second since the
+  // actual return. Never claim that the whole draft played.
+  excerpt(elapsedMs: number) {
+    const active = this.active;
+    if (!active || !Number.isFinite(elapsedMs) || elapsedMs < 500) return;
+    let raw = active.opening.replace(/\[[^\]]*$/, '');
+    if (!active.stopped || raw.length >= 384) raw = raw.replace(/[\p{L}\p{M}\p{N}'’]+$/u, '');
+    const { text } = hostedDelivery(raw);
+    const content = heardOpening(text, elapsedMs);
+    if (content) return { key: String(active.event), content };
+  }
+
+  interruptedEvent(event: number, id?: string) {
+    // Use the final row when both a stream and a final ID were retired.
+    return this.interrupted.slice().reverse().find(old => id && old.id ? old.id === id : old.event === event)?.event;
+  }
 
   abandon() {
     // A final agent_response can race the caller's interruption. Retain the
@@ -63,7 +83,6 @@ export class HostedDeliveryStream {
     if (!active || active.stopped || (id && active.id ? active.id !== id : active.event !== part.event_id)) return;
     if (part.type === 'stop') {
       active.stopped = true;
-      active.opening = '';
       return;
     }
     if (typeof part.text !== 'string' || !part.text || active.opening.length >= 384) return;

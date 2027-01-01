@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { isReaction, poseCount, type AvatarCue } from '../shared/avatarReaction';
+import { canGesture, isReaction, poseCount, type AvatarCue } from '../shared/avatarReaction';
 
 // The prompt renderer responds to the character's general demeanor. Give
 // each moment a listening expression and a related speaking posture instead
@@ -172,10 +172,19 @@ const alternatives: Partial<Record<AvatarCue, [Posture, Posture]>> = {
   ],
 };
 const framing = 'Hands resting low. Keep the original outfit, camera distance and framing.';
-export function directions(cue: AvatarCue, pose = 0) {
+const emphasis = [
+  'One shoulder opens as a forearm sweeps out once at waist level, then rests.',
+  'A turn of the torso, one palm opens briefly at chest level once, then drops.',
+  'The shoulders lift with a single low outward forearm beat and relax.',
+];
+export function directions(cue: AvatarCue, pose = 0, gesture = false) {
   const posture = alternatives[cue]?.[pose - 1] ?? moods[cue];
+  const speaking = gesture && canGesture(cue)
+    ? [cue === 'curious' ? 'Inquisitive, brows raised.' : cue === 'warm' ? 'Warm, kind eyes.' : 'Animated, direct gaze.',
+       emphasis[pose], 'Keep the original outfit, camera distance and framing.'].join(' ')
+    : [posture.speak, cue === 'conversational' ? 'Hands resting low between gestures. Keep the original outfit, camera distance and framing.' : framing].join(' ');
   return {
-    agent_prompt: [posture.speak, cue === 'conversational' ? 'Hands resting low between gestures. Keep the original outfit, camera distance and framing.' : framing].join(' '),
+    agent_prompt: speaking,
     agent_idle_prompt: ['Listening silently.', posture.listen, framing].join(' '),
   };
 }
@@ -212,7 +221,7 @@ export function reactionTicket(config: Credentials, session: unknown, now = Date
 
 export async function changeReaction(config: Credentials, body: unknown, request = fetch) {
   if (!body || typeof body !== 'object') return 400;
-  const {reaction, reactionTicket: ticket, pose = 0} = body as Record<string,unknown>;
+  const {reaction, reactionTicket: ticket, pose = 0, gesture = false} = body as Record<string,unknown>;
   if (typeof pose !== 'number' || !Number.isInteger(pose) || pose < 0 || pose >= poseCount) return 400;
   if ((reaction !== 'attentive' && reaction !== 'conversational' && !isReaction(reaction)) ||
       typeof ticket !== 'string' || ticket.length > 200) return 400;
@@ -220,11 +229,12 @@ export async function changeReaction(config: Credentials, body: unknown, request
   if (extra.length || !sessionPattern.test(session) || !/^\d{1,16}$/.test(expiry) || Number(expiry) <= Date.now() ||
     !/^[a-zA-Z0-9_-]{43}$/.test(mac || '') ||
     !timingSafeEqual(Buffer.from(mac),Buffer.from(signature(config,session+'.'+expiry)))) return 403;
-  const {agent_prompt, agent_idle_prompt} = directions(reaction, pose);
+  const accent = gesture === true && canGesture(reaction);
+  const {agent_prompt, agent_idle_prompt} = directions(reaction, pose, accent);
   const signal = AbortSignal.timeout(2000);
   try {
     const events = config.model?.startsWith('cwm-') ? [
-      {event:'action', action:alternateActions[reaction]?.[pose - 1] ?? actions[reaction]},
+      {event:'action', action:accent ? 'move_more' : alternateActions[reaction]?.[pose - 1] ?? actions[reaction]},
     ] : [
       {event:'update-agent-prompt', agent_prompt},
       {event:'update-idle-prompt', idle_prompt:agent_idle_prompt},

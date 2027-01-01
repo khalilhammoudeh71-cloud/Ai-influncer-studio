@@ -141,8 +141,14 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
       };
       const checkDrain = awaitingDrain && speech && reactions;
       if (!checkDrain) resume();
-      if (speech && reactions) speech.arm(reactions.whenHeard(), checkDrain ? resume : undefined);
-      else reactions?.playback(true);
+      if (speech && reactions) {
+        const heard = reactions.whenHeard();
+        const report = output()?.onVideoSpeech;
+        speech.arm(detected => {
+          if (detected) report?.();
+          heard(detected);
+        }, checkDrain ? resume : undefined);
+      } else reactions?.playback(true);
     } else {
       speech?.finish();
       reactions?.playback(false);
@@ -271,7 +277,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
         // use the same quiet tail as a finished clip, keeping any late syllables.
         const sourceActive = continuous ? (reply.hostFinished ? false : undefined)
           : !!reply?.sources?.size || !!(player && !player.paused && !player.ended);
-        turn.read(data.bytes, data.peak, sourceActive);
+        turn.read(data.bytes, data.peak, sourceActive, reply.hostSpeaking);
       };
       clearTimeout(timeout);
       ready();
@@ -321,7 +327,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
       connected = true;
       if (reactionTicket && reactions) {
         cueStatus = 'idle';
-        detachReactions = reactions.attach(async (reaction, signal, pose) => {
+        detachReactions = reactions.attach(async (reaction, signal, pose, gesture) => {
           cueStatus = 'sending';
           timings.sendCue();
           try {
@@ -330,7 +336,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
             const result = await fetch('/api/native-voice/avatar/reaction', {
               method: 'POST',
               headers: { ...auth, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ reactionTicket, reaction, pose }),
+              body: JSON.stringify({ reactionTicket, reaction, pose, gesture }),
               signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
             });
             if (!result.ok) throw Error('Expression update unavailable');

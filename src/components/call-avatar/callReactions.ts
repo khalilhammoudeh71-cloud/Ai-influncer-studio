@@ -1,4 +1,4 @@
-import { isReaction, poseCount, type AvatarCue, type Reaction } from '../../../shared/avatarReaction';
+import { canGesture, isReaction, poseCount, type AvatarCue, type Reaction } from '../../../shared/avatarReaction';
 import type { VoiceEmotion } from '../../../shared/voiceDelivery';
 
 import { reactionFor } from '../../../shared/callReaction';
@@ -35,7 +35,7 @@ function followsUp(text: string) {
   return /^(?:(?:yes|yeah|yep|right|okay|ok|exactly|i know|it is|i did|tell me more|go on|and then|ايه|اه|ايوه|صح|هيك|تمام|بالزبط|بالضبط|مزبوط|مظبوط|كمل|كملي|وبعدين|بعدين)(?: |$)){1,4}$/.test(words);
 }
 
-type Publisher = (cue: AvatarCue, signal: AbortSignal, pose: number) => Promise<void>;
+type Publisher = (cue: AvatarCue, signal: AbortSignal, pose: number, gesture: boolean) => Promise<void>;
 
 export function createCallReactions(now = () => performance.now(), firstPose = 0) {
   let enabled = false;
@@ -51,6 +51,19 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
   let preparing = -1;
   let shift: { turn: number; at: number; final?: boolean } | undefined;
   let postureVersion = 0;
+  let lastGesture = -Infinity;
+  let accent: { turn: number; cue: AvatarCue; timer: ReturnType<typeof setTimeout> } | undefined;
+  function endAccent() {
+    clearTimeout(accent?.timer);
+    accent = undefined;
+  }
+  function poseCue(): AvatarCue {
+    return (playing || preparing === turn) && (current === 'neutral' || current === 'attentive')
+      ? 'conversational' : current;
+  }
+  function emphasizing() {
+    return accent?.turn === turn && poseCue() === accent.cue;
+  }
   // Redialing the same conversation should not replay every first pose.
   // Retain only a rotation index, never the last emotion or any dialogue.
   let usedPose = false;
@@ -73,6 +86,7 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
     softened = undefined;
   }
   function clearTimers() {
+    endAccent();
     turn++;
     requested = replyMs = voiceMs = undefined;
     clearPreview();
@@ -131,6 +145,7 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
     if (softened !== cue && current !== cue) {
       cancelBeat();
       current = cue;
+      if (accent && !emphasizing()) endAccent();
       // Listening can start seconds ahead of synthesized speech. Don't
       // finish a smile before the first sound. Still bound the wait on a
       // slow or failed reply. Surprise while listening stays brief.
@@ -167,7 +182,7 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
         usedPose = false;
       }
       enabled = value;
-      lastLaugh = -Infinity;
+      lastGesture = lastLaugh = -Infinity;
       ambiguous = false;
       clearTimers();
       interpreted = undefined;
@@ -185,19 +200,25 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
       let busy = false;
       // Rotate posture during ordinary conversation too. Keep it independent
       // from emotional interpretation, voice delivery and follow-up memory.
-      const poseCue = (): AvatarCue => (playing || preparing === turn) &&
-        (current === 'neutral' || current === 'attentive') ? 'conversational' : current;
+      let lastGestureSent = false;
+      let lastPose = firstPose;
       async function flush() {
         const sent = poseCue();
         const version = postureVersion;
-        if (busy || controller.signal.aborted || (last === sent && lastVersion === version)) return;
+        const gesture = emphasizing();
+        const samePose = last === sent && lastVersion === version;
+        if (busy || controller.signal.aborted || (samePose && gesture === lastGestureSent)) return;
         busy = true;
         try {
-          const pose = nextPose.get(sent) ?? firstPose;
-          await send(sent, controller.signal, pose);
+          // Dropping the brief gesture restores the same speaking pose.
+          // It must not rotate the whole body again.
+          const pose = samePose ? lastPose : (nextPose.get(sent) ?? firstPose);
+          await send(sent, controller.signal, pose, gesture);
           if (controller.signal.aborted) return;
           usedPose = true;
-          nextPose.set(sent, (pose + 1) % poseCount);
+          if (!samePose) nextPose.set(sent, (pose + 1) % poseCount);
+          lastPose = pose;
+          lastGestureSent = gesture;
           last = sent;
           lastVersion = version;
         } catch {
@@ -206,7 +227,7 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
           last = undefined;
         } finally {
           busy = false;
-          if ((sent !== poseCue() || version !== postureVersion) && !controller.signal.aborted) void flush();
+          if ((sent !== poseCue() || version !== postureVersion || gesture !== emphasizing()) && !controller.signal.aborted) void flush();
         }
       }
       publish = () => { void flush(); };
@@ -271,6 +292,7 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
       turn++;
       requested = { turn, at: now() };
       replyMs = voiceMs = undefined;
+      endAccent();
       // A hosted answer may still be draining after the next caller turn.
       // Its completion must not start the new reaction's release timers.
       playing = false;
@@ -329,6 +351,7 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
     },
     interrupt() {
       if (!enabled) return;
+      endAccent();
       turn++;
       requested = replyMs = voiceMs = undefined;
       clearPreview();
@@ -351,7 +374,8 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
         // A longer answer can turn on a second point. Follow an actual
         // speech beat only, well after the first, without looping the poses
         // or replaying laughter, surprise or grief.
-        if (!playing || current !== 'neutral' || shift.final || now() - shift.at < 6500) return;
+        if (!playing || !canGesture(poseCue()) || shift.final || now() - shift.at < 6500) return;
+        endAccent();
         shift.final = true;
         postureVersion++;
         publish?.();
@@ -383,6 +407,16 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
       if (current === 'attentive' ? preparing !== turn : !canShift(current)) return;
       shift = { turn, at: now() };
       postureVersion++;
+      const cue = poseCue();
+      if (canGesture(cue) && now() - lastGesture >= 18000) {
+        endAccent();
+        lastGesture = now();
+        accent = { turn, cue, timer: setTimeout(() => {
+          const restore = emphasizing();
+          endAccent();
+          if (restore) publish?.();
+        }, 1400) };
+      }
       publish?.();
     },
     whenHeard() {
@@ -422,6 +456,10 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
         if (current === 'excited') clearTimeout(transition);
       }
       else {
+        if (accent) {
+          endAccent();
+          publish?.();
+        }
         lastEndedTurn = turn;
         remember(listening);
         // Give concern more space than a playful expression. Avoid

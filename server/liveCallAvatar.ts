@@ -23,11 +23,12 @@ export function avatarConfig(user: string, env = process.env) {
 }
 
 type Config = NonNullable<ReturnType<typeof avatarConfig>>;
-type AvatarFrame = { image: string; aspect: string; audioSampleRate?: 24000 };
+type AvatarFrame = { image: string; aspect: string; audioSampleRate?: 24000; fastRelay?: boolean };
 export function validAvatarFrame(body: unknown): body is AvatarFrame {
   if (!body || typeof body !== 'object') return false;
-  const { image, aspect, audioSampleRate } = body as Record<string, unknown>;
+  const { image, aspect, audioSampleRate, fastRelay } = body as Record<string, unknown>;
   return (
+    (fastRelay === undefined || typeof fastRelay === 'boolean') &&
     (audioSampleRate === undefined || audioSampleRate === 24000) &&
     typeof image === 'string' &&
     image.length > 32 &&
@@ -76,9 +77,9 @@ export async function startAvatar(
       model: config.model,
       ...directions('neutral'),
       audio_sample_rate: frame.audioSampleRate ?? 16000,
-      // WebRTC delivers speech in real time. Give the renderer three 20 ms
-      // packets of headroom for jitter, shared by picture and sound.
-      audio_buffer_size: frame.audioSampleRate === 24000 ? 0.06 : undefined,
+      // One shared packet of headroom on quick routes. Preserve three
+      // packets on constrained or unknown routes and old relay defaults.
+      audio_buffer_size: frame.audioSampleRate === 24000 ? (frame.fastRelay ? 0.02 : 0.06) : undefined,
       idle_timeout: 60,
       action_engine: config.model?.startsWith('cwm-') ? 'natural' : undefined,
     }),

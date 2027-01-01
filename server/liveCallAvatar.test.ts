@@ -242,13 +242,15 @@ test('CWM renders one allowed body action per cue and receives neither prompts n
 
 test('new real-time relays ask for a short jitter buffer on the paired stream only',async()=>{
   const buffers: unknown[]=[];
-  for(const input of [frame,{...frame,audioSampleRate:24000 as const}]){
+  assert.equal(validAvatarFrame({...frame, fastRelay:'yes'}),false);
+  for(const input of [frame,{...frame,audioSampleRate:24000 as const},
+      {...frame,audioSampleRate:24000 as const,fastRelay:true},{...frame,fastRelay:true}]){
     await startAvatar(avatarConfig('test-2',env)!,input,async (_,opts)=>{
       buffers.push(JSON.parse(String(opts?.body)).audio_buffer_size);
       return Response.json({websocket_address:'wss://test.invalid'});
     });
   }
-  assert.deepEqual(buffers,[undefined,0.06]);
+  assert.deepEqual(buffers,[undefined,0.06,0.02,undefined]);
 });
 
 test('a speech onset uses an attentive posture without requesting a smile or moving hands up', async()=>{
@@ -292,5 +294,29 @@ test('short portrait replies include distinct upper body movement in both direct
     const prompts=[0,1,2].map(i=>directions(cue,i).agent_prompt);
     for(const side of ['left','right'])assert.ok(prompts.some(p=>p.includes(side+' shoulder')),cue+' '+side);
     for(const p of prompts)assert.doesNotMatch(p,/hand gesture|hair|lift[^.]*hand|gesture (?:below|low)/i);
+  }
+});
+
+test('only a speaking accent can cue a single low forearm motion, never in a listening or serious prompt',async()=>{
+  const config=avatarConfig('test-1',{...env,LEMONSLICE_MODEL:'pro'})!;
+  for(const reaction of ['conversational','curious','warm','sad','alarmed','concerned','attentive','neutral'] as const){
+    const events:Record<string,string>[]=[];
+    const result=await changeReaction(config,{reaction,pose:1,gesture:true,reactionTicket:reactionTicket(config,'session-id')},async(_,opts)=>{
+      events.push(JSON.parse(String(opts?.body)));
+      return new Response(null,{status:204});
+    });
+    assert.equal(result,204);
+    const spoken=events.find(e=>e.agent_prompt)!.agent_prompt;
+    const listening=events.find(e=>e.idle_prompt)!.idle_prompt;
+    assert.equal(listening,directions(reaction,1).agent_idle_prompt);
+    assert.doesNotMatch(listening,/forearm|palm/i);
+    assert.ok(spoken.length<250);
+    if(['conversational','curious','warm'].includes(reaction)){
+      assert.match(spoken,/forearm|palm/i);
+      assert.match(spoken,/once|single/i);
+      assert.match(spoken,/shoulder|torso/i);
+      assert.match(spoken,/original outfit, camera distance and framing/);
+      assert.doesNotMatch(spoken,/hair|tuck|ear\b|zoom/i);
+    }else assert.equal(spoken,directions(reaction,1).agent_prompt);
   }
 });

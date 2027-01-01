@@ -5,6 +5,8 @@ export interface ReplyAudio extends RoutableReply {
   waitingForTrack?: boolean;
   suppressRelay?: boolean;
   hostFinished?: boolean;
+  hostSpeaking?: boolean;
+  onVideoSpeech?: () => void;
   spectrum?: () => Uint8Array | undefined;
 }
 

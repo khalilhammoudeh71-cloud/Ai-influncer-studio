@@ -35,6 +35,26 @@ export class ElevenLabsCall {
   private speechSamples = 0;
   private noticedSpeech = false;
   private delivery = new HostedDeliveryStream();
+  private returnedAt?: number;
+  private onVideoSpeech?: () => void;
+  private correctionAliases = new Map<number, string>();
+  private beginVideoReply() {
+    // The provider can switch to listening before the avatar drains.
+    // Starting a new turn retires any completed transcript from that gap.
+    if (this.videoCall) this.transcript.finish();
+    this.returnedAt = undefined;
+    const heard = () => {
+      if (!this.closed && !this.replyMuted && this.onVideoSpeech === heard) this.returnedAt ??= performance.now();
+    };
+    this.onVideoSpeech = this.videoCall ? heard : undefined;
+  }
+  private interruptTranscript() {
+    const elapsed = this.returnedAt === undefined ? undefined : performance.now() - this.returnedAt;
+    const excerpt = elapsed === undefined ? undefined : this.delivery.excerpt(elapsed);
+    this.returnedAt = this.onVideoSpeech = undefined;
+    this.delivery.abandon();
+    this.transcript.interrupt(excerpt, elapsed);
+  }
   private finalResponse?: { event: number; id: string };
   private connected = false;
   private waiting = false;
@@ -152,7 +172,7 @@ export class ElevenLabsCall {
             if (!waitForNewReply) this.resumeReply();
             if (previous === 'speaking' && !this.replacing) {
               this.waiting = false;
-              this.transcript.finish();
+              if (!this.videoCall || !videoReplyPending(this.remotePlayer())) this.transcript.finish();
             }
             if (!waitForNewReply) this.replacing = false;
           } else if (previous === 'listening' && (this.replacing || this.videoCut)) {
@@ -178,7 +198,15 @@ export class ElevenLabsCall {
             const final = this.finalResponse;
             this.finalResponse = undefined;
             const responseId = final && final.event === event_id ? final.id : undefined;
-            if (this.delivery.canceled(event_id, responseId)) return;
+            if (this.delivery.canceled(event_id, responseId)) {
+              // A late final can change the event ID. Accept that alias for
+              // text corrections only, never its queued words or expression.
+              if (event_id !== undefined && responseId) {
+                const original = this.delivery.interruptedEvent(event_id, responseId);
+                if (original !== undefined) this.correctionAliases.set(event_id, String(original));
+              }
+              return;
+            }
             const { text, reaction } = hostedDelivery(message);
             // A silence marker is not the next answer. Don't let it reopen
             // audio from a canceled turn, create a row or displace a draft.
@@ -195,6 +223,7 @@ export class ElevenLabsCall {
           if (isUser && this.seenUsers.has(key)) { this.transcript.receive(key, 'user', message); if (this.pendingTyped?.key === key) this.pendingTyped = undefined; return; }
           if (isUser) {
             this.cutPendingVideo();
+            this.beginVideoReply();
             this.delivery.finish();
             this.seenUsers.add(key); this.inputKind = 'transcript';
             this.waiting = true; this.transcriptAt = performance.now(); this.measured = false; this.modeMeasured = false;
@@ -209,16 +238,15 @@ export class ElevenLabsCall {
           if (!this.replacing && !this.pendingTyped && !this.videoCut && !this.delivery.canceled(event_id)) {
             if (this.videoCall && routedToVideo(this.remotePlayer())) this.interrupt();
             else {
-              this.delivery.abandon();
               interruptVideoReply(this.remotePlayer());
-              this.transcript.interrupt();
+              this.interruptTranscript();
             }
           }
           this.metric('provider_interruption', 'provider-event');
         },
         onAgentResponseCorrection: ({ event_id, original_agent_response, corrected_agent_response }) => {
           if (this.closed) return;
-          this.transcript.correct(String(event_id), hostedDelivery(corrected_agent_response).text,
+          this.transcript.correct(this.correctionAliases.get(event_id) ?? String(event_id), hostedDelivery(corrected_agent_response).text,
             original_agent_response && hostedDelivery(original_agent_response).text);
         },
         onDisconnect: details => {
@@ -277,6 +305,7 @@ export class ElevenLabsCall {
       this.replacing = true;
       if (!this.replyMuted) this.interrupt();
     } else this.delivery.finish();
+    this.beginVideoReply();
     this.pendingTyped = { key, text }; this.seenUsers.add(key); this.inputKind = 'text';
     this.waiting = true; this.transcriptAt = performance.now(); this.measured = false; this.modeMeasured = false;
     this.transcript.receive(key, 'user', text); this.callbacks.state('thinking'); this.metric('text_sent', 'client-control');
@@ -324,7 +353,7 @@ export class ElevenLabsCall {
     if (!this.connected) return this.videoCall ? { waitingForTrack: true } : undefined;
     if (this.output) return this.output.context.state === 'running' ? { stream: this.remoteAudio() } : undefined;
     const player = this.remotePlayer();
-    if (player) return { player, hostFinished: this.hostFinished };
+    if (player) return { player, hostFinished: this.hostFinished, hostSpeaking: this.mode === 'speaking', onVideoSpeech: this.onVideoSpeech };
     return { waitingForTrack: this.videoCall, spectrum: () => this.session?.getOutputByteFrequencyData?.() };
   }
   remoteAudio() {
@@ -381,10 +410,9 @@ export class ElevenLabsCall {
     const player = this.remotePlayer();
     this.replyMuted = true;
     if (this.videoCall && routedToVideo(player)) this.videoCut = { duringSpeech: this.mode === 'speaking' };
-    this.delivery.abandon();
     interruptVideoReply(player);
     if (!routedToVideo(player)) this.setLevel(0);
-    this.transcript.interrupt();
+    this.interruptTranscript();
     this.metric('playback_muted', 'client-control', performance.now() - at);
   }
   private release(session: Session) {
@@ -397,9 +425,10 @@ export class ElevenLabsCall {
   private fail(message: string) { if (!this.closed) { this.callbacks.error(message); this.end(); } }
   end() {
     if (this.closed) return;
-    this.transcript.interrupt();
+    if (this.videoCall && this.hostFinished && !videoReplyPending(this.remotePlayer())) this.transcript.finish();
+    else this.interruptTranscript();
     this.closed = true;
-    this.delivery.finish();
+    this.correctionAliases.clear();
     this.closeOutput();
     this.controller.abort(); clearTimeout(this.timeout); clearInterval(this.meter);
     if (this.session) this.release(this.session);
