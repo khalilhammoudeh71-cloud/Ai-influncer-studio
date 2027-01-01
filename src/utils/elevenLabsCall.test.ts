@@ -180,3 +180,38 @@ test('host can replace a reply without sending listening between the two answers
   assert.ok(call.sendText('Next turn'));
   call.end();
 });
+
+test('video ignores a silence marker and holds old audio through listening until the new answer begins',async t=>{
+  permission(t,async()=>({getTracks:()=>[]}));
+  for(const first of ['message','audio']){
+    const levels:number[]=[],messages:string[]=[],states:string[]=[];
+    let options:any;
+    const call=new ElevenLabsCall({...callbacks(),state:s=>states.push(s),message:m=>messages.push(m.content)},async o=>{
+      options=o;
+      o.onConnect?.({conversationId:'fixture'});
+      return {endSession:async()=>{},setMicMuted(){},setVolume:x=>levels.push(x.volume),sendUserMessage(){}};
+    });
+    call.prepareVideo(Promise.resolve());
+    await call.start(async()=>({token:'fixture'}));
+    options.onMessage({role:'user',message:'...',event_id:1});
+    assert.deepEqual(messages,[]);
+    assert.equal(states.at(-1),'listening');
+    options.onMessage({role:'agent',message:'A long story.',event_id:2});
+    options.onModeChange({mode:'speaking'});
+    assert.equal(call.sendText('Wait!'),true);
+    options.onModeChange({mode:'listening'});
+    options.onInterruption({event_id:2});
+    assert.deepEqual(levels,[0]);
+    assert.equal(states.at(-1),'thinking');
+    const answer=()=>options.onMessage({role:'agent',message:'What happened?',event_id:3});
+    const speech=()=>options.onModeChange({mode:'speaking'});
+    if(first==='message')answer();else speech();
+    assert.deepEqual(levels,[0,1]);
+    if(first==='message')speech();else answer();
+    options.onModeChange({mode:'listening'});
+    assert.equal(states.at(-1),'listening');
+    assert.ok(call.sendText('...'));
+    assert.equal(messages.at(-1),'...');
+    call.end();
+  }
+});

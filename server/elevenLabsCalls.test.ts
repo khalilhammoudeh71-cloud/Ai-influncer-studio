@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildElevenLabsCallConfig, prepareElevenLabsCall } from './elevenLabsCalls';
+import { buildElevenLabsCallConfig, hostedAgentBody, prepareElevenLabsCall } from './elevenLabsCalls';
 
 test('private voice authorization precedes provider access even when the saved engine is missing', async () => {
   let providerCalls = 0;
@@ -206,4 +206,15 @@ test('video waits for the first turn, uses normal turn taking and only requests 
   const voice = config(false,'eleven_v3_conversational');
   assert.ok(voice.agent.firstMessage);
   assert.equal(voice.turn.turnEagerness,'patient');
+});
+
+test('hosted video gives the caller time to begin without extending the call limit',()=>{
+  const wire=(videoCall:boolean)=>{
+    const config=buildElevenLabsCallConfig('owner',persona,{mode:'english',videoCall},true);
+    const body=hostedAgentBody(config) as {conversation_config:{turn:{turn_timeout:number;silence_end_call_timeout:number}}};
+    return body.conversation_config.turn;
+  };
+  assert.equal(wire(true).turn_timeout,25);
+  assert.equal(wire(true).silence_end_call_timeout,90);
+  assert.equal(wire(false).turn_timeout,10);
 });

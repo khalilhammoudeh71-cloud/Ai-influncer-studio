@@ -3,6 +3,7 @@ import { AvatarPlayback, type RoutableReply } from '../../utils/avatarPlayback';
 export interface ReplyAudio extends RoutableReply {
   stream?: MediaStream;
   waitingForTrack?: boolean;
+  suppressRelay?: boolean;
   spectrum?: () => Uint8Array | undefined;
 }
 

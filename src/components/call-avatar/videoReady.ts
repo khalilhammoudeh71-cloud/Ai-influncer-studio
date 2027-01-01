@@ -62,6 +62,7 @@ export function watchVideoDelivery(
   let sampleStart = last, sampleFrames = 0, presented = 0;
   let fps: number | undefined;
   let frameBase: number | undefined;
+  let previousDisplayed: number | undefined;
   function select(next: Quality) {
     if (quality === next) return;
     subscription.quality(next);
@@ -103,13 +104,24 @@ export function watchVideoDelivery(
       fps = undefined;
       hidden = stalled = refreshed = false;
     }
+    const stats = video.getVideoPlaybackQuality?.();
     if (handle === undefined) {
-      const stats = video.getVideoPlaybackQuality?.();
       if (!stats) { if (!recovering) select(preferred()); return; }
       const total = stats.totalVideoFrames - stats.droppedVideoFrames;
       frameBase ??= total;
       presented = total - frameBase;
       if (total > 0) advance(total);
+    } else if (stats) {
+      // A busy main thread can delay the frame callback while the compositor
+      // keeps presenting video. Don't lower resolution for a late callback.
+      const displayed = stats.totalVideoFrames - stats.droppedVideoFrames;
+      if (previousDisplayed !== undefined && displayed > previousDisplayed &&
+          lastMedia >= 0 && time - last >= 320) {
+        last = time;
+        if (stalled || stableSince === Infinity) stableSince = time;
+        stalled = refreshed = false;
+      }
+      previousDisplayed = displayed;
     }
     if (time - sampleStart >= 1000) {
       fps = Math.max(0, Math.round(1000 * (presented - sampleFrames) / (time - sampleStart)));

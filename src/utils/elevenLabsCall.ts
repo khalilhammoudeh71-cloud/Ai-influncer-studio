@@ -80,11 +80,17 @@ export class ElevenLabsCall {
           const previous = this.mode; this.mode = mode;
           if (this.waitingForVideo) return;
           if (mode === 'listening') {
-            this.resumeReply();
+            // LiveKit can still drain the end of the interrupted answer here.
+            // Reopen the avatar feed on actual new speech or a new response.
+            const waitForNewReply = this.replacing && this.videoCall;
+            if (!waitForNewReply) this.resumeReply();
             if (previous === 'speaking' && !this.replacing) {
               this.waiting = false;
               this.transcript.finish();
             }
+            if (!waitForNewReply) this.replacing = false;
+          } else if (previous === 'listening' && this.replacing) {
+            this.resumeReply();
             this.replacing = false;
           }
           if (mode === 'speaking' && this.transcriptAt !== undefined && !this.modeMeasured) { this.modeMeasured = true; this.metric(`${this.inputKind}_to_speaking`, 'provider-event', performance.now() - this.transcriptAt); }
@@ -94,6 +100,9 @@ export class ElevenLabsCall {
           if (this.closed) return;
           const isUser = role === 'user' || source === 'user';
           if (this.waitingForVideo) return;
+          // A provider silence nudge is not a caller utterance. A deliberately
+          // typed ellipsis still gets the normal echo/deduplication treatment.
+          if (isUser && this.videoCall && !this.pendingTyped && /^(?:\.\.\.|…)$/.test(message.trim())) return;
           if (!isUser) {
             const { text, reaction } = hostedDelivery(message);
             // The new answer can start without an intermediate listening event.
@@ -212,7 +221,13 @@ export class ElevenLabsCall {
     return players.length===1 ? players[0] : undefined;
   }
   avatarOutput() {
-    if (this.closed || this.replyMuted) return;
+    if (this.closed) return;
+    if (this.replyMuted) {
+      // Preserve the connection to this exact stream across a typed
+      // interruption. The relay discards samples until the next turn.
+      const player = this.videoCall ? this.remotePlayer() : undefined;
+      return player && routedToVideo(player) ? { player, suppressRelay: true } : undefined;
+    }
     if (!this.connected) return this.videoCall ? { waitingForTrack: true } : undefined;
     if (this.output) return this.output.context.state === 'running' ? { stream: this.remoteAudio() } : undefined;
     const player = this.remotePlayer();

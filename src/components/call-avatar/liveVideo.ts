@@ -223,6 +223,7 @@ export function startVideo({ photo, video, reactions, owner, previewContext, met
         const reply = output();
         // A muted/interrupted host has no current source. Never transmit a
         // packet still draining from that remote track into the next reply.
+        if (reply?.suppressRelay) return;
         if (!reply) {
           // Other call providers can drop their output object at the end
           // of a reply. Silence still needs to close their active turn.

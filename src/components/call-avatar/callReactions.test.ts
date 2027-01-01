@@ -137,7 +137,7 @@ test('alarm interrupts a smile while listening and a light reply cannot override
   await tick();
   call.listen('خبر حلو، نجحت');
   await tick();
-  assert.deepEqual(sent,['amused','alarmed','neutral','excited']);
+  assert.deepEqual(sent,['amused','alarmed','concerned','excited']);
   call.enable(false);
 });
 
@@ -356,4 +356,25 @@ test('an interruption with new context goes directly from laughter to alarm',asy
   await tick();
   assert.equal(calls.at(-1),'neutral');
   stop();
+});
+
+test('alarm settles into quiet concern until the caller resolves the scare or the pause ends',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  for(const resolved of [true,false]){
+    const r=createCallReactions(),events:string[]=[];
+    r.enable(true);
+    const detach=r.attach(async cue=>{events.push(cue)});
+    r.listen("She’s missing and everyone is terrified.");
+    r.playback(true);
+    await tick();
+    r.playback(false);
+    t.mock.timers.tick(3200);
+    await tick();
+    assert.deepEqual(events,['alarmed','concerned']);
+    if(resolved)r.listen('She’s back home safe and sound.');
+    else t.mock.timers.tick(2000);
+    await tick();
+    assert.equal(events.at(-1),resolved?'relieved':'neutral');
+    detach();
+  }
 });

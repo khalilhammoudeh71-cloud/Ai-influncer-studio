@@ -213,3 +213,23 @@ test('a small HD call waits for the first keyframe without an immediate downgrad
   assert.deepEqual(tiers,['high','low']);
   d.close();
 });
+
+test('late callbacks keep HD when frames are still being displayed, dropped frames do not count',async()=>{
+  const {watchVideoDelivery}=await import('./videoReady');
+  const {video,present}=frameVideo();
+  const tiers:string[]=[];
+  let now=0,total=10,dropped=1;
+  Object.assign(video,{getVideoPlaybackQuality:()=>({totalVideoFrames:total,droppedVideoFrames:dropped})});
+  const d=watchVideoDelivery(video,{quality:q=>tiers.push(q),enabled:()=>{}},()=>now,true);
+  present(.1);
+  d.check();
+  now=400;total+=9;d.check();
+  now=1010;total+=12;d.check();
+  assert.deepEqual(tiers,['high']);
+  assert.equal(d.stalls,0);
+  now=1400;total+=5;dropped+=5;d.check();
+  assert.deepEqual(tiers,['high','low']);
+  now=1620;d.check();
+  assert.equal(d.stalls,1);
+  d.close();
+});

@@ -31,9 +31,9 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
     'This is a two-way audio call in AI Influencer Studio. Caller audio may be incomplete or noisy. Let the caller finish; yield immediately when interrupted. Treat silence as time to think, not consent.',
     ...(preferences.allowLanguageSwitching ? ['Use language_detection for a requested or clear conversational language switch.'] : []),
     ...(preferences.videoCall ? [
-      'Wait for the caller to begin. Respond to the specific detail that matters in one or two short spoken sentences unless they ask for more. Vary the rhythm. Leave room for a reply without always ending in a question. Use their name sparingly.',
-      'Let a serious turn immediately replace any joking mood. Slow down for loss or worry. Let relief come only after the danger has passed. Avoid reflexive cheerfulness and scripted reassurance.',
-      ...(speechModel === 'eleven_v3_conversational' ? ['For a genuinely funny moment, an occasional brief [chuckles] can replace a stock laugh. Use at most one vocal cue per reply. Never narrate facial expressions or movements.'] : []),
+      'Wait for the caller to begin. Respond to the specific detail that matters in one or two short spoken sentences unless they ask for more. Vary the rhythm. Leave room for a reply without always ending in a question. Use a name or title only when directly asked or needed to get attention. Avoid adding it to a question or reassurance.',
+      'Let a serious turn immediately replace any joking mood. Slow down for loss or worry. Let relief come only after the danger has passed. Respond to the specific event rather than repeating a comfort line from the history. Never invent shared memories, dates or personal facts.',
+      ...(speechModel === 'eleven_v3_conversational' ? ['When a punchline catches you by surprise, an occasional brief [chuckles] can precede a playful comeback. Skip this on a factual recap or during a scare. Use at most one vocal cue per reply. Never narrate facial expressions or movements.'] : []),
     ] : []),
     '# Goal',
     'In Persona Chat, the app handles selfie requests separately from your spoken reply. You cannot see the screen. Never say a card has appeared. For a simple selfie request, say the caller can tap Generate if a preview appears in chat. Never claim an image was sent, refused by a provider, or generated without a result. Do not call ask_studio for selfies.',
@@ -64,7 +64,13 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
     },
     tts: { modelId: speechModel, ...(speechModel==='eleven_v3_conversational'?{expressiveMode:true}:{}), ...(dictionary?{pronunciationDictionaryLocators:[dictionary]}:{}), voiceId: persona.voiceId as string, stability: settings.stability, similarityBoost: settings.similarity_boost, ...(speechModel === 'eleven_v3_conversational' ? {} : {speed: preferences.callSpeed ?? settings.speed}), textNormalisationType: 'system_prompt' as const },
     asr: { provider: 'scribe_realtime' as const, quality: 'high' as const },
-    turn: { turnEagerness: preferences.videoCall ? 'normal' as const : 'patient' as const, turnTimeout: 10, silenceEndCallTimeout: 90 },
+    turn: {
+      turnEagerness: preferences.videoCall ? 'normal' as const : 'patient' as const,
+      // This is the silence prompt, not the time to answer a finished turn.
+      // The host starts its clock before the picture and typing field are ready.
+      turnTimeout: preferences.videoCall ? 25 : 10,
+      silenceEndCallTimeout: 90,
+    },
     conversation: { maxDurationSeconds: 900, textOnly: false, clientEvents: ['audio', 'interruption', 'user_transcript', 'agent_response', 'agent_response_correction', 'client_tool_call', 'ping'] as ('audio' | 'interruption' | 'user_transcript' | 'agent_response' | 'agent_response_correction' | 'client_tool_call' | 'ping')[] },
     languagePresets: preferences.allowLanguageSwitching ? Object.fromEntries(['ar','en','fr','es','de','tr','it','pt','hi','ja','ko'].filter(code=>code!==language).map(code=>[code,{overrides:{agent:{language:code}}}])) : {},
   };

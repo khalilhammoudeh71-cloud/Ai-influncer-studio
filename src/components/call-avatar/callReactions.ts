@@ -292,7 +292,13 @@ export function createCallReactions() {
             publish?.();
           }, 650);
         }
-        resetAfter(listening === 'sad' || listening === 'concerned' ? 3000 : 1600);
+        // A moment of shock gives way to continued concern, not an
+        // immediate return to the relaxed expression of the reference photo.
+        if (listening === 'alarmed') {
+          listening = 'concerned';
+          show('concerned');
+        }
+        resetAfter(distress(listening) ? 5000 : 1600);
       }
     },
   };
