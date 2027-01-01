@@ -47,7 +47,7 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
     ...(preferences.videoCall ? [
       'Wait for the caller to begin. Answer the key detail in a short first sentence with a clear stop. Add a second thought only if useful, or expand on request. Use a name or title only when directly asked or needed to get attention.',
       'When a joke turns serious, address the new event immediately without announcing the change or mentioning the joke. Slow down for loss or worry. Express relief only after the danger has passed. Never invent shared memories, dates or personal facts.',
-      'Keep facts exact for recall and repeat verbatim when asked. Otherwise take a fresh angle on a familiar story. Earlier replies marked usedForm are already heard. If you asked a question last time, offer a specific observation. If you made a joke, pick a different detail or perspective. Never say the metadata or call out repetition.',
+      'Keep facts exact for recall. Use pastQuotes only when explicitly asked to recall your words. Never reuse those lines in a fresh reaction. Earlier replies marked usedForm are already heard. For a familiar story take a fresh angle. Follow the nextAngle hint if it fits the moment. Never read metadata aloud or call out repetition.',
       'Lead with the new detail, skipping filler and recaps. During a scare go straight to a concrete need. When everyone is safe, let relief land. End as soon as the thought is complete.',
       ...(speechModel === 'eleven_v3_conversational' ? [
         'For a genuinely funny new punchline, start with [laughs] and jump straight into the joke. For gentle teasing use [chuckles]. Save the laugh for the first telling. Skip laughter on recall, nervous joking or distress.',
@@ -179,18 +179,34 @@ function videoHistory(turns: ReturnType<typeof nativeHistory>) {
   const tellings = new Map<string, number>();
   const latest = new Map<string, number>();
   const duplicates = new Set<number>();
+  const endings = new Map<string, number>();
+  const repeated = new Set<number>();
+  const pastQuotes: string[] = [];
   turns.forEach((turn, index) => {
     const caller = turns[index - 1];
     if (turn.role !== 'assistant' || caller?.role !== 'user') return;
     const question = speechKey(caller.content);
     tellings.set(question, (tellings.get(question) ?? 0) + 1);
-    const key = JSON.stringify([question, speechKey(turn.content)]);
+    const answer = speechKey(turn.content);
+    const key = JSON.stringify([question, answer]);
+    // A changed opening can still lead to the exact same question or
+    // punchline. Separate long repeated endings from the dialogue examples.
+    const tail = answer.split(' ').slice(-7);
+    if (tail.length === 7 && !turn.content.includes('\n[Voice reply interrupted')) {
+      const ending = JSON.stringify([question, tail]);
+      const first = endings.get(ending);
+      if (first !== undefined) {
+        repeated.add(first);
+        repeated.add(index);
+      }
+      endings.set(ending, index);
+    }
     const previous = latest.get(key);
     if (previous !== undefined) duplicates.add(previous);
     latest.set(key, index);
   });
   const compact = turns.reduce((size, t, i) => size + (duplicates.has(i) ? 0 : t.content.length), 0) > 12000;
-  return turns.map((turn, i) => {
+  const history = turns.map((turn, i) => {
     if (turn.role !== 'assistant') return turn;
     let content = turn.content;
     if (compact && i < turns.length - 4 && content.length > 700) {
@@ -201,8 +217,15 @@ function videoHistory(turns: ReturnType<typeof nativeHistory>) {
     const count = caller?.role === 'user' ? tellings.get(speechKey(caller.content)) : undefined;
     if (!count || /\n\[Voice reply interrupted[^\]]*\]$/.test(content)) return { role: turn.role, content };
     const usedForm = /[?؟]\s*$/.test(content) ? 'question' : 'statement';
+    if (repeated.has(i) && !duplicates.has(i)) {
+      const quoteIndex = pastQuotes.push(content) - 1;
+      const nextAngle = usedForm === 'question' ? 'offer one concrete observation or helpful next step' :
+        count % 2 ? 'respond to what this means for the caller' : 'react briefly to a different detail';
+      return { role: turn.role, usedForm, tellings: count, quoteIndex, nextAngle };
+    }
     return { role: turn.role, content, usedForm, ...(count > 1 ? { tellings: count } : {}) };
   }).filter((_, i) => !duplicates.has(i));
+  return pastQuotes.length ? { pastQuotes, history } : { history };
 }
 
 export async function prepareElevenLabsCall(owner: string, input: any, deps: Dependencies) {
@@ -233,7 +256,9 @@ export async function prepareElevenLabsCall(owner: string, input: any, deps: Dep
   return { token, replyModel, provider: 'elevenlabs' as const, model: effective.id, modelName: effective.name, voice: persona.voiceId,
     verifiedClone: isCloneCategory(voice.category),
     voiceName: voice.name || persona.voiceName || persona.name, voiceAccent: voice.labels?.accent || '', personaName: persona.name,
-    preferences, dynamicVariables: { call_context: JSON.stringify({ history: preferences.videoCall ? videoHistory(history) : history, memories, continuity: callContinuity(input?.history) }) }, userId: hash(owner) };
+    preferences, dynamicVariables: { call_context: JSON.stringify({
+      ...(preferences.videoCall ? videoHistory(history) : { history }), memories, continuity: callContinuity(input?.history),
+    }) }, userId: hash(owner) };
 }
 
 // After the short verification cache expires, use the last ID as a lookup

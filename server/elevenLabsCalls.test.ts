@@ -403,3 +403,24 @@ test('video honors the selected Flash model and disables optional reasoning only
   assert.equal(await wire('deepseek-v41-flash',false,['none','high']),undefined);
   assert.equal(await wire('example-reasoning',true,['none','high']),undefined);
 });
+
+test('familiar stories stop pairing a repeated punchline with the same prompt, while preserving it for explicit recall',async()=>{
+  const update='We found her safe, asleep on the bread truck!';
+  const closing="That's the most unexpected ending to a delivery shift.";
+  const history=[
+    {role:'user',content:update}, {role:'model',content:'Good news. '+closing},
+    {role:'user',content:update}, {role:'model',content:'Such a relief! '+closing},
+    {role:'user',content:'What was the time again?'}, {role:'model',content:'Eight thirty.'},
+  ];
+  const begin=async(videoCall:boolean)=>JSON.parse((await prepareElevenLabsCall('owner',{
+    personaId:'owned',history,preferences:{videoCall},
+  },videoDeps)).dynamicVariables.call_context);
+  const video=await begin(true);
+  assert.equal(video.history.filter((t:any)=>t.content===update).length,2);
+  assert.ok(!JSON.stringify(video.history).includes(closing));
+  assert.deepEqual(video.pastQuotes,[history[1].content,history[3].content]);
+  assert.equal(video.history.at(-1).content,'Eight thirty.');
+  const voice=await begin(false);
+  assert.equal(voice.history[1].content,history[1].content);
+  assert.equal(voice.pastQuotes,undefined);
+});

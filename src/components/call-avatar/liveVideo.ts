@@ -125,17 +125,23 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
     ws.send(JSON.stringify(packet));
   }
   let interruptedAudio: MediaStreamTrack | undefined;
+  let awaitingDrain = false;
   let onReply: (() => void) | undefined;
   let turn: VideoTurn;
   function playback(active: boolean) {
     if (active) {
-      // A new reply is only now being sent to the renderer. Let its first
-      // returned syllable through on the original track and clock.
+      // Re-enable decoding first. An interrupted speaker stays muted until
+      // the monitor has checked for leftover sound on the returning track.
       if (interruptedAudio) interruptedAudio.enabled = true;
       interruptedAudio = undefined;
-      speaker?.resume();
-      onReply?.();
-      if (speech && reactions) speech.arm(reactions.whenHeard());
+      const resume = () => {
+        awaitingDrain = false;
+        speaker?.resume();
+        onReply?.();
+      };
+      const checkDrain = awaitingDrain && speech && reactions;
+      if (!checkDrain) resume();
+      if (speech && reactions) speech.arm(reactions.whenHeard(), checkDrain ? resume : undefined);
       else reactions?.playback(true);
     } else {
       speech?.finish();
@@ -154,6 +160,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
       track.enabled = false;
     }
     picture.flush();
+    awaitingDrain = true;
     speech?.cancel();
     speaker?.interrupt();
     generation++;
@@ -375,6 +382,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
     close, interrupt, sync, stream,
     async checkSync(signal: AbortSignal, suggest?: (ms: number) => void) {
       const start = generation, stalls = delivery?.stalls;
+      if (!speaker || !(await speaker.whenReady(signal))) return 'Start again during a reply.';
       const output = speaker?.path()?.output;
       const audioMs = speaker?.applied(), pictureMs = picture.applied();
       const valid = () => !closed && start === generation && stalls === delivery?.stalls && !delivery?.stalled &&

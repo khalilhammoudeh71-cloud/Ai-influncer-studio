@@ -60,6 +60,7 @@ export function avatarSpeaker(
   const preview = mode === 'preview';
   let paired = true;
   let interrupted = false;
+  const waiters = new Set<(ready: boolean) => void>();
   let requested = 0;
   let source: MediaStreamAudioSourceNode | undefined;
   let delay: ReturnType<typeof speechDelay> | undefined;
@@ -133,6 +134,23 @@ export function avatarSpeaker(
     },
     applied: () => delay ? requested : 0,
     path: () => source && delay ? { input: source, output: delay.output } : undefined,
+    whenReady(signal: AbortSignal) {
+      if (signal.aborted || !interrupted) return Promise.resolve(!signal.aborted);
+      // A typed turn can interrupt an old speaker before the replacement
+      // is available. Never attach the analyser to a disconnected output.
+      return new Promise<boolean>(resolve => {
+        const cancel = () => finish(false);
+        const timer = setTimeout(cancel, 5000);
+        function finish(ready: boolean) {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', cancel);
+          waiters.delete(finish);
+          resolve(ready);
+        }
+        waiters.add(finish);
+        signal.addEventListener('abort', cancel, {once:true});
+      });
+    },
     interrupt() {
       interrupted = true;
       route();
@@ -141,8 +159,10 @@ export function avatarSpeaker(
       if (!interrupted) return;
       interrupted = false;
       route();
+      for (const finish of waiters) finish(true);
     },
     close() {
+      for (const finish of waiters) finish(false);
       context.removeEventListener('statechange', route);
       disconnect();
       video.muted = originalMute;

@@ -203,3 +203,31 @@ test('raising delay never replays speech, even with several changes before the g
   assert.equal(speaker.applied(),60);
   speaker.close();
 });
+
+test('sync checks requested during an interruption wait for the rebuilt speaker and keep the delay',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {speaker}=setup();
+  speaker.set(65);
+  const original=speaker.path()?.output;
+  speaker.interrupt();
+  const controller=new AbortController();
+  let ready=false;
+  const pending=speaker.whenReady(controller.signal).then(ok=>{ready=true;return ok;});
+  t.mock.timers.tick(550);
+  await Promise.resolve();
+  assert.equal(ready,false);
+  speaker.resume();
+  assert.equal(await pending,true);
+  assert.notEqual(speaker.path()?.output,original);
+  assert.equal(speaker.applied(),65);
+  speaker.interrupt();
+  const stopped=speaker.whenReady(controller.signal);
+  controller.abort();
+  assert.equal(await stopped,false);
+  const expires=speaker.whenReady(new AbortController().signal);
+  t.mock.timers.tick(5500);
+  assert.equal(await expires,false);
+  const ended=speaker.whenReady(new AbortController().signal);
+  speaker.close();
+  assert.equal(await ended,false);
+});

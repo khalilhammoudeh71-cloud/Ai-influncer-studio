@@ -55,3 +55,73 @@ test('a browser that cannot analyse remote speech still starts the normal reacti
   monitor.close();
   assert.equal(heard, 1);
 });
+
+test('a slow avatar still reports the real first sound after two seconds of rendering', t => {
+  t.mock.timers.enable({apis:['setInterval','setTimeout']});
+  let level = 0;
+  const ctx = {
+    state: 'running', createAnalyser: () => ({ getFloatTimeDomainData(data: Float32Array) { data.fill(level); } }),
+    createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
+  } as unknown as AudioContext;
+  const monitor = returnedSpeech(ctx, {} as MediaStream, () => 65);
+  const results: boolean[] = [];
+  monitor.arm(detected => results.push(detected));
+  t.mock.timers.tick(2100);
+  assert.deepEqual(results, []);
+  level = .05;
+  t.mock.timers.tick(20);
+  assert.deepEqual(results, []);
+  t.mock.timers.tick(65);
+  assert.deepEqual(results, [true]);
+  monitor.close();
+});
+
+test('a canceled syllable draining at replacement time stays inaudible and cannot count as the next onset', t => {
+  t.mock.timers.enable({apis:['setInterval','setTimeout']});
+  let level = .06;
+  const ctx = {
+    state: 'running', createAnalyser: () => ({ getFloatTimeDomainData(data: Float32Array) { data.fill(level); } }),
+    createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
+  } as unknown as AudioContext;
+  const monitor = returnedSpeech(ctx, {} as MediaStream, () => 0);
+  const events: string[] = [];
+  const replace = () => monitor.arm(detected => events.push(detected ? 'speech' : 'timeout'), () => events.push('open'));
+  replace();
+  for(let i=0; i<6; i++) t.mock.timers.tick(20);
+  assert.deepEqual(events, []);
+  level = 0;
+  for(let i=0; i<5; i++) t.mock.timers.tick(20);
+  assert.deepEqual(events, ['open']);
+  level = .05;
+  t.mock.timers.tick(20);
+  assert.deepEqual(events, ['open','speech']);
+  replace();
+  monitor.cancel();
+  t.mock.timers.tick(3000);
+  assert.deepEqual(events, ['open','speech']);
+  monitor.close();
+});
+
+test('a noisy return cannot leave the speaker muted, and teardown cancels a queued release', t=>{
+  t.mock.timers.enable({apis:['setInterval','setTimeout']});
+  let level = .15;
+  const ctx = {
+    state: 'running', createAnalyser: () => ({ getFloatTimeDomainData(data: Float32Array) { data.fill(level); } }),
+    createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
+  } as unknown as AudioContext;
+  const monitor = returnedSpeech(ctx, {} as MediaStream, () => 0);
+  const events: string[] = [];
+  monitor.arm(() => events.push('speech'), () => events.push('open'));
+  t.mock.timers.tick(240);
+  t.mock.timers.tick(100);
+  assert.deepEqual(events,['open']);
+  level = 0;
+  t.mock.timers.tick(40);
+  level = .08;
+  t.mock.timers.tick(40);
+  assert.deepEqual(events,['open','speech']);
+  monitor.arm(() => events.push('late'), () => events.push('unmuted after close'));
+  monitor.close();
+  t.mock.timers.tick(3000);
+  assert.deepEqual(events,['open','speech']);
+});

@@ -1,4 +1,5 @@
 import { createCallReactions } from './callReactions';
+import { poseCount } from '../../../shared/avatarReaction';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { videoPhotoKey, chosenCallPhoto } from './personaVideoPhoto';
@@ -9,7 +10,8 @@ import { callPhoto, type CallFace } from './portraits';
 // The call owns the choice, including when the avatar is rendered in the
 // transcript bar. Hold Studio playback only while the video route starts.
 export function useCallVideo(persona?: CallFace, agent = false) {
-  const [reactions] = useState(() => createCallReactions());
+  // Fresh tabs do not share the in-call rotation index.
+  const [reactions] = useState(() => createCallReactions(undefined, Math.floor(Math.random() * poseCount)));
   useEffect(() => () => reactions.enable(false), [reactions]);
   const [preparation] = useState(() => videoPreparation(prepareCallVideo));
   const source = useRef({ persona, agent });

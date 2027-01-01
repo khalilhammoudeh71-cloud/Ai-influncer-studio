@@ -95,7 +95,7 @@ function followsUp(text: string) {
 
 type Publisher = (cue: AvatarCue, signal: AbortSignal, pose: number) => Promise<void>;
 
-export function createCallReactions(now = () => performance.now()) {
+export function createCallReactions(now = () => performance.now(), firstPose = 0) {
   let enabled = false;
   let listening: Reaction = 'neutral';
   let current: Reaction | 'attentive' = 'neutral';
@@ -111,7 +111,6 @@ export function createCallReactions(now = () => performance.now()) {
   let postureVersion = 0;
   // Redialing the same conversation should not replay every first pose.
   // Retain only a rotation index, never the last emotion or any dialogue.
-  let firstPose = 0;
   let usedPose = false;
   let lastLaugh = -Infinity;
   let interpreted: Reaction | undefined;
@@ -402,7 +401,10 @@ export function createCallReactions(now = () => performance.now()) {
       if (send) queueMicrotask(send);
     },
     phraseBreak() {
-      if (!enabled || !playing || shifted === turn || current === 'attentive') return;
+      // Pauses come from outgoing PCM. The renderer can already be on the
+      // second phrase before we hear the first. Only act on this turn's PCM.
+      const rendering = requested?.turn === turn && requested.sentAt !== undefined;
+      if (!enabled || shifted === turn || (!playing && !rendering)) return;
       // A startled intake gives way to focused concern as the answer
       // develops. A late transcript of the same scare must not replay it.
       if (current === 'alarmed') {
@@ -412,7 +414,7 @@ export function createCallReactions(now = () => performance.now()) {
         publish?.();
         return;
       }
-      if (!canShift(current)) return;
+      if (current === 'attentive' ? preparing !== turn : !canShift(current)) return;
       shifted = turn;
       postureVersion++;
       publish?.();

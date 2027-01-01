@@ -885,3 +885,53 @@ test('short redials rotate accepted postures without carrying over the previous 
   }
   assert.deepEqual(poses,['alarmed0','alarmed1','alarmed2']);
 });
+
+test('first speech pause can change posture before delayed audio returns, once per turn', async t => {
+  let now=0;
+  const r=createCallReactions(()=>now), poses:string[]=[];
+  t.after(()=>r.enable(false));
+  r.enable(true);
+  r.attach(async (cue,_,pose)=>{poses.push(cue+pose);});
+  r.listen('She ran into traffic!', true);
+  await tick();
+  r.phraseBreak(); // old audio from the previous turn
+  await tick();
+  assert.deepEqual(poses,['alarmed0']);
+  now=460;
+  const hear=r.whenHeard();
+  now=1960;
+  r.phraseBreak();
+  await tick();
+  assert.deepEqual(poses,['alarmed0','concerned0']);
+  now=2420;
+  hear(true);
+  r.phraseBreak();
+  await tick();
+  assert.equal(r.replyMs(),2420);
+  assert.deepEqual(poses,['alarmed0','concerned0']);
+  r.interrupt();
+  r.listen('Tell me about your day',true);
+  await tick();
+  const next=r.whenHeard();
+  await tick();
+  r.phraseBreak();
+  await tick();
+  assert.deepEqual(poses.slice(-3),['attentive0','conversational0','conversational1']);
+  next(true);
+  await tick();
+  assert.equal(poses.length,5);
+});
+
+test('fresh call windows can vary the initial posture without storing any dialogue or emotion', async t=>{
+  const poses:string[]=[];
+  for (const seed of [2,0,1]) {
+    const call=createCallReactions(undefined,seed);
+    t.after(()=>call.enable(false));
+    call.enable(true);
+    call.attach(async (cue,_,pose)=>{poses.push(cue+pose);});
+    call.listen('I am worried');
+    await tick();
+    call.enable(false);
+  }
+  assert.deepEqual(poses,['concerned2','concerned0','concerned1']);
+});
