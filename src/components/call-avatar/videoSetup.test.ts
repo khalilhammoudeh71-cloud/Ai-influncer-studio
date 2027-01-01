@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {videoPreparation} from './videoSetup';
+import {videoTimings} from './videoReady';
 import {stageLayout, fitWindow} from './windowSize';
 import {pairedPlaybackStream} from './voiceDelay';
 
@@ -48,6 +49,40 @@ test('video preparation overlaps dialing, reuses one job, cancels on close and n
   assert.ok(jobs[2].aborted);
   await prep.get('two','other');
   assert.equal(jobs.length,4);
+});
+
+test('dial time includes voice authentication, while video setup only counts renderer startup', async () => {
+  let time = 100;
+  const prep = videoPreparation(async image => image, () => time);
+  await prep.get('photo', 'user');
+  time += 3200;
+  await prep.get('photo', 'user');
+  const times = videoTimings(prep.startedAt, () => time);
+  assert.equal(times.stats().dialMs, undefined);
+  time += 4900;
+  times.frame();
+  time += 200;
+  times.frame(); // activation retried while waiting for the agent audio track
+  assert.equal(times.stats().firstFrameMs, 4900);
+  assert.equal(times.stats().dialMs, 8100);
+  await prep.get('photo', 'another user');
+  assert.equal(prep.startedAt, time);
+  prep.clear();
+  assert.equal(prep.startedAt, undefined);
+});
+
+test('only acknowledged cues have a round trip and standalone previews have no dial time', () => {
+  let time = 0;
+  const times = videoTimings(undefined, () => time);
+  times.frame();
+  assert.equal(times.stats().dialMs, undefined);
+  times.sendCue();
+  time += 143;
+  times.acceptCue();
+  time += 900;
+  assert.equal(times.stats().cueMs, 143);
+  times.sendCue();
+  assert.equal(times.stats().cueMs, undefined);
 });
 
 test('the original performer stream stays intact and manual mode only touches a private copy',()=>{

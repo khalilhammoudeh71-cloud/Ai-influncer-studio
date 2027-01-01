@@ -1,4 +1,4 @@
-import { isReaction, type Reaction } from '../../../shared/avatarReaction';
+import { isReaction, type AvatarCue, type Reaction } from '../../../shared/avatarReaction';
 import { inferVoiceEmotion, type VoiceEmotion } from '../../../shared/voiceDelivery';
 
 // Match a situation involving the caller, not a standalone word like
@@ -70,12 +70,12 @@ function followsUp(text: string) {
   return /^(?:(?:yes|yeah|yep|right|okay|ok|exactly|i know|it is|i did|tell me more|go on|and then|ايه|اه|ايوه|صح|هيك|تمام|بالزبط|بالضبط|مزبوط|مظبوط|كمل|كملي|وبعدين|بعدين)(?: |$)){1,4}$/.test(words);
 }
 
-type Publisher = (cue: Reaction, signal: AbortSignal) => Promise<void>;
+type Publisher = (cue: AvatarCue, signal: AbortSignal) => Promise<void>;
 
 export function createCallReactions() {
   let enabled = false;
   let listening: Reaction = 'neutral';
-  let current: Reaction = 'neutral';
+  let current: AvatarCue = 'neutral';
   let ambiguous = false;
   let playing = false;
   let lastLaugh = -Infinity;
@@ -177,7 +177,7 @@ export function createCallReactions() {
     attach(send: Publisher) {
       detach?.();
       const controller = new AbortController();
-      let last: Reaction | undefined = 'neutral';
+      let last: AvatarCue | undefined = 'neutral';
       let busy = false;
       async function flush() {
         if (busy || controller.signal.aborted || last === current) return;
@@ -209,6 +209,14 @@ export function createCallReactions() {
       detach = stop;
       return stop;
     },
+    attend() {
+      if (!enabled || current === 'attentive' || distress(listening) || pendingPreview) return;
+      cancelBeat();
+      playing = false;
+      current = 'attentive';
+      publish?.();
+      resetAfter(12000);
+    },
     preview(text: string, caller = true) {
       if (!enabled || !text.trim()) return;
       const cue = reactionFor(text);
@@ -226,10 +234,13 @@ export function createCallReactions() {
           listening = cue;
         }
         show(caller ? cue : respond(cue), !caller);
-      }, 220);
+      }, caller && cue === 'alarmed' ? 80 : 220);
     },
     listen(text: string) {
       if (!enabled) return;
+      // A hosted answer may still be draining after the next caller turn.
+      // Its completion must not start the new reaction's release timers.
+      playing = false;
       clearPreview();
       interpreted = undefined;
       const cue = reactionFor(text);
@@ -242,7 +253,7 @@ export function createCallReactions() {
       ambiguous = listening === 'concerned' && reactionFor(text.replace(
         /\b(?:hospital|was (?:scared|worried|afraid|anxious)|used to be (?:afraid|scared))\b|(?:ب|عال)?المستشفى|كنت (?:قلقان|خايف)/giu, ''
       )) === 'neutral';
-      show(listening);
+      if (current !== 'attentive' || listening !== 'neutral') show(listening);
     },
     interpret(value: unknown) {
       // The chosen reply model can catch implicit meaning once it has the
@@ -250,6 +261,7 @@ export function createCallReactions() {
       if (!enabled || !isReaction(value)) return;
       if (distress(listening) && !ambiguous && (!distress(value) || listening === 'alarmed' || listening === 'sad')) return;
       if (listening === 'relieved' && value === 'neutral') return;
+      if (listening === 'amused' && (value === 'neutral' || value === 'warm')) return;
       clearPreview();
       interpreted = listening = value;
       remember(value);
@@ -287,13 +299,16 @@ export function createCallReactions() {
       if (send) queueMicrotask(send);
     },
     playback(active: boolean) {
-      if (!enabled) return;
+      if (!enabled || (!active && !playing)) return;
       const onset = active && !playing;
       playing = active;
       if (active) {
         // Start the release from the actual onset, once for the whole turn.
-        const beat = beats[current];
-        if (onset && beat) softenAfter(current, beat[0]);
+        if (current === 'attentive') show('neutral');
+        else if (onset) {
+          const beat = beats[current];
+          if (beat) softenAfter(current, beat[0]);
+        }
         clearTimeout(settle);
         if (current === 'excited') clearTimeout(transition);
       }

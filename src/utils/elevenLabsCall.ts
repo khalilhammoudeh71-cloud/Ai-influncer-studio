@@ -25,6 +25,8 @@ export class ElevenLabsCall {
   private output?: { context: AudioContext; gain: GainNode; analyser: AnalyserNode; player: HTMLAudioElement; samples: Uint8Array<ArrayBuffer> };
   private restoring = false;
   private mode = 'listening';
+  private speechSamples = 0;
+  private noticedSpeech = false;
   private connected = false;
   private waiting = false;
   private counter = 0;
@@ -78,9 +80,21 @@ export class ElevenLabsCall {
           if (this.userMuted || this.waitingForVideo) value.setMicMuted(true);
         },
         onConnect: () => { if (!this.closed) { this.connected = true; clearTimeout(this.timeout); if (!this.waitingForVideo) this.callbacks.state('listening'); this.metric('connected', 'client-control'); } },
+        onVadScore: ({ vadScore }) => {
+          if (!this.videoCall || this.closed || !this.connected || this.waitingForVideo ||
+              this.userMuted || this.mode !== 'listening' || this.waiting || this.noticedSpeech) return;
+          // Wait for two consecutive voiced samples. A single noise spike
+          // should not trigger a gesture, nor should every pause in a sentence.
+          this.speechSamples = vadScore >= .7 ? this.speechSamples + 1 : 0;
+          if (this.speechSamples >= 2) {
+            this.noticedSpeech = true;
+            this.callbacks.attend?.();
+          }
+        },
         onModeChange: ({ mode }) => {
           if (this.closed) return;
           const previous = this.mode; this.mode = mode;
+          if (mode === 'speaking') this.resetAttention();
           if (this.waitingForVideo) return;
           if (mode === 'listening') {
             // LiveKit can still drain the end of the interrupted answer here.
@@ -169,8 +183,13 @@ export class ElevenLabsCall {
       }, 50);
     } catch (error) { if (!this.closed) this.fail(error instanceof Error ? error.message : 'Microphone or connection unavailable.'); }
   }
+  private resetAttention() {
+    this.speechSamples = 0;
+    this.noticedSpeech = false;
+  }
   mute(value: boolean) {
     if (this.closed) return;
+    if (value) this.resetAttention();
     this.userMuted = value;
     this.session?.setMicMuted(this.waitingForVideo || value);
   }
@@ -186,10 +205,9 @@ export class ElevenLabsCall {
     if (speaking) {
       this.replacing = true;
       if (!this.replyMuted) this.interrupt();
-    } else if (this.videoCall) {
-      // The host can already be listening while LemonSlice still has a tail.
-      interruptVideoReply(this.remotePlayer());
     }
+    // Listening means this is a follow-up. The renderer can still be playing
+    // the final word. Let that paired audio/video drain while the host thinks.
     this.pendingTyped = { key, text }; this.seenUsers.add(key); this.inputKind = 'text';
     this.waiting = true; this.transcriptAt = performance.now(); this.measured = false; this.modeMeasured = false;
     this.transcript.receive(key, 'user', text); this.callbacks.state('thinking'); this.metric('text_sent', 'client-control');

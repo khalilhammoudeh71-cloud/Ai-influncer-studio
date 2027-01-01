@@ -2,7 +2,7 @@ import type { CallReactions } from './callReactions';
 import { Room, RoomEvent, VideoQuality, type RemoteTrackPublication } from 'livekit-client';
 import { getAuthHeaders } from '../../services/apiService';
 import type { ReplyAudio, ReplyMeter } from './replyAudio';
-import { onVideoAdvancing, watchVideoDelivery } from './videoReady';
+import { onVideoAdvancing, videoTimings, watchVideoDelivery } from './videoReady';
 import { avatarSpeaker, pairedPlaybackStream } from './voiceDelay';
 import { delayPicture } from './pictureDelay';
 import { playbackDelay, readAutoSync, readPictureDelay, readSyncMode, watchDelay } from './voiceDelaySetting';
@@ -20,6 +20,7 @@ export function photoFrame(photo: HTMLCanvasElement) {
 }
 
 type Settings = {
+  dialStartedAt?: number;
   reactions?: CallReactions;
   owner?: string;
   photo: HTMLCanvasElement;
@@ -34,9 +35,8 @@ type Settings = {
 };
 
 // The viewer has no publish grant. Only avatar reply packets travel out.
-export function startVideo({ photo, frame, video, reactions, owner, previewContext, meter, output, ready, playing, error }: Settings) {
-  const requestedAt = performance.now();
-  let firstFrameMs: number | undefined;
+export function startVideo({ dialStartedAt, photo, frame, video, reactions, owner, previewContext, meter, output, ready, playing, error }: Settings) {
+  const timings = videoTimings(dialStartedAt);
   let audioRate = 16000;
   let cueStatus: 'idle' | 'sending' | 'accepted' | 'unavailable' | undefined = reactions ? 'unavailable' : undefined;
   const room = new Room({ adaptiveStream: false });
@@ -206,7 +206,7 @@ export function startVideo({ photo, frame, video, reactions, owner, previewConte
   }
   function activate() {
     if (closed) return;
-    firstFrameMs ??= performance.now() - requestedAt;
+    timings.frame();
     // Recover slow starts too, but only count gaps during actual playback.
     warmupStalls = delivery?.stalls ?? 0;
     try {
@@ -304,6 +304,7 @@ export function startVideo({ photo, frame, video, reactions, owner, previewConte
         cueStatus = 'idle';
         detachReactions = reactions.attach(async (reaction, signal) => {
           cueStatus = 'sending';
+          timings.sendCue();
           try {
             const auth = await getAuthHeaders(owner);
             signal.throwIfAborted();
@@ -314,6 +315,7 @@ export function startVideo({ photo, frame, video, reactions, owner, previewConte
               signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
             });
             if (!result.ok) throw Error('Expression update unavailable');
+            timings.acceptCue();
             cueStatus = 'accepted';
           } catch (err) {
             cueStatus = 'unavailable';
@@ -360,7 +362,7 @@ export function startVideo({ photo, frame, video, reactions, owner, previewConte
   return {
     close, interrupt, sync, stream,
     setHD: (enabled: boolean) => delivery?.setHD(enabled),
-    videoStats: () => delivery && ({ ...delivery.stats(), audioRate, firstFrameMs, cueStatus, connection: room.localParticipant.connectionQuality }),
+    videoStats: () => delivery && ({ ...delivery.stats(), ...timings.stats(), audioRate, cueStatus, connection: room.localParticipant.connectionQuality }),
     onReply(fn?: () => void) { onReply = fn; },
     delay: () => (speaker?.applied() ?? 0) - picture.applied(),
     pictureReport: picture.report,

@@ -286,6 +286,9 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
         setStatus(value);
       },
       error: value => { if (call.current === session) setError(value); },
+      attend: () => {
+        if (call.current === session && !recordingClone && !mutedRef.current) callVideo.reactions.attend();
+      },
       reaction: cue => {
         if (call.current === session && !recordingClone) callVideo.reactions.interpret(cue);
       },

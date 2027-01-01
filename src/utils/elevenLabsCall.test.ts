@@ -1,3 +1,4 @@
+import { hostedDelivery } from './hostedDelivery';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ElevenLabsCall } from './elevenLabsCall';
@@ -221,7 +222,6 @@ test('video ignores a silence marker and holds old audio through listening until
 });
 
 test('a delivery shift can override a playful opening without removing real brackets',async()=>{
-  const {hostedDelivery}=await import('./hostedDelivery');
   assert.deepEqual(hostedDelivery('[chuckling] Oh! [worried] Where is she? [soft] Tell me.'),{
     text:'Oh! Where is she? Tell me.',reaction:'concerned',
   });
@@ -231,4 +231,82 @@ test('a delivery shift can override a playful opening without removing real brac
   assert.deepEqual(hostedDelivery('[laughs] Who gave him the mic?'),{
     text:'Who gave him the mic?',reaction:'amused',
   });
+});
+
+test('sending during hosted listening lets the last video syllable play, while speaking still interrupts',async t=>{
+  const {AvatarPlayback}=await import('./avatarPlayback');
+  permission(t,async()=>({getTracks:()=>[]}));
+  class Remote {getAudioTracks(){return [{readyState:'live'}];}}
+  const player = {srcObject:new Remote(),style:{display:'none'},volume:1,muted:false} as unknown as HTMLAudioElement;
+  const players: HTMLAudioElement[]=[];
+  for (const [key,value] of Object.entries({MediaStream:Remote, document:{querySelectorAll:()=>players}})) {
+    const original=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(()=>original?Object.defineProperty(globalThis,key,original):Reflect.deleteProperty(globalThis,key));
+  }
+  let options:any, cuts=0;
+  const sent:string[]=[], messages:string[]=[];
+  const call=new ElevenLabsCall({...callbacks(),message:m=>messages.push(m.content)},async o=>{
+    options=o;
+    o.onConnect?.({conversationId:'fixture'});
+    return {endSession:async()=>{},setVolume(){},setMicMuted(){},sendUserMessage:text=>sent.push(text)};
+  });
+  call.prepareVideo(Promise.resolve());
+  await call.start(async()=>({token:'fixture'}));
+  players.push(player);
+  const route=new AvatarPlayback({player},()=>{},()=>{cuts++});
+  t.after(()=>{route.close();call.end()});
+  options.onModeChange({mode:'speaking'});
+  options.onMessage({role:'agent',message:'Where was she last seen?',event_id:1});
+  options.onModeChange({mode:'listening'});
+  assert.ok(call.sendText('We found her.'));
+  assert.equal(cuts,0,'the renderer is still playing the end of a complete sentence');
+  assert.equal(player.volume,0);
+  assert.equal(call.avatarOutput()?.player,player);
+  options.onModeChange({mode:'speaking'});
+  options.onMessage({role:'agent',message:'What a relief!',event_id:3});
+  assert.ok(call.sendText('Wait, there is more.'));
+  assert.equal(cuts,1);
+  assert.equal(messages.filter(m=>m.includes('interrupted')).length,1);
+  assert.deepEqual(sent,['We found her.','Wait, there is more.']);
+});
+
+test('hosted video notices sustained speech before text, once per turn, never while muted or speaking',async t=>{
+  permission(t,async()=>({getTracks:()=>[]}));
+  for(const video of [true,false]){
+    let options:any, attention=0;
+    const call=new ElevenLabsCall({...callbacks(),attend:()=>attention++},async o=>{
+      options=o;
+      o.onConnect?.({conversationId:'fixture'});
+      return {endSession:async()=>{},setMicMuted(){},setVolume(){}};
+    });
+    if(video)call.prepareVideo(Promise.resolve());
+    await call.start(async()=>({token:'fixture'}));
+    const scores=(...values:number[])=>values.forEach(vadScore=>options.onVadScore?.({vadScore}));
+    scores(.99,.15,.01,.1);
+    call.mute(true);
+    scores(.98,.99,.9);
+    call.mute(false);
+    options.onModeChange({mode:'speaking'});
+    scores(.98,.99);
+    options.onModeChange({mode:'listening'});
+    assert.equal(attention,0);
+    scores(.82,.93,.99,.96,.96);
+    assert.equal(attention,video?1:0);
+    options.onMessage({event_id:1,role:'user',message:'My sister won!'});
+    scores(.8,.9,.9);
+    assert.equal(attention,video?1:0);
+    options.onModeChange({mode:'speaking'});
+    options.onModeChange({mode:'listening'});
+    scores(.98,.99);
+    call.end();
+    scores(0,0,.98,.99);
+    assert.equal(attention,video?2:0);
+  }
+});
+
+test('a laugh in a warm answer reaches the avatar unless the answer turns serious',()=>{
+  assert.equal(hostedDelivery('[warm] Oh! [laughs] Perfect.').reaction,'amused');
+  assert.deepEqual(hostedDelivery('[starts laughing] Wow! [worried] Are you OK?'),{text:'Wow! Are you OK?',reaction:'concerned'});
+  assert.equal(hostedDelivery('[sad] Oh. [laughs] Hey.').reaction,'sad');
 });

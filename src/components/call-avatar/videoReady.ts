@@ -1,3 +1,26 @@
+// Local timing only. A cue acknowledgement does not measure visible motion.
+export function videoTimings(dialStartedAt?: number, now = () => performance.now()) {
+  const requestedAt = now();
+  let frameAt: number | undefined;
+  let sentAt: number | undefined;
+  let cueMs: number | undefined;
+  return {
+    frame() { frameAt ??= now(); },
+    sendCue() {
+      sentAt = now();
+      cueMs = undefined;
+    },
+    acceptCue() {
+      if (sentAt != null) cueMs = now() - sentAt;
+    },
+    stats: () => ({
+      firstFrameMs: frameAt == null ? undefined : frameAt - requestedAt,
+      dialMs: frameAt == null || dialStartedAt == null ? undefined : frameAt - dialStartedAt,
+      cueMs,
+    }),
+  };
+}
+
 // An audio track can advance currentTime while the browser is still showing
 // the first frame. Prefer timestamps from frames submitted to the compositor.
 export function onVideoAdvancing(video: HTMLVideoElement, ready: () => void) {

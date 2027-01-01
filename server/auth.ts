@@ -33,6 +33,16 @@ export interface AuthenticatedRequest extends Request {
 const syncedRequests = new WeakSet<Request>();
 
 export async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  return authenticate(req, res, next, true);
+}
+
+// For a control message on an existing authorized session. Still verify the
+// bearer and confirmed account on every request, without provisioning a user.
+export async function verifySessionOnly(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  return authenticate(req, res, next, false);
+}
+
+async function authenticate(req: AuthenticatedRequest, res: Response, next: NextFunction, syncProfile: boolean) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ') || authHeader.includes('undefined') || authHeader.includes('null')) {
     return res.status(401).json({ error: 'Unauthorized: Please sign in to continue' });
@@ -68,7 +78,7 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
     req.user = user;
 
     // Lazily sync the user to our Postgres users table
-    if (db && !syncedRequests.has(req)) {
+    if (syncProfile && db && !syncedRequests.has(req)) {
       syncedRequests.add(req);
       try {
         const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('DB Timeout')), 500));

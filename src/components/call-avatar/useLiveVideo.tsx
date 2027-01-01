@@ -73,12 +73,16 @@ export function useLiveVideo(
       if (!image) return fail('Choose an approved, front-facing primary photo before starting video.');
       meter = new ReplyMeter();
       const owner = getActiveStorageUserId();
-      const { photo, frame, startVideo } = await preparation.get(image, owner);
+      const prepared = preparation.get(image, owner);
+      // Retry can reuse the encoded photo. Exclude time spent on the error screen.
+      const dialStartedAt = attempt ? performance.now() : preparation.startedAt;
+      const { photo, frame, startVideo } = await prepared;
       if (signal.aborted || !video.current) return;
       if (owner !== getActiveStorageUserId()) return fail('Your account changed. Start a new call.');
       setPhoto(photo);
       window.clearTimeout(timeout);
       session.current = startVideo({
+        dialStartedAt,
         photo, frame, meter, reactions, owner: owner ?? undefined, video: video.current, output: () => output.current(),
         ready() {
           if (signal.aborted) return;

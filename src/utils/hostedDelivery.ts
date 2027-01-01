@@ -5,6 +5,7 @@ import { isReaction, type Reaction } from '../../shared/avatarReaction';
 const voiceTags = new Map<string, Reaction | undefined>([
   ['laughs','amused'], ['laughing','amused'], ['chuckles','amused'], ['giggles','amused'],
   ['laugh','amused'], ['chuckling','amused'], ['giggle','amused'], ['laughs softly','amused'],
+  ['starts laughing','amused'], ['laughs harder','amused'],
   ['gasps','surprised'], ['astonished','surprised'], ['shocked','surprised'], ['delighted','excited'],
   ['sighs in relief','relieved'], ['concern','concerned'], ['anxious','concerned'], ['somber','sad'],
   ['happy','excited'], ['warmly','warm'], ['worried','concerned'],
@@ -21,7 +22,8 @@ export function hostedDelivery(message: string) {
     const cue = isReaction(key) ? key : voiceTags.get(key);
     // A late serious cue can correct a light opener. Never let a warm
     // closing tag turn visible worry into a grin.
-    if (!reaction || cue === 'alarmed' || cue === 'sad' || cue === 'concerned' || cue === 'serious') reaction = cue;
+    if (!reaction || cue === 'alarmed' || cue === 'sad' || cue === 'concerned' || cue === 'serious' ||
+        (cue === 'amused' && (reaction === 'warm' || reaction === 'playful' || reaction === 'excited'))) reaction = cue;
     return '';
   }).trim();
   return { text, reaction };

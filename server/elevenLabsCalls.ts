@@ -35,7 +35,8 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
       'Let a serious turn immediately replace any joking mood. Slow down for loss or worry. Let relief come only after the danger has passed. Respond to the specific event rather than repeating a comfort line from the history. Never invent shared memories, dates or personal facts.',
       'React before elaborating. When someone recounts a funny interruption or absurd reversal, play off the unexpected detail in your own words. Skip the recap, advice and automatic check-in. Vary the first few words from your last two answers. Avoid filler sounds or standalone ellipses during silence.',
       ...(speechModel === 'eleven_v3_conversational' ? [
-        'For a genuinely funny new punchline, lead with [chuckles] or for a big laugh [laughs], then a quick comeback. Save the laugh for the first telling. Skip laughter on recall, nervous joking or distress.',
+        'For a genuinely funny new punchline, start with [laughs] and jump straight into the joke. For gentle teasing use [chuckles]. Save the laugh for the first telling. Skip laughter on recall, nervous joking or distress.',
+        'Example of the rhythm only, never reuse the line: if a cat accidentally joins a board meeting, “[laughs] Finally, someone qualified to chair it!” If asked to perform a speech or a bit, go straight into character.',
         'Use at most one unspoken delivery tag at the beginning when it adds meaning. Choose [surprised] for a twist, [worried] for a scare, [sad] for loss or [relieved] once everyone is safe. Most ordinary turns need none. Never narrate a gesture or read the tag aloud.',
       ] : []),
     ] : []),
@@ -75,7 +76,11 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
       turnTimeout: preferences.videoCall ? 25 : 10,
       silenceEndCallTimeout: 90,
     },
-    conversation: { maxDurationSeconds: 900, textOnly: false, clientEvents: ['audio', 'interruption', 'user_transcript', 'agent_response', 'agent_response_correction', 'client_tool_call', 'ping'] as ('audio' | 'interruption' | 'user_transcript' | 'agent_response' | 'agent_response_correction' | 'client_tool_call' | 'ping')[] },
+    conversation: {
+      maxDurationSeconds: 900, textOnly: false,
+      clientEvents: ['audio', 'interruption', 'user_transcript', 'agent_response', 'agent_response_correction',
+        'client_tool_call', 'ping', ...(preferences.videoCall ? ['vad_score' as const] : [])] satisfies import('@elevenlabs/elevenlabs-js').ElevenLabs.ClientEvent[],
+    },
     languagePresets: preferences.allowLanguageSwitching ? Object.fromEntries(['ar','en','fr','es','de','tr','it','pt','hi','ja','ko'].filter(code=>code!==language).map(code=>[code,{overrides:{agent:{language:code}}}])) : {},
   };
   const platformSettings = {
@@ -137,15 +142,17 @@ export async function prepareElevenLabsCall(owner: string, input: any, deps: Dep
   const preferences = normalizeCallPreferences(input?.preferences);
   let model;try{model=elevenLabsCallModel(input?.speechModel);}catch{throw new ElevenLabsCallError('Choose v3 Conversational, Flash 2.5, or Turbo 2.5.');}
   const replyModel=input?.replyModel ?? defaultReply;
-  if (replyModel !== defaultReply && (typeof replyModel !== 'string' || !(await (deps.replies || hostedReplies)()).some(item=>item.id===replyModel))) {
-    throw new ElevenLabsCallError('This hosted reply model is unavailable. Choose another model in Replies.');
-  }
-  // All three reads are scoped to the already authorized persona/account.
-  const [rules, voice, dialect] = await Promise.all([
+  const unavailable = () => new ElevenLabsCallError('This hosted reply model is unavailable. Choose another model in Replies.');
+  if (typeof replyModel !== 'string') throw unavailable();
+  // Check the catalog alongside the voice lookups, after ownership and
+  // voice authorization. Only create a dictionary or agent once all pass.
+  const [rules, voice, dialect, catalog] = await Promise.all([
     deps.pronunciations?.(owner,persona.id,preferences.allowLanguageSwitching?undefined:preferences) ?? [],
     deps.verifyVoice(persona.voiceId),
     deps.dialectContext?.(owner) ?? '',
+    replyModel === defaultReply ? undefined : (deps.replies || hostedReplies)(),
   ]);
+  if (replyModel !== defaultReply && !catalog?.some(item=>item.id===replyModel)) throw unavailable();
   if ((input?.cloneId !== undefined || input?.cloneOnly) && !isCloneCategory(voice.category)) throw new ElevenLabsCallError('Choose a verified ElevenLabs clone.');
   const dictionary=rules.length?await deps.dictionary?.(owner,persona.id,rules):undefined;
   const agentId = await deps.ensureAgent(buildElevenLabsCallConfig(owner, persona, preferences, nativeHistory(input?.history).length > 0,model,rules,dictionary,dialect,replyModel));

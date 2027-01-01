@@ -421,3 +421,59 @@ test('an interrupted joke, a nervous laugh and a missing pet do not prompt a gri
   assert.equal(reactionFor('The bird is missing its tail feathers'),'neutral');
   r.enable(false);
 });
+
+test('a previous video tail ending cannot age or downgrade a new reaction before its reply',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const r=createCallReactions(), sent:string[]=[];
+  r.enable(true);
+  const stop=r.attach(async cue=>{sent.push(cue)});
+  r.listen('We all cracked up!');
+  r.playback(true);
+  await tick();
+  r.listen('She is missing!');
+  await tick();
+  r.playback(false); // the joke finished playing after the caller sent bad news
+  t.mock.timers.tick(1800);
+  await tick();
+  assert.deepEqual(sent,['amused','alarmed']);
+  r.playback(true);
+  r.playback(false);
+  await tick();
+  assert.equal(sent.at(-1),'concerned');
+  stop();
+});
+
+test('listening starts before the transcript, yields to a serious cue and preserves empathy',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const r=createCallReactions(), sent:string[]=[];
+  r.enable(true);
+  r.attach(async cue=>{sent.push(cue)});
+  r.listen('We all cracked up!');
+  await tick();
+  r.attend();
+  r.attend();
+  await tick();
+  r.preview('She ran into traffic!');
+  t.mock.timers.tick(100);
+  await tick();
+  assert.deepEqual(sent,['amused','attentive','alarmed']);
+  r.listen('She ran into traffic!');
+  r.playback(true);
+  r.playback(false);
+  await tick();
+  r.attend();
+  await tick();
+  assert.equal(sent.at(-1),'concerned');
+  r.enable(false);
+});
+
+test('a fresh punchline survives a generic friendly tag and does not repeat on recall',async()=>{
+  const r=createCallReactions();
+  r.enable(true);
+  r.listen('The whole room burst out laughing!');
+  r.interpret('warm');
+  assert.equal(r.reply('That bird needs an agent.'),'amused');
+  r.listen('What was the punchline?');
+  assert.equal(r.reply('Call the fire department!'),'neutral');
+  r.enable(false);
+});

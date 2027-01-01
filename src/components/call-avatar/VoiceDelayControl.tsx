@@ -50,26 +50,32 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
     <div className={floating ? 'voice-delay floating' : 'voice-delay'}>
       {details && quality && stats && (
         <div className="voice-delay-panel video-quality-panel">
-          <strong>Video quality</strong>
-          <div className="sync-track" role="group" aria-label="Video preference">
-            {([true,false] as const).map(hd => (
-              <button key={String(hd)} type="button" aria-pressed={stats.hd === hd} onClick={() => {
-                quality.setHD(hd);
-                setStats(quality.videoStats());
-              }}>{hd ? 'Prefer HD' : 'Auto'}</button>
-            ))}
+          <div className="quality-heading">
+            <strong>Video quality</strong>
+            <div className="sync-track" role="group" aria-label="Video preference">
+              {([true,false] as const).map(hd => (
+                <button key={String(hd)} type="button" aria-pressed={stats.hd === hd} onClick={() => {
+                  quality.setHD(hd);
+                  setStats(quality.videoStats());
+                }}>{hd ? 'Prefer HD' : 'Auto'}</button>
+              ))}
+            </div>
           </div>
           <dl>
             <div><dt>Received</dt><dd>{stats.width} × {stats.height}</dd></div>
             <div><dt>Frame rate</dt><dd>{stats.fps == null ? 'Measuring…' : stats.fps + ' fps'}</dd></div>
+            {stats.dialMs != null && <div><dt>Dial to video</dt><dd>{(stats.dialMs / 1000).toFixed(1)} s</dd></div>}
             {stats.firstFrameMs != null && <div><dt>Video setup</dt><dd>{(stats.firstFrameMs / 1000).toFixed(1)} s</dd></div>}
             {stats.audioRate && <div><dt>Voice input</dt><dd>{stats.audioRate / 1000} kHz</dd></div>}
+            <div><dt>Connection</dt><dd className="quality-connection">{stats.connection || 'Checking…'}</dd></div>
             {stats.cueStatus && <div><dt>Expression cue</dt><dd>{{
               idle: 'Waiting', sending: 'Sending…', accepted: 'Accepted', unavailable: 'Unavailable',
             }[stats.cueStatus]}</dd></div>}
-            <div><dt>Connection</dt><dd>{stats.connection || 'Checking…'}</dd></div>
+            {stats.cueStatus && <div title="Time until the service accepted the latest expression request">
+              <dt>Cue round trip</dt><dd>{stats.cueMs == null ? '—' : Math.round(stats.cueMs) + ' ms'}</dd>
+            </div>}
           </dl>
-          <p>{stats.recovering ? 'Restoring quality as the connection stabilizes.' :
+          <p className={stats.recovering ? undefined : 'quality-help'}>{stats.recovering ? 'Restoring quality as the connection stabilizes.' :
             stats.hd ? 'Requests the sharpest stream available.' : 'Matches the window and screen density.'}</p>
         </div>
       )}

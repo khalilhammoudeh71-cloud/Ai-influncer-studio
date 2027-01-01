@@ -1,16 +1,20 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { isReaction, type Reaction } from '../shared/avatarReaction';
+import { isReaction, type AvatarCue } from '../shared/avatarReaction';
 
 // The prompt renderer responds to the character's general demeanor. Give
 // each moment a listening expression and a related speaking posture instead
 // of asking it to repeat a sequence of movements throughout the turn.
-const moods: Record<Reaction, { listen: string; speak: string }> = {
+const moods: Record<AvatarCue, { listen: string; speak: string }> = {
+  attentive: {
+    listen: 'Leans slightly forward from the waist, shoulders angled toward the caller. A small nod, focused eyes and resting lips.',
+    speak: 'Attentive, torso turned toward the listener, shoulders loose and eyes focused.',
+  },
   neutral: {
     listen: 'Quietly attentive, lips at rest. Let any smile fade completely. Relaxed shoulders, natural blinks and occasional shifts of gaze.',
     speak: 'At ease in conversation, expressive eyes, relaxed mouth between phrases. Natural shifts of weight through the shoulders and upper body.',
   },
   relieved: {
-    listen: 'Visibly relieved, tension leaving the brow and shoulders with a deep exhale.',
+    listen: 'Visibly relieved. Leans back on an exhale, shoulders dropping as the brow relaxes.',
     speak: 'Reassured and at ease, shoulders relaxing back, eyes softening into a small smile.',
   },
   skeptical: {
@@ -26,7 +30,7 @@ const moods: Record<Reaction, { listen: string; speak: string }> = {
     speak: 'Warm and sincere, soft eyes, an easy tilt toward the listener and a fleeting smile.',
   },
   amused: {
-    listen: 'Caught off guard by something funny, eyes crinkling with delight, a grin spreading across the cheeks.',
+    listen: 'Delighted by a joke, shoulders lift together as the torso rocks back slightly, eyes crinkle and cheeks lift.',
     speak: 'Genuinely laughing, eyes creased and cheeks lifted, a brief chuckle through the shoulders and upper body.',
   },
   playful: {
@@ -46,7 +50,7 @@ const moods: Record<Reaction, { listen: string; speak: string }> = {
     speak: 'Engaged and curious, alert eye contact with a gentle turn of the shoulders.',
   },
   alarmed: {
-    listen: 'Sudden shock and concern. Eyes widen, shoulders tense, upper body recoils. Visibly unsmiling and alert.',
+    listen: 'Sudden shock and concern. Eyes widen, shoulders pull back as the torso recoils. Visibly unsmiling and alert.',
     speak: 'Urgent concern, visibly worried and unsmiling, brows drawn tight, leaning forward with focused eyes.',
   },
   concerned: {
@@ -63,7 +67,7 @@ const moods: Record<Reaction, { listen: string; speak: string }> = {
   },
 };
 const framing = 'Hands resting low. Keep the original outfit, camera distance and framing.';
-export function directions(cue: Reaction) {
+export function directions(cue: AvatarCue) {
   return {
     agent_prompt: [moods[cue].speak, framing].join(' '),
     agent_idle_prompt: ['Listening silently.', moods[cue].listen, framing].join(' '),
@@ -72,7 +76,8 @@ export function directions(cue: Reaction) {
 
 // CWM uses one-shot actions, not the prompt channel. Only allow fixed
 // actions suitable during speech. The natural engine resumes afterwards.
-const actions: Record<Reaction, string> = {
+const actions: Record<AvatarCue, string> = {
+  attentive: 'listen',
   neutral: 'clear_action', relieved: 'move_subtle', skeptical: 'raise_eyebrow',
   shy: 'glance_down', warm: 'move_subtle', amused: 'laugh', playful: 'glance_sideways',
   surprised: 'raise_eyebrow', excited: 'excited', curious: 'lean_slow',
@@ -95,7 +100,7 @@ export function reactionTicket(config: Credentials, session: unknown, now = Date
 export async function changeReaction(config: Credentials, body: unknown, request = fetch) {
   if (!body || typeof body !== 'object') return 400;
   const {reaction, reactionTicket: ticket} = body as Record<string,unknown>;
-  if (!isReaction(reaction) || typeof ticket !== 'string' || ticket.length > 200) return 400;
+  if ((reaction !== 'attentive' && !isReaction(reaction)) || typeof ticket !== 'string' || ticket.length > 200) return 400;
   const [session, expiry, mac, ...extra] = ticket.split('.');
   if (extra.length || !sessionPattern.test(session) || !/^\d{1,16}$/.test(expiry) || Number(expiry) <= Date.now() ||
     !/^[a-zA-Z0-9_-]{43}$/.test(mac || '') ||

@@ -1,7 +1,10 @@
 // Owned by one call, including the time spent negotiating the voice connection.
 // This prepares local assets only. The paid session still requires live audio.
-export function videoPreparation<T>(load: (image: string, signal: AbortSignal, owner: string | null) => Promise<T>) {
-  let job: { image: string; owner: string | null; controller: AbortController; ready: Promise<T> } | undefined;
+export function videoPreparation<T>(
+  load: (image: string, signal: AbortSignal, owner: string | null) => Promise<T>,
+  now = () => performance.now(),
+) {
+  let job: { image: string; owner: string | null; controller: AbortController; ready: Promise<T>; startedAt: number } | undefined;
   function clear() {
     job?.controller.abort();
     job = undefined;
@@ -10,15 +13,16 @@ export function videoPreparation<T>(load: (image: string, signal: AbortSignal, o
     if (job && job.image === image && job.owner === owner) return job.ready;
     clear();
     const controller = new AbortController();
+    const startedAt = now();
     const ready = load(image, controller.signal, owner);
-    job = { image, owner, controller, ready };
+    job = { image, owner, controller, ready, startedAt };
     // A user may end the call before the player mounts to await the result.
     void ready.catch(() => {
       if (job?.controller === controller) clear();
     });
     return ready;
   }
-  return { get, clear };
+  return { get, clear, get startedAt() { return job?.startedAt; } };
 }
 
 export async function prepareCallVideo(image: string, signal: AbortSignal, owner: string | null) {

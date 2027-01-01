@@ -243,3 +243,31 @@ test('call setup resolves one owned persona without loading gallery media or los
   }
   assert.equal(reads.length,3);
 });
+
+test('only hosted video requests speech activity and the expressive voice gets a concrete laugh example',()=>{
+  for(const videoCall of [true,false]){
+    const config=buildElevenLabsCallConfig('owner',persona,{mode:'english',videoCall},false,'eleven_v3_conversational');
+    const wire=hostedAgentBody(config) as any;
+    assert.equal(wire.conversation_config.conversation.client_events.includes('vad_score'),videoCall);
+    if(videoCall) assert.match(config.conversationConfig.agent.prompt.prompt,/\[laughs\] [A-Z]/);
+  }
+});
+
+test('start model lookup alongside the authorized audio reads, require approval before creating the agent',async()=>{
+  const calls:string[]=[];
+  let release!:()=>void;
+  const blocked=new Promise<void>(resolve=>{release=resolve});
+  const preparing=prepareElevenLabsCall('owner',{personaId:persona.id,replyModel:'chosen'},{
+    readPersonas:async()=>[persona], authorizeVoice:async()=>{calls.push('authorized')},
+    replies:async()=>{calls.push('catalog');await blocked;return []},
+    verifyVoice:async()=>{calls.push('voice');return {}},
+    ensureAgent:async()=>{calls.push('create');return 'id'},token:async()=> 'token',
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  const beforeRelease=calls.slice();
+  release();
+  await assert.rejects(preparing,/reply model is unavailable/);
+  assert.equal(beforeRelease[0],'authorized');
+  assert.ok(beforeRelease.includes('voice') && beforeRelease.includes('catalog'));
+  assert.ok(!calls.includes('create'));
+});

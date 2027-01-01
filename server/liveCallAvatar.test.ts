@@ -170,3 +170,33 @@ test('CWM renders one allowed body action per cue and receives neither prompts n
     assert.deepEqual(events,['laugh','lean_strong','glance_down','clear_action'].map(action=>({event:'action',action})));
   }
 });
+
+test('new real-time relays ask for a short jitter buffer on the paired stream only',async()=>{
+  const buffers: unknown[]=[];
+  for(const input of [frame,{...frame,audioSampleRate:24000 as const}]){
+    await startAvatar(avatarConfig('test-2',env)!,input,async (_,opts)=>{
+      buffers.push(JSON.parse(String(opts?.body)).audio_buffer_size);
+      return Response.json({websocket_address:'wss://test.invalid'});
+    });
+  }
+  assert.deepEqual(buffers,[undefined,0.1]);
+});
+
+test('a speech onset uses an attentive posture without requesting a smile or moving hands up', async()=>{
+  for (const model of ['pro','cwm-1']){
+    const config=avatarConfig('test-1',{...env,LEMONSLICE_MODEL:model})!;
+    const events:Record<string,string>[]=[];
+    const status=await changeReaction(config,{reaction:'attentive',reactionTicket:reactionTicket(config,'session-id')},async(_,opts)=>{
+      events.push(JSON.parse(String(opts?.body)));
+      return new Response(null,{status:204});
+    });
+    assert.equal(status,204);
+    if(model==='cwm-1')assert.deepEqual(events,[{event:'action',action:'listen'}]);
+    else {
+      const idle=events.find(e=>e.idle_prompt)!.idle_prompt;
+      assert.match(idle,/leans? (?:slightly )?forward/i);
+      assert.match(idle,/hands resting low/i);
+      assert.doesNotMatch(idle,/hair|grin/i);
+    }
+  }
+});

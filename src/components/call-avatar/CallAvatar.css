@@ -479,9 +479,32 @@
 .video-quality-panel dl { margin: 8px 0; font-variant-numeric: tabular-nums; }
 .video-quality-panel dl div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 3px; padding: 3px 0; }
 .video-quality-panel dd { color: white; margin: 0; }
-.video-quality-panel dl div:last-child dd { text-transform: capitalize; }
+.video-quality-panel .quality-connection { text-transform: capitalize; }
 .video-quality-panel .sync-track { margin-top: 8px; }
 .call-avatar .video-quality-panel .sync-track button[aria-pressed='true'] { background: #edca7f; color: #141418; }
+/* Leave the upper part of a portrait free when checking a live reaction. */
+@container (max-width: 700px) {
+  .call-avatar .voice-delay.floating:has(.video-quality-panel) {
+    width: 100%;
+    max-width: min(310px, 100% - 14px);
+    max-height: max(105px, 58% - 66px);
+  }
+  .call-avatar .video-quality-panel { width: 100%; }
+  .video-quality-panel .quality-help { display: none; }
+  .video-quality-panel dl { margin: 6px 0 0; }
+}
+@container (min-width: 266px) and (max-width: 700px) {
+  .quality-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .quality-heading .sync-track { margin: 0; grid-template-columns: 76px 52px; }
+  .video-quality-panel dl { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; }
+  .video-quality-panel dl div { display: block; padding: 0; }
+  .video-quality-panel dt { font-size: 11px; }
+  .video-quality-panel dd { font-weight: 600; }
+}
+@container (max-width: 265px) {
+  .quality-heading strong { display: none; }
+  .quality-heading .sync-track { margin: 0; }
+}
 @container (max-width: 200px) {
   .call-avatar .avatar-video-tools button { padding-inline: 6px; }
 }

@@ -16,7 +16,7 @@ import { humeConfig, humeToken, humeSettings, validateHumeCallPreferences } from
 import { Router, type Response } from 'express';
 import OpenAI from 'openai';
 import { createHash } from 'node:crypto';
-import { type AuthenticatedRequest, requireAuth } from './auth';
+import { type AuthenticatedRequest, requireAuth, verifySessionOnly } from './auth';
 import { voiceCallDialogue } from '../shared/voiceCallDialogue';
 import { GEMINI_LIVE_MODEL, GEMINI_LIVE_NAME, GEMINI_LIVE_VOICES, OPENAI_NATIVE_MODELS, nativeHistory, nativeVoiceChoice } from '../shared/nativeVoice';
 import { ElevenLabsCallError, elevenLabsCallDependencies, authorizedElevenLabsPersona, prepareElevenLabsCall } from './elevenLabsCalls';
@@ -81,15 +81,15 @@ export function geminiLiveTokenRequest(voice: string, instructions: string, hist
 
 export function createNativeVoiceRouter(deps: { readCallPersona?(userId:string, id:string):Promise<any>; readPersonas(userId: string): Promise<any[]>; assertVoiceAccess(req: AuthenticatedRequest, voiceId: string, personaId: string): Promise<void>; agentChat(req: AuthenticatedRequest,res: Response): Promise<any> }) {
   const router = Router();
-  router.use(requireAuth);
   router.use((_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
-  router.get('/avatar/options', (req: AuthenticatedRequest,res) => {
-    res.json({enabled: !!avatarConfig(req.user.id)});
-  });
-  router.post('/avatar/reaction', async (req: AuthenticatedRequest, res) => {
+  router.post('/avatar/reaction', verifySessionOnly, async (req: AuthenticatedRequest, res) => {
     const config = avatarConfig(req.user.id);
     if (!config) return res.sendStatus(403);
     res.sendStatus(await changeReaction(config, req.body));
+  });
+  router.use(requireAuth);
+  router.get('/avatar/options', (req: AuthenticatedRequest,res) => {
+    res.json({enabled: !!avatarConfig(req.user.id)});
   });
   router.post('/avatar/session', async (req: AuthenticatedRequest,res) => {
     const config = avatarConfig(req.user.id);
