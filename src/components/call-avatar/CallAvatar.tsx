@@ -130,7 +130,7 @@ function AvatarWindow({
   const close = useRef<HTMLButtonElement>(null);
   const latest = useRef(output);
   latest.current = output;
-  const { session, video, photo, live, playing, failure, retry, autoDelay } =
+  const { session, video, photo, live, playing, failure, progress, retry, autoDelay } =
     useLiveVideo(latest, image, clock, callVideo.settle, callVideo.preparation, callVideo.reactions);
   const photoAspect = photo && photo.width / photo.height;
   const view = { ...bounds, photoAspect };
@@ -334,7 +334,7 @@ function AvatarWindow({
             <button type="button" onClick={hide}>Voice only</button>
           </> : <>
             <LoaderCircle className="animate-spin" />
-            Connecting video…
+            {progress || 'Connecting video…'}
           </>}
         </div>
       )}

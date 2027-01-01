@@ -1,7 +1,7 @@
 import type { CallReactions } from './callReactions';
 import { useRef, useState, useEffect, type RefObject } from 'react';
 import { getActiveStorageUserId } from '../../utils/accountStorage';
-import type { VideoPreparation } from './videoSetup';
+import { watchVideoSetup, type VideoPreparation } from './videoSetup';
 import { ReplyMeter, type ReplyAudio } from './replyAudio';
 import type { startVideo } from './liveVideo';
 import type { AvatarClock } from './avatarClock';
@@ -25,6 +25,7 @@ export function useLiveVideo(
   const [live, setLive] = useState(false);
   const [playing, play] = useState(false);
   const [failure, warn] = useState('');
+  const [progress, setProgress] = useState('');
   const [attempt, retry] = useState(0);
   const [autoDelay, setAutoDelay] = useState<number>();
   const automatic = autoDelay !== undefined;
@@ -52,9 +53,13 @@ export function useLiveVideo(
     const controller = new AbortController();
     const { signal } = controller;
     let meter: ReplyMeter | undefined;
-    const timeout = window.setTimeout(() => fail('Video setup timed out.'), 15000);
+    setProgress('');
+    const stopSetup = watchVideoSetup(() => preparation.step, setProgress, message => {
+      preparation.clear();
+      fail(message);
+    });
     function close() {
-      window.clearTimeout(timeout);
+      stopSetup();
       controller.abort();
       clock.stop();
       session.current?.close();
@@ -82,7 +87,8 @@ export function useLiveVideo(
       if (signal.aborted || !video.current) return;
       if (owner !== getActiveStorageUserId()) return fail('Your account changed. Start a new call.');
       setPhoto(photo);
-      window.clearTimeout(timeout);
+      stopSetup();
+      setProgress('Connecting video…');
       session.current = startVideo({
         dialStartedAt,
         photo, frame, meter, reactions, owner: owner ?? undefined, video: video.current, output: () => output.current(),
@@ -114,7 +120,7 @@ export function useLiveVideo(
   }, [clock, output, image, preparation, reactions, settle, attempt]);
 
   return {
-    session, video, photo, live, playing, failure, autoDelay,
+    session, video, photo, live, playing, failure, progress, autoDelay,
     retry() { warn(''); retry(value => value + 1); },
   };
 }

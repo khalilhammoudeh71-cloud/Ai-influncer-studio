@@ -3,7 +3,7 @@ import { background } from './background';
 import { createExpression } from './expression';
 import { shapes } from './performance.json';
 import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
-import { withPortraitDetector } from './portraitSetup';
+import { loadFaceModel, withPortraitDetector } from './portraitSetup';
 import { clamp, type SpeechPose } from './motion';
 
 type Point = { x: number; y: number; z: number };
@@ -26,11 +26,11 @@ const eyes = [
 async function openDetector(signal: AbortSignal) {
   const runtime = await FilesetResolver.forVisionTasks('/skin/runtime');
   signal.throwIfAborted();
-  return FaceLandmarker.createFromOptions(runtime, {
-    baseOptions: { modelAssetPath: '/skin/face_landmarker.task', delegate: 'CPU' },
+  return loadFaceModel(signal, reader => FaceLandmarker.createFromOptions(runtime, {
+    baseOptions: { modelAssetBuffer: reader, delegate: 'CPU' },
     numFaces: 2,
     runningMode: 'IMAGE',
-  });
+  }));
 }
 
 async function detect(photo: HTMLImageElement, model: FaceLandmarker, signal: AbortSignal) {

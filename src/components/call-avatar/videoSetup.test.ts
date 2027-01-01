@@ -157,3 +157,70 @@ test('abandoned photo does not wait for a slow detector and releases it when it 
   await new Promise(r=>setImmediate(r));
   assert.equal(closeCount,1);
 });
+
+test('a cold portrait can finish after 26 seconds without enabling a second session', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const { watchVideoSetup } = await import('./videoSetup');
+  const messages:string[] = [], failures:string[] = [];
+  const prep = videoPreparation(async (_image, _signal, _owner, step) => {
+    step('photo');
+    await new Promise(resolve => setTimeout(resolve,26000));
+    return 'validated';
+  });
+  const first=prep.get('photo','owner');
+  const stop=watchVideoSetup(()=>prep.step, message=>messages.push(message), error=>failures.push(error));
+  t.mock.timers.tick(16000);
+  assert.match(messages.at(-1)!,/photo/i);
+  assert.deepEqual(failures,[]);
+  t.mock.timers.tick(10000);
+  assert.equal(await first,'validated');
+  stop();
+  t.mock.timers.tick(35000);
+  assert.deepEqual(failures,[]);
+  assert.equal(prep.get('photo','owner'),first);
+});
+
+test('a stuck setup reports the source, cancels the job, and a retry gets a fresh attempt',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const { watchVideoSetup } = await import('./videoSetup');
+  const calls: AbortSignal[]=[];
+  let oldStep!: (value:'photo')=>void;
+  const prep=videoPreparation(async (_image,signal,_owner,step)=>{
+    calls.push(signal);
+    if(calls.length===1){oldStep=step;step('photo');return new Promise<string>(()=>{});}
+    step('access');
+    return 'ready';
+  });
+  prep.get('same','owner');
+  const failures:string[]=[];
+  const stop=watchVideoSetup(()=>prep.step,()=>{},error=>{failures.push(error);prep.clear();});
+  t.mock.timers.tick(36000);
+  assert.equal(failures.length,1);
+  assert.match(failures[0],/photo/i);
+  assert.ok(calls[0].aborted);
+  stop();
+  const second=prep.get('same','owner');
+  oldStep('photo');
+  assert.equal(prep.step,'access','a stale update must not affect the retry');
+  assert.equal(await second,'ready');
+  assert.equal(calls.length,2);
+});
+
+test('start the vision runtime without waiting for the model body and cancel failed downloads',async()=>{
+  const { loadFaceModel }=await import('./portraitSetup');
+  let end!:()=>void, canceled=false;
+  const body=new ReadableStream<Uint8Array>({
+    start(controller){end=()=>{controller.enqueue(Uint8Array.of(1,2,3));controller.close();};},
+    cancel(){canceled=true;},
+  });
+  const signal=new AbortController().signal;
+  const model=await loadFaceModel(signal,async reader=>{
+    end();
+    return (await reader.read()).value;
+  },async()=>new Response(body));
+  assert.deepEqual(model,Uint8Array.of(1,2,3));
+  await assert.rejects(loadFaceModel(signal,async()=>{throw Error('runtime failed');},
+    async()=>new Response(new ReadableStream<Uint8Array>({cancel(){canceled=true;}}))),/runtime failed/);
+  assert.equal(canceled,true);
+  await assert.rejects(loadFaceModel(signal,async()=>assert.fail('must not open'),async()=>new Response('',{status:503})),/photo/i);
+});

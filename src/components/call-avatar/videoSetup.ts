@@ -1,10 +1,37 @@
+type SetupStep = 'access' | 'photo' | 'player' | 'audio';
+const setupMessages = {
+  access: ['Checking video access…', 'Checking video access took too long.'],
+  photo: ['Checking your call photo…', 'The call photo check took too long.'],
+  player: ['Loading the video player…', 'The video player took too long to load.'],
+  audio: ['Preparing call audio…', 'Audio setup took too long.'],
+} as const;
+
+// This deadline covers local preparation only. Once that is complete the
+// remote session owns its own timer. Never dial a second session on timeout.
+export function watchVideoSetup(
+  step: () => SetupStep, show: (message: string) => void, fail: (message: string) => void,
+) {
+  let refresh: ReturnType<typeof setTimeout>;
+  function update() {
+    show(setupMessages[step()][0]);
+    refresh = setTimeout(update, 1000);
+  }
+  refresh = setTimeout(update, 1500);
+  const deadline = setTimeout(() => {
+    clearTimeout(refresh);
+    fail(setupMessages[step()][1]);
+  }, 35000);
+  return () => { clearTimeout(deadline); clearTimeout(refresh); };
+}
+
 // Owned by one call, including the time spent negotiating the voice connection.
 // The image and transport can prepare early. A paid session still requires live audio.
 export function videoPreparation<T>(
-  load: (image: string, signal: AbortSignal, owner: string | null) => Promise<T>,
+  load: (image: string, signal: AbortSignal, owner: string | null, step: (value: SetupStep) => void) => Promise<T>,
   now = () => performance.now(),
 ) {
   let job: { image: string; owner: string | null; controller: AbortController; ready: Promise<T>; startedAt: number } | undefined;
+  let step: SetupStep = 'access';
   function clear() {
     job?.controller.abort();
     job = undefined;
@@ -14,7 +41,10 @@ export function videoPreparation<T>(
     clear();
     const controller = new AbortController();
     const startedAt = now();
-    const ready = load(image, controller.signal, owner);
+    step = 'access';
+    const ready = load(image, controller.signal, owner, value => {
+      if (!controller.signal.aborted) step = value;
+    });
     job = { image, owner, controller, ready, startedAt };
     // A user may end the call before the player mounts to await the result.
     void ready.catch(() => {
@@ -22,7 +52,7 @@ export function videoPreparation<T>(
     });
     return ready;
   }
-  return { get, clear, get startedAt() { return job?.startedAt; } };
+  return { get, clear, get step() { return step; }, get startedAt() { return job?.startedAt; } };
 }
 
 // Mirror LiveKit's tokenless prepareConnection HEAD while the voice call
@@ -35,7 +65,12 @@ export function prepareVideoTransport(url: unknown, signal: AbortSignal, request
   }).catch(() => {});
 }
 
-export async function prepareCallVideo(image: string, signal: AbortSignal, owner: string | null) {
+export async function prepareCallVideo(image: string, signal: AbortSignal, owner: string | null, report: (step: SetupStep) => void) {
+  const pending = new Set<SetupStep>(['access', 'photo', 'player']);
+  function complete(step: SetupStep) {
+    pending.delete(step);
+    report(pending.values().next().value ?? 'audio');
+  }
   const access = async () => {
     const { getAuthHeaders } = await import('../../services/apiService');
     const response = await fetch('/api/native-voice/avatar/options', {
@@ -44,10 +79,15 @@ export async function prepareCallVideo(image: string, signal: AbortSignal, owner
     const options = response.ok ? await response.json() : undefined;
     if (options?.enabled !== true) throw Error('Live video is unavailable for this account.');
     prepareVideoTransport(options.livekitUrl, signal);
+    complete('access');
   };
   const [{ image: photo }, { startVideo, photoFrame }] = await Promise.all([
-    import('./portrait').then(({ readPortrait }) => readPortrait(image, signal)),
-    import('./liveVideo'),
+    import('./portrait').then(async ({ readPortrait }) => {
+      const portrait = await readPortrait(image, signal);
+      complete('photo');
+      return portrait;
+    }),
+    import('./liveVideo').then(player => { complete('player'); return player; }),
     access(),
   ]);
   signal.throwIfAborted();
