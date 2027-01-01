@@ -278,3 +278,14 @@ test('a new turn cancels the previous post-playback smile even when it arrives i
   assert.deepEqual(events,['excited','sad']);
   call.enable(false);
 });
+
+test('a chuckle cannot repeat on queued speech or every short exchange',()=>{
+  const call = createCallReactions();
+  assert.equal(call.voiceBeat('amused',true),undefined);
+  call.enable(true);
+  assert.equal(call.voiceBeat('amused',true),'opening');
+  assert.equal(call.voiceBeat('amused',false),'continuation');
+  assert.equal(call.voiceBeat('amused',true),'continuation');
+  assert.equal(call.voiceBeat('comforting',true),'opening');
+  call.enable(false);
+});

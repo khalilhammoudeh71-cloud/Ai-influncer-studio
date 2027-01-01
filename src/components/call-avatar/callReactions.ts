@@ -67,6 +67,7 @@ export function createCallReactions() {
   let current: Reaction = 'neutral';
   let ambiguous = false;
   let playing = false;
+  let lastLaugh = -Infinity;
   let interpreted: Reaction | undefined;
   let settle: ReturnType<typeof setTimeout> | undefined;
   let transition: ReturnType<typeof setTimeout> | undefined;
@@ -145,6 +146,7 @@ export function createCallReactions() {
     enable(value: boolean) {
       detach?.();
       enabled = value;
+      lastLaugh = -Infinity;
       ambiguous = false;
       clearTimers();
       interpreted = undefined;
@@ -239,6 +241,15 @@ export function createCallReactions() {
         show(cue);
       }
       return tone(cue);
+    },
+    voiceBeat(emotion: VoiceEmotion | undefined, first: boolean) {
+      if (!enabled || !emotion) return undefined;
+      if (!first) return 'continuation' as const;
+      if (emotion === 'amused') {
+        if (Date.now() - lastLaugh < 18000) return 'continuation' as const;
+        lastLaugh = Date.now();
+      }
+      return 'opening' as const;
     },
     playback(active: boolean) {
       if (!enabled) return;

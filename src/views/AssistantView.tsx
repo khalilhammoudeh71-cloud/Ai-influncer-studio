@@ -2614,13 +2614,16 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         toast.error(message, { id: 'persona-voice-unavailable', duration: 7000 });
       };
 
-      const synthesizeSpeechSegment = async (segment: string, emotion: VoiceEmotion): Promise<HTMLAudioElement | undefined> => {
+      const synthesizeSpeechSegment = async (segment: string, emotion: VoiceEmotion, opening = false): Promise<HTMLAudioElement | undefined> => {
         if (terminalTtsError) return undefined;
         try {
           const isEleven = targetVoiceRouting.voiceModel.startsWith('eleven');
           const response = await authFetch('/api/generate-speech', {
             method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,
-            body:JSON.stringify(studioSpeechRequest(targetVoiceRouting, segment, emotion, callVideo.reactions.active())),
+            body:JSON.stringify({
+              ...studioSpeechRequest(targetVoiceRouting, segment, emotion, callVideo.reactions.active()),
+              videoBeat: callVideo.reactions.voiceBeat(emotion, opening),
+            }),
           });
           if(isEleven && targetVoiceRouting.voiceId) return await createStreamingSpeech(response,targetVoiceRouting.voiceId,controller.signal,targetVoiceRouting.voiceModel);
           const data=await response.json();
@@ -2701,7 +2704,8 @@ export default function AssistantView({ personas, persona: propActivePersona, on
         const cleanSegment = segment.replace(/\s+/g, ' ').trim();
         if (!speakerOn || !cleanSegment || controller.signal.aborted || callTurnId !== callTurnIdRef.current) return;
         // Prefetched sentences should not change the face until they play.
-        const videoTone = callVideo.reactions.reply(cleanSegment, !streamingSpeechQueued);
+        const opening = !streamingSpeechQueued;
+        const videoTone = callVideo.reactions.reply(cleanSegment, opening);
         streamingSpeechQueued = true;
         if (targetVoiceRouting.voiceModel === 'fal_maya_stream') {
           streamingPlayback = streamingPlayback.then(async () => {
@@ -2728,7 +2732,7 @@ export default function AssistantView({ personas, persona: propActivePersona, on
           return;
         }
         const emotion = videoTone ?? (wholeReply ? 'neutral' : inferVoiceEmotion(cleanSegment));
-        const audioPromise = synthesizeSpeechSegment(cleanSegment, emotion);
+        const audioPromise = synthesizeSpeechSegment(cleanSegment, emotion, opening);
         streamingPlayback = streamingPlayback.then(() => playPreparedSegment(cleanSegment, audioPromise, emotion));
       };
 

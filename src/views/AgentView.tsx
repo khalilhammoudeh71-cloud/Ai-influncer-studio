@@ -1740,7 +1740,9 @@ function AgentProjectView({ renderStudio: renderAppScreen, personas, setPersonas
       if (!isCurrentTurn()) return;
       agentSegmentTextRef.current[index] = sentence;
       const emotion = callVideo.reactions.reply(sentence, index === 0);
-      const speechRequest = { ...turnSpeechRequest, text: sentence, ...(emotion ? {emotion} : {}) };
+      const speechRequest = { ...turnSpeechRequest, text: sentence, ...(emotion ? {
+        emotion, videoBeat: callVideo.reactions.voiceBeat(emotion, index === 0),
+      } : {}) };
 
       // All segment requests belong to this turn, including their body reads.
       const controller = new AbortController();

@@ -68,3 +68,20 @@ test('fixed US generation settings stay out of multilingual calls, other accents
  assert.equal(generate({...persona,studioConversation:false}),undefined);
  assert.equal(generate(persona,'eleven_turbo_v2_5'),undefined);
 });
+
+test('video delivery coordinates a single chuckle and soft landing while keeping text and accent intact',()=>{
+ const voice={studioConversation:true,callPreferences:{mode:'english',englishAccent:'american',dialect:'levantine',allowLanguageSwitching:false}} as const;
+ const say=(beat:'opening'|'continuation')=>buildVoiceDelivery('elevenlabs','eleven_v3_conversational','You got me.',voice,undefined,'amused',beat);
+ assert.equal(say('opening').text,'[General American accent] [chuckles] You got me.');
+ assert.equal(say('continuation').text,'[General American accent] [warmly] You got me.');
+ assert.equal(say('opening').generation?.language_code,'en');
+ assert.equal(buildVoiceDelivery('elevenlabs','eleven_flash_v2_5','You got me.',voice,undefined,'amused','opening').text,'You got me.');
+ assert.equal(buildVoiceDelivery('elevenlabs','eleven_v3_conversational','Hello.',{...voice,callPreferences:{...voice.callPreferences,expression:'Calm'}},undefined,'amused','opening').text,'[General American accent] Hello.');
+ assert.doesNotMatch(buildVoiceDelivery('elevenlabs','eleven_v3_conversational','Hello.',voice,undefined,'amused').text,/chuckles/);
+});
+
+test('concern softens a v3 reply and removes conflicting stage cues without changing spoken words',()=>{
+ const d=buildVoiceDelivery('elevenlabs','eleven_v3_conversational','[chuckles] I am here.',{studioConversation:true},undefined,'comforting','opening');
+ assert.equal(d.text,'[reassuring] [slowly] I am here.');
+ assert.equal(d.settings.speed,undefined);
+});

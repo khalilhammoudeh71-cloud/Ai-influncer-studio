@@ -1968,7 +1968,7 @@ const handleGenerateSpeech = async (req: AuthenticatedRequest, res: Response) =>
     }
     if (body.engine === 'gemini') return res.json({audioUrl:await billCustomerOutput(req.user,async()=>speechQuote('gemini',body.text),()=>geminiStockSpeech(body.text,String(body.voiceId||body.voice||''),cancelled.signal),url=>!!url),engine:'gemini'});
     const speechModel = body.engine === 'openai' || body.engine === 'openai:tts' ? 'tts-1' : (!body.engine || body.engine === 'elevenlabs') ? (body.speechModel || body.activePersona?.elevenLabsSpeechModel || DEFAULT_SPEECH_MODEL) : body.engine;
-    const delivery = buildVoiceDelivery(body.engine || 'elevenlabs', speechModel, body.text, body.activePersona, body.voiceSettings, body.emotion);
+    const delivery = buildVoiceDelivery(body.engine || 'elevenlabs', speechModel, body.text, body.activePersona, body.voiceSettings, body.emotion, body.videoBeat);
     const voiceSettings = delivery.settings;
     let delivered=0;
     const audioData = async (response: globalThis.Response) => {
