@@ -40,10 +40,11 @@ export async function previewTiming(
   onMouth?: (time: number, aperture: number, queuedMs?: number) => void,
   waiting?: () => boolean,
   signal?: AbortSignal,
+  expression?: {watchExpression(): boolean; observeSmile(at: number, score: number): void},
 ) {
   if (typeof video.requestVideoFrameCallback !== 'function' ||
       typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined' || signal?.aborted) return;
-  const worker = new Worker('/call-avatar/lip-tracker.js');
+  const worker = new Worker('/call-avatar/lip-tracker.js' + (expression ? '?expression=1' : ''));
   const timing = new GreetingTiming();
   let handle: number | undefined;
   let lastFrame = -Infinity;
@@ -85,11 +86,15 @@ export async function previewTiming(
   signal?.addEventListener('abort', close, { once: true });
   worker.onerror = close;
   worker.onmessageerror = close;
-  worker.onmessage = ({ data: { time, aperture } }) => {
+  worker.onmessage = ({ data: { time, aperture, smile } }) => {
     if (closed || time !== lastFrame) return;
     pending = false;
-    if (!Number.isFinite(aperture)) return;
     if (performance.now() - time > 250) return;
+    if (expression) {
+      expression.observeSmile(time, smile);
+      return;
+    }
+    if (!Number.isFinite(aperture)) return;
     timing.sample(time, aperture);
     if (++idleFrames === 3) finishWarmup();
     onMouth?.(time, aperture, queuedMs);
@@ -99,6 +104,7 @@ export async function previewTiming(
   const frame: VideoFrameRequestCallback = (_, { expectedDisplayTime: time, receiveTime }) => {
     if (closed) return;
     handle = video.requestVideoFrameCallback(frame);
+    if (expression && (time - lastFrame < 190 || !expression.watchExpression())) return;
     if (pending || !shouldSampleFrame(lastFrame, time, !onMouth || !!waiting?.())) return;
     pending = true;
     lastFrame = time;
@@ -118,7 +124,7 @@ export async function previewTiming(
     resting,
     start() {
       if (closed || handle !== undefined) return;
-      timeout = setTimeout(finishWarmup, 2200);
+      if (!expression) timeout = setTimeout(finishWarmup, 2200);
       handle = video.requestVideoFrameCallback(frame);
     },
     close,

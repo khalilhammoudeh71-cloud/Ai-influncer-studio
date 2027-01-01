@@ -1,4 +1,4 @@
-import { hostedDelivery, HostedDeliveryStream } from './hostedDelivery';
+import { hostedDelivery, vocalLeadMs, HostedDeliveryStream } from './hostedDelivery';
 import { interruptVideoReply, routedToVideo, videoReplyPending } from './avatarPlayback';
 import { Conversation, type PartialOptions } from '@elevenlabs/client';
 import type { NativeCallCallbacks } from './nativeVoiceCall';
@@ -189,6 +189,7 @@ export class ElevenLabsCall {
         },
         onMessage: ({ role, source, message, event_id }) => {
           if (this.closed) return;
+          const leadMs = this.videoCall ? vocalLeadMs(message) : 0;
           const isUser = role === 'user' || source === 'user';
           if (this.waitingForVideo) return;
           // A provider silence nudge is not a caller utterance. A deliberately
@@ -229,7 +230,7 @@ export class ElevenLabsCall {
             this.waiting = true; this.transcriptAt = performance.now(); this.measured = false; this.modeMeasured = false;
             this.metric('user_transcript_final', 'provider-event'); this.callbacks.state('thinking');
           }
-          this.transcript.receive(key, isUser ? 'user' : 'model', message);
+          this.transcript.receive(key, isUser ? 'user' : 'model', message, true, isUser ? 0 : leadMs);
           if (!isUser || this.pendingTyped?.text === message) this.pendingTyped = undefined;
         },
         onInterruption: ({ event_id }) => {

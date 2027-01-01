@@ -41,3 +41,31 @@ test('finishing playback protects earlier turns, and provider IDs cannot collide
   assert.equal(new Set(committed.map(m => m.id)).size, 3);
   assert.ok(committed.every(m => !m.content.includes('interrupted')));
 });
+
+test('late text and corrections cannot outrun the measured video playback',()=>{
+  const rows=new Map<string,string>();
+  const transcript=new CallTranscript(m=>rows.set(m.id,m.content),undefined,'a');
+  transcript.receive('1','model','Where did you last see him? Is the gate open?');
+  transcript.interrupt(undefined,1100);
+  transcript.correct('1','Where did you last see him?');
+  transcript.receive('1','model','Where did you last see him? Is the gate open?');
+  assert.match(rows.get('a-model-1')!,/^Where did…\n.*approximate/);
+  transcript.correct('1','Where?');
+  assert.match(rows.get('a-model-1')!,/^Where\?\n.*interrupted/);
+  transcript.receive('1','model','Where did you last see him? Is the gate open?');
+  assert.doesNotMatch(rows.get('a-model-1')!,/last|gate|did/);
+  assert.equal(rows.size,1);
+});
+
+test('preserve the heard excerpt across late finals and handle a cut before the first word',()=>{
+  const rows=new Map<string,string>();
+  const transcript=new CallTranscript(m=>rows.set(m.id,m.content),undefined,'a');
+  transcript.interrupt({key:'1',content:'Oh wow…'},2050);
+  transcript.correct('1','Oh wow I saw it too.');
+  assert.match(rows.get('a-model-1')!,/^Oh wow…\n.*approximate/);
+  transcript.receive('2','model','This was queued.');
+  transcript.interrupt(undefined,150);
+  transcript.correct('2','This was');
+  assert.doesNotMatch(rows.get('a-model-2')!,/This|queued/);
+  assert.match(rows.get('a-model-2')!,/interrupted/);
+});

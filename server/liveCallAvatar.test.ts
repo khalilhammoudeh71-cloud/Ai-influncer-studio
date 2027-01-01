@@ -320,3 +320,32 @@ test('only a speaking accent can cue a single low forearm motion, never in a lis
     }else assert.equal(spoken,directions(reaction,1).agent_prompt);
   }
 });
+
+test('close portraits direct emphasis through the upper body and keep hands down',async()=>{
+  for(const cue of ['warm','curious','conversational'] as const){
+    const moves=new Set<string>();
+    for(const p of [0,1,2]){
+      const tight=directions(cue,p,true,true);
+      assert.match(tight.agent_prompt,/shoulder/i);
+      assert.match(tight.agent_prompt,/Hands resting low/);
+      assert.doesNotMatch(tight.agent_prompt,/waist|palm|forearm|hair|zoom/i);
+      assert.equal(tight.agent_idle_prompt,directions(cue,p).agent_idle_prompt);
+      assert.ok(tight.agent_prompt.length<250);
+      moves.add(tight.agent_prompt);
+    }
+    assert.equal(moves.size,3);
+  }
+});
+
+test('close-up CWM emphasis varies upper-body actions, without introducing hand actions',async()=>{
+  const config=avatarConfig('test-1',{...env,LEMONSLICE_MODEL:'cwm-1'})!;
+  const events:unknown[]=[];
+  for(const pose of [0,1,2]){
+    assert.equal(await changeReaction(config,{reactionTicket:reactionTicket(config,'portrait-1'),
+      reaction:'conversational',pose,closeUp:true,gesture:true},async (_,opts)=>{
+      events.push(JSON.parse(String(opts?.body)).action);
+      return new Response(null,{status:204});
+    }),204);
+  }
+  assert.deepEqual(events,['lean_slow','move_more','lean_long']);
+});

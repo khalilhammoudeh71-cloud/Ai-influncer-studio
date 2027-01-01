@@ -565,3 +565,17 @@ test('call checks identify a missing clone without revealing its full ID or subs
   }
   assert.equal(upstream.mock.callCount(), 8);
 });
+
+test('video delivery avoids repeating a stacked check-in and a familiar superlative ending without quoting them', async()=>{
+  const history=[
+    {role:'user',content:'I am worried about my puppy.'},
+    {role:'model',content:'Forget the joke. Where did you see him last? Is the door still open?'},
+    {role:'user',content:'We found him safe in the bakery.'},
+    {role:'model',content:'Oh thank goodness. That is the most Milo ending possible.'},
+  ];
+  const begin=(videoCall:boolean)=>prepareElevenLabsCall('owner',{personaId:'owned',history,preferences:{videoCall}},videoDeps);
+  const live=JSON.parse((await begin(true)).dynamicVariables.call_context);
+  assert.deepEqual(live.recentPatterns,['stacked questions or topic announcement','superlative ending']);
+  assert.doesNotMatch(JSON.stringify(live),/Milo|Forget the joke|door still/);
+  assert.equal(JSON.parse((await begin(false)).dynamicVariables.call_context).recentPatterns,undefined);
+});

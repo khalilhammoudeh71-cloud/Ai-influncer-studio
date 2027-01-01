@@ -620,7 +620,8 @@ test('an interruption during actual avatar speech keeps a bounded, marked openin
   options.onIncomingEvent({type:'agent_response',agent_response_event:{event_id:26,response_id:'r2'}});
   options.onMessage({event_id:26,role:'agent',message:'Duplicate'});
   options.onAgentResponseCorrection({event_id:26,corrected_agent_response:'You can tell'});
-  assert.match([...rows.values()][3],/^You can tell\n\[Voice reply interrupted/);
+  // Provider corrections can run ahead of the actual returned speech.
+  assert.match([...rows.values()][3],/^You can…\n\[Voice reply interrupted.*approximate/);
   part(3,'start');
   part(3,'delta','These words never played.');
   first?.(); // stale return from the previous playback generation
@@ -640,4 +641,11 @@ test('interrupted excerpts exclude a trailing uncompleted word, voice cues and u
   assert.equal(d.excerpt(5000),undefined);
   d.part({event_id:3,type:'start',text:'[worried] ...'});
   assert.equal(d.excerpt(3000),undefined);
+});
+
+test('a laugh consumes part of the returned audio before the first words',()=>{
+  const d=new HostedDeliveryStream();
+  d.part({event_id:51,type:'start',text:'[laughs] Wait did he seriously take the whole plate?'});
+  assert.equal(d.excerpt(840),undefined);
+  assert.equal(d.excerpt(2250)?.content,'Wait did…');
 });

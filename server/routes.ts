@@ -52,7 +52,8 @@ import { speechPreflight, databaseTimeout } from './speechPreflight';
 import { dispatchSelectedSpeech, SelectedSpeechError } from './selectedSpeech';
 import { renderReferenceSpeech } from './referenceSpeech';
 import { ModelVoiceClones } from './modelVoiceClones';
-import { claimVoiceState, replaceVoiceState } from './personaVoiceStore';
+import { callPersona, callPersonaFields } from './callPersona';
+import { voiceStateOwner, claimVoiceState, replaceVoiceState } from './personaVoiceStore';
 import { buildCreatorPhotoContext } from '../shared/creatorPhotoContext';
 import { buildPersonaAuthoredDirections } from '../shared/personaDialogueProfile';
 import { mergeVoiceDraft } from '../shared/personaVoiceLifecycle';
@@ -504,10 +505,16 @@ async function personaToClient(row: typeof personas.$inferSelect, images: typeof
 // Call setup needs one owned persona, without the workspace's generated media.
 async function readCallPersona(userId: string, id: string) {
   if (!userId || !id || id.toLowerCase().includes('luna')) return;
-  const [row] = await db.select().from(personas)
+  // Read only this account's matching binding in the same round trip.
+  // Provider access is still independently authorized before dialing.
+  const [result] = await db.select({profile: callPersonaFields, binding: workspaceStates.value}).from(personas)
+    .leftJoin(workspaceStates, and(
+      eq(workspaceStates.userId, voiceStateOwner(userId)),
+      eq(workspaceStates.stateKey, 'binding:' + voiceAccount(id)),
+    ))
     .where(and(eq(personas.userId, userId), eq(personas.clientId, id))).limit(1);
-  if (!row || row.name?.toLowerCase().includes('luna')) return;
-  return personaToClient(row);
+  if (!result || result.profile.name.toLowerCase().includes('luna')) return;
+  return callPersona(result.profile, result.binding);
 }
 
 export async function readPersonasForUser(userId: string): Promise<any[]> {

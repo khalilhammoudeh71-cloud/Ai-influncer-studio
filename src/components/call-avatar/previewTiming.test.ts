@@ -99,3 +99,55 @@ test('keep a single pending frame, preserve its display timestamp and close the 
   assert.equal(released,true);
   assert.deepEqual(sent,[start,start+200,start+300]);
 });
+
+test('expression checks only sample the returned video in an eligible pause and stop on hangup',async t=>{
+  const {previewTiming}=await import('./previewTiming');
+  const original={Worker:globalThis.Worker,createImageBitmap:globalThis.createImageBitmap};
+  t.after(()=>Object.assign(globalThis,original));
+  let frame!:VideoFrameRequestCallback;
+  let watching=false,closed=false;
+  const sent:number[]=[],seen:number[]=[];
+  const video={videoWidth:360,videoHeight:480,
+    requestVideoFrameCallback(cb:VideoFrameRequestCallback){frame=cb;return 1;},
+    cancelVideoFrameCallback(){},
+  } as unknown as HTMLVideoElement;
+  class ExpressionWorker {
+    constructor(url:string){
+      assert.equal(url,'/call-avatar/lip-tracker.js?expression=1');
+      queueMicrotask(()=>this.onmessage({data:{ready:true}}));
+    }
+    onmessage!:(e:{data:unknown})=>void;
+    postMessage({time}:{time:number}){
+      sent.push(time);
+      this.onmessage({data:{time,smile:.82}});
+    }
+    terminate(){closed=true;}
+  }
+  Object.assign(globalThis,{Worker:ExpressionWorker,createImageBitmap:async (source:unknown)=>{
+    assert.equal(source,video);
+    return {close(){}};
+  }});
+  const controller=new AbortController();
+  const probe=await previewTiming(video,undefined,undefined,controller.signal,{
+    watchExpression:()=>watching,observeSmile:(_,score)=>seen.push(score),
+  });
+  probe!.start();
+  const start=performance.now();
+  const tick=async(ms:number)=>{
+    frame(start+ms,{expectedDisplayTime:start+ms} as VideoFrameCallbackMetadata);
+    await Promise.resolve();
+  };
+  await tick(0);
+  watching=true;
+  await tick(100);
+  await tick(150);
+  await tick(300);
+  watching=false;
+  await tick(600);
+  controller.abort();
+  watching=true;
+  await tick(900);
+  assert.equal(closed,true);
+  assert.deepEqual(sent,[start+100,start+300]);
+  assert.deepEqual(seen,[.82,.82]);
+});

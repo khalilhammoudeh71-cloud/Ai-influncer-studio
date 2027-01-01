@@ -4,6 +4,8 @@
 export class VideoTurn {
   private readonly lead: ArrayBuffer[] = [];
   private silentBytes = 0;
+  private floorMs = 0;
+  private floorPeak = 0;
   private leadBytes = 0;
   private quiet = 0;
   private voicedMs = 0;
@@ -57,6 +59,16 @@ export class VideoTurn {
     const opening = hostSpeaking && !this.transmitting && durationMs >= 20 && peak >= .001 && peak < .003;
     const rising = opening && this.onsetPeak > 0 && peak >= this.onsetPeak * 1.5;
     this.onsetPeak = opening && !rising ? peak : 0;
+    // Some remote decoders never reach digital silence. Recognize a
+    // stationary floor only during idle on a continuous host. Preserve
+    // every changing packet and every confirmed soft speech onset.
+    const idle = !this.transmitting && !hostSpeaking && sourceActive === undefined &&
+      peak > 3 / 32767 && peak <= 16 / 32767;
+    if (!idle || Math.abs(peak - this.floorPeak) > 2 / 32767) {
+      this.floorMs = 0;
+      this.floorPeak = peak;
+    }
+    if (idle) this.floorMs += durationMs;
     if (peak < 0.003 && !rising) {
       if (!this.transmitting) {
         // Keep up to 120 ms, including soft consonants just below threshold.
@@ -66,7 +78,7 @@ export class VideoTurn {
         const limit = 120 * this.sampleRate / 500;
         const onlySilence = this.silentBytes === this.leadBytes;
         this.silentBytes = floor ? this.silentBytes + bytes.byteLength : 0;
-        if (floor && (onlySilence || this.silentBytes >= limit)) {
+        if (this.floorMs >= 180 || (floor && (onlySilence || this.silentBytes >= limit))) {
           this.lead.length = this.leadBytes = 0;
           this.silentBytes = bytes.byteLength;
         }
@@ -129,6 +141,7 @@ export class VideoTurn {
     const active = this.pending > 0;
     if (active) this.send({ command: 'interrupt' });
     this.transmitting = false;
+    this.floorMs = this.floorPeak = 0;
     this.onsetPeak = this.pending = this.quiet = 0;
     this.resetEmphasis();
     this.resumedMs = undefined;

@@ -415,3 +415,27 @@ test('steady noise, unconfirmed rises, and packets from a canceled turn cannot s
   read(170,false);
   assert.equal(starts,1);
 });
+
+test('steady decoder hiss during idle leaves a single guard packet, without losing a soft word',()=>{
+  const sent:number[]=[];
+  const t=new VideoTurn((m:any)=>sent.push(Buffer.from(m.audio,'base64')[0]),()=>{},24000);
+  const push=(n:number,peak:number,voiced=false)=>t.read(new Uint8Array(960).fill(n).buffer,peak/32767,undefined,voiced);
+  for(let i=0;i<40;i++)push(i,9+i%2);
+  assert.equal(sent.length,0);
+  push(40,18,true);push(41,30,true);push(42,127,true);
+  assert.deepEqual(sent,[39,40,41,42]);
+});
+
+test('low consonants during speech and short quiet onsets retain the entire lead',()=>{
+  const sent:number[]=[];
+  const t=new VideoTurn((m:any)=>{if(m.audio)sent.push(Buffer.from(m.audio,'base64')[0])},()=>{},24000);
+  const push=(n:number,speaking=false)=>t.read(new Uint8Array(960).fill(n).buffer,n===90?.1:10/32767,undefined,speaking);
+  for(let i=0;i<16;i++)push(i,true);
+  push(90,true);
+  assert.deepEqual(sent,[10,11,12,13,14,15,90]);
+  t.interrupt();
+  sent.length=0;
+  for(let i=0;i<6;i++)push(i);
+  push(90);
+  assert.deepEqual(sent,[0,1,2,3,4,5,90]);
+});

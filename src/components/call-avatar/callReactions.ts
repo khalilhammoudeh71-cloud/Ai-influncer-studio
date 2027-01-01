@@ -48,6 +48,16 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
   let replyMs: number | undefined;
   let voiceMs: number | undefined;
   let lastEndedTurn = -1;
+  // Watch the returned avatar only after a serious reply. Speech itself
+  // raises the mouth corners. Never interpret that as an idle smile.
+  let pauseAt = Infinity;
+  let correctedTurn = -1;
+  let smileSince: number | undefined;
+  let lastSample = -Infinity;
+  function watchExpression() {
+    return enabled && !!publish && !playing && lastEndedTurn === turn &&
+      correctedTurn !== turn && distress(listening) && current !== 'attentive' && distress(current);
+  }
   let preparing = -1;
   let shift: { turn: number; at: number; final?: boolean } | undefined;
   let postureVersion = 0;
@@ -173,6 +183,24 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
   }
   return {
     active: () => enabled,
+    watchExpression,
+    observeSmile(at: number, score: number) {
+      if (!watchExpression() || !Number.isFinite(at) || at < pauseAt || at <= lastSample) return;
+      if (at - lastSample > 450) smileSince = undefined;
+      lastSample = at;
+      if (!Number.isFinite(score) || score < .55) {
+        smileSince = undefined;
+        return;
+      }
+      smileSince ??= at;
+      if (at - smileSince < 380) return;
+      // One fresh posture per turn. Any newer turn takes precedence, even
+      // when the previous provider request is still in flight.
+      correctedTurn = turn;
+      postureVersion++;
+      publish?.();
+      resetAfter(10000);
+    },
     replyMs: () => replyMs,
     voiceMs: () => voiceMs,
     enable(value: boolean) {
@@ -461,6 +489,9 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
           publish?.();
         }
         lastEndedTurn = turn;
+        pauseAt = now();
+        smileSince = undefined;
+        lastSample = -Infinity;
         remember(listening);
         // Give concern more space than a playful expression. Avoid
         // carrying a startled look or a laugh into the next exchange.

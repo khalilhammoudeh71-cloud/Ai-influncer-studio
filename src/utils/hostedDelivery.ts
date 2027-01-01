@@ -15,6 +15,13 @@ const voiceTags = new Map<string, Reaction | undefined>([
   ['slow',undefined], ['slowly',undefined], ['pause',undefined], ['short pause',undefined],
   ['long pause',undefined], ['quickly',undefined], ['calm',undefined], ['thoughtful',undefined],
 ]);
+// WebRTC carries no word timestamps. Budget a short lead for an
+// audible opening laugh, never for a silent style tag like [gentle].
+export function vocalLeadMs(raw: string) {
+  if (/^\s*\[(?:laughs(?: harder| softly)?|laughing|starts laughing|laugh)\]/i.test(raw)) return 900;
+  return /^\s*\[(?:chuckles|chuckling|giggles|giggle)\]/i.test(raw) ? 500 : 0;
+}
+
 export function hostedDelivery(message: string) {
   let reaction: Reaction | undefined;
   const text = message.replace(/\[([a-z ]{1,24})\](?!\()[ \t]*/gi,(match, value: string) => {
@@ -50,7 +57,7 @@ export class HostedDeliveryStream {
     let raw = active.opening.replace(/\[[^\]]*$/, '');
     if (!active.stopped || raw.length >= 384) raw = raw.replace(/[\p{L}\p{M}\p{N}'’]+$/u, '');
     const { text } = hostedDelivery(raw);
-    const content = heardOpening(text, elapsedMs);
+    const content = heardOpening(text, elapsedMs - vocalLeadMs(raw));
     if (content) return { key: String(active.event), content };
   }
 

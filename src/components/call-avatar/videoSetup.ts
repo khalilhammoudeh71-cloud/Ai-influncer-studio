@@ -77,6 +77,12 @@ export function fastRelay(accessMs: number, connection?: ConnectionEstimate) {
   return quickRoute || quickNetwork;
 }
 
+// One face length below the chin is roughly a chest-up crop. Leave
+// room for a gesture only when substantially more is in frame.
+export function closePortrait(height: number, brow: number, chin: number) {
+  return !(chin > brow && brow >= 0 && height - chin >= 1.4 * (chin - brow));
+}
+
 export async function prepareCallVideo(image: string, signal: AbortSignal, owner: string | null, report: (step: SetupStep) => void) {
   const pending = new Set<SetupStep>(['access', 'photo', 'player']);
   function complete(step: SetupStep) {
@@ -95,7 +101,7 @@ export async function prepareCallVideo(image: string, signal: AbortSignal, owner
     complete('access');
     return fastRelay(elapsed, (navigator as Navigator & { connection?: ConnectionEstimate }).connection);
   };
-  const [{ image: photo }, { startVideo, photoFrame }, quick] = await Promise.all([
+  const [{ image: photo, pts }, { startVideo, photoFrame }, quick] = await Promise.all([
     import('./portrait').then(async ({ readPortrait }) => {
       const portrait = await readPortrait(image, signal);
       complete('photo');
@@ -106,7 +112,8 @@ export async function prepareCallVideo(image: string, signal: AbortSignal, owner
   ]);
   signal.throwIfAborted();
   // Encode during voice setup, outside the path from microphone ready to session creation.
-  return { photo, frame: { ...photoFrame(photo), fastRelay: quick }, startVideo };
+  return { photo, frame: { ...photoFrame(photo), fastRelay: quick }, startVideo,
+    closeUp: closePortrait(photo.height, pts[10].y, pts[152].y) };
 }
 
 export type VideoPreparation = ReturnType<typeof videoPreparation<Awaited<ReturnType<typeof prepareCallVideo>>>>;

@@ -17,3 +17,18 @@ test('retain unknown services and recordings without guessing a live provider',(
   assert.equal(savedCloneLabel('Future service','12345678901234567890'),'Future service');
   assert.equal(savedCloneLabel(),'Saved recording');
 });
+
+test('suggest a matching listed clone only for a confirmed missing voice, never switch automatically',async()=>{
+  const {replacementClone}=await import('./savedCloneLabel');
+  const id='0123456789012345ABCD';
+  const active='0123456789012345WXYZ';
+  const other={voice_id:active,name:'Rawan Hasan'};
+  const error='ElevenLabs could not find the selected voice (…ABCD). Choose an available voice in the Voice tab before calling.';
+  const check=(message=error,options=[other],current=id)=>replacementClone(message,current,' Rawan  Hasan ',options);
+  assert.equal(check()?.voice_id,active);
+  assert.equal(check('Service unavailable'),undefined);
+  assert.equal(check(error,[other],active),undefined);
+  assert.equal(check(error,[other,{...other,voice_id:id}]),undefined);
+  assert.equal(check(error,[other,{...other,voice_id:'0123456789012345ABCE'}]),undefined);
+  assert.equal(check(error,[{...other,name:'Rawan'}]),undefined);
+});

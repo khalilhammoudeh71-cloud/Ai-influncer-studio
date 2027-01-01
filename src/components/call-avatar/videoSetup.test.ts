@@ -235,3 +235,11 @@ test('only a quick call preflight or a good network estimate permits the short r
   assert.equal(fastRelay(54,{rtt:220}),false);
   assert.equal(fastRelay(54,{downlink:.1}),false);
 });
+
+test('a close portrait directs movement to the shoulders without cropping or sending landmarks',async()=>{
+  const {closePortrait}=await import('./videoSetup');
+  assert.equal(closePortrait(600,75,335),true);
+  assert.equal(closePortrait(1200,160,650),true);
+  assert.equal(closePortrait(1200,100,330),false);
+  assert.equal(closePortrait(600,NaN,40),true);
+});

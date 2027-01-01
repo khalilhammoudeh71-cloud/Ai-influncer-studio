@@ -1068,3 +1068,60 @@ test('long warm replies vary at a later phrase without restarting the gesture',a
   await tick();
   assert.deepEqual(sent,['warm0','warm1 accent','warm2']);
 });
+
+test('sustained smile in a serious listening pause corrects once and never outruns the rescue',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let now=0;
+  const r=createCallReactions(()=>now), sent:string[]=[];
+  r.enable(true);
+  t.after(()=>r.enable(false));
+  r.attach(async (cue,_,pose,gesture)=>{sent.push(cue+pose+(gesture?' accent':''))});
+  r.listen('Wait, this is serious. Milo ran into traffic. We’ve been looking for him and he’s still missing.',true);
+  await tick();
+  r.whenHeard()(true);
+  now=1600;
+  r.phraseBreak();
+  await tick();
+  assert.deepEqual(sent,['alarmed0','concerned0']);
+  assert.equal(r.watchExpression(),false);
+  r.playback(false);
+  await tick();
+  assert.equal(r.watchExpression(),true);
+  const frame=(score:number)=>{ now+=200; r.observeSmile(now,score); };
+  frame(.8);frame(.9);frame(.12);
+  await tick();
+  assert.equal(sent.length,2);
+  frame(.8);frame(.9);frame(.8);
+  await tick();
+  assert.deepEqual(sent,['alarmed0','concerned0','concerned1']);
+  assert.equal(r.watchExpression(),false);
+  for(let i=0;i<10;i++)frame(.8);
+  t.mock.timers.tick(6100);
+  await tick();
+  assert.equal(sent.length,3);
+  r.listen('We found him safe!',true);
+  for(let i=0;i<4;i++)frame(.95);
+  await tick();
+  assert.equal(sent.at(-1),'relieved0');
+  assert.equal(r.watchExpression(),false);
+});
+test('an old smile sample, a stale worker result or a missing face never drives a new reaction',async t=>{
+  let now=500;
+  const r=createCallReactions(()=>now),sent:string[]=[];
+  r.enable(true);
+  t.after(()=>r.enable(false));
+  r.attach(async cue=>{sent.push(cue)});
+  r.listen('I just lost my job.',true);
+  r.interpret('sad');
+  r.whenHeard()(true);
+  r.playback(false);
+  await tick();
+  const count=sent.length;
+  for(const [at,score] of [[100,.9],[300,.9],[600,.9],[800,.8],[1000,NaN],[1200,.9],[1850,.9],[2050,.9]]) {
+    now=Math.max(now,at);r.observeSmile(at,score);
+  }
+  await tick();
+  assert.equal(sent.length,count);
+  r.interrupt();
+  assert.equal(r.watchExpression(),false);
+});

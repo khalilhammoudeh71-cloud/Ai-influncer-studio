@@ -153,9 +153,9 @@ const alternatives: Partial<Record<AvatarCue, [Posture, Posture]>> = {
       speak: 'Curious, straightens the upper body and turns the right shoulder toward the caller, eyes bright.' },
   ],
   concerned: [
-    { listen: 'Worried and unsmiling, leaning forward with a slight crease between the brows, lips pressed together.',
+    { listen: 'Worried and unsmiling, leaning forward with knitted brows, lips pressed together, corners down.',
       speak: 'Concerned and unsmiling. Leans in with the left shoulder forward, head tilting in empathy and eyes steady.' },
-    { listen: 'Uneasy and unsmiling, chin dropping slightly, attentive eyes under a knitted brow.',
+    { listen: 'Uneasy and unsmiling. Mouth corners down, chin lowered, attentive eyes under a knitted brow.',
       speak: 'Visibly concerned and unsmiling, straightens as the right shoulder draws back, eyes soft and inner brows raised.' },
   ],
   serious: [
@@ -177,11 +177,17 @@ const emphasis = [
   'A turn of the torso, one palm opens briefly at chest level once, then drops.',
   'The shoulders lift with a single low outward forearm beat and relax.',
 ];
-export function directions(cue: AvatarCue, pose = 0, gesture = false) {
+const closeEmphasis = [
+  'The left shoulder comes forward in a clear diagonal lean, then settles back.',
+  'An expressive lift through both shoulders and chest with a small head tilt, then release.',
+  'Turns the upper body to one side, the right shoulder drawing back, then faces the caller again.',
+];
+export function directions(cue: AvatarCue, pose = 0, gesture = false, closeUp = false) {
   const posture = alternatives[cue]?.[pose - 1] ?? moods[cue];
   const speaking = gesture && canGesture(cue)
     ? [cue === 'curious' ? 'Inquisitive, brows raised.' : cue === 'warm' ? 'Warm, kind eyes.' : 'Animated, direct gaze.',
-       emphasis[pose], 'Keep the original outfit, camera distance and framing.'].join(' ')
+       closeUp ? closeEmphasis[pose] : emphasis[pose],
+       closeUp ? framing : 'Keep the original outfit, camera distance and framing.'].join(' ')
     : [posture.speak, cue === 'conversational' ? 'Hands resting low between gestures. Keep the original outfit, camera distance and framing.' : framing].join(' ');
   return {
     agent_prompt: speaking,
@@ -221,7 +227,7 @@ export function reactionTicket(config: Credentials, session: unknown, now = Date
 
 export async function changeReaction(config: Credentials, body: unknown, request = fetch) {
   if (!body || typeof body !== 'object') return 400;
-  const {reaction, reactionTicket: ticket, pose = 0, gesture = false} = body as Record<string,unknown>;
+  const {reaction, reactionTicket: ticket, pose = 0, gesture = false, closeUp} = body as Record<string,unknown>;
   if (typeof pose !== 'number' || !Number.isInteger(pose) || pose < 0 || pose >= poseCount) return 400;
   if ((reaction !== 'attentive' && reaction !== 'conversational' && !isReaction(reaction)) ||
       typeof ticket !== 'string' || ticket.length > 200) return 400;
@@ -230,11 +236,12 @@ export async function changeReaction(config: Credentials, body: unknown, request
     !/^[a-zA-Z0-9_-]{43}$/.test(mac || '') ||
     !timingSafeEqual(Buffer.from(mac),Buffer.from(signature(config,session+'.'+expiry)))) return 403;
   const accent = gesture === true && canGesture(reaction);
-  const {agent_prompt, agent_idle_prompt} = directions(reaction, pose, accent);
+  const {agent_prompt, agent_idle_prompt} = directions(reaction, pose, accent, closeUp === true);
   const signal = AbortSignal.timeout(2000);
   try {
+    const emphasisAction = closeUp === true ? ['lean_slow','move_more','lean_long'][pose] : 'move_more';
     const events = config.model?.startsWith('cwm-') ? [
-      {event:'action', action:accent ? 'move_more' : alternateActions[reaction]?.[pose - 1] ?? actions[reaction]},
+      {event:'action', action:accent ? emphasisAction : alternateActions[reaction]?.[pose - 1] ?? actions[reaction]},
     ] : [
       {event:'update-agent-prompt', agent_prompt},
       {event:'update-idle-prompt', idle_prompt:agent_idle_prompt},

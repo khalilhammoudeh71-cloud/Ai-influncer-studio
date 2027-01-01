@@ -590,7 +590,7 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
         {tabbed && voiceSource && tab==='voice' && !studio && !walletCalls && (provider==='elevenlabs'||provider==='grok') && <CallCloneOptions key={personaId+':'+provider} source={voiceSource} personas={voiceLibrary}
           language={callLanguageCode(preferences)}
           model={provider==='grok'?'grok-tts':hostedElevenLabsModel(speechModel,callLanguageCode(preferences)).id}
-          grok={grokVoice} selected={cloneId} provider={provider}
+          voiceError={error} grok={grokVoice} selected={cloneId} provider={provider}
           value={provider==='grok' && grokVoice ? 'grok:'+grokVoice : provider==='elevenlabs' && cloneId ? 'clone:'+cloneId : provider}
           onSelect={chooseProvider}/>}
         {walletCalls ? <div><CallPrice/>{locked&&<p>Direct clones are unavailable on credit plans. Turn off the direct call filter to use Studio.</p>}</div> : tabbed ? null :
@@ -734,7 +734,9 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
         {active && personaId&&<PronunciationSettings personaId={personaId} futureCallOnly={active}/>}
         {error && <div ref={errorPanel} role="alert" className="space-y-2 rounded-xl border border-amber-300/25 p-3 text-sm text-amber-200">
           <p>Could not complete the {providerName} setup. Your voice, engine and language choices are still here.</p>
-          <p className="text-xs leading-relaxed">{/permission|unauthorized|forbidden|api.?key|401|403/i.test(error) ? 'Check this provider’s connection and permissions in Settings, then retry. You can also choose another provider above; it uses its own voice.' : 'Retry with your current settings, or choose another provider above.'}</p>
+          {!active && tabbed && provider==='elevenlabs' && error.startsWith('ElevenLabs could not find the selected voice') ?
+            tab!=='voice' && <button type="button" className="min-h-11 text-[#E7C477] underline" onClick={()=>setTab('voice')}>Choose another saved voice</button>
+          : <p className="text-xs leading-relaxed">{/permission|unauthorized|forbidden|api.?key|401|403/i.test(error) ? 'Check this provider’s connection and permissions in Settings, then retry. You can also choose another provider above; it uses its own voice.' : 'Retry with your current settings, or choose another provider above.'}</p>}
           <p className="text-xs break-words">{error}</p>
           {!active && provider !== 'openai' && provider !== 'gemini' && provider !== 'qwen' && provider !== 'grok' && <button type="button" disabled={loading} onClick={() => setOptionsRevision(value => value + 1)} className="min-h-11 text-[#E7C477] underline disabled:opacity-40">{loading ? 'Checking…' : 'Retry provider check'}</button>}
         </div>}

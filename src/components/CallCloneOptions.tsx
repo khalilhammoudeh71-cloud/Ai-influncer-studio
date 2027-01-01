@@ -4,7 +4,7 @@ import { getAllSavedVoices } from '../utils/indexedVoiceDb';
 import { isCloneCategory } from '../../shared/cloneCategory';
 import type { Persona } from '../types';
 
-import { savedCloneLabel } from '../utils/savedCloneLabel';
+import { replacementClone, savedCloneLabel } from '../utils/savedCloneLabel';
 
 import { grokVoiceId, grokVoiceStorageKey } from '../../shared/grokVoice';
 import { accountLocalStorage } from '../utils/accountStorage';
@@ -12,12 +12,12 @@ import { accountLocalStorage } from '../utils/accountStorage';
 import { CallVoiceSamples } from './CallVoiceSamples';
 
 type Props = {
-  model:string; language:string; studioPersona?:Persona;
+  model:string; language:string; studioPersona?:Persona; voiceError?:string;
   source:Persona; selected:string; personas?:Persona[]; grok:string;
   provider:"grok"|"elevenlabs"; value:string; onSelect:(id:string)=>void;
 };
 
-export function CallCloneOptions({model, language, studioPersona, source, selected, personas=[], grok, provider, value, onSelect}:Props) {
+export function CallCloneOptions({voiceError, model, language, studioPersona, source, selected, personas=[], grok, provider, value, onSelect}:Props) {
   const [revision,refresh]=useState(0);
   const [team,setTeam]=useState<Array<{id:string;name:string}>>([]);
   const [missing,setMissing]=useState<string[]>([]);
@@ -72,7 +72,14 @@ export function CallCloneOptions({model, language, studioPersona, source, select
   if(selected && !eleven.has(selected))eleven.set(selected,'Saved selection');
   const isGrok=provider==='grok';
   const choices=isGrok?grokNames:eleven;
+  const alternate=!isGrok && !status && voiceError
+    ? replacementClone(voiceError, selected || source.voiceId, source.name, remote) : undefined;
   return <div className="space-y-2">
+    {alternate && <div className="rounded-xl border border-amber-300/25 p-3 text-sm text-amber-100">
+      <p>ElevenLabs lists another voice with the same name. This changes your call voice on this device only.</p>
+      <button type="button" className="min-h-11 text-[#E7C477] underline"
+        onClick={()=>onSelect('clone:'+alternate.voice_id)}>Use {alternate.name} · …{alternate.voice_id.slice(-4)} for calls</button>
+    </div>}
     <CallVoiceSamples studioPersona={studioPersona} key={JSON.stringify([source.id,model,language])} personaId={source.id}
       model={model} language={language} value={value} onSelect={onSelect}
       choices={[

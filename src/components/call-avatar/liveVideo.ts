@@ -23,6 +23,7 @@ export function photoFrame(photo: HTMLCanvasElement) {
 type Settings = {
   dialStartedAt?: number;
   reactions?: CallReactions;
+  closeUp?: boolean;
   owner?: string;
   photo: HTMLCanvasElement;
   frame?: ReturnType<typeof photoFrame>;
@@ -36,7 +37,7 @@ type Settings = {
 };
 
 // The viewer has no publish grant. Only avatar reply packets travel out.
-export function startVideo({ dialStartedAt, photo, frame, video, reactions, owner, previewContext, meter, output, ready, playing, error }: Settings) {
+export function startVideo({ dialStartedAt, photo, frame, video, reactions, closeUp, owner, previewContext, meter, output, ready, playing, error }: Settings) {
   const timings = videoTimings(dialStartedAt);
   let audioRate = 16000;
   let cueStatus: 'idle' | 'sending' | 'accepted' | 'unavailable' | undefined = reactions ? 'unavailable' : undefined;
@@ -83,9 +84,22 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
   let healthTimer: number | undefined;
   let pendingTrack: number | undefined;
   let detachReactions: (() => void) | undefined;
+  let observer: AbortController | undefined;
+  function prepareExpressionCheck() {
+    // Load off the critical path, only for serious turns. The worker gets
+    // occasional frames of the received avatar, never user camera input.
+    if (!reactions || observer || closed) return;
+    observer = new AbortController();
+    const { signal } = observer;
+    void import('./previewTiming').then(async ({ previewTiming }) => {
+      const check = await previewTiming(video, undefined, undefined, signal, reactions);
+      if (!signal.aborted) check?.start();
+    }).catch(() => { /* Optional feedback must not affect call playback. */ });
+  }
   function close() {
     if (closed) return;
     closed = true;
+    observer?.abort();
     detachReactions?.();
     window.clearTimeout(timeout);
     window.clearInterval(monitor);
@@ -328,6 +342,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
       if (reactionTicket && reactions) {
         cueStatus = 'idle';
         detachReactions = reactions.attach(async (reaction, signal, pose, gesture) => {
+          if (['alarmed','concerned','sad','serious'].includes(reaction)) prepareExpressionCheck();
           cueStatus = 'sending';
           timings.sendCue();
           try {
@@ -336,7 +351,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
             const result = await fetch('/api/native-voice/avatar/reaction', {
               method: 'POST',
               headers: { ...auth, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ reactionTicket, reaction, pose, gesture }),
+              body: JSON.stringify({ reactionTicket, reaction, pose, gesture, closeUp }),
               signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
             });
             if (!result.ok) throw Error('Expression update unavailable');
