@@ -324,7 +324,7 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
         }
         if (!recordingClone) {
           if (!seen) {
-            if (message.role === 'user') callVideo.reactions.listen(message.content);
+            if (message.role === 'user') callVideo.reactions.listen(message.content, typedTurn.current);
             else callVideo.reactions.reply(message.content);
           }
           setLiveText(message.content);

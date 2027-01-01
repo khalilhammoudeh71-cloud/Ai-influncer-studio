@@ -34,13 +34,18 @@ export function hostedDelivery(message: string) {
 type ReplyPart = { type: 'start' | 'delta' | 'stop'; text: string; event_id: number; response_id?: string };
 export class HostedDeliveryStream {
   private active?: { id?: string; event: number; opening: string; cue?: Reaction; stopped: boolean };
+  // Final text often arrives well before the last audio packet. Keep the
+  // final and streaming identifiers (never the text) until the caller turns.
+  private finalized: Array<{ id?: string; event: number }> = [];
   private interrupted: Array<{ id?: string; event: number }> = [];
 
   abandon() {
     // A final agent_response can race the caller's interruption. Retain the
     // identifiers only, so it cannot reopen the old sound or expression.
+    this.interrupted.push(...this.finalized);
+    this.finalized = [];
     if (this.active) this.interrupted.push({ id: this.active.id, event: this.active.event });
-    if (this.interrupted.length > 16) this.interrupted.shift();
+    this.interrupted = this.interrupted.slice(-16);
     this.active = undefined;
   }
 
@@ -73,7 +78,15 @@ export class HostedDeliveryStream {
   }
 
   finish(event?: number, id?: string) {
-    if (event !== undefined && (id && this.active?.id ? this.active.id !== id : this.active?.event !== event)) return;
+    if (event === undefined) this.finalized = [];
+    else {
+      const match = this.active && (id && this.active.id ? this.active.id === id : this.active.event === event);
+      if (match && this.active && this.active.event !== event)
+        this.finalized.push({ event: this.active.event, id: this.active.id });
+      this.finalized.push({ event, id: id ?? (match ? this.active?.id : undefined) });
+      this.finalized = this.finalized.slice(-8);
+      if (!match) return;
+    }
     const cue = this.active?.cue;
     this.active = undefined;
     return cue;

@@ -314,6 +314,97 @@ test('a typed turn cuts pending video even when the host has returned to listeni
   assert.ok(!turn.playbackPending);
 });
 
+test('an interrupted final stays canceled across streamed IDs, repeat finals and late speaker events',async t=>{
+  const {AvatarPlayback}=await import('./avatarPlayback');
+  permission(t,async()=>({getTracks:()=>[]}));
+  class Remote {getAudioTracks(){return [{readyState:'live'}];}}
+  const player={srcObject:new Remote(),style:{display:'none'},muted:false,volume:1} as unknown as HTMLAudioElement;
+  const players:HTMLAudioElement[]=[];
+  for(const [key,value] of Object.entries({MediaStream:Remote,document:{querySelectorAll:()=>players}})){
+    const before=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(()=>before?Object.defineProperty(globalThis,key,before):Reflect.deleteProperty(globalThis,key));
+  }
+  let options:any,cuts=0,pending=false,failSend=false;
+  const cues:string[]=[],rows:string[]=[],metrics:string[]=[];
+  const call=new ElevenLabsCall({...callbacks(),metric:m=>metrics.push(m.event),reaction:c=>cues.push(c),message:m=>rows.push(m.content)},async o=>{
+    options=o;
+    o.onConnect?.({conversationId:'fixture'});
+    return {endSession:async()=>{},setVolume(){},setMicMuted(){},
+      sendUserMessage(){if(failSend)throw Error('offline')}};
+  });
+  call.prepareVideo(Promise.resolve());
+  await call.start(async()=>({token:'fixture'}));
+  players.push(player);
+  const route=new AvatarPlayback({player},()=>{},()=>{cuts++;pending=false},undefined,()=>pending);
+  t.after(()=>{route.close();call.end()});
+  function answer(event_id:number,response_id:string,message:string) {
+    options.onIncomingEvent({type:'agent_response',agent_response_event:{event_id,response_id}});
+    options.onMessage({role:'agent',message,event_id});
+  }
+  const mode=(mode:string)=>options.onModeChange({mode});
+  const held=()=>!!call.avatarOutput()?.suppressRelay;
+  const partial=(text:string)=>options.onIncomingEvent({type:'tentative_user_transcript',
+    tentative_user_transcription_event:{event_id:31,user_transcript:text}});
+  options.onAgentChatResponsePart({type:'start',event_id:1,response_id:'joke',text:''});
+  answer(5,'joke','[laughs] Milo runs the company.');
+  mode('speaking');
+  pending=true;
+  failSend=true;
+  assert.throws(()=>call.sendText('Stop'),/offline/);
+  assert.equal(cuts,0);
+  assert.equal(held(),false);
+  failSend=false;
+  assert.ok(call.sendText('Wait. He is missing.'));
+  assert.equal(cuts,1);
+  mode('listening');
+  mode('speaking');
+  assert.ok(held(),'active speaker flicker is not a new answer');
+  assert.ok(!metrics.includes('text_to_speaking'),'ignore canceled audio in response time');
+  answer(6,'joke','[laughs] Same joke sent late');
+  options.onMessage({role:'agent',event_id:5,message:'[laughs] Duplicate final'});
+  assert.ok(held());
+  assert.deepEqual(cues,['amused']);
+  assert.ok(!rows.some(row=>/sent late|Duplicate final/.test(row)));
+  options.onAgentChatResponsePart({type:'start',event_id:11,response_id:'search',text:''});
+  options.onAgentChatResponsePart({type:'delta',event_id:11,response_id:'search',text:'[worried] Where?'});
+  assert.equal(held(),false);
+  assert.equal(call.sendText('Wait. He is missing.'),false,'ignore duplicate while a streamed reply is starting');
+  answer(12,'search','[worried] Where?');
+  pending=true;
+  options.onInterruption({event_id:5});
+  assert.equal(cuts,1,'late acknowledgment must not silence the new answer');
+  mode('listening');
+  call.mute(true);
+  partial('Stop');
+  call.mute(false);
+  partial('mm-hmm');
+  assert.equal(cuts,1);
+  partial('Wait a second');
+  assert.equal(cuts,2,'an explicit spoken interruption stops queued video');
+  assert.ok(held());
+  options.onMessage({role:'user',message:'Wait a second',event_id:31});
+  assert.equal(cuts,2);
+  answer(32,'answer','Go ahead.');
+  assert.equal(held(),false);
+  mode('speaking');
+  pending=true;
+  options.onInterruption({event_id:33});
+  mode('listening');
+  assert.equal(cuts,3);
+  assert.ok(held(),'old WebRTC packets cannot return after a provider interruption');
+  options.onMessage({role:'user',message:'I have news',event_id:34});
+  answer(35,'good','I am listening.');
+  assert.equal(held(),false);
+  pending=true;
+  options.onMessage({role:'user',message:'We found him!',event_id:36});
+  assert.equal(cuts,4,'a final caller turn must also interrupt a rendered tail without a partial');
+  assert.ok(held());
+  answer(37,'safe','[relieved] That is a relief.');
+  assert.equal(held(),false);
+  assert.deepEqual(cues,['amused','concerned','relieved']);
+});
+
 test('hosted video notices sustained speech before text, once per turn, never while muted or speaking',async t=>{
   permission(t,async()=>({getTracks:()=>[]}));
   for(const video of [true,false]){

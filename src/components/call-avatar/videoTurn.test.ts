@@ -275,6 +275,31 @@ test('20 ms high quality PCM stays on time across device clocks and interrupts',
   }
 });
 
+test('body movement waits for continued speech after a real phrase break',()=>{
+  let shifts=0;
+  const turn=new VideoTurn(()=>{},()=>{},24000,()=>{shifts++});
+  function packet(ms:number,peak:number){
+    for(let t=0;t<ms;t+=20) turn.read(new ArrayBuffer(960),peak,true);
+  }
+  packet(400,.1);
+  packet(240,0);
+  packet(3300,.1);
+  packet(100,0);
+  packet(360,.1);
+  assert.equal(shifts,0);
+  packet(240,0);
+  assert.equal(shifts,0,'no movement during silence');
+  packet(20,.1);
+  assert.equal(shifts,0,'a noise spike is not a new phrase');
+  packet(240,0);
+  packet(160,.1);
+  assert.equal(shifts,1);
+  packet(240,0);
+  turn.interrupt();
+  packet(500,.1);
+  assert.equal(shifts,1);
+});
+
 test('a short digital pause adds at most one silent packet before a quiet onset',()=>{
   const sizes:number[]=[];
   const turn=new VideoTurn(()=>sizes.push(1),()=>{},24000);

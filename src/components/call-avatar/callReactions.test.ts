@@ -32,7 +32,7 @@ test('only measured first audio after a final caller turn contributes to reply t
   assert.equal(r.replyMs(),undefined);
 });
 
-test('ordinary answers shift posture once on speech, settle and yield immediately to bad news', async t => {
+test('ordinary answers prepare posture before returned sound, settle and yield to bad news', async t => {
   t.mock.timers.enable({apis:['setTimeout']});
   const r = createCallReactions(), poses: string[] = [];
   r.enable(true);
@@ -42,7 +42,7 @@ test('ordinary answers shift posture once on speech, settle and yield immediatel
   r.interpret('neutral');
   const heard = r.whenHeard();
   await tick();
-  assert.deepEqual(poses,[]);
+  assert.deepEqual(poses,['conversational0']);
   heard();
   r.playback(true);
   r.reply('It is four.');
@@ -64,6 +64,77 @@ test('ordinary answers shift posture once on speech, settle and yield immediatel
   await tick();
   assert.equal(poses.at(-1),'alarmed0');
   assert.equal(poses.length,5);
+});
+
+test('typed input gets a listening pose and a short answer gets one early speaking pose',async t=>{
+  const r=createCallReactions(),sent:string[]=[];
+  r.enable(true);
+  t.after(()=>r.enable(false));
+  r.attach(async(cue,_,pose)=>{sent.push(cue+pose);});
+  r.listen('What time is the train?',true);
+  await tick();
+  assert.deepEqual(sent,['attentive0']);
+  r.preview('Four',false);
+  await tick();
+  assert.deepEqual(sent,['attentive0','conversational0']);
+  r.preview('Four thirty.',false);
+  r.reply('Four thirty.');
+  r.whenHeard()(true);
+  await tick();
+  assert.equal(sent.length,2);
+  r.interrupt();
+  r.listen('She is missing!',true);
+  r.preview('Tell me',false);
+  r.whenHeard()(true);
+  await tick();
+  assert.deepEqual(sent,['attentive0','conversational0','alarmed0']);
+});
+
+test('one shift at a phrase break keeps the emotion and cannot carry into another turn',async t=>{
+  const r=createCallReactions(),sent:string[]=[];
+  r.enable(true);
+  t.after(()=>r.enable(false));
+  r.attach(async(cue,_,pose)=>{sent.push(cue+pose);});
+  r.listen('I am worried');
+  r.whenHeard()(true);
+  await tick();
+  r.phraseBreak();
+  await tick();
+  r.phraseBreak();
+  await tick();
+  assert.deepEqual(sent,['concerned0','concerned1']);
+  r.playback(false);
+  r.listen('I am still worried');
+  await tick();
+  assert.equal(sent.at(-1),'concerned2');
+  r.interrupt();
+  r.listen('We both cracked up!');
+  r.whenHeard()(true);
+  r.phraseBreak();
+  await tick();
+  assert.deepEqual(sent.slice(3),['amused0']);
+});
+
+test('a slow posture change cannot resurrect a smile after a typed interruption',async t=>{
+  const r=createCallReactions(),sent:string[]=[];
+  r.enable(true);
+  t.after(()=>r.enable(false));
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve});
+  r.attach(async cue=>{sent.push(cue); if(cue==='attentive')await pending;});
+  r.listen('What do you think?',true);
+  r.preview('Well',false);
+  r.interpret('playful');
+  const old=r.whenHeard();
+  r.interrupt();
+  r.listen('My dog is missing',true);
+  release();
+  await tick();
+  old(true);
+  r.phraseBreak();
+  await tick();
+  assert.deepEqual(sent,['attentive','alarmed']);
+  assert.equal(r.replyMs(),undefined);
 });
 
 test('movement varies across real turns, never across packets, retries or sessions', async t => {

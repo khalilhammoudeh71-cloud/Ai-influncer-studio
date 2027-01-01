@@ -54,6 +54,24 @@ test('each turn varies posture while retaining emotion, photo framing and hands 
   assert.deepEqual(events.map(e => e.action), ['listen','lean_slow','move_subtle']);
 });
 
+test('long replies change visible posture in close portraits while keeping the original framing',()=>{
+  for (const cue of ['conversational','curious','sad','concerned','serious','warm'] as const) {
+    const spoken=new Set<string>();
+    for (const pose of [0,1,2]) {
+      const {agent_prompt,agent_idle_prompt}=directions(cue,pose);
+      assert.match(agent_prompt,/shoulder|upper body|torso|leans? |shifts? weight/i,cue+' '+pose);
+      assert.doesNotMatch(agent_prompt,/still posture|posture still|hair|ear\b|zoom/i);
+      assert.ok(Math.max(agent_idle_prompt.length,agent_prompt.length)<250);
+      if (['sad','concerned','serious'].includes(cue)){
+        assert.match(agent_prompt,/unsmiling/);
+        assert.match(agent_idle_prompt,/unsmiling/);
+      }
+      spoken.add(agent_prompt);
+    }
+    assert.equal(spoken.size,3);
+  }
+});
+
 test('chargeable video sessions need server credentials and an enabled account', () => {
   assert.ok(avatarConfig('test-1', env));
   assert.equal(avatarConfig('test-3', env), undefined);

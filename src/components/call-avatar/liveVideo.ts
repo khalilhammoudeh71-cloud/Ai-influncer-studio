@@ -303,7 +303,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, owne
     const rate = audioSampleRate === 24000 ? 24000 : 16000;
     if (!closed && rate === 24000) relay!.port.postMessage({ sampleRate: rate });
     audioRate = rate;
-    turn = new VideoTurn(send, playback, rate);
+    turn = new VideoTurn(send, playback, rate, () => reactions?.phraseBreak());
     const channel = (ws = new WebSocket(socket));
     channel.onopen = () => {
       if (closed) {

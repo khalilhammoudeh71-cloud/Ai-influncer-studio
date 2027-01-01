@@ -6,6 +6,9 @@ export class VideoTurn {
   private silentBytes = 0;
   private leadBytes = 0;
   private quiet = 0;
+  private voicedMs = 0;
+  private pauseMs = 0;
+  private resumedMs?: number;
   private transmitting = false;
   private pending = 0;
   private lastEnd = 0;
@@ -14,6 +17,7 @@ export class VideoTurn {
     private send: (packet: object) => void,
     private state: (playing: boolean) => void,
     private readonly sampleRate: 16000 | 24000 = 16000,
+    private readonly phraseBreak?: () => void,
   ) {}
   private audio(bytes: ArrayBuffer) {
     this.send({
@@ -24,6 +28,7 @@ export class VideoTurn {
     });
   }
   read(bytes: ArrayBuffer, peak: number, sourceActive?: boolean) {
+    const durationMs = bytes.byteLength * 500 / this.sampleRate;
     if (peak < 0.003) {
       if (!this.transmitting) {
         // Keep up to 120 ms, including soft consonants just below threshold.
@@ -42,15 +47,30 @@ export class VideoTurn {
           this.leadBytes -= this.lead.shift()!.byteLength;
         return;
       }
+      this.pauseMs += durationMs;
+      this.resumedMs = undefined;
       if (sourceActive) this.quiet = 0;
-      else this.quiet += bytes.byteLength * 500 / this.sampleRate;
+      else this.quiet += durationMs;
       if (this.quiet >= (sourceActive === false ? 320 : 800)) {
         this.transmitting = false;
+        this.voicedMs = this.pauseMs = 0;
         this.send({ command: 'audio_end' });
         this.lastEnd = performance.now();
         return;
       }
     } else {
+      // Shift only when speech resumes after a pause in a long answer.
+      if (this.pauseMs >= 200 && this.voicedMs >= 3000) this.resumedMs = 0;
+      if (this.resumedMs !== undefined) {
+        this.resumedMs += durationMs;
+        if (this.resumedMs >= 60) {
+          this.resumedMs = undefined;
+          this.voicedMs = 0;
+          this.phraseBreak?.();
+        }
+      }
+      this.voicedMs += durationMs;
+      this.pauseMs = 0;
       this.quiet = 0;
     }
     if (!this.transmitting) {
@@ -78,6 +98,8 @@ export class VideoTurn {
     if (active) this.send({ command: 'interrupt' });
     this.transmitting = false;
     this.pending = this.quiet = 0;
+    this.resumedMs = undefined;
+    this.voicedMs = this.pauseMs = 0;
     this.silentBytes = 0;
     // The worklet generation rejects stale packets, even for quiet replies.
     this.lead.length = this.leadBytes = 0;

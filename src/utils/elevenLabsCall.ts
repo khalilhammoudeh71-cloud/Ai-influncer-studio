@@ -7,6 +7,11 @@ import { CallTranscript } from './callTranscript';
 function silence(text: string) {
   return /^(?:\.{2,}|…[.…]*)$/.test(text.replace(/\s/g, ''));
 }
+// Tentative transcripts may include backchannels, echoed speech or corrections.
+// Only an explicit request to pause can cut a reply before a final transcript.
+function asksToPause(text: string) {
+  return /^(?:(?:hey|please|okay|ok)[,\s]+)?(?:stop(?: talking)?|hold on|hang on|wait(?: (?:a |one )?(?:sec(?:ond)?|minute|moment))?|pause)[\s,.!?…]*$/i.test(text.trim());
+}
 type Session = { endSession(): Promise<void>; setMicMuted(value: boolean): void; setVolume(value: { volume: number }): void; sendUserMessage?(text: string): void; getOutputByteFrequencyData?(): Uint8Array; getOutputVolume?(): number };
 type Connect = (options: PartialOptions) => Promise<Session>;
 export class ElevenLabsCall {
@@ -19,6 +24,7 @@ export class ElevenLabsCall {
   private transcript: CallTranscript;
   private replyMuted = false;
   private replacing = false;
+  private videoCut?: { duringSpeech: boolean; quietSince?: number };
   private waitingForVideo = false;
   private userMuted = false;
   private videoCall = false;
@@ -61,8 +67,17 @@ export class ElevenLabsCall {
   }
   private resumeReply() {
     if (!this.replyMuted) return;
+    this.videoCut = undefined;
     this.replyMuted = false;
     if (!routedToVideo(this.remotePlayer())) this.setLevel(1);
+  }
+  private resumeReplacement() {
+    this.resumeReply();
+    this.replacing = false;
+  }
+  private cutPendingVideo() {
+    if (!this.videoCall || this.replyMuted || this.userMuted || this.pendingTyped) return;
+    if (videoReplyPending(this.remotePlayer())) this.interrupt();
   }
   async start(authenticate: (signal: AbortSignal) => Promise<any>) {
     try {
@@ -104,17 +119,20 @@ export class ElevenLabsCall {
               ? { event: final.event_id, id: final.response_id } : undefined;
             return;
           }
-          if (event?.type !== 'tentative_user_transcript' || this.userMuted || this.waiting || this.mode !== 'listening') return;
+          if (event?.type !== 'tentative_user_transcript' || this.userMuted) return;
           const partial = event.tentative_user_transcription_event;
           const text = partial?.user_transcript;
           if (typeof text !== 'string' || !text.trim() || silence(text) || this.seenUsers.has(String(partial.event_id))) return;
+          if (asksToPause(text)) this.cutPendingVideo();
+          if (this.waiting || this.mode !== 'listening') return;
           // Never create a message, run a tool, or start a clone from tentative speech.
           this.callbacks.previewReaction?.(text, true);
         },
         onAgentChatResponsePart: part => {
           if (!this.videoCall || this.closed || !this.connected || this.waitingForVideo ||
-              (this.replyMuted && !this.replacing)) return;
+              (this.replyMuted && !this.replacing && !this.videoCut)) return;
           const early = this.delivery.part(part);
+          if (this.videoCut && early) this.resumeReplacement();
           if (early?.reaction) this.callbacks.reaction?.(early.reaction);
           else if (early?.text) this.callbacks.previewReaction?.(early.text, false);
         },
@@ -128,19 +146,25 @@ export class ElevenLabsCall {
           if (mode === 'listening') {
             // LiveKit can still drain the end of the interrupted answer here.
             // Reopen the avatar feed on actual new speech or a new response.
-            const waitForNewReply = this.replacing && this.videoCall;
+            if (this.videoCut) this.videoCut.quietSince ??= performance.now();
+            const waitForNewReply = !!this.videoCut || (this.replacing && this.videoCall);
             if (!waitForNewReply) this.resumeReply();
             if (previous === 'speaking' && !this.replacing) {
               this.waiting = false;
               this.transcript.finish();
             }
             if (!waitForNewReply) this.replacing = false;
-          } else if (previous === 'listening' && this.replacing) {
-            this.resumeReply();
-            this.replacing = false;
+          } else if (previous === 'listening' && (this.replacing || this.videoCut)) {
+            // Active-speaker changes can flicker as the canceled audio drains.
+            // A new reply can always resume immediately via its own text or
+            // delivery cue. Accept a mode-only start after a real quiet gap.
+            const cut = this.videoCut;
+            if (!cut?.duringSpeech || (cut.quietSince !== undefined && performance.now() - cut.quietSince >= 160)) {
+              this.resumeReplacement();
+            } else cut.quietSince = undefined;
           }
-          if (mode === 'speaking' && this.transcriptAt !== undefined && !this.modeMeasured) { this.modeMeasured = true; this.metric(`${this.inputKind}_to_speaking`, 'provider-event', performance.now() - this.transcriptAt); }
-          this.callbacks.state(this.waiting && mode === 'listening' ? 'thinking' : mode);
+          if (mode === 'speaking' && !this.videoCut && this.transcriptAt !== undefined && !this.modeMeasured) { this.modeMeasured = true; this.metric(`${this.inputKind}_to_speaking`, 'provider-event', performance.now() - this.transcriptAt); }
+          this.callbacks.state(this.waiting && (mode === 'listening' || !!this.videoCut) ? 'thinking' : mode);
         },
         onMessage: ({ role, source, message, event_id }) => {
           if (this.closed) return;
@@ -159,10 +183,7 @@ export class ElevenLabsCall {
             // audio from a canceled turn, create a row or displace a draft.
             if (this.videoCall && silence(text)) return;
             // The new answer can start without an intermediate listening event.
-            if (this.replacing) {
-              this.resumeReply();
-              this.replacing = false;
-            }
+            if (this.replacing || this.videoCut) this.resumeReplacement();
             const streamed = this.delivery.finish(event_id, responseId);
             if (this.videoCall && reaction && streamed !== reaction) this.callbacks.reaction?.(reaction);
             message = text;
@@ -172,6 +193,7 @@ export class ElevenLabsCall {
           const key = isUser ? this.userAliases.get(providerKey) || providerKey : providerKey;
           if (isUser && this.seenUsers.has(key)) { this.transcript.receive(key, 'user', message); if (this.pendingTyped?.key === key) this.pendingTyped = undefined; return; }
           if (isUser) {
+            this.cutPendingVideo();
             this.delivery.finish();
             this.seenUsers.add(key); this.inputKind = 'transcript';
             this.waiting = true; this.transcriptAt = performance.now(); this.measured = false; this.modeMeasured = false;
@@ -183,10 +205,13 @@ export class ElevenLabsCall {
         onInterruption: ({ event_id }) => {
           if (this.closed) return;
           // A typed interruption has already flushed the previous turn.
-          if (!this.replacing && !this.pendingTyped) {
-            this.delivery.abandon();
-            interruptVideoReply(this.remotePlayer());
-            this.transcript.interrupt();
+          if (!this.replacing && !this.pendingTyped && !this.videoCut && !this.delivery.canceled(event_id)) {
+            if (this.videoCall && routedToVideo(this.remotePlayer())) this.interrupt();
+            else {
+              this.delivery.abandon();
+              interruptVideoReply(this.remotePlayer());
+              this.transcript.interrupt();
+            }
           }
           this.metric('provider_interruption', 'provider-event');
         },
@@ -235,7 +260,7 @@ export class ElevenLabsCall {
     // playing it. Only the renderer can confirm that its queue drained.
     const speaking = this.mode === 'speaking' || (this.videoCall && videoReplyPending(this.remotePlayer()));
     if (this.closed || !this.connected || this.waitingForVideo || this.replacing ||
-        (!speaking && this.waiting) || !text || text.length > 4000 || !this.session?.sendUserMessage) return false;
+        (this.waiting && (!speaking || this.pendingTyped?.text === text)) || !text || text.length > 4000 || !this.session?.sendUserMessage) return false;
     const key = `typed-${++this.counter}`;
     // Hand the text to the provider before discarding current playback. A
     // synchronous send failure must leave the draft and old reply intact.
@@ -306,6 +331,7 @@ export class ElevenLabsCall {
     this.restoring = true;
     let pending: AudioContext | undefined;
     try {
+      this.videoCut = undefined;
       this.replyMuted = false;
       this.setLevel(1);
       if (!this.output && typeof AudioContext !== 'undefined') {
@@ -346,6 +372,7 @@ export class ElevenLabsCall {
     const at = performance.now();
     const player = this.remotePlayer();
     this.replyMuted = true;
+    if (this.videoCall && routedToVideo(player)) this.videoCut = { duringSpeech: this.mode === 'speaking' };
     this.delivery.abandon();
     interruptVideoReply(player);
     if (!routedToVideo(player)) this.setLevel(0);

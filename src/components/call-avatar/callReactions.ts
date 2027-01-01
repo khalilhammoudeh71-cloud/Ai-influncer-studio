@@ -84,6 +84,10 @@ const beats: Partial<Record<Reaction, [number, Reaction]>> = {
   amused: [1300, 'warm'], surprised: [950, 'curious'], shy: [1150, 'warm'],
   relieved: [1450, 'warm'], playful: [1450, 'warm'], skeptical: [1400, 'curious'],
 };
+function canShift(cue: Reaction) {
+  return cue === 'neutral' || cue === 'warm' || cue === 'curious' || cue === 'concerned' || cue === 'sad' || cue === 'serious';
+}
+
 function followsUp(text: string) {
   const words = text.toLowerCase().replace(/[إأآ]/g,'ا').replace(/[.,!?،؟…]/g,' ').replace(/\s+/g,' ').trim();
   return /^(?:(?:yes|yeah|yep|right|okay|ok|exactly|i know|it is|i did|tell me more|go on|and then|ايه|اه|ايوه|صح|هيك|تمام|بالزبط|بالضبط|مزبوط|مظبوط|كمل|كملي|وبعدين|بعدين)(?: |$)){1,4}$/.test(words);
@@ -101,6 +105,9 @@ export function createCallReactions(now = () => performance.now()) {
   let requested: { turn: number; at: number } | undefined;
   let replyMs: number | undefined;
   let lastEndedTurn = -1;
+  let preparing = -1;
+  let shifted = -1;
+  let postureVersion = 0;
   let lastLaugh = -Infinity;
   let interpreted: Reaction | undefined;
   let settle: ReturnType<typeof setTimeout> | undefined;
@@ -132,6 +139,15 @@ export function createCallReactions(now = () => performance.now()) {
   let publish: (() => void) | undefined;
   let detach: (() => void) | undefined;
 
+  // The renderer needs its speaking direction before it creates the first
+  // frames. Only the returning sound starts the expression release timers.
+  function prepareSpeech() {
+    if (playing || preparing === turn || requested?.turn !== turn || listening !== 'neutral' ||
+        (current !== 'neutral' && current !== 'attentive')) return;
+    preparing = turn;
+    publish?.();
+  }
+
   function canAttend() {
     // A friendly expression can linger briefly after an answer. Let new
     // speech take its place, but keep a reaction to the current sentence.
@@ -145,6 +161,7 @@ export function createCallReactions(now = () => performance.now()) {
   function resetAfter(ms: number) {
     clearTimeout(settle);
     settle = setTimeout(() => {
+      preparing = -1;
       cancelBeat();
       interpreted = undefined;
       current = listening = 'neutral';
@@ -213,26 +230,30 @@ export function createCallReactions(now = () => performance.now()) {
       // and elapsed time alone must never trigger motion or extra requests.
       const nextPose = new Map<AvatarCue, number>();
       let last: AvatarCue | undefined = 'neutral';
+      let lastVersion = postureVersion;
       let busy = false;
       // Rotate posture during ordinary conversation too. Keep it independent
       // from emotional interpretation, voice delivery and follow-up memory.
-      const poseCue = (): AvatarCue => playing && current === 'neutral' ? 'conversational' : current;
+      const poseCue = (): AvatarCue => (playing || preparing === turn) &&
+        (current === 'neutral' || current === 'attentive') ? 'conversational' : current;
       async function flush() {
         const sent = poseCue();
-        if (busy || controller.signal.aborted || last === sent) return;
+        const version = postureVersion;
+        if (busy || controller.signal.aborted || (last === sent && lastVersion === version)) return;
         busy = true;
         try {
           const pose = nextPose.get(sent) ?? 0;
           await send(sent, controller.signal, pose);
           nextPose.set(sent, (pose + 1) % poseCount);
           last = sent;
+          lastVersion = version;
         } catch {
           // A failed update can leave only one of the two prompts applied.
           // Retry on the next change, never delay speech or reconnect the call.
           last = undefined;
         } finally {
           busy = false;
-          if (sent !== poseCue() && !controller.signal.aborted) void flush();
+          if ((sent !== poseCue() || version !== postureVersion) && !controller.signal.aborted) void flush();
         }
       }
       publish = () => { void flush(); };
@@ -262,6 +283,7 @@ export function createCallReactions(now = () => performance.now()) {
     preview(text: string, caller = true) {
       if (!enabled || !text.trim()) return;
       const cue = caller ? callerCue(text, previous) : reactionFor(text);
+      if (!caller && cue === 'neutral' && /[\p{L}\p{N}]/u.test(text)) prepareSpeech();
       if (cue === pendingPreview) return;
       clearPreview();
       if (cue === 'neutral') {
@@ -291,7 +313,7 @@ export function createCallReactions(now = () => performance.now()) {
         show(caller ? cue : respond(cue), !caller);
       }, caller && cue === 'alarmed' ? 80 : 220);
     },
-    listen(text: string) {
+    listen(text: string, typed = false) {
       if (!enabled) return;
       turn++;
       requested = { turn, at: now() };
@@ -303,6 +325,9 @@ export function createCallReactions(now = () => performance.now()) {
       interpreted = undefined;
       const cue = callerCue(text, previous);
       const next = cue === 'neutral' && followsUp(text) ? previous : cue;
+      // A follow-up can carry the same feeling across consecutive replies.
+      // Vary the posture once without replaying an emotional peak.
+      if (lastEndedTurn === turn - 1 && current === next && next !== 'neutral' && canShift(next)) postureVersion++;
       // Preserve a matching interim reaction's fade into the final transcript.
       if (next !== listening || current === 'excited') cancelBeat();
       listening = next;
@@ -312,7 +337,11 @@ export function createCallReactions(now = () => performance.now()) {
         /\b(?:hospital|was (?:scared|worried|afraid|anxious)|used to be (?:afraid|scared))\b|(?:ب|عال)?المستشفى|كنت (?:قلقان|خايف)/giu, ''
       );
       ambiguous = listening === 'concerned' && withoutContext !== text && reactionFor(withoutContext) === 'neutral';
-      if (current !== 'attentive' || listening !== 'neutral') show(listening);
+      if (typed && listening === 'neutral') {
+        current = 'attentive';
+        publish?.();
+        resetAfter(12000);
+      } else if (current !== 'attentive' || listening !== 'neutral') show(listening);
     },
     interpret(value: unknown) {
       // The chosen reply model can catch implicit meaning once it has the
@@ -331,6 +360,7 @@ export function createCallReactions(now = () => performance.now()) {
       const cue = respond(reactionFor(text));
       if (present) {
         clearPreview();
+        if (cue === 'neutral') prepareSpeech();
         show(cue, true);
       }
       return tone(cue);
@@ -359,10 +389,17 @@ export function createCallReactions(now = () => performance.now()) {
       const send = publish;
       if (send) queueMicrotask(send);
     },
+    phraseBreak() {
+      if (!enabled || !playing || shifted === turn || current === 'attentive' || !canShift(current)) return;
+      shifted = turn;
+      postureVersion++;
+      publish?.();
+    },
     whenHeard() {
       // Animation instructions go out early, but time their release against
       // the returning video call. A different turn invalidates a late onset.
       const expected = turn;
+      prepareSpeech();
       if (!playing && current !== 'attentive' && beats[current]) clearTimeout(transition);
       return (detected = false) => {
         if (expected !== turn) return;
@@ -377,6 +414,7 @@ export function createCallReactions(now = () => performance.now()) {
     playback(active: boolean) {
       if (!enabled || (!active && !playing)) return;
       const onset = active && !playing;
+      preparing = -1;
       playing = active;
       if (active) {
         // Start the release from the actual onset, once for the whole turn.
