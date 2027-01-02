@@ -514,3 +514,28 @@ test('an adaptive check borrows the active tracker and releases both taps on can
   assert.match(await check, /interrupted/i);
   assert.deepEqual(events, ['listen', 'observe', 'disconnect', 'unsubscribe']);
 });
+
+test('Track lips gives a changed offset the remaining test time, with one hard deadline', async () => {
+  const { timingWindow } = await import('./liveTimingCheck');
+  const check = timingWindow(1000);
+  assert.equal(check(2200,.03,1250),false);
+  assert.equal(check(9000,.02,1250),false);
+  assert.equal(check(10200,.02,9900),false,'the old countdown cannot finish the new sample');
+  assert.equal(check(14999,.06,9900),false);
+  assert.equal(check(15000,.02,14999),true,'continuous changes cannot extend the test indefinitely');
+  const early = timingWindow(0);
+  early(400,.1);
+  early(1800,0,1700);
+  early(2000,.08,1700);
+  assert.equal(early(8400,.06,1700),false);
+  assert.equal(early(10000,.02,1700),true);
+});
+
+test('a late correction explains missing current evidence without passing the previous offset', async () => {
+  const { trackedResult } = await import('./liveTimingCheck');
+  const { sound, mouth } = greeting(0);
+  assert.match(trackedResult(sound, mouth, 80, 3600, t => t), /timing changed/i);
+  assert.match(trackedResult(sound, mouth, -70, 4400, t => t), /timing changed/i);
+  assert.match(trackedResult([], mouth, 0, 0, t => t), /too little speech/i);
+  assert.match(trackedResult(sound, mouth, 0, 500, t => t), /aligned/i);
+});

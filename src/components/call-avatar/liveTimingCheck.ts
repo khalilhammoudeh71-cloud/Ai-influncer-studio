@@ -34,6 +34,11 @@ export function timingConsensus() {
   };
 }
 
+function hasSpeechSpan(sound: Sample[]) {
+  const speech = sound.filter(([, level]) => level > .004);
+  return speech.length > 0 && speech[speech.length - 1][0] - speech[0][0] >= 1100;
+}
+
 export function checkResult(sound: Sample[], mouth: Sample[], applied = 0, suggest?: (ms: number) => void) {
   // Measure around the known playback offset. A 500 ms manual hold can
   // otherwise move the correct match outside the tracker's search range.
@@ -45,8 +50,7 @@ export function checkResult(sound: Sample[], mouth: Sample[], applied = 0, sugge
     return 'Inconclusive. Speech and mouth movements gave conflicting timings.';
   const target = levelMatch ?? motionMatch;
   if (target === undefined) {
-    const speech = sound.filter(([, level]) => level > .004);
-    if (!speech.length || speech[speech.length - 1][0] - speech[0][0] < 1100)
+    if (!hasSpeechSpan(sound))
       return 'Inconclusive. Too little speech. Try a longer reply.';
     const openings = mouth.map(([, opening]) => opening);
     if (mouth.length < 25 || Math.max(...openings) - Math.min(...openings) < .02)
@@ -63,8 +67,12 @@ export function checkResult(sound: Sample[], mouth: Sample[], applied = 0, sugge
 // idle check still finishes, even if the avatar never replies.
 export function timingWindow(start: number) {
   let firstSpeech: number | undefined;
-  return (now: number, level: number) => {
-    if (level > .004) firstSpeech ??= now;
+  return (now: number, level: number, changedAt = -Infinity) => {
+    // trackedResult discards samples before the latest correction. Its
+    // eight-second window must start with speech at that setting too.
+    // Keep the original deadline even if the tracker adjusts repeatedly.
+    if (firstSpeech !== undefined && changedAt > firstSpeech) firstSpeech = undefined;
+    if (level > .004 && now >= changedAt) firstSpeech ??= now;
     return now - start >= 14000 || (firstSpeech !== undefined && now - firstSpeech >= 8000);
   };
 }
@@ -81,6 +89,8 @@ type TrackingCheck = {
 export function trackedResult(sound: Sample[], mouth: Sample[], offset: number, changedAt: number,
                               paintedAt: (at: number) => number | undefined) {
   const latest = sound.filter(([time]) => time >= changedAt);
+  if (!hasSpeechSpan(latest) && hasSpeechSpan(sound))
+    return 'Inconclusive. Timing changed too late to check the new setting. Try another reply.';
   const shown: Sample[] = [];
   for (const [frame, opening] of mouth) {
     if (frame < changedAt) continue;
@@ -142,7 +152,7 @@ export async function checkLiveTiming(video: HTMLVideoElement, stream: MediaStre
           if (level > .004) sampledReply ??= reply;
         }
         sound.push([at - centerMs, level]);
-        if (done(now, level)) finish(true);
+        if (done(now, level, tracking?.changedAt())) finish(true);
       }, 24);
       signal.addEventListener('abort', stop, { once: true });
     });
