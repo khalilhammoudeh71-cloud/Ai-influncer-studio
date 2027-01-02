@@ -6,34 +6,7 @@ import { speechDelay } from './voiceDelay';
 import { LipSyncCheck } from './lipSync';
 import { previewTiming } from './previewTiming';
 
-// Only the short, generated preview is buffered. Never invoked by a call.
-// Keep the original tracks together, before any speaker delay is added.
-export function bufferGreeting(stream: MediaStream) {
-  if (typeof MediaRecorder === 'undefined') return;
-  try {
-    const recorder = new MediaRecorder(stream);
-    const chunks: Blob[] = [];
-    const clip = new Promise<Blob | undefined>(resolve => {
-      recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-      recorder.onerror = () => resolve(undefined);
-      recorder.onstop = () => resolve(chunks.length ? new Blob(chunks, { type: chunks[0].type }) : undefined);
-    });
-    recorder.start();
-    const stop = () => {
-      if (recorder.state !== 'inactive') recorder.stop();
-    };
-    return {
-      stop,
-      async finish() {
-        stop();
-        return Promise.race([clip, new Promise<undefined>(resolve => setTimeout(resolve, 1500))]);
-      },
-    };
-  } catch {
-    // A browser without a compatible encoder can still play the live preview.
-    return undefined;
-  }
-}
+export { bufferGreeting } from './performerClip';
 
 // The recorder sees the raw tracks before the speaker delay. Keep the
 // estimate with this clip only, and always respect a manual override.

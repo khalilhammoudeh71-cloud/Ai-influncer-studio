@@ -8,6 +8,7 @@ import type { Persona } from '../../types';
 import { savedPreviewVoice, sampleVoice, PreviewVoiceError } from './previewVoice';
 import { VoiceDelayControl } from './VoiceDelayControl';
 import type { Greeting } from './greetingReplay';
+import { DownloadClip } from './DownloadClip';
 import { saveDelay } from './voiceDelaySetting';
 import { portraitKey } from '../../utils/avatarPortrait';
 
@@ -278,7 +279,7 @@ export function AgentPhotoDialog({ owner, photo, face, custom, savedVoice, close
             <button type="button" disabled={!!busy} onClick={() => void preview(greeting, true)}
               className="min-h-10 flex-1 rounded-xl border border-[#E7C477]/40 px-2">Check lip sync</button>
           </div>
-          <p className="text-xs text-zinc-300">Replay and check this clip for free on this device.</p>
+          <p className="text-xs text-zinc-300">Replay and check this clip for free on this device. <DownloadClip clip={greeting.clip} /></p>
         </div>}
         <button type="button" disabled={!!busy && !testing} onClick={() => testing ? stopPreview() : void preview()}
           className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold text-[#F2D58D] hover:bg-white/5 disabled:opacity-50">

@@ -516,3 +516,18 @@
 @container (max-width: 200px) {
   .call-avatar .avatar-video-tools button { padding-inline: 6px; }
 }
+
+.video-quality-panel label.sync-record {
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  color: #e4e4e7;
+  font: 400 12px/1.35 system-ui, sans-serif;
+  cursor: pointer;
+}
+.video-quality-panel .sync-record input { width: 16px; height: 16px; flex-shrink: 0; accent-color: #edca7f; }
+.video-quality-panel .sync-measures { border-block: 1px solid #ffffff25; padding-block: 6px; margin-block: 6px; }
+.video-quality-panel .sync-clip span { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.call-avatar .voice-delay .sync-clip button { display: inline-flex; background: none; padding: 0 3px; font: inherit; text-decoration: underline; }
+.video-quality-panel .sync-clip a { color: #f2d58d; text-decoration: underline; }

@@ -2,6 +2,7 @@ import { estimateDelay, type Sample } from './lipSync';
 import { motionDelay, speechAgreement } from './motionDelay';
 import { previewTiming } from './previewTiming';
 import { audioPresentationTime } from './previewAudio';
+import { packetEnergy, summarizePlayback, type PlaybackReport } from './playbackProbe';
 
 // Fixed mode already has an output after the delay and interruption gate.
 // Tap that output without touching its connection to the speakers.
@@ -107,7 +108,8 @@ export async function checkLiveTiming(video: HTMLVideoElement, stream: MediaStre
                                       signal: AbortSignal, valid: () => boolean,
                                       output?: AudioNode, paintedAt?: (at: number) => number | undefined,
                                       applied = 0, suggest?: (ms: number, reply?: number) => void,
-                                      currentReply?: () => number, tracking?: TrackingCheck) {
+                                      currentReply?: () => number, tracking?: TrackingCheck,
+                                      diagnostic?: { input?: AudioNode; report: (data: PlaybackReport) => void }) {
   const sound: Sample[] = [], mouth: Sample[] = [];
   let sampledReply: number | undefined;
   const sample = (time: number, opening: number) => { mouth.push([time, opening]); };
@@ -117,10 +119,15 @@ export async function checkLiveTiming(video: HTMLVideoElement, stream: MediaStre
   if (!tracker && !tracking) return 'Lip tracking unavailable.';
   let unsubscribe: (() => void) | undefined;
   let tap: ReturnType<typeof tapForCheck> | undefined;
+  let before: ReturnType<typeof tapForCheck> | undefined;
+  const incoming: Sample[] = [], raw: number[] = [], rendered: number[] = [], queue: number[] = [];
   try {
     signal.throwIfAborted();
     if (!valid() || context.state !== 'running') return 'Start again during a reply.';
     tap = tapForCheck(context, stream, output);
+    if (output && diagnostic?.input) before = tapForCheck(context, stream, diagnostic.input);
+    const original = before && new Float32Array(before.analyser.fftSize);
+    let epoch = context.currentTime, stableAt = tracking?.changedAt() ?? -Infinity;
     const { analyser } = tap;
     const data = new Float32Array(analyser.fftSize);
     const centerMs = data.length * 500 / context.sampleRate;
@@ -139,10 +146,12 @@ export async function checkLiveTiming(video: HTMLVideoElement, stream: MediaStre
         const now = performance.now();
         if (!valid() || context.state !== 'running' || now - last > 250) return finish(false);
         last = now;
+        const clock = context.currentTime;
+        if (before && original) before.analyser.getFloatTimeDomainData(original);
         analyser.getFloatTimeDomainData(data);
         let energy = 0;
         for (const value of data) energy += value * value;
-        const at = output ? audioPresentationTime(context, context.currentTime) : now;
+        const at = output ? audioPresentationTime(context, clock) : now;
         const level = Math.sqrt(energy / data.length);
         // The check may be armed before speech begins. Stop at the next
         // reply boundary so two different replies cannot confirm each other.
@@ -151,12 +160,41 @@ export async function checkLiveTiming(video: HTMLVideoElement, stream: MediaStre
           if (sampledReply !== undefined && reply !== sampledReply) return finish(true);
           if (level > .004) sampledReply ??= reply;
         }
+        if (original) {
+          // Use the same presentation clock for both paths. Queue latency is
+          // shown for context only and never added to either result again.
+          const changed = tracking?.changedAt() ?? -Infinity;
+          if (changed !== stableAt) {
+            incoming.length = raw.length = rendered.length = queue.length = 0;
+            stableAt = changed;
+            epoch = clock;
+          }
+          const end = Math.round((clock - epoch) * context.sampleRate);
+          packetEnergy(raw, original, context.sampleRate, end);
+          packetEnergy(rendered, data, context.sampleRate, end);
+          let sum = 0;
+          for (const value of original) sum += value * value;
+          incoming.push([at - centerMs, Math.sqrt(sum / original.length)]);
+          const stamp = context.getOutputTimestamp?.();
+          if (stamp?.performanceTime && stamp.contextTime != null && at >= now && at-now < 1000)
+            queue.push(at-now);
+        }
         sound.push([at - centerMs, level]);
         if (done(now, level, tracking?.changedAt())) finish(true);
       }, 24);
       signal.addEventListener('abort', stop, { once: true });
     });
     if (!uninterrupted) return 'Check interrupted. Try again.';
+    if (diagnostic && !signal.aborted && valid()) {
+      const offset = tracking?.offset() ?? applied;
+      const stable = mouth.filter(([time]) => time >= stableAt);
+      diagnostic.report({
+        ...summarizePlayback(raw, rendered, stable, queue, offset < 0 ? paintedAt : undefined),
+        incoming: checkResult(before ? incoming : sound, stable),
+        native: !output,
+        applied: offset,
+      });
+    }
     if (tracking && paintedAt)
       return trackedResult(sound, mouth, tracking.offset(), tracking.changedAt(), paintedAt);
     const record = (ms: number) => suggest?.(ms, sampledReply);
@@ -168,6 +206,7 @@ export async function checkLiveTiming(video: HTMLVideoElement, stream: MediaStre
     }
     return checkResult(sound, shown, applied, record);
   } finally {
+    before?.close();
     tap?.close();
     unsubscribe?.();
     tracker?.close();

@@ -22,3 +22,4 @@ dist-api
 .playwright-cli
 **/__pycache__
 scripts/ios-web
+scripts/av-research

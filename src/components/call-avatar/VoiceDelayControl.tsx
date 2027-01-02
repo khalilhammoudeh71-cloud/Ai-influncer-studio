@@ -4,12 +4,30 @@ import { SlidersHorizontal } from 'lucide-react';
 import { maxDelay, speechLeadIn } from './voiceDelay';
 import { maxPictureDelay } from './pictureDelay';
 import { nudgeOffset, readSyncMode, readOffset, saveSyncMode, saveDelay, watchDelay } from './voiceDelaySetting';
+import { DownloadClip } from './DownloadClip';
+import { recordPerformer } from './performerClip';
+import type { PlaybackReport } from './playbackProbe';
 import './CallAvatar.css';
 
 const step = 5;
 
-type LiveQuality = Pick<ReturnType<typeof startVideo>, 'videoStats' | 'setHD' | 'checkSync'>;
+type LiveQuality = Pick<ReturnType<typeof startVideo>, 'videoStats' | 'setHD' | 'checkSync' | 'stream'>;
 type Props = { quality?: LiveQuality; testing?: boolean; floating?: boolean; onAdjust?: () => void; autoDelay?: number };
+
+function PlaybackDetails({ report }: { report: PlaybackReport }) {
+  if (report.native) return <p>Original timing uses the browser player. No separate speaker measurement.</p>;
+  const delay = (value?: number) => value == null ? 'Unclear' : value + ' ms';
+  return <div className="sync-measures">
+    <p><strong>Before Studio delay</strong> {report.incoming}</p>
+    <dl>
+      <div><dt>Voice delay set</dt><dd>{delay(Math.max(0, report.applied))}</dd></div>
+      <div><dt>Voice delay measured</dt><dd>{delay(report.audioMs)}</dd></div>
+      {report.applied < 0 && <div><dt>Picture delay measured</dt><dd>{delay(report.videoMs)}</dd></div>}
+      {report.queueMs != null && <div><dt>Output queue estimate</dt><dd>{delay(report.queueMs)}</dd></div>}
+    </dl>
+    <p>Browser estimates. Headphone timing needs a listening test.</p>
+  </div>;
+}
 
 function TimingCheck({ quality, pending, apply, undo, automatic }: {
   automatic: boolean;
@@ -17,24 +35,45 @@ function TimingCheck({ quality, pending, apply, undo, automatic }: {
 }) {
   const [suggested, setSuggested] = useState<number>();
   const [checking, setChecking] = useState(false);
+  const [report, setReport] = useState<PlaybackReport>();
+  const [record, setRecord] = useState(false);
+  const [clip, setClip] = useState<Blob>();
+  const [clipError, setClipError] = useState(false);
   const [result, setResult] = useState('');
   useEffect(() => {
     if (!checking) return;
     const controller = new AbortController();
     let target: number | undefined;
-    void quality.checkSync(controller.signal, ms => { target = ms; }).catch(() => 'Lip tracking unavailable.').then(message => {
-      if (controller.signal.aborted) return;
-      setSuggested(target);
-      setResult(message);
-      setChecking(false);
-    });
+    let measured: PlaybackReport | undefined;
+    const { signal } = controller;
+    const capture = record ? recordPerformer(quality.stream, signal) : undefined;
+    void quality.checkSync(signal, ms => { target = ms; }, data => { measured = data; })
+      .catch(() => 'Lip tracking unavailable.').then(async message => {
+        const bytes = await capture?.finish();
+        if (signal.aborted) return;
+        setClipError(record && !bytes);
+        setClip(bytes);
+        setRecord(false);
+        setReport(measured);
+        setSuggested(target);
+        setResult(message);
+        setChecking(false);
+      });
     return () => controller.abort();
-  }, [quality, checking]);
+  }, [quality, checking, record]);
   return <>
+    {!checking && quality.stream && typeof MediaRecorder !== 'undefined' &&
+      <label className="sync-record"><input type="checkbox" checked={record} onChange={e => setRecord(e.target.checked)} />
+        Record avatar only · up to 14 s
+      </label>}
     <div className="sync-actions">
       <button type="button" style={{gridColumn:'1 / -1'}} disabled={checking} aria-busy={checking} onClick={() => setChecking(true)}>
-        {checking ? 'Checking lip sync…' : 'Check lip sync'}
+        {checking ? (record ? 'Recording avatar…' : 'Checking lip sync…') : record ? 'Record and check' : 'Check lip sync'}
       </button>
+      {checking && <button type="button" style={{gridColumn:'1 / -1'}} onClick={() => {
+        setChecking(false);
+        setRecord(false);
+      }}>Cancel</button>}
       {!automatic && !checking && suggested != null && (
         <button type="button" style={{gridColumn:'1 / -1'}} disabled={pending}
           onClick={() => { if (!quality.videoStats()?.replyPending) apply(suggested); }}>
@@ -50,10 +89,17 @@ function TimingCheck({ quality, pending, apply, undo, automatic }: {
     </div>
     <p className={checking || result ? 'sync-check-status' : 'quality-help'} role="status">
       {checking ? 'Listening for a reply · up to 14 seconds' : result
-        ? result + (pending && suggested != null ? ' Apply between replies.' : ' Estimate excludes headphone latency.')
+        ? (report && !report.native ? 'Playback · ' : '') + result + (pending && suggested != null ? ' Apply between replies.' : '')
+        : record ? 'Local clip only. Your microphone is excluded.'
         : automatic ? 'Checks the latest stable part of a reply while Track lips stays on. No recording.'
         : undo ? 'Timing saved for this browser.' : 'Checks 8 seconds from the start of speech. No recording.'}
     </p>
+    {!checking && clip && <p className="sync-clip">
+      <span><DownloadClip clip={clip} /><button type="button" onClick={() => setClip(undefined)}>Discard</button></span>
+      Save before closing Quality or checking again.
+    </p>}
+    {!checking && clipError && <p role="status">Couldn’t capture this clip.</p>}
+    {!checking && report && <PlaybackDetails report={report} />}
   </>;
 }
 

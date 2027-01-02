@@ -9,6 +9,7 @@ import { delayPicture } from './pictureDelay';
 import { playbackDelay, readAutoSync, readPictureDelay, readSyncMode, watchDelay } from './voiceDelaySetting';
 import { frameGeometry, VideoTurn } from './videoTurn';
 import { returnedSpeech } from './returnedSpeech';
+import type { PlaybackReport } from './playbackProbe';
 
 export function photoFrame(photo: HTMLCanvasElement) {
   const canvas = document.createElement('canvas');
@@ -425,10 +426,11 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
   void connect().catch(() => fail('Could not connect live video.'));
   return {
     close, interrupt, sync, stream,
-    async checkSync(signal: AbortSignal, suggest?: (ms: number) => void) {
+    async checkSync(signal: AbortSignal, suggest?: (ms: number) => void, report?: (data: PlaybackReport) => void) {
       const start = generation, stalls = delivery?.stalls;
       if (!speaker || !(await speaker.whenReady(signal))) return 'Start again during a reply.';
-      const output = speaker?.path()?.output;
+      const path = speaker.path();
+      const output = path?.output;
       const audioMs = speaker?.applied(), pictureMs = picture.applied();
       const automatic = readAutoSync();
       if (automatic && !onReply) return 'Lip tracking unavailable.';
@@ -443,6 +445,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
       const confirm = confirmTiming ??= timingConsensus();
       const applied = (audioMs ?? 0) - pictureMs;
       let target: number | undefined, sampledReply: number | undefined;
+      let measured: PlaybackReport | undefined;
       const message = await checkLiveTiming(video, stream, relay.context as AudioContext, signal, valid,
         output, automatic || pictureMs ? picture.paintedAt : undefined, applied, (ms, reply) => {
           target = ms;
@@ -454,9 +457,10 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
           },
           offset,
           changedAt: () => timingChangedAt,
-        } : undefined);
+        } : undefined, report ? { input: path?.input, report: data => { measured = data; } } : undefined);
       signal.throwIfAborted();
       if (!valid() || confirm !== confirmTiming) return 'Check interrupted. Try again.';
+      if (measured) report?.(measured);
       if (automatic) return message;
       const confirmed = confirm(sampledReply ?? speakingReply, applied, target);
       if (target === undefined) return message;
