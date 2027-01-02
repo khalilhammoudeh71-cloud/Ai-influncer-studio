@@ -175,6 +175,9 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
             <div><dt>Received</dt><dd>{stats.width} × {stats.height}</dd></div>
             <div><dt>Frame rate</dt><dd>{stats.fps == null ? 'Measuring…' : stats.fps + ' fps'}</dd></div>
             {stats.dialMs != null && <div><dt>Dial to video</dt><dd>{(stats.dialMs / 1000).toFixed(1)} s</dd></div>}
+            {stats.photoMs != null && <div title="From dialing until the photo is checked. Voice setup runs at the same time.">
+              <dt>Photo check</dt><dd>{(stats.photoMs / 1000).toFixed(2)} s</dd>
+            </div>}
             {stats.firstFrameMs != null && <div><dt>Video setup</dt><dd>{(stats.firstFrameMs / 1000).toFixed(1)} s</dd></div>}
             {stats.sessionMs != null && stats.streamMs != null && <>
               <div title="Time until Studio received the avatar session"><dt>Avatar session</dt><dd>{(stats.sessionMs / 1000).toFixed(2)} s</dd></div>
@@ -188,6 +191,9 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
               <div title="From the first packet until avatar audio is detected, including the selected delay"><dt>Avatar playback</dt><dd>{((stats.replyMs - stats.voiceMs) / 1000).toFixed(2)} s</dd></div>
             </>}
             {stats.audioRate && <div><dt>Voice input</dt><dd>{stats.audioRate / 1000} kHz</dd></div>}
+            {stats.buffer && <div title="Average time the browser holds incoming audio and video before playback. These readings are separate from the lip sync control.">
+              <dt>Audio / video buffer</dt><dd>{stats.buffer.audioMs} / {stats.buffer.videoMs} ms</dd>
+            </div>}
             <div><dt>Connection</dt><dd className="quality-connection">{stats.connection || 'Checking…'}</dd></div>
             {stats.cueStatus && <div><dt>Expression cue</dt><dd>{{
               idle: 'Waiting', sending: 'Sending…', accepted: 'Accepted', unavailable: 'Unavailable',

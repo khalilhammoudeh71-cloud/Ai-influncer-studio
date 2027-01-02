@@ -9,6 +9,7 @@ import { delayPicture } from './pictureDelay';
 import { playbackDelay, readAutoSync, readPictureDelay, readSyncMode, watchDelay } from './voiceDelaySetting';
 import { frameGeometry, VideoTurn } from './videoTurn';
 import { returnedSpeech } from './returnedSpeech';
+import { receiveBuffer } from './receiveBuffer';
 import type { PlaybackReport } from './playbackProbe';
 
 export function photoFrame(photo: HTMLCanvasElement) {
@@ -24,11 +25,12 @@ export function photoFrame(photo: HTMLCanvasElement) {
 
 type Settings = {
   dialStartedAt?: number;
+  photoReadyAt?: number;
   reactions?: CallReactions;
   closeUp?: boolean;
   owner?: string;
   photo: HTMLCanvasElement;
-  frame?: ReturnType<typeof photoFrame>;
+  frame?: ReturnType<typeof photoFrame> & { fastRelay?: boolean };
   video: HTMLVideoElement;
   previewContext?: AudioContext;
   meter: ReplyMeter;
@@ -39,8 +41,8 @@ type Settings = {
 };
 
 // The viewer has no publish grant. Only avatar reply packets travel out.
-export function startVideo({ dialStartedAt, photo, frame, video, reactions, closeUp, owner, previewContext, meter, output, ready, playing, error }: Settings) {
-  const timings = videoTimings(dialStartedAt);
+export function startVideo({ dialStartedAt, photoReadyAt, photo, frame, video, reactions, closeUp, owner, previewContext, meter, output, ready, playing, error }: Settings) {
+  const timings = videoTimings(dialStartedAt, undefined, photoReadyAt);
   let audioRate = 16000;
   let cueStatus: 'idle' | 'sending' | 'accepted' | 'unavailable' | undefined = reactions ? 'unavailable' : undefined;
   const room = new Room({ adaptiveStream: false });
@@ -81,6 +83,8 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
   const timeout = window.setTimeout(() => fail('Live video took too long to start.'), 35000);
   let monitor: number | undefined;
   let videoPublication: RemoteTrackPublication | undefined;
+  let audioReceiver: RTCRtpReceiver | undefined, videoReceiver: RTCRtpReceiver | undefined;
+  let buffer: ReturnType<typeof receiveBuffer> | undefined;
   let delivery: ReturnType<typeof watchVideoDelivery> | undefined;
   let warmupStalls = 0;
   let healthTimer: number | undefined;
@@ -108,6 +112,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
     window.clearInterval(monitor);
     window.clearInterval(healthTimer);
     window.clearTimeout(pendingTrack);
+    buffer?.close();
     delivery?.close();
     window.removeEventListener('pagehide', close);
     cancelFrames?.();
@@ -247,9 +252,17 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
           enabled: active => publication.setEnabled(active),
         }, undefined, true);
         const playbackTail = () => speech?.playbackTail(!!delivery?.advancing);
+        let nextSample = 0;
         healthTimer = window.setInterval(() => {
           if (closed) return;
           delivery?.check();
+          if (buffer && delivery) {
+            if (delivery.stalled || delivery.stats().recovering) buffer.stall();
+            if (performance.now() >= nextSample) {
+              nextSample = performance.now() + 1500;
+              void buffer.sample();
+            }
+          }
           if (turn.checkPlayback(performance.now(), playbackTail))
             fail('The avatar did not confirm the end of the reply.');
         }, 100);
@@ -280,6 +293,9 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
         () => speaker?.applied() ?? 0, () => speaker?.path()?.output);
       const updateTiming = () => {
         confirmTiming = undefined;
+        // A manual or tracked correction owns its own playback path.
+        // Leave that calibrated route entirely to the browser and Studio.
+        if (!paired()) buffer?.stall();
         if (paired()) {
           picture.set(0);
           speaker?.original();
@@ -292,6 +308,10 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
       };
       updateTiming();
       stopWatching = watchDelay(updateTiming);
+      if (reactions && audioReceiver && videoReceiver) {
+        buffer = receiveBuffer(audioReceiver, videoReceiver, paired() && !!frame?.fastRelay,
+          () => paired() && !turn.playbackPending && !!delivery?.advancing && !onReply && !mouthSample);
+      }
       relay!.port.onmessage = ({ data }) => {
         // Ignore messages that left the audio thread before the interruption.
         if (closed || (data.generation !== undefined && data.generation !== generation)) return;
@@ -325,7 +345,10 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
     room.on(RoomEvent.TrackUnsubscribed, () => fail());
     room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
       if (closed || participant.identity !== 'performer') return;
-      if (track.mediaStreamTrack.kind === 'video') videoPublication = publication;
+      if (track.mediaStreamTrack.kind === 'video') {
+        videoPublication = publication;
+        videoReceiver = track.receiver;
+      } else if (track.mediaStreamTrack.kind === 'audio') audioReceiver = track.receiver;
       performerStream = track.mediaStream ?? performerStream;
       stream.addTrack(track.mediaStreamTrack);
       void attach();
@@ -367,7 +390,8 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
     const rate = audioSampleRate === 24000 ? 24000 : 16000;
     if (!closed && rate === 24000) relay!.port.postMessage({ sampleRate: rate });
     audioRate = rate;
-    turn = new VideoTurn(send, playback, rate, () => reactions?.phraseBreak(), () => reactions?.sustainedSpeech());
+    turn = new VideoTurn(send, playback, rate, () => reactions?.phraseBreak(),
+      () => reactions?.sustainedSpeech(), () => reactions?.openingEmphasis());
     const channel = (ws = new WebSocket(socket));
     channel.onopen = () => {
       if (closed) {
@@ -469,7 +493,9 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
       return message;
     },
     setHD: (enabled: boolean) => delivery?.setHD(enabled),
-    videoStats: () => delivery && ({ ...delivery.stats(), ...timings.stats(), replyPending: turn?.playbackPending, replyMs: reactions?.replyMs(), voiceMs: reactions?.voiceMs(), audioRate, cueStatus, connection: room.localParticipant.connectionQuality }),
+    videoStats: () => delivery && ({ ...delivery.stats(), ...timings.stats(), buffer: buffer?.stats(),
+      replyPending: turn?.playbackPending, replyMs: reactions?.replyMs(), voiceMs: reactions?.voiceMs(),
+      audioRate, cueStatus, connection: room.localParticipant.connectionQuality }),
     onReply(fn?: () => void) { onReply = fn; },
     measuredMouth(time: number, opening: number) { mouthSample?.(time, opening); },
     delay: offset,

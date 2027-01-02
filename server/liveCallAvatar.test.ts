@@ -368,3 +368,19 @@ test('viewer can join while the renderer starts, with only the subscribe token f
   assert.equal(a.video?.canSubscribe,true);
   assert.equal(b.video?.canSubscribe,false);
 });
+
+test('close portraits get visible upper-body directions even on short answers and while listening',()=>{
+  for(const cue of ['conversational','warm','curious','attentive'] as const){
+    const variants=new Set<string>();
+    for (const pose of [0,1,2]) {
+      const pair=directions(cue,pose,false,true);
+      const prompt=cue==='attentive'?pair.agent_idle_prompt:pair.agent_prompt;
+      assert.match(prompt,/shoulder|upper body/i);
+      assert.doesNotMatch(prompt,/hip|waist|palm|forearm|hair|zoom/i);
+      assert.match(prompt,/Hands resting low/);
+      assert.ok(prompt.length<250);
+      variants.add(prompt);
+    }
+    assert.equal(variants.size,3);
+  }
+});

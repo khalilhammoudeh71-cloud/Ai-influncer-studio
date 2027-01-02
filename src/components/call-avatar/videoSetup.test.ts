@@ -291,10 +291,57 @@ test('show renderer setup separately from the remaining media and paint wait',()
   assert.equal(time.stats().firstFrameMs,600);
 });
 
+test('photo time runs in parallel with voice setup, never added to elapsed time or attributed to a retry', () => {
+  const t = videoTimings(100, () => 950, 740);
+  t.frame();
+  assert.equal(t.stats().photoMs, 640);
+  assert.equal(t.stats().dialMs, 850);
+  assert.equal(videoTimings(900, () => 950, 740).stats().photoMs, undefined);
+  assert.equal(videoTimings(undefined, () => 950).stats().photoMs, undefined);
+});
+
 test('a stale video import explains how to get the latest player without reloading a live voice call', async () => {
   const { videoSetupError } = await import('./videoSetup');
   const stale = videoSetupError(new Error('Failed to fetch dynamically imported module: https://example.invalid/assets/portrait-abcd.js'));
   assert.match(stale, /refresh/i);
   assert.doesNotMatch(stale, /assets/);
   assert.equal(videoSetupError(new Error('Bad photo')), 'Bad photo');
+});
+
+test('only an unused detector can be prepared ahead of dialing and it expires without a photo',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const { standbyDetector } = await import('./portraitSetup');
+  let created=0, closed=0;
+  const standby=standbyDetector(async()=>({id:++created,close(){closed++;}}));
+  standby.warm();
+  standby.warm();
+  assert.equal(created,1);
+  const first=await standby.take(new AbortController().signal);
+  const next=await standby.take(new AbortController().signal);
+  assert.equal(first.id,1);
+  assert.equal(next.id,2);
+  standby.warm();
+  t.mock.timers.tick(60000);
+  await Promise.resolve();
+  assert.equal(closed,1,'expires only the unused checker');
+  assert.equal((await standby.take(new AbortController().signal)).id,4);
+});
+
+test('an aborted dial releases a claimed detector, and a preflight failure cannot poison a retry',async()=>{
+  const {standbyDetector}=await import('./portraitSetup');
+  let created=0,closed=0;
+  const standby=standbyDetector(async()=>{
+    if(++created===1)throw Error('offline');
+    return {close(){closed++;}};
+  });
+  standby.warm();
+  const abort=new AbortController();
+  const detector=await standby.take(abort.signal);
+  detector.close();
+  assert.equal(created,2);
+  standby.warm();
+  const pending=standby.take(abort.signal);
+  abort.abort();
+  await assert.rejects(pending);
+  assert.equal(closed,2);
 });

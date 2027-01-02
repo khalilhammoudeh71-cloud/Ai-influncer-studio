@@ -1212,3 +1212,65 @@ test('close framing allows the next shoulder movement sooner without repeating d
     assert.equal(accents,close?2:1);
   }
 });
+
+test('a continuing story gets one quiet listening shift before the reply, and yields to distress',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let now=0;
+  const r=createCallReactions(()=>now);
+  const moves:string[]=[];
+  r.enable(true);
+  t.after(()=>r.enable(false));
+  r.attach(async (cue,_,pose,gesture)=>{moves.push(cue+pose+(gesture?' accent':''));},true);
+  r.attend();
+  await tick();
+  r.preview('I was on my way');
+  now=3100;
+  r.preview('I was on my way');
+  await tick();
+  assert.deepEqual(moves,['attentive0'],'no movement for a repeated partial');
+  r.preview('I was on my way to the office with a friend');
+  await tick();
+  now=6500;
+  r.preview('I was on my way to the office with a friend when I noticed a van');
+  await tick();
+  assert.deepEqual(moves,['attentive0','attentive1']);
+  r.preview('My friend ran into traffic!');
+  t.mock.timers.tick(90);
+  await tick();
+  assert.equal(moves.at(-1),'alarmed0');
+  r.preview('I was on my way to the office with a friend when I noticed a van passing us');
+  await tick();
+  assert.equal(moves.length,3);
+});
+
+test('a close-up can follow the first stressed word before video returns without replaying it',async t=>{
+  const {VideoTurn}=await import('./videoTurn');
+  for (const scenario of ['close','wide','alarm','silence','interrupted']) {
+    const r=createCallReactions();
+    const cues:string[]=[];
+    r.enable(true);
+    t.after(()=>r.enable(false));
+    r.attach(async (cue,_,pose,gesture)=>{cues.push(cue+(gesture?' accent':''));},scenario!=='wide');
+    r.listen(scenario==='alarm'?'She ran into traffic!':'Tell me about the garden.',true);
+    await tick();
+    const turn=new VideoTurn(()=>{},active=>{if(active)r.whenHeard();},24000,
+      ()=>r.phraseBreak(),()=>r.sustainedSpeech(),()=>r.openingEmphasis());
+    const feed=(count:number,peak:number)=>{for(let n=0;n<count;n++)turn.read(new ArrayBuffer(960),peak,true);};
+    feed(27,.08);
+    await tick();
+    feed(7,.01);
+    feed(1,.12);
+    assert.ok(!cues.some(c=>c.includes('accent')));
+    if (scenario==='interrupted') r.interrupt();
+    feed(6,scenario==='silence'?0:.1);
+    await tick();
+    assert.deepEqual(cues.filter(c=>c.includes('accent')),scenario==='close'?['conversational accent']:[],scenario);
+    if(scenario==='close'){
+      feed(150,.1);
+      r.playback(true);
+      await tick();
+      assert.equal(cues.length,3);
+    }
+    if(scenario==='alarm')assert.deepEqual(cues,['alarmed']);
+  }
+});

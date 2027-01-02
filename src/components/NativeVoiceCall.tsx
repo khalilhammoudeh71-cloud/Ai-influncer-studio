@@ -155,7 +155,7 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
     setStudioSelected(!!onStudioCall && accountLocalStorage.getItem(routeKey) !== 'direct' && accountLocalStorage.getItem(lockKey) !== '1');
     setError(''); setLabel(''); setLiveText(''); setSettingsMessage(''); setAttempted(false);
     if(!setupTouched.current){
-      if(initialPreferences)setPreferences(previous => ({ ...initialPreferences, expression: previous.expression, nearMic: previous.nearMic, grokMicSensitivity: previous.grokMicSensitivity, grokPauseMs: previous.grokPauseMs, grokDelivery: previous.grokDelivery, quickQwen: previous.quickQwen, quickOpenAI:previous.quickOpenAI, callSpeed: previous.callSpeed }));
+      if(initialPreferences)setPreferences(previous => ({ ...initialPreferences, expression: previous.expression, nearMic: previous.nearMic, grokMicSensitivity: previous.grokMicSensitivity, grokPauseMs: previous.grokPauseMs, grokDelivery: previous.grokDelivery, quickQwen: previous.quickQwen, quickOpenAI:previous.quickOpenAI, earlyVideoReply:previous.earlyVideoReply, callSpeed: previous.callSpeed }));
       let saved=accountLocalStorage.getItem(`native-speech-model_${personaId||'super-agent'}`);
       try{setSpeechModel(elevenLabsCallModel(saved||initialModel));}catch{setSpeechModel('eleven_flash_v2_5');}
     }
@@ -691,6 +691,15 @@ export function NativeVoiceCall({ agentFace, callClone, onPortrait, onChatCall, 
             </span>
           </label>}
         {!active && provider === 'grok' && <GrokListeningControls preferences={preferences} updatePreferences={updatePreferences} holdToSpeak={holdToSpeak}/>}
+        {provider === 'elevenlabs' && !studio && !walletCalls &&
+          <label className="flex items-start gap-3 text-sm text-zinc-300">
+            <input type="checkbox" className="mt-1 accent-[#E7C477]" disabled={active}
+              checked={!!preferences.earlyVideoReply}
+              onChange={event=>updatePreferences({...preferences,earlyVideoReply:event.target.checked})}/>
+            <span>Prepare video replies early
+              <span className="block text-xs text-zinc-400">Start drafting during pauses in your speech. This can shorten the wait and may use more model credits.</span>
+            </span>
+          </label>}
         {!active && !holdToSpeak && provider==='openai' &&
           <label className="flex items-start gap-3 text-sm text-zinc-300">
             <input type="checkbox" checked={preferences.quickOpenAI!==false}

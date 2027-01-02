@@ -605,3 +605,15 @@ test('limit new jokes to the facts heard so far and protect direct recall on vid
     assert.equal(prompt.includes('search is underway'),videoCall);
   }
 });
+
+test('early reply preparation is opt-in for hosted video only and keeps normal interruption timing',()=>{
+  for(const [videoCall,earlyVideoReply,enabled] of [
+    [true,true,true],[false,true,false],[true,undefined,false],[true,'true',false],[true,false,false],
+  ] as const) {
+    const config=buildElevenLabsCallConfig('owner',persona,{videoCall,earlyVideoReply,mode:'english'});
+    const body=hostedAgentBody(config) as any;
+    assert.equal(body.conversation_config.turn.speculative_turn,enabled?true:undefined);
+    assert.equal(body.conversation_config.turn.turn_eagerness,videoCall?'normal':'patient');
+    assert.equal(body.conversation_config.tts.voice_id,persona.voiceId);
+  }
+});

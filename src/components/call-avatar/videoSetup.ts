@@ -110,18 +110,18 @@ export async function prepareCallVideo(image: string, signal: AbortSignal, owner
     complete('access');
     return fastRelay(elapsed, (navigator as Navigator & { connection?: ConnectionEstimate }).connection);
   };
-  const [{ image: photo, pts }, { startVideo, photoFrame }, quick] = await Promise.all([
+  const [{ image: photo, pts, photoReadyAt }, { startVideo, photoFrame }, quick] = await Promise.all([
     import('./portrait').then(async ({ readPortrait }) => {
       const portrait = await readPortrait(image, signal);
       complete('photo');
-      return portrait;
+      return { ...portrait, photoReadyAt: performance.now() };
     }),
     import('./liveVideo').then(player => { complete('player'); return player; }),
     access(),
   ]);
   signal.throwIfAborted();
   // Encode during voice setup, outside the path from microphone ready to session creation.
-  return { photo, frame: { ...photoFrame(photo), fastRelay: quick }, startVideo,
+  return { photo, photoReadyAt, frame: { ...photoFrame(photo), fastRelay: quick }, startVideo,
     closeUp: closePortrait(photo.height, pts[10].y, pts[152].y) };
 }
 

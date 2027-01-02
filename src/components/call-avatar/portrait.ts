@@ -3,7 +3,7 @@ import { background } from './background';
 import { createExpression } from './expression';
 import { shapes } from './performance.json';
 import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
-import { loadFaceModel, withPortraitDetector } from './portraitSetup';
+import { loadFaceModel, standbyDetector, withPortraitDetector } from './portraitSetup';
 import { clamp, type SpeechPose } from './motion';
 
 type Point = { x: number; y: number; z: number };
@@ -321,8 +321,11 @@ async function decodePhoto(url: string, signal: AbortSignal) {
   return photo;
 }
 
+const detectors = standbyDetector(openDetector);
+export const warmPortraitDetector = detectors.warm;
+
 export function readPortrait(url: string, signal: AbortSignal) {
-  return withPortraitDetector(() => decodePhoto(url, signal), () => openDetector(signal),
+  return withPortraitDetector(() => decodePhoto(url, signal), () => detectors.take(signal),
     (photo, model) => detect(photo, model, signal), signal);
 }
 

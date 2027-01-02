@@ -62,6 +62,8 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
   let preparing = -1;
   let shift: { turn: number; at: number; final?: boolean } | undefined;
   let postureVersion = 0;
+  let listeningBeat: { turn: number; since: number; words: number } | undefined;
+  let portrait = false;
   let lastGesture = -Infinity;
   let accent: { turn: number; cue: AvatarCue; timer: ReturnType<typeof setTimeout> } | undefined;
   function endAccent() {
@@ -236,6 +238,7 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
       // Close portraits use shoulders and posture only. Keep larger
       // waist-up gestures farther apart across replies.
       gestureInterval = closeUp ? 12000 : 18000;
+      portrait = closeUp;
       detach?.();
       const controller = new AbortController();
       // Only advance on a real, accepted change. Retransmission, audio packets
@@ -296,13 +299,14 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
       detach = stop;
       return stop;
     },
-    attend() {
+    attend(words = 0) {
       if (pendingPreview === 'neutral') clearPreview();
       if (!enabled || current === 'attentive' || distress(listening) || pendingPreview) return;
       turn++;
       cancelBeat();
       playing = false;
       current = 'attentive';
+      listeningBeat = { turn, since: now(), words };
       publish?.();
       resetAfter(12000);
     },
@@ -313,14 +317,28 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
       if (cue === pendingPreview) return;
       clearPreview();
       if (cue === 'neutral') {
+        if (!caller) return;
+        const count = text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
+        // A longer story deserves an acknowledgement while it is still
+        // being told. Count new words only, never retain the caller's text.
+        if (current === 'attentive' && listeningBeat?.turn === turn &&
+            !playing && preparing !== turn && !distress(listening)) {
+          if (now() - listeningBeat.since >= 2200 && count >= 7 && count > listeningBeat.words) {
+            listeningBeat = undefined;
+            postureVersion++;
+            publish?.();
+            resetAfter(12000);
+          } else listeningBeat.words = Math.max(listeningBeat.words, count);
+          return;
+        }
         // Studio and Super Agent can have partial transcripts without any
         // voice activity events. A short stable stretch of ordinary speech
         // deserves attention, without overriding speech or a stronger cue.
-        if (!caller || !canAttend() || !/[\p{L}\p{N}]/u.test(text)) return;
+        if (!canAttend() || !count) return;
         pendingPreview = cue;
         interim = setTimeout(() => {
           pendingPreview = undefined;
-          if (canAttend()) this.attend();
+          if (canAttend()) this.attend(count);
         }, 180);
         return;
       }
@@ -417,6 +435,12 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
       // Skip the detour through neutral so it cannot delay urgent news.
       const send = publish;
       if (send) queueMicrotask(send);
+    },
+    openingEmphasis() {
+      // An early accent must not pull a hand into a tight portrait, rush
+      // through an emotional peak or steal focus from a serious response.
+      if (!portrait || !canGesture(poseCue()) || now() - lastGesture < gestureInterval) return;
+      this.sustainedSpeech();
     },
     sustainedSpeech() {
       // A connected sentence can lack a distinct accent. Give it a single

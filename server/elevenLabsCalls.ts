@@ -116,6 +116,7 @@ export function buildElevenLabsCallConfig(owner: string, persona: any, input: un
     asr: { provider: 'scribe_realtime' as const, quality: 'high' as const },
     turn: {
       turnEagerness: preferences.videoCall ? 'normal' as const : 'patient' as const,
+      ...(preferences.videoCall && preferences.earlyVideoReply ? { speculativeTurn: true } : {}),
       // This is the silence prompt, not the time to answer a finished turn.
       // The host starts its clock before the picture and typing field are ready.
       turnTimeout: preferences.videoCall ? 25 : 10,

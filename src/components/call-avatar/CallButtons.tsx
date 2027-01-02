@@ -4,6 +4,12 @@ export const videoDisclosure = 'Start live video with your avatar. LemonSlice an
 
 type Props = { disabled?: boolean; dial: (video: boolean) => void; expanded?: boolean };
 
+function prepareVideoTools() {
+  const network = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  if (network?.saveData || (network?.effectiveType && network.effectiveType !== '4g')) return;
+  void import('./portrait').then(module => module.warmPortraitDetector()).catch(() => {});
+}
+
 export function CallButtons({ disabled, dial, expanded }: Props) {
   const label = expanded ? '' : 'hidden sm:inline';
   const style = 'inline-flex items-center justify-center gap-1.5 min-h-11 min-w-11 px-2.5 rounded-xl font-semibold text-xs disabled:opacity-40 hover:brightness-110 focus-visible:ring-2 focus-visible:ring-white ';
@@ -13,6 +19,7 @@ export function CallButtons({ disabled, dial, expanded }: Props) {
       <Phone size={17} aria-hidden /><span className={label}>Voice call</span>
     </button>
     <button type="button" aria-label="Video call" title={videoDisclosure} aria-description={videoDisclosure}
+      onPointerEnter={disabled ? undefined : prepareVideoTools} onFocus={prepareVideoTools}
       disabled={disabled} className={style + 'bg-[#e7c477] text-[#19160f]'} onClick={() => dial(true)}>
       <Video size={18} aria-hidden /><span className={label}>Video call</span>
     </button>

@@ -83,14 +83,14 @@ export function useLiveVideo(
       const dialStartedAt = attempt ? performance.now() : preparation.startedAt;
       // Load the worklet while the local portrait checks finish. Do not
       // create a paid session if this browser cannot route the reply.
-      const [{ photo, frame, startVideo, closeUp }] = await Promise.all([prepared, meter.prepareVideoOutput()]);
+      const [{ photo, photoReadyAt, frame, startVideo, closeUp }] = await Promise.all([prepared, meter.prepareVideoOutput()]);
       if (signal.aborted || !video.current) return;
       if (owner !== getActiveStorageUserId()) return fail('Your account changed. Start a new call.');
       setPhoto(photo);
       stopSetup();
       setProgress('Connecting video…');
       session.current = startVideo({
-        dialStartedAt,
+        dialStartedAt, photoReadyAt: attempt ? undefined : photoReadyAt,
         photo, frame, closeUp, meter, reactions, owner: owner ?? undefined, video: video.current, output: () => output.current(),
         ready() {
           if (signal.aborted) return;

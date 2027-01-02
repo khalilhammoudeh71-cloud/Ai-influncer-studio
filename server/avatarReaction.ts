@@ -182,16 +182,42 @@ const closeEmphasis = [
   'An expressive lift through both shoulders and chest with a small head tilt, then release.',
   'Turns the upper body to one side, the right shoulder drawing back, then faces the caller again.',
 ];
+// In a head-and-shoulders portrait a change of weight at the hip can be
+// invisible. Lead with the part in frame, even for a one-sentence reply.
+const portraitSpeech: Partial<Record<AvatarCue, string[]>> = {
+  conversational: [
+    'One shoulder rolls forward as the head tips toward the caller, eyes engaged.',
+    'The upper body turns slightly left, chin lifting as the shoulders open.',
+    'A relaxed shoulder dip to the right with an expressive lift of the brows.',
+  ],
+  warm: [
+    'Leans in with open shoulders, a soft smile reaching the eyes.',
+    'Left shoulder eases down with a warm nod and gentle eye contact.',
+    'Right shoulder angles toward the caller as the head tilts affectionately.',
+  ],
+  curious: [
+    'Upper body inclines forward in interest, brows lifted.',
+    'Left shoulder rises with a questioning head tilt, focused eyes.',
+    'Right shoulder draws back as the chin lifts in curiosity.',
+  ],
+};
+const portraitAttention = [
+  'Shoulders angle forward in concentration, eyes steady, lips at rest.',
+  'One small nod of recognition as the left shoulder eases back, lips resting.',
+  'Straightens the upper body, shoulders opening with a quiet breath, attentive gaze and relaxed lips.',
+];
 export function directions(cue: AvatarCue, pose = 0, gesture = false, closeUp = false) {
   const posture = alternatives[cue]?.[pose - 1] ?? moods[cue];
+  const speak = closeUp ? portraitSpeech[cue]?.[pose] ?? posture.speak : posture.speak;
+  const listen = closeUp && cue === 'attentive' ? portraitAttention[pose] : posture.listen;
   const speaking = gesture && canGesture(cue)
     ? [cue === 'curious' ? 'Inquisitive, brows raised.' : cue === 'warm' ? 'Warm, kind eyes.' : 'Animated, direct gaze.',
        closeUp ? closeEmphasis[pose] : emphasis[pose],
        closeUp ? framing : 'Keep the original outfit, camera distance and framing.'].join(' ')
-    : [posture.speak, cue === 'conversational' ? 'Hands resting low between gestures. Keep the original outfit, camera distance and framing.' : framing].join(' ');
+    : [speak, cue === 'conversational' && !closeUp ? 'Hands resting low between gestures. Keep the original outfit, camera distance and framing.' : framing].join(' ');
   return {
     agent_prompt: speaking,
-    agent_idle_prompt: ['Listening silently.', posture.listen, framing].join(' '),
+    agent_idle_prompt: ['Listening silently.', listen, framing].join(' '),
   };
 }
 

@@ -26,6 +26,7 @@ export class VideoTurn {
     private readonly sampleRate: 16000 | 24000 = 16000,
     private readonly phraseBreak?: () => void,
     private readonly sustainedSpeech?: () => void,
+    private readonly openingEmphasis?: () => void,
   ) {}
   private audio(bytes: ArrayBuffer) {
     this.send({
@@ -46,12 +47,18 @@ export class VideoTurn {
     if (peak < this.recentPeak * .4) {
       this.softMs += ms;
       this.accentMs = 0;
-    } else if (this.voicedMs >= 1500 && this.softMs >= 100 && peak >= this.recentPeak * .65) {
+    } else if (this.voicedMs >= 520 && this.softMs >= 100 && peak >= this.recentPeak * .65) {
       this.accentMs += ms;
     } else {
       this.softMs = this.accentMs = 0;
     }
-    return this.accentMs >= 60;
+    if (this.accentMs < 60) return false;
+    if (this.voicedMs >= 1500) return true;
+    // A short answer can end before the first phrase break. Offer this
+    // smaller beat without consuming a later change of thought or mood.
+    this.resetEmphasis();
+    this.openingEmphasis?.();
+    return false;
   }
   read(bytes: ArrayBuffer, peak: number, sourceActive?: boolean, hostSpeaking = false) {
     const durationMs = bytes.byteLength * 500 / this.sampleRate;
