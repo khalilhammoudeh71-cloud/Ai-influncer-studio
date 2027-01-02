@@ -1,3 +1,4 @@
+import { useVoiceCatalog } from '../hooks/useVoiceCatalog';
 import { Film } from 'lucide-react';
 import VideoPortraits from '../components/VideoPortraits';
 import type { Portrait } from '../components/portraitExtraction';
@@ -769,32 +770,15 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
   const audioInputRef = useRef<HTMLInputElement>(null);
 
   // ElevenLabs Account Voices State
-  const [accountVoices, setAccountVoices] = useState<Array<{
-    voice_id: string;
-    name: string;
-    readiness?: 'available' | 'processing' | 'verification_required';
-    category?: string;
-    preview_url?: string;
-    labels?: Record<string, string>;
-    description?: string;
-  }>>([]);
-  const [isLoadingAccountVoices, setIsLoadingAccountVoices] = useState(false);
+  const {voices: accountVoices, loading: isLoadingAccountVoices, refresh: fetchAccountVoices} =
+    useVoiceCatalog(api.voice.getVoices, true, true);
   const [playingAccountAudioId, setPlayingAccountAudioId] = useState<string | null>(null);
   const accountAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // HeyGen private account voices (Starfish-compatible for audio previews and persona speech)
-  const [heyGenVoices, setHeyGenVoices] = useState<Array<{
-    voice_id: string;
-    name: string;
-    language: string;
-    gender: string;
-    support_pause: boolean;
-    support_locale: boolean;
-    preview_audio_url: string;
-  }>>([]);
-  const [isLoadingHeyGenVoices, setIsLoadingHeyGenVoices] = useState(false);
+  const {voices: heyGenVoices, loading: isLoadingHeyGenVoices, error: heyGenLoadError, refresh: fetchHeyGenVoices} =
+    useVoiceCatalog(api.voice.getHeyGenVoices, voiceTab === 'heygen', true);
   const [playingHeyGenAudioId, setPlayingHeyGenAudioId] = useState<string | null>(null);
-  const [heyGenLoadError, setHeyGenLoadError] = useState('');
   const [showHeyGenSignIn, setShowHeyGenSignIn] = useState(false);
   const [heyGenSignInEmail, setHeyGenSignInEmail] = useState('');
   const [heyGenSignInPassword, setHeyGenSignInPassword] = useState('');
@@ -802,39 +786,7 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
   const [isHeyGenGoogleSigningIn, setIsHeyGenGoogleSigningIn] = useState(false);
   const heyGenAudioRef = useRef<HTMLAudioElement | null>(null);
 
-  const fetchAccountVoices = async () => {
-    setIsLoadingAccountVoices(true);
-    try { const data = await api.voice.getVoices(); setAccountVoices(data.voices || []); }
-    catch (error) { toast.error(error instanceof Error ? error.message : 'Could not load voices. Refresh to try again.'); }
-    finally { setIsLoadingAccountVoices(false); }
-  };
-
-  useEffect(() => {
-    if ((voiceTab === 'account' || voiceTab === 'preset') && accountVoices.length === 0) {
-      fetchAccountVoices();
-    }
-  }, [voiceTab]);
-
   const handlePlayAccountVoicePreview = async (id: string, _name?: string, _url?: string) => { await playDraftPreview(id, 'elevenlabs', _url);
-  };
-
-  const fetchHeyGenVoices = async () => {
-    setIsLoadingHeyGenVoices(true);
-    setHeyGenLoadError('');
-    try {
-      const data = await api.voice.getHeyGenVoices();
-      setHeyGenVoices(Array.isArray(data.voices) ? data.voices : []);
-    } catch (err: any) {
-      console.warn('[HeyGen Account Voices Error]:', err?.message || err);
-      setHeyGenVoices([]);
-      const message = err?.message || 'Could not load your HeyGen voices';
-      setHeyGenLoadError(message);
-      if (!message.toLowerCase().includes('sign-in')) {
-        toast.error(message);
-      }
-    } finally {
-      setIsLoadingHeyGenVoices(false);
-    }
   };
 
   useEffect(() => {
@@ -918,12 +870,6 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
     }
   };
 
-  useEffect(() => {
-    if (voiceTab === 'heygen' && heyGenVoices.length === 0) {
-      fetchHeyGenVoices();
-    }
-  }, [voiceTab]);
-
   const handlePlayHeyGenVoicePreview = async (id: string, _name: string, _url?: string) => { await playDraftPreview(id, 'heygen', _url);
   };
 
@@ -951,23 +897,6 @@ export default function CreatePersonaPage({ callClone, personas, setPersonas, on
   const [audioSampleList, setAudioSampleList] = useState<Array<VoiceSample>>([]);
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
   const samplePlayers = useRef(new Map<number, HTMLAudioElement>());
-
-  useEffect(() => {
-    const fetchAccountVoices = async () => {
-      setIsLoadingAccountVoices(true);
-      try {
-        const res = await api.voice.getElevenLabsVoices();
-        if (res && Array.isArray(res.voices)) {
-          setAccountVoices(res.voices as any);
-        }
-      } catch (err) {
-        console.warn('[Account Voices Fetch Note]:', err);
-      } finally {
-        setIsLoadingAccountVoices(false);
-      }
-    };
-    fetchAccountVoices();
-  }, []);
 
   // Dedicated Persona Generations Vault (Kept separate from training reference photos)
   const [generationsVault, setGenerationsVault] = useState<GeneratedImage[]>([]);

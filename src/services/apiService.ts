@@ -452,7 +452,7 @@ export const api = {
         support_pause: boolean;
         support_locale: boolean;
         preview_audio_url: string;
-      }>; hasMore: boolean; nextToken: string | null }>('/heygen-voices'),
+      }>; hasMore: boolean; nextToken: string | null }>('/heygen-voices', {signal}),
     // A one-minute mono 24 kHz WAV fits inline. No separate copy of the
     // caller's sample is needed in the workspace media bucket.
     cloneFromCall: (engine: 'elevenlabs' | 'grok-tts' | 'minimax-clone', name: string, audio: string, speakerAuthorized: boolean, scope: {signal: AbortSignal; owner: string}) => {

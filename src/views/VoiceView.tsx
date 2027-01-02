@@ -1,3 +1,4 @@
+import { useVoiceCatalog } from '../hooks/useVoiceCatalog';
 import { isMiniMaxClone, voiceCloningModel } from '../../shared/voiceCloningModels';
 import { SampleCloneForm } from '../components/AvatarVoiceClone';
 import { CloneModes, type CloneMode } from '../components/VoiceModes';
@@ -181,9 +182,6 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
   // ElevenLabs state
   const [veniceVoice,setVeniceVoice]=useState('');
   const [voiceEngine, setVoiceEngine] = useState('elevenlabs');
-  const [elevenLabsVoices, setElevenLabsVoices] = useState<ElevenLabsVoice[]>([]);
-  const [isLoadingVoices, setIsLoadingVoices] = useState(false);
-  const [voicesError, setVoicesError] = useState<string | null>(null);
   const [selectedELVoiceId, setSelectedELVoiceId] = useState<string>('');
   const [voiceSearch, setVoiceSearch] = useState('');
 
@@ -256,20 +254,8 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
   useEffect(() => () => { cloneGuard.current.change(); previewPlayer.current.stop(); }, []);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
 
-  const fetchVoices = async () => {
-    setIsLoadingVoices(true);
-    setVoicesError(null);
-    try {
-      const data = await api.voice.getVoices();
-      setElevenLabsVoices(data.voices);
-
-    } catch (err: any) {
-      console.error('[Voice] Failed to fetch ElevenLabs voices:', err);
-      setVoicesError(err.message || 'Failed to load voices');
-    } finally {
-      setIsLoadingVoices(false);
-    }
-  };
+  const {voices: elevenLabsVoices, loading: isLoadingVoices, error: voicesError, refresh: fetchVoices} =
+    useVoiceCatalog(api.voice.getVoices, voiceEngine === 'elevenlabs' && hasElevenLabsKey);
 
   const handleWebcamCreatorComplete = async (avatarId: string, voice?: SpokenClone, portraitBase64?: string) => {
     if (voice) {
@@ -501,14 +487,6 @@ export default function VoiceView({ persona, personas, onSelectPersona, nav, bil
       }
     }).catch(() => {});
   }, []);
-
-  // Fetch ElevenLabs voices when engine is selected
-  useEffect(() => {
-    if (voiceEngine !== 'elevenlabs' || !hasElevenLabsKey) return;
-    if (elevenLabsVoices.length > 0) return; // already loaded
-
-    fetchVoices();
-  }, [voiceEngine, hasElevenLabsKey, elevenLabsVoices.length]);
 
   // Reset selected voice when switching native engines
   useEffect(() => {
