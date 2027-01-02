@@ -1,5 +1,5 @@
 import { estimateDelay, type Sample } from './lipSync';
-import { motionDelay } from './motionDelay';
+import { motionDelay, speechAgreement } from './motionDelay';
 import { previewTiming } from './previewTiming';
 import { audioPresentationTime } from './previewAudio';
 
@@ -39,7 +39,7 @@ export function checkResult(sound: Sample[], mouth: Sample[], applied = 0, sugge
   // otherwise move the correct match outside the tracker's search range.
   // Use the actual playback delay, including its sign, only once.
   const source = applied ? sound.map(([t, level]): Sample => [t - applied, level]) : sound;
-  const levelMatch = estimateDelay(source, mouth, true);
+  const levelMatch = estimateDelay(source, mouth, true) ?? speechAgreement(source, mouth);
   const motionMatch = motionDelay(source, mouth);
   if (levelMatch !== undefined && motionMatch !== undefined && Math.abs(levelMatch - motionMatch) > 70)
     return 'Inconclusive. Speech and mouth movements gave conflicting timings.';

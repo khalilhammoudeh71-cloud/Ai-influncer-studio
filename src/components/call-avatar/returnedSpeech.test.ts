@@ -154,3 +154,51 @@ test('a quiet gap before the last canceled word cannot reopen an already measure
   assert.deepEqual(events,['first','open','next']);
   monitor.close();
 });
+
+test('opening hold can release early without leaving expression timing stuck at 1500 ms',t=>{
+  t.mock.timers.enable({apis:['setInterval','setTimeout']});
+  let audible=false, hold=1500, taps=0;
+  const events:boolean[]=[];
+  const ctx={
+    state:'running', currentTime:0,
+    createAnalyser(){
+      const output=taps++%2===1;
+      return {getFloatTimeDomainData(a:Float32Array){a.fill(!output || audible ? .08 : 0);}};
+    },
+    createMediaStreamSource(){return {connect(){},disconnect(){}};},
+  } as unknown as AudioContext;
+  let connections=0;
+  const output={connect(){connections++;},disconnect(to:AudioNode){assert.ok(to);connections--;}} as unknown as AudioNode;
+  const monitor=returnedSpeech(ctx,{} as MediaStream,()=>hold,()=>output);
+  monitor.arm(value=>events.push(value));
+  t.mock.timers.tick(20);
+  hold=100;
+  t.mock.timers.tick(100);
+  assert.deepEqual(events,[]);
+  audible=true;
+  t.mock.timers.tick(20);
+  assert.deepEqual(events,[true]);
+  assert.equal(connections,0);
+  t.mock.timers.tick(2000);
+  assert.deepEqual(events,[true]);
+  monitor.close();
+});
+
+test('a silent output after active input never counts as a heard reply',t=>{
+  t.mock.timers.enable({apis:['setInterval','setTimeout']});
+  let n=0;
+  const ctx={state:'running',currentTime:0,
+    createAnalyser(){
+      const first=!n++;
+      return {getFloatTimeDomainData(a:Float32Array){a.fill(first ? .1 : 0);}};
+    }, createMediaStreamSource(){return {connect(){},disconnect(){}};},
+  } as unknown as AudioContext;
+  const output={connect(){},disconnect(){}} as unknown as AudioNode;
+  const monitor=returnedSpeech(ctx,{} as MediaStream,()=>65,()=>output);
+  const heard:boolean[]=[];
+  monitor.arm(value=>heard.push(value));
+  t.mock.timers.tick(20);
+  t.mock.timers.tick(3000);
+  assert.deepEqual(heard,[false]);
+  monitor.close();
+});

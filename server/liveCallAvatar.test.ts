@@ -349,3 +349,22 @@ test('close-up CWM emphasis varies upper-body actions, without introducing hand 
   }
   assert.deepEqual(events,['lean_slow','move_more','lean_long']);
 });
+
+test('viewer can join while the renderer starts, with only the subscribe token for that same room',async()=>{
+  const config=avatarConfig('test-1',env)!;
+  let viewer:{url:string;token:string}|undefined;
+  let publisher='';
+  const result=await startAvatar(config,frame,async(_,options)=>{
+    assert.ok(viewer);
+    publisher=JSON.parse(String(options?.body)).livekit_properties.livekit_token;
+    return Response.json({websocket_address:'wss://socket.invalid'});
+  },grant=>{viewer=grant;});
+  assert.deepEqual(viewer,{url:result.url,token:result.token});
+  const verifier=new TokenVerifier(env.LIVEKIT_API_KEY,env.LIVEKIT_API_SECRET);
+  const [a,b]=await Promise.all([verifier.verify(result.token),verifier.verify(publisher)]);
+  assert.equal(a.video?.room,b.video?.room);
+  assert.equal(a.video?.canPublish,false);
+  assert.equal(a.video?.canPublishData,false);
+  assert.equal(a.video?.canSubscribe,true);
+  assert.equal(b.video?.canSubscribe,false);
+});

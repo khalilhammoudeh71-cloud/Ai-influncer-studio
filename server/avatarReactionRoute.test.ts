@@ -31,7 +31,13 @@ test('reaction updates verify each caller and session without waiting for the cr
     return {data:{user:{id:token,email_confirmed_at:token==='pending'?null:'confirmed'}}};
   });
   const localFetch=globalThis.fetch;
+  let sessionCalls=0;
+  let start: (()=>Promise<Response>)|undefined;
   t.mock.method(globalThis,'fetch',async (url:string,opts:RequestInit)=>{
+    if(url==='https://lemonslice.com/api/liveai/sessions' && start) {
+      sessionCalls++;
+      return start();
+    }
     assert.equal(url,'https://lemonslice.com/api/liveai/sessions/session-id/control');
     events.push(JSON.parse(String(opts.body)).event);
     return new Response(null,{status:204});
@@ -69,4 +75,34 @@ test('reaction updates verify each caller and session without waiting for the cr
   const denied = await localFetch('http://127.0.0.1:'+addr.port+'/avatar/options',{headers:{Authorization:'Bearer excluded'}});
   assert.deepEqual(await denied.json(),{enabled:false});
   assert.equal(events.length,2);
+
+  const session=(token:string,stream=true)=>localFetch('http://127.0.0.1:'+addr.port+'/avatar/session',{
+    method:'POST', headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,
+      Accept:stream?'application/x-ndjson':'application/json'},
+    body:JSON.stringify({image:'/9j/'+Buffer.alloc(100).toString('base64'),aspect:'2x3'}),
+  });
+  let release!:(value:Response)=>void;
+  const held=new Promise<Response>(resolve=>{release=resolve;});
+  start=()=>held;
+  assert.equal((await session('excluded')).status,403);
+  assert.equal(sessionCalls,0);
+  const {readAvatarSession}=await import('../src/components/call-avatar/avatarSession');
+  const open=async()=>{
+    const res=await session('owner');
+    assert.match(res.headers.get('Cache-Control')??'',/no-store/);
+    return readAvatarSession(res,(url,token)=>{
+      assert.equal(url,env.LIVEKIT_URL);
+      assert.ok(token);
+      release(Response.json({websocket_address:'wss://socket.invalid',session_id:'fixture'}));
+    });
+  };
+  const deadline=setTimeout(()=>release(new Response(null,{status:504})),2000);
+  try {
+    assert.equal((await open()).socket,'wss://socket.invalid');
+  } finally { clearTimeout(deadline); }
+  assert.equal(sessionCalls,1);
+  start=async()=>new Response(null,{status:503});
+  await assert.rejects(open(),/Missing video session/);
+  assert.equal((await session('owner',false)).status,503);
+  assert.equal(sessionCalls,3);
 });

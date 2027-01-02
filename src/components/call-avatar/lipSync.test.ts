@@ -427,3 +427,43 @@ test('automatic tracking cannot reverse playback by counting the same short tail
   }
   assert.equal(current,speechLeadIn);
 });
+
+test('a long wait for speech cannot hide matching syllables or move the presentation clock', async()=>{
+  const {checkResult}=await import('./liveTimingCheck');
+  const pause=5500;
+  const {sound,mouth}=expressiveSpeech(140);
+  const quiet=Array.from({length:220},(_,i):Sample=>[i*25,0]);
+  const still=Array.from({length:137},(_,i):Sample=>[i*40,.14]);
+  const heard=[...quiet,...sound.map(([t,v]):Sample=>[t+pause+65,v])];
+  const seen=[...still,...mouth.map(([t,v]):Sample=>[t+pause,v])];
+  const targets:number[]=[];
+  assert.match(checkResult(heard,seen,65,ms=>targets.push(ms)),/Voice leads/);
+  assert.ok(Math.abs(targets[0]-140)<=20);
+});
+
+test('motion and loudness must agree across the reply, even with a changing resting pose', async()=>{
+  const {speechAgreement}=await import('./motionDelay');
+  for(const lag of [-230,0,160]){
+    const {sound,mouth}=expressiveSpeech(lag);
+    const clear=mouth.map(([t,v]):Sample=>[t,v-.1*Math.sin(t/1240)]);
+    assert.ok(Math.abs((speechAgreement(sound,clear)??Infinity)-lag)<=20);
+    assert.equal(speechAgreement(sound,clear.filter(([t])=>t<2300||t>5200)),undefined);
+    assert.equal(speechAgreement(sound,clear.map(([t],i)=>[t,clear[clear.length-1-i][1]])),undefined);
+    assert.equal(speechAgreement(sound,clear.map(([t]):Sample=>[t,.1])),undefined);
+    const drifting=expressiveSpeech(lag,lag+320);
+    assert.equal(speechAgreement(sound,drifting.mouth.map(([t,v]):Sample=>[t,v-.1*Math.sin(t/1240)])),undefined);
+  }
+});
+
+test('a picture hold cannot erase the visible end of a word during a shorter pause',()=>{
+  const samples:Sample[]=Array.from({length:100},(_,i)=>[10*i,i<80 ? .07 : 0]);
+  assert.equal(quietAdjustment(samples,990,-350,0),-350);
+  assert.equal(quietAdjustment(samples,990,-350,-100),-350);
+  assert.equal(quietAdjustment(samples,990,-100,-400),-100);
+});
+
+test('large corrections require more than one loud phrase against unrelated movement',()=>{
+  const {sound,mouth}=greeting(890);
+  const noisy=mouth.map(([t,v],i):Sample=>[t,v+.094*Math.sin(i*4.79)]);
+  assert.equal(estimateDelay(sound,noisy,true),undefined);
+});

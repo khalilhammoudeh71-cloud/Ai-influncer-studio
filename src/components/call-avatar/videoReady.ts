@@ -1,10 +1,12 @@
 // Local timing only. A cue acknowledgement does not measure visible motion.
 export function videoTimings(dialStartedAt?: number, now = () => performance.now()) {
   const requestedAt = now();
+  let sessionAt: number | undefined;
   let frameAt: number | undefined;
   let sentAt: number | undefined;
   let cueMs: number | undefined;
   return {
+    sessionReady() { sessionAt ??= now(); },
     frame() { frameAt ??= now(); },
     sendCue() {
       sentAt = now();
@@ -14,6 +16,8 @@ export function videoTimings(dialStartedAt?: number, now = () => performance.now
       if (sentAt != null) cueMs = now() - sentAt;
     },
     stats: () => ({
+      sessionMs: sessionAt == null ? undefined : sessionAt - requestedAt,
+      streamMs: sessionAt == null || frameAt == null ? undefined : frameAt - sessionAt,
       firstFrameMs: frameAt == null ? undefined : frameAt - requestedAt,
       dialMs: frameAt == null || dialStartedAt == null ? undefined : frameAt - dialStartedAt,
       cueMs,

@@ -45,6 +45,7 @@ export async function startAvatar(
   config: Config,
   frame: AvatarFrame,
   request = fetch,
+  onViewer?: (viewer: { url: string; token: string }) => void,
 ) {
   const room = 'studio-avatar-' + randomUUID();
   const ticket = (publish: boolean) => {
@@ -64,6 +65,7 @@ export async function startAvatar(
     return token.toJwt();
   };
   const [renderer, token] = await Promise.all([ticket(true), ticket(false)]);
+  onViewer?.({ url: config.url, token });
   const response = await request('https://lemonslice.com/api/liveai/sessions', {
     method: 'POST',
     headers: { 'X-API-Key': config.key, 'Content-Type': 'application/json' },

@@ -1,8 +1,10 @@
 // Observe the incoming performer track without connecting it to another
 // speaker. The caller's mic and the outgoing synthesis never enter this tap.
-export function returnedSpeech(context: AudioContext, performer: MediaStream, delayMs: () => number) {
+export function returnedSpeech(context: AudioContext, performer: MediaStream, delayMs: () => number,
+                               output?: () => AudioNode | undefined) {
   let source: MediaStreamAudioSourceNode | undefined;
   let analyser: AnalyserNode | undefined;
+  let speaker: { node: AudioNode; meter: AnalyserNode } | undefined;
   let interval: ReturnType<typeof setInterval> | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const samples = new Float32Array(2048);
@@ -26,6 +28,10 @@ export function returnedSpeech(context: AudioContext, performer: MediaStream, de
     clearInterval(interval);
     clearTimeout(timeout);
     clearTimeout(deadline);
+    if (speaker) {
+      try { speaker.node.disconnect(speaker.meter); } catch { /* Output already switched. */ }
+      speaker = undefined;
+    }
     reopen = undefined;
     waiting = undefined;
   }
@@ -38,10 +44,15 @@ export function returnedSpeech(context: AudioContext, performer: MediaStream, de
   function sample() {
     if (!analyser || !waiting) return;
     try {
-      analyser.getFloatTimeDomainData(samples);
+      if (speaker && output?.() !== speaker.node) return finish();
+      (speaker?.meter ?? analyser).getFloatTimeDomainData(samples);
       let power = 0;
       for (const value of samples) power += value * value;
       const quiet = power < samples.length * .003 ** 2;
+      if (speaker) {
+        if (!quiet) finish(true);
+        return;
+      }
       const elapsedMs = (context.currentTime - sentAt) * 1000;
       if (reopen) {
         // A replacement can be sent before the canceled audio has drained
@@ -54,10 +65,22 @@ export function returnedSpeech(context: AudioContext, performer: MediaStream, de
       if (quiet || needSilence) return;
       if (Number.isFinite(elapsedMs) && elapsedMs > 0)
         fastestReturnMs = Math.min(fastestReturnMs ?? Infinity, elapsedMs);
+      // Track lips can shorten its opening hold from 1500 ms to a few
+      // frames. Follow the actual output instead of scheduling expression
+      // changes against a temporary delay. Never route it back to the mic.
+      const node = output?.();
+      const delay = delayMs();
+      if (node && delay > 0) {
+        const meter = context.createAnalyser();
+        meter.fftSize = samples.length;
+        node.connect(meter);
+        speaker = { node, meter };
+        clearTimeout(timeout);
+        timeout = setTimeout(finish, delay + 250);
+        return;
+      }
       clearInterval(interval);
       clearTimeout(timeout);
-      // The analyser sees the raw return, ahead of any manual speaker delay.
-      const delay = delayMs();
       if (delay > 0) timeout = setTimeout(() => finish(true), delay);
       else finish(true);
     } catch { finish(); }

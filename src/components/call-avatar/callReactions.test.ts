@@ -1040,7 +1040,7 @@ test('one speech accent releases to the same posture and gives way immediately t
   now=24000;
   r.phraseBreak();
   await tick();
-  assert.equal(sent.at(-1),'curious1 accent');
+  assert.equal(sent.at(-1),'curious2 accent','a new mood should not repeat the previous shoulder movement');
   r.interrupt();
   r.listen('She ran into traffic!',true);
   r.whenHeard()(true);

@@ -128,6 +128,10 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
             <div><dt>Frame rate</dt><dd>{stats.fps == null ? 'Measuring…' : stats.fps + ' fps'}</dd></div>
             {stats.dialMs != null && <div><dt>Dial to video</dt><dd>{(stats.dialMs / 1000).toFixed(1)} s</dd></div>}
             {stats.firstFrameMs != null && <div><dt>Video setup</dt><dd>{(stats.firstFrameMs / 1000).toFixed(1)} s</dd></div>}
+            {stats.sessionMs != null && stats.streamMs != null && <>
+              <div title="Time until Studio received the avatar session"><dt>Avatar session</dt><dd>{(stats.sessionMs / 1000).toFixed(2)} s</dd></div>
+              <div title="Remaining wait for both tracks and moving video"><dt>Stream to screen</dt><dd>{(stats.streamMs / 1000).toFixed(2)} s</dd></div>
+            </>}
             {stats.replyMs != null && <div title="Time from submitted text or final transcript to the first detected avatar audio, including any voice delay">
               <dt>Reply audio</dt><dd>{(stats.replyMs / 1000).toFixed(1)} s</dd>
             </div>}

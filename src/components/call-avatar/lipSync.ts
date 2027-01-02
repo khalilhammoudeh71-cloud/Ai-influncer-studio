@@ -1,3 +1,4 @@
+import { speechAgreement } from './motionDelay';
 import { maxDelay } from './voiceDelay';
 import { maxPictureDelay } from './pictureDelay';
 
@@ -53,6 +54,9 @@ export function estimateDelay(sound: Sample[], mouth: Sample[], signed = false) 
     candidates.push({ lag, score: correlation(span, mouth, lag) });
   candidates.sort((a, b) => b.score - a.score);
   const best = candidates[0];
+  // A very long hold can match a completely different phrase. Require a
+  // stronger peak before a partial overlap can move the voice that far.
+  if (best.lag > 500 && best.score < .8) return;
   if (best.score < .45 || (!signed && best.lag < -60) || best.lag < -maxPictureDelay || best.lag > maxDelay) return;
   if (candidates.some(c => Math.abs(c.lag - best.lag) > 150 && c.score > best.score - .08)) return;
 
@@ -98,8 +102,13 @@ export function quietAdjustment(samples: Sample[], time: number, current: number
   if (left > pointer - 35 || right < Math.min(time, pointer + 35)) return current;
   // Before changing the picture, the entire audible buffer must have
   // drained into the same pause. Never hold both tracks simultaneously.
-  if (target < 0 && right === time) return time - left >= 120 ? target : current;
-  if (current < 0 && (right !== time || time - left < 120)) return current;
+  if (current < 0 || target < 0) {
+    // Flushing the delayed canvas also discards its queued frames. Cover
+    // both the old and new picture hold before jumping at a pause.
+    const drain = Math.max(120, 35 - current, 35 - target);
+    if (right !== time || time - left < drain) return current;
+    if (target < 0) return target;
+  }
   const min = right === time ? 0 : Math.ceil((time - right + 35) / 5) * 5;
   const max = Math.floor((time - left - 35) / 5) * 5;
   return Math.min(max, Math.max(min, target));
@@ -188,7 +197,7 @@ export class LipSyncCheck {
     if (this.adjustment && this.mouth.length > 900) this.mouth.splice(0, 100);
   };
   private estimate(samples: Sample[]) {
-    const normalized = estimateDelay(samples, this.mouth, true);
+    const normalized = estimateDelay(samples, this.mouth, true) ?? speechAgreement(samples, this.mouth);
     if (normalized === undefined || !this.shift || normalized + this.shift >= 0) return normalized;
     // The latest packet queue can shrink *after* the words were shown.
     // Before advancing audio, require agreement from the actual frame times,

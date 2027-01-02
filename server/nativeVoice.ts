@@ -98,8 +98,19 @@ export function createNativeVoiceRouter(deps: { readCallPersona?(userId:string, 
     const config = avatarConfig(req.user.id);
     if (!config) return res.status(403).json({error:'Live video is not configured for this account.'});
     if (!validAvatarFrame(req.body)) return res.status(400).json({error:'Choose a valid reference photo.'});
-    try { res.json(await startAvatar(config,req.body)); }
-    catch { res.status(503).json({error:'Live video could not connect. Check the video service and plan.'}); }
+    const streamViewer = req.get('Accept') === 'application/x-ndjson';
+    try {
+      if (!streamViewer) return res.json(await startAvatar(config, req.body));
+      const { socket, reactionTicket, audioSampleRate } = await startAvatar(config, req.body, fetch, viewer => {
+        res.set('Cache-Control', 'no-store, no-transform').type('application/x-ndjson');
+        res.write(JSON.stringify(viewer) + '\n');
+      });
+      res.end(JSON.stringify({ socket, reactionTicket, audioSampleRate }) + '\n');
+    } catch {
+      const error = 'Live video could not connect. Check the video service and plan.';
+      if (res.headersSent) return res.end(JSON.stringify({ error }) + '\n');
+      res.status(503).json({ error });
+    }
   });
   const elevenlabs = elevenLabsCallDependencies(deps.readPersonas);
   const callDependencies = (req: AuthenticatedRequest) => ({ ...elevenlabs,

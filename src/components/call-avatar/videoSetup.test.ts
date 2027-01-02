@@ -243,3 +243,50 @@ test('a close portrait directs movement to the shoulders without cropping or sen
   assert.equal(closePortrait(1200,100,330),false);
   assert.equal(closePortrait(600,NaN,40),true);
 });
+
+test('early media handshake starts before the socket is ready and works across split chunks',async()=>{
+  const {readAvatarSession}=await import('./avatarSession');
+  const encoder=new TextEncoder();
+  let started!:()=>void, controller!:ReadableStreamDefaultController<Uint8Array>;
+  const waiting=new Promise<void>(resolve=>{started=resolve;});
+  const response=new Response(new ReadableStream<Uint8Array>({start(c){controller=c;}}),
+    {headers:{'Content-Type':'application/x-ndjson; charset=utf-8'}});
+  const joins:string[]=[];
+  const session=readAvatarSession(response,(url,token)=>{joins.push(url+token);started();});
+  controller.enqueue(encoder.encode('{"url":"wss://call.invalid",'));
+  controller.enqueue(encoder.encode('"token":"viewer"}\n{"soc'));
+  await Promise.race([waiting,session]);
+  assert.deepEqual(joins,['wss://call.invalidviewer']);
+  controller.enqueue(encoder.encode('ket":"wss://socket.invalid","audioSampleRate":24000}\n'));
+  controller.close();
+  assert.equal((await session).audioSampleRate,24000);
+  assert.equal(joins.length,1);
+});
+
+test('single-response servers still join once and failed or truncated starts never redial',async()=>{
+  const {readAvatarSession}=await import('./avatarSession');
+  const viewer={url:'wss://call.invalid',token:'guest'};
+  let count=0;
+  const join=()=>{count++;};
+  const old=await readAvatarSession(Response.json({...viewer,socket:'wss://socket.invalid'}),join);
+  assert.equal(old.socket,'wss://socket.invalid');
+  assert.equal(count,1);
+  for(const tail of ['', '{"error":true}\n','{"socket":"wrong"}']){
+    const response=new Response(JSON.stringify(viewer)+'\n'+tail,{headers:{'Content-Type':'application/x-ndjson'}});
+    await assert.rejects(readAvatarSession(response,join));
+  }
+  assert.equal(count,4);
+});
+
+test('show renderer setup separately from the remaining media and paint wait',()=>{
+  let t=10;
+  const time=videoTimings(0,()=>t);
+  t=210;
+  time.sessionReady();
+  t=610;
+  time.sessionReady();
+  time.frame();
+  assert.equal(time.stats().sessionMs,200);
+  assert.equal(time.stats().streamMs,400);
+  assert.equal(time.stats().firstFrameMs,600);
+});

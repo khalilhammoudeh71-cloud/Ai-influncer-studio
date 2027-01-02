@@ -698,6 +698,13 @@ test('a video reply can guide the next spoken turn without sending tentative wor
     options.onMessage({role:'agent',event_id:2,message:'Okay, no jokes. Is anyone looking for Milo and where did he go?'});
     assert.equal(notes.length,video?1:0);
     if(video){assert.doesNotMatch(notes[0],/Milo/);assert.match(notes[0],/question/i);}
+    for(let i=0;i<2;i++)
+      options.onMessage({role:'user',event_id:3,message:"Milo ran into traffic. We're already looking for him."});
+    assert.equal(notes.length,video?2:0);
+    if(video){
+      assert.match(notes[1],/search in progress.*statement/i);
+      assert.doesNotMatch(notes[1],/Milo|traffic/);
+    }
     await call.end();
   }
 });
@@ -710,4 +717,13 @@ test('video context treats a threat differently from the caller looking for some
   assert.equal(beforeVideoMessage('I am looking for a restaurant.'),undefined);
   assert.equal(afterVideoReply('No kidding! That is amazing.'),undefined);
   assert.match(afterVideoReply('He got a promotion.', 'amused') ?? '', /serious/);
+});
+
+test('humor stays in this telling and yields to recalls or genuine worry',async()=>{
+  const {beforeVideoMessage}=await import('../../shared/videoConversation');
+  const joke=beforeVideoMessage('Everyone burst out laughing. My cat fired my boss!');
+  assert.match(joke??'',/this telling/i);
+  assert.doesNotMatch(joke??'',/cat|boss/i);
+  assert.match(beforeVideoMessage('Hahaha. Actually she ran into traffic!')??'',/danger/i);
+  assert.match(beforeVideoMessage('Haha, retell the story for me.')??'',/recap/i);
 });

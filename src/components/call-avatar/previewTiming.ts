@@ -30,9 +30,9 @@ export class GreetingTiming {
 }
 
 // A short opening syllable can last just two frames at 25–30 fps. Keep
-// both while waiting for speech, then reduce the cost of landmark tracking.
+// both throughout speech. Only throttle faster streams after the opening.
 export function shouldSampleFrame(last: number, time: number, waiting: boolean) {
-  return time > last && (waiting || time - last >= 42);
+  return time > last && (waiting || time - last >= 30);
 }
 
 export async function previewTiming(

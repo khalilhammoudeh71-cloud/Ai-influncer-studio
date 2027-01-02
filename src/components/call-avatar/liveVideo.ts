@@ -1,3 +1,4 @@
+import { readAvatarSession } from './avatarSession';
 import type { CallReactions } from './callReactions';
 import { Room, RoomEvent, VideoQuality, type RemoteTrackPublication } from 'livekit-client';
 import { getAuthHeaders } from '../../services/apiService';
@@ -264,7 +265,8 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
       // context. Neither output connects back to the avatar input.
       speaker = avatarSpeaker(video, stream, previewContext ?? relay!.context as AudioContext,
         previewContext ? 'preview' : 'call', originalMute);
-      if (reactions) speech = returnedSpeech(relay!.context as AudioContext, stream, () => speaker?.applied() ?? 0);
+      if (reactions) speech = returnedSpeech(relay!.context as AudioContext, stream,
+        () => speaker?.applied() ?? 0, () => speaker?.path()?.output);
       const updateTiming = () => {
         confirmTiming = undefined;
         if (paired()) {
@@ -306,6 +308,20 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
       fail('Could not switch playback. Try again between replies.');
     }
   }
+  async function joinRoom(url: string, token: string) {
+    if (closed) return;
+    room.on(RoomEvent.Disconnected, () => fail());
+    room.on(RoomEvent.TrackUnsubscribed, () => fail());
+    room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+      if (closed || participant.identity !== 'performer') return;
+      if (track.mediaStreamTrack.kind === 'video') videoPublication = publication;
+      performerStream = track.mediaStream ?? performerStream;
+      stream.addTrack(track.mediaStreamTrack);
+      void attach();
+    });
+    await room.connect(url, token);
+    if (closed) void room.disconnect().catch(() => {});
+  }
   async function connect() {
     const [headers, body] = await Promise.all([
       getAuthHeaders(owner),
@@ -323,7 +339,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
     }
     const response = await fetch('/api/native-voice/avatar/session', {
       method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
+      headers: { ...headers, 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
       body,
       signal: AbortSignal.timeout(26000),
     });
@@ -331,7 +347,10 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
       fail('The video service could not start a session.');
       return;
     }
-    const { socket, url, token, reactionTicket, audioSampleRate } = await response.json();
+    const { socket, reactionTicket, audioSampleRate } = await readAvatarSession(response, (url, token) => {
+      void joinRoom(url, token).catch(() => fail('Could not join the video room.'));
+    });
+    timings.sessionReady();
     // A cached / older server may not support negotiation. Never label 16 kHz
     // samples as 24 kHz or start the audio tap before the rate is known.
     const rate = audioSampleRate === 24000 ? 24000 : 16000;
@@ -391,18 +410,6 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
       }
     };
     channel.onclose = channel.onerror = () => fail();
-    if (closed) return;
-    room.on(RoomEvent.Disconnected, () => fail());
-    room.on(RoomEvent.TrackUnsubscribed, () => fail());
-    room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
-      if (closed || participant.identity !== 'performer') return;
-      if (track.mediaStreamTrack.kind === 'video') videoPublication = publication;
-      performerStream = track.mediaStream ?? performerStream;
-      stream.addTrack(track.mediaStreamTrack);
-      void attach();
-    });
-    await room.connect(url, token);
-    if (closed) void room.disconnect().catch(() => {});
   }
   window.addEventListener('pagehide', close);
   void connect().catch(() => fail('Could not connect live video.'));

@@ -595,3 +595,13 @@ test('video history recognizes a double check-in with only one question mark and
     assert.ok(!live.recentPatterns?.length,answer);
   }
 });
+
+test('limit new jokes to the facts heard so far and protect direct recall on video calls',()=>{
+  for(const videoCall of [true,false]){
+    const conf=buildElevenLabsCallConfig('owner',persona,{videoCall},true);
+    const prompt=conf.conversationConfig.agent.prompt.prompt;
+    assert.equal(prompt.includes('this telling'),videoCall);
+    assert.equal(prompt.includes('who did what to whom'),videoCall);
+    assert.equal(prompt.includes('search is underway'),videoCall);
+  }
+});

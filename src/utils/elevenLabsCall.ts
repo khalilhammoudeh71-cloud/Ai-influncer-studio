@@ -240,6 +240,9 @@ export class ElevenLabsCall {
             this.cutPendingVideo();
             this.beginVideoReply();
             this.delivery.finish();
+            // Only the first committed transcript gets a turn cue. Echoes
+            // of typed messages and tentative recognition are handled above.
+            if (this.videoCall) this.guideReply(beforeVideoMessage(message));
             this.seenUsers.add(key); this.inputKind = 'transcript';
             this.waiting = true; this.transcriptAt = performance.now(); this.measured = false; this.modeMeasured = false;
             this.metric('user_transcript_final', 'provider-event'); this.callbacks.state('thinking');

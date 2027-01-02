@@ -247,6 +247,7 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
       // Rotate posture during ordinary conversation too. Keep it independent
       // from emotional interpretation, voice delivery and follow-up memory.
       let lastGestureSent = false;
+      let lastAccentPose: number | undefined;
       let lastPose = firstPose;
       async function flush() {
         const sent = poseCue();
@@ -258,11 +259,16 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
         try {
           // Dropping the brief gesture restores the same speaking pose.
           // It must not rotate the whole body again.
-          const pose = samePose ? lastPose : (nextPose.get(sent) ?? firstPose);
+          // The same shoulder accent can accompany several different moods.
+          // Vary the physical movement across moods, even on the first time
+          // each one occurs. Count only gestures accepted by the renderer.
+          let pose = samePose ? lastPose : (nextPose.get(sent) ?? firstPose);
+          if (gesture && pose === lastAccentPose) pose = (pose + 1) % poseCount;
           await send(sent, controller.signal, pose, gesture);
           if (controller.signal.aborted) return;
           usedPose = true;
-          if (!samePose) nextPose.set(sent, (pose + 1) % poseCount);
+          if (gesture) lastAccentPose = pose;
+          if (!samePose || gesture) nextPose.set(sent, (pose + 1) % poseCount);
           lastPose = pose;
           lastGestureSent = gesture;
           last = sent;

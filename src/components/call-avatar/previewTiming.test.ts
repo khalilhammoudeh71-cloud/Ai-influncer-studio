@@ -40,11 +40,13 @@ test('missing idle frames or an isolated change cannot establish mouth timing', 
   assert.match(stalled.result(), /unavailable/);
 });
 
-test('keep adjacent video frames while waiting for a brief opening syllable', () => {
+test('keep 25–30 fps through the whole reply and cap faster streams after the opening', () => {
   for (const elapsed of [0, -5]) assert.equal(shouldSampleFrame(100, 100 + elapsed, true), false);
+  assert.equal(shouldSampleFrame(100, 116, false), false);
+  assert.equal(shouldSampleFrame(100, 116, true), true);
   for (const elapsed of [33, 40]) {
     assert.equal(shouldSampleFrame(100, 100 + elapsed, true), true);
-    assert.equal(shouldSampleFrame(100, 100 + elapsed, false), false);
+    assert.equal(shouldSampleFrame(100, 100 + elapsed, false), true);
   }
   assert.equal(shouldSampleFrame(100, 166, false), true);
 });

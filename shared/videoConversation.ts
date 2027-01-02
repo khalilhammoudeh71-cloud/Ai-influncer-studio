@@ -29,9 +29,11 @@ export function beforeVideoMessage(text: string) {
   if (cue === 'alarmed' || cue === 'concerned' || cue === 'serious') {
     const looking = /\b(?:(?:we|i)(?:['’](?:ve|re|m)| (?:are|am|have))? (?:been )?(?:already |still )?(?:searching|looking)|search is underway)\b/i;
     if (looking.test(text))
-      return 'If the caller describes a search in progress, acknowledge the effort. Skip asking whether anyone is looking. Offer one relevant supportive thought.';
+      return 'If the caller describes a search in progress, respond with one supportive statement about the effort. Skip questions unless needed for immediate safety.';
     return 'If the caller reports danger, address the immediate need directly. Skip the change of subject announcement and avoid a string of questions.';
   }
+  if (cue === 'amused' || cue === 'playful')
+    return 'When joining the joke use only details from this telling so far. Keep who did what to whom straight. Give one fresh comic observation and let it land. Save earlier endings and nicknames for explicit recall.';
   if (cue === 'relieved') return 'For confirmed good news show relief about a specific detail. Leave the next step and location open unless the caller gave them.';
 }
 
