@@ -390,6 +390,7 @@
   color: white;
   font-size: 12px;
 }
+.voice-delay-panel .sync-actions .sync-phrase { grid-column: 1 / -1; }
 .voice-delay-panel .sync-actions button:last-child { padding-inline: 9px; }
 .voice-delay-panel > span { display: block; }
 .voice-delay-panel .sync-track button:active { background: #edca7f; color: #141418; }

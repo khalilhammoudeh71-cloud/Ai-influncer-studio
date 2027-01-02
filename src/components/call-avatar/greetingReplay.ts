@@ -1,4 +1,5 @@
 import { delayReport, observeAudio } from './previewAudio';
+import { followPhrases } from './phrasePlayback';
 import { delayPicture } from './pictureDelay';
 import { readAutoSync, playbackDelay, readPictureDelay, readSyncMode, watchDelay } from './voiceDelaySetting';
 import { onVideoAdvancing } from './videoReady';
@@ -31,7 +32,9 @@ export async function replayGreeting(
   let interval: number | undefined;
   let tail: number | undefined;
   let timer: number | undefined;
-  const sync = checkSync ? new LipSyncCheck() : undefined;
+  let phrases: ReturnType<typeof followPhrases> | undefined;
+  let input: MediaElementAudioSourceNode | undefined;
+  const sync = checkSync && readSyncMode() !== 'phrase' ? new LipSyncCheck() : undefined;
   let probe: Awaited<ReturnType<typeof previewTiming>>;
   const cleanup = new AbortController();
   const picture = delayPicture(video);
@@ -55,7 +58,7 @@ export async function replayGreeting(
       if (!output) {
         if (!sync && readSyncMode() === 'original') return;
         ctx ??= new AudioContext({ latencyHint: 'interactive' });
-        const input = ctx.createMediaElementSource(video);
+        input = ctx.createMediaElementSource(video);
         output = speechDelay(ctx, ms);
         input.connect(output.input);
         output.output.connect(ctx.destination);
@@ -66,11 +69,21 @@ export async function replayGreeting(
       }
       output.set(ms);
     }
+    function track() {
+      phrases?.close();
+      phrases = undefined;
+      if (readSyncMode() !== 'phrase') return;
+      onDelay?.(-picture.applied());
+      phrases = followPhrases(video, picture, () => input && output ? {input, output: output.output} : undefined,
+        { onDelay, check: checkSync && !changed });
+    }
     route(initial);
     stopWatching = watchDelay(() => {
       changed = true;
+      probe?.close();
       picture.set(readPictureDelay());
       route(playbackDelay());
+      track();
       void ctx?.resume().catch(() => {});
     });
     const finished = new Promise<void>((resolve, reject) => {
@@ -84,14 +97,16 @@ export async function replayGreeting(
     });
     video.src = url;
     picture.set(videoDelay);
+    track();
     probe?.start();
     stopFrames = onVideoAdvancing(video, () => { moving = true; });
     await Promise.all([ctx?.resume(), video.play(), finished]);
     if ((!changed && observer && !heard) || !moving) throw Error('Missing replay sound or video');
     const report = changed ? 'Timing changed · Replay to measure'
       : original ? 'Original timing'
+      : phrases ? phrases.report()
       : videoDelay ? picture.report() : delayReport(observer?.measured(), initial);
-    return { report, sync: !changed ? sync?.result() : undefined };
+    return { report, sync: !changed ? phrases?.result() ?? sync?.result() : undefined };
   } finally {
     window.clearTimeout(timer);
     window.clearTimeout(tail);
@@ -100,6 +115,7 @@ export async function replayGreeting(
     stopWatching?.();
     stopFrames?.();
     probe?.close();
+    phrases?.close();
     observer?.close();
     output?.disconnect();
     picture.close();

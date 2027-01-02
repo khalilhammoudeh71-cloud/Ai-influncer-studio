@@ -4,6 +4,8 @@ export const maxPictureDelay = 500;
 
 export function delayPicture(video: HTMLVideoElement) {
   let ms = 0;
+  let target = 0;
+  let captured = -Infinity;
   let frame: number | undefined;
   let canvas: HTMLCanvasElement | undefined;
   let last = -Infinity;
@@ -25,7 +27,8 @@ export function delayPicture(video: HTMLVideoElement) {
     last = -Infinity;
     measured = [];
     painted.clear();
-    ms = 0;
+    captured = -Infinity;
+    target = ms = 0;
   }
 
   function capture(now: number, { expectedDisplayTime: at }: VideoFrameCallbackMetadata) {
@@ -55,6 +58,11 @@ export function delayPicture(video: HTMLVideoElement) {
     }
     // Hold a still first frame during pre-roll rather than flashing live video.
     if (canvas.hidden) paint();
+    // Stretch or shorten each frame interval by at most 12%. Keep all
+    // frames already scheduled, including the last frame before a pause.
+    const step = Math.min(8, Math.max(0, (at - captured) * .12));
+    ms += Math.max(-step, Math.min(step, target - ms));
+    captured = at;
     const start = win.performance.now() + at - now;
     const id = win.setTimeout(() => {
       queued.delete(id);
@@ -72,13 +80,16 @@ export function delayPicture(video: HTMLVideoElement) {
   }
 
   return {
-    applied: () => ms,
+    applied: () => Math.round(ms),
+    easeTo(value: number) {
+      if (canvas && value > 0 && value <= maxPictureDelay) target = value;
+    },
     paintedAt: (at: number) => painted.get(at),
     set(value: number) {
-      if (ms === value) return;
+      if (ms === value && target === value) return;
       if (!value || value < 0 || value > maxPictureDelay) return close();
       if (typeof video.requestVideoFrameCallback !== 'function') return;
-      ms = value;
+      target = ms = value;
       measured = [];
       painted.clear();
       if (canvas) {

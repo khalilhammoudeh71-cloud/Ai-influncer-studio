@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { startVideo } from './liveVideo';
 import { SlidersHorizontal } from 'lucide-react';
 import { maxDelay, speechLeadIn } from './voiceDelay';
+import { phraseStartMs } from './phraseSync';
 import { maxPictureDelay } from './pictureDelay';
 import { nudgeOffset, readSyncMode, readOffset, saveSyncMode, saveDelay, watchDelay } from './voiceDelaySetting';
 import { DownloadClip } from './DownloadClip';
@@ -11,7 +12,7 @@ import './CallAvatar.css';
 
 const step = 1;
 
-type LiveQuality = Pick<ReturnType<typeof startVideo>, 'videoStats' | 'setHD' | 'checkSync' | 'stream'>;
+type LiveQuality = Pick<ReturnType<typeof startVideo>, 'videoStats' | 'setHD' | 'checkSync' | 'stream' | 'delay' | 'phraseStatus'>;
 type Props = { quality?: LiveQuality; testing?: boolean; floating?: boolean; onAdjust?: () => void; autoDelay?: number };
 
 function PlaybackDetails({ report }: { report: PlaybackReport }) {
@@ -91,7 +92,7 @@ function TimingCheck({ quality, pending, apply, undo, automatic }: {
       {checking ? 'Listening for a reply · up to 14 seconds' : result
         ? (report && !report.native ? 'Playback · ' : '') + result + (pending && suggested != null ? ' Apply between replies.' : '')
         : record ? 'Local clip only. Your microphone is excluded.'
-        : automatic ? 'Checks the latest stable part of a reply while Track lips stays on. No recording.'
+        : automatic ? 'Checks the latest stable part of a reply while automatic timing stays on. No recording.'
         : undo ? 'Timing saved for this browser.' : 'Checks 8 seconds from the start of speech. No recording.'}
     </p>
     {!checking && clip && <p className="sync-clip">
@@ -107,12 +108,25 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
   const manual = useSyncExternalStore(watchDelay, readOffset);
   const mode = useSyncExternalStore(watchDelay, readSyncMode);
   const automatic = mode === 'adaptive';
+  const phrase = mode === 'phrase';
   const original = mode === 'original';
   const dragging = useRef(false);
   const [draft, setDraft] = useState<number>();
-  const offset = draft ?? (original ? 0 : automatic ? autoDelay ?? speechLeadIn : manual);
-  const label = offset < 0 ? 'Video delay' : 'Voice delay';
   const [open, setOpen] = useState(false);
+  const [phraseInfo, setPhraseInfo] = useState<{ ms: number; status?: string }>();
+  useEffect(() => {
+    if (!quality || !open || !phrase) {
+      setPhraseInfo(undefined);
+      return;
+    }
+    const read = () => setPhraseInfo({ ms: quality.delay(), status: quality.phraseStatus() });
+    read();
+    const timer = window.setInterval(read, 250);
+    return () => window.clearInterval(timer);
+  }, [quality, open, phrase]);
+  const offset = draft ?? (original ? 0 : phrase ? phraseInfo?.ms ?? autoDelay ?? -phraseStartMs
+    : automatic ? autoDelay ?? speechLeadIn : manual);
+  const label = offset < 0 ? 'Video delay' : 'Voice delay';
   const [details, setDetails] = useState(false);
   const [lastChange, setLastChange] = useState<{ before: number; original: boolean; after: number }>();
   useEffect(() => {
@@ -159,7 +173,7 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
               ))}
             </div>
           </div>
-          <TimingCheck key={automatic ? 'adaptive' : original ? 'original' : manual} quality={quality} automatic={automatic}
+          <TimingCheck key={mode === 'fixed' ? manual : mode} quality={quality} automatic={automatic || phrase}
             pending={!!stats.replyPending}
             apply={ms => {
               setLastChange({ before: manual, original, after: ms });
@@ -240,15 +254,20 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
               aria-label={`Move voice ${step} ms later`}>+{step}</button>
           </div>
           <div className="sync-actions">
+            <button type="button" className="sync-phrase" disabled={testing} aria-pressed={phrase}
+              onClick={() => phrase ? saveSyncMode('fixed') : saveSyncMode('phrase')}>
+              Phrase sync
+            </button>
             <button type="button" disabled={testing} aria-pressed={automatic}
               onClick={() => automatic ? adjust(offset) : saveSyncMode('adaptive')}>
-              Track lips {automatic ? 'on' : 'off'}
+              Track lips{phrase ? '' : automatic ? ' on' : ' off'}
             </button>
             <button type="button" aria-pressed={original} onClick={restore} title="Play the original sound and video together">Original timing</button>
           </div>
           {floating && automatic && autoDelay === undefined &&
             <small role="status">Lip tracking unavailable. Using the initial voice delay.</small>}
-          {!floating && <span>If you hear speech first, tap Voice later. Each tap shifts timing by 40 ms. Track lips adjusts timing automatically on this device.</span>}
+          {phrase && <small>{phraseInfo?.status ?? 'Adjusts video as the avatar speaks. Voice timing stays unchanged.'}</small>}
+          {!floating && !phrase && <span>If you hear speech first, tap Voice later. Each tap shifts timing by 40 ms. Track lips adjusts timing automatically on this device.</span>}
         </div>
       )}
       {floating && (

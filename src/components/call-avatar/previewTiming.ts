@@ -41,10 +41,11 @@ export async function previewTiming(
   waiting?: () => boolean,
   signal?: AbortSignal,
   expression?: {watchExpression(): boolean; observeSmile(at: number, score: number): void},
+  independentFrames = false,
 ) {
   if (typeof video.requestVideoFrameCallback !== 'function' ||
       typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined' || signal?.aborted) return;
-  const worker = new Worker('/call-avatar/lip-tracker.js' + (expression ? '?expression=1' : ''));
+  const worker = new Worker('/call-avatar/lip-tracker.js' + (expression ? '?expression=1' : independentFrames ? '?phrase=1' : ''));
   const timing = new GreetingTiming();
   let handle: number | undefined;
   let lastFrame = -Infinity;

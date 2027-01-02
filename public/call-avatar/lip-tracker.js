@@ -3,16 +3,19 @@
   const { FaceLandmarker, FilesetResolver } = await import('/skin/runtime/vision_bundle.mjs');
   const runtime = await FilesetResolver.forVisionTasks('/skin/runtime');
   const expression = self.location.search === '?expression=1';
+  // Estimate an aperture for this frame alone. Temporal landmark smoothing
+  // shifts short consonants away from their original presentation time.
+  const phrase = self.location.search === '?phrase=1';
   const model = await FaceLandmarker.createFromOptions(runtime, {
     baseOptions: { modelAssetPath: '/skin/face_landmarker.task', delegate: 'CPU' },
-    runningMode: 'VIDEO',
+    runningMode: phrase ? 'IMAGE' : 'VIDEO',
     outputFaceBlendshapes: expression,
     numFaces: 1,
   });
   self.onmessage = ({ data: { image, time } }) => {
     let aperture, smile;
     try {
-      const result = model.detectForVideo(image, time);
+      const result = phrase ? model.detect(image) : model.detectForVideo(image, time);
       const points = result.faceLandmarks[0];
       if (expression && points) {
         const shapes = result.faceBlendshapes?.[0]?.categories;

@@ -66,3 +66,42 @@ test('delay only the picture, discard old frames on reset and drain the last fra
   picture.close();
   assert.equal(frame, undefined);
 });
+
+test('phrase adjustments keep frames in flight and ease the video in both directions', () => {
+  let frame: VideoFrameRequestCallback;
+  const pending = new Map<number,number>();
+  let id = 0;
+  const win = {
+    setTimeout(_: unknown, after: number) { pending.set(++id, after); return id; },
+    clearTimeout(i: number) { pending.delete(i); },
+    performance: { now: () => id * 40 },
+  };
+  const video = {
+    ownerDocument: { defaultView: win, createElement: () => ({
+      setAttribute() {}, remove() {}, getContext: () => ({drawImage() {}}),
+    }) },
+    videoWidth: 600, videoHeight: 920, className: '', after() {},
+    requestVideoFrameCallback(cb: VideoFrameRequestCallback) { frame = cb; return 1; },
+    cancelVideoFrameCallback() {},
+  } as unknown as HTMLVideoElement;
+  const picture = delayPicture(video);
+  const next = () => frame(id * 40, {expectedDisplayTime: id * 40} as VideoFrameCallbackMetadata);
+  picture.set(140);
+  next();
+  picture.easeTo(90);
+  next();
+  next();
+  picture.easeTo(190);
+  next();
+  assert.equal(pending.size, 4);
+  const [first,second,third,fourth] = pending.values();
+  assert.equal(first,140);
+  assert.ok(second < first && third < second && fourth > third);
+  assert.ok(second >= 132 && fourth - third <= 8);
+  picture.set(60);
+  assert.equal(pending.size, 0);
+  next();
+  assert.equal(pending.get(5), 60);
+  picture.close();
+  assert.equal(pending.size, 0);
+});

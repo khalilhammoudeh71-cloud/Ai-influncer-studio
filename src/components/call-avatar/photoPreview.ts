@@ -108,7 +108,7 @@ export async function previewPhoto(
     await ctx.resume();
     const speech = await ctx.decodeAudioData(bytes);
     check();
-    if (automatic || long) probe = await previewTiming(video, (time, aperture, queuedMs) => {
+    if (automatic || (long && mode !== 'phrase')) probe = await previewTiming(video, (time, aperture, queuedMs) => {
       gate.frame(time, aperture);
       sync.opening(time, aperture, queuedMs);
     }, () => gate.waiting, signal).catch(() => undefined);
@@ -128,6 +128,8 @@ export async function previewPhoto(
       signal.addEventListener('abort', abort, { once: true });
       timeout = window.setTimeout(() => disconnected('Preview timed out'), 46000 + speech.duration * 1000);
       session = startVideo({
+        checkPhrases: long,
+        onPhraseDelay: ms => progress?.('Phrase sync · ' + offsetLabel(ms), ms),
         photo: image, video, previewContext: ctx, meter: route, output: () => reply,
         ready() {
           try {
@@ -200,6 +202,7 @@ export async function previewPhoto(
       : mode === 'original' ? 'Original timing'
       : readPictureDelay() ? session?.pictureReport()
       : (automatic ? 'Initial ' : '') + delayReport(observer?.measured(), firstDelay ?? initial);
+    const phraseResult = !changed && session?.phraseResult();
     const clip = replay?.finish();
     session?.close();
     if (interrupted) {
@@ -218,7 +221,7 @@ export async function previewPhoto(
     return {
       greeting: recorded ? { clip: recorded, estimatedDelay } : undefined,
       report: [report, delivery, onset].filter(Boolean).join(' · '),
-      sync: long ? result : undefined,
+      sync: long ? phraseResult || result : undefined,
     };
   } finally {
     closed = true;

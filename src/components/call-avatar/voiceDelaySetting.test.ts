@@ -146,3 +146,22 @@ test('one-millisecond steps persist exactly and switch tracks at zero', async ()
     }
   }
 });
+
+test('phrase timing starts picture-only and preserves the previous manual setting and account scope', async () => {
+  const { readSyncMode, readOffset, playbackDelay, readPictureDelay, saveSyncMode, saveDelay } = await import('./voiceDelaySetting');
+  const { setActiveStorageUserId } = await import('../../utils/accountStorage');
+  setActiveStorageUserId('phrases');
+  saveDelay(350);
+  saveSyncMode('phrase');
+  assert.equal(readSyncMode(), 'phrase');
+  assert.equal(playbackDelay(), 0);
+  assert.equal(readPictureDelay(), 140);
+  assert.equal(readOffset(), 350);
+  setActiveStorageUserId('unadjusted');
+  assert.equal(readSyncMode(), 'original');
+  setActiveStorageUserId('phrases');
+  assert.equal(readSyncMode(), 'phrase');
+  saveDelay(-117);
+  assert.equal(readPictureDelay(), 117);
+  assert.equal(readSyncMode(), 'fixed');
+});

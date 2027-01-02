@@ -5,6 +5,7 @@ import { getAuthHeaders } from '../../services/apiService';
 import type { ReplyAudio, ReplyMeter } from './replyAudio';
 import { onVideoAdvancing, videoTimings, watchVideoDelivery } from './videoReady';
 import { avatarSpeaker, pairedPlaybackStream } from './voiceDelay';
+import { followPhrases } from './phrasePlayback';
 import { delayPicture } from './pictureDelay';
 import { playbackDelay, readAutoSync, readPictureDelay, readSyncMode, watchDelay } from './voiceDelaySetting';
 import { frameGeometry, VideoTurn } from './videoTurn';
@@ -33,6 +34,8 @@ type Settings = {
   frame?: ReturnType<typeof photoFrame> & { fastRelay?: boolean };
   video: HTMLVideoElement;
   previewContext?: AudioContext;
+  checkPhrases?: boolean;
+  onPhraseDelay?: (ms: number) => void;
   meter: ReplyMeter;
   output: () => ReplyAudio | undefined;
   ready: () => void;
@@ -41,7 +44,7 @@ type Settings = {
 };
 
 // The viewer has no publish grant. Only avatar reply packets travel out.
-export function startVideo({ dialStartedAt, photoReadyAt, photo, frame, video, reactions, closeUp, owner, previewContext, meter, output, ready, playing, error }: Settings) {
+export function startVideo({ dialStartedAt, photoReadyAt, photo, frame, video, reactions, closeUp, owner, previewContext, onPhraseDelay, checkPhrases, meter, output, ready, playing, error }: Settings) {
   const timings = videoTimings(dialStartedAt, undefined, photoReadyAt);
   let audioRate = 16000;
   let cueStatus: 'idle' | 'sending' | 'accepted' | 'unavailable' | undefined = reactions ? 'unavailable' : undefined;
@@ -50,6 +53,7 @@ export function startVideo({ dialStartedAt, photoReadyAt, photo, frame, video, r
   let performerStream: MediaStream | undefined;
   const originalMute = video.muted;
   const picture = delayPicture(video);
+  let phrases: ReturnType<typeof followPhrases> | undefined;
   // Only the split Web Audio path needs a silent WebRTC decoder in Chromium.
   let decoder: HTMLAudioElement | undefined;
   let autoplayBlocked = false;
@@ -116,6 +120,7 @@ export function startVideo({ dialStartedAt, photoReadyAt, photo, frame, video, r
     delivery?.close();
     window.removeEventListener('pagehide', close);
     cancelFrames?.();
+    phrases?.close();
     picture.close();
     video.pause();
     video.srcObject = null;
@@ -196,6 +201,7 @@ export function startVideo({ dialStartedAt, photoReadyAt, photo, frame, video, r
       interruptedAudio = track;
       track.enabled = false;
     }
+    phrases?.reset();
     picture.flush();
     awaitingDrain = true;
     speech?.cancel();
@@ -293,6 +299,8 @@ export function startVideo({ dialStartedAt, photoReadyAt, photo, frame, video, r
         () => speaker?.applied() ?? 0, () => speaker?.path()?.output);
       const updateTiming = () => {
         confirmTiming = undefined;
+        phrases?.close();
+        phrases = undefined;
         // A manual or tracked correction owns its own playback path.
         // Leave that calibrated route entirely to the browser and Studio.
         if (!paired()) buffer?.stall();
@@ -304,6 +312,14 @@ export function startVideo({ dialStartedAt, photoReadyAt, photo, frame, video, r
           startDecoder();
           speaker?.set(playbackDelay());
           picture.set(readPictureDelay());
+          if (readSyncMode() === 'phrase') {
+            phrases = followPhrases(video, picture, () => speaker?.path(), {
+              onDelay: onPhraseDelay,
+              onMouth: (at, value) => mouthSample?.(at, value),
+              stalled: () => !!delivery?.stalled,
+              check: checkPhrases,
+            });
+          }
         }
       };
       updateTiming();
@@ -456,11 +472,12 @@ export function startVideo({ dialStartedAt, photoReadyAt, photo, frame, video, r
       const path = speaker.path();
       const output = path?.output;
       const audioMs = speaker?.applied(), pictureMs = picture.applied();
-      const automatic = readAutoSync();
-      if (automatic && !onReply) return 'Lip tracking unavailable.';
+      const automatic = readAutoSync() || !!phrases;
+      const tracking = () => phrases ? phrases.active() : !!onReply;
+      if (automatic && !tracking()) return 'Lip tracking unavailable.';
       const valid = () => !closed && start === generation && stalls === delivery?.stalls && !delivery?.stalled &&
         speaker?.path()?.output === output &&
-        (automatic ? !!onReply : audioMs === speaker?.applied() && pictureMs === picture.applied());
+        (automatic ? tracking() : audioMs === speaker?.applied() && pictureMs === picture.applied());
       if (!valid() || !relay || !release || (!paired() && !output)) return 'Start again during a reply.';
       const { checkLiveTiming, timingConsensus } = await import('./liveTimingCheck');
       signal.throwIfAborted();
@@ -499,7 +516,9 @@ export function startVideo({ dialStartedAt, photoReadyAt, photo, frame, video, r
     onReply(fn?: () => void) { onReply = fn; },
     measuredMouth(time: number, opening: number) { mouthSample?.(time, opening); },
     delay: offset,
-    pictureReport: picture.report,
+    pictureReport: () => phrases?.report() ?? picture.report(),
+    phraseResult: () => phrases?.result(),
+    phraseStatus: () => phrases?.status(),
     get stalls() { return (delivery?.stalls ?? 0) - warmupStalls; },
     get stalled() { return !!delivery?.stalled; },
     path: () => speaker?.path(),

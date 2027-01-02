@@ -1,4 +1,5 @@
 import { accountLocalStorage, getActiveStorageUserId } from '../../utils/accountStorage';
+import { phraseStartMs } from './phraseSync';
 import { maxPictureDelay } from './pictureDelay';
 import { maxDelay, speechLeadIn, voiceDelay } from './voiceDelay';
 
@@ -8,7 +9,7 @@ const modeKey = 'live-avatar-sync-mode';
 const changed = 'live-avatar-voice-delay-change';
 let temporary: { user: string | null; value: number } | undefined;
 
-type SyncMode = 'original' | 'adaptive' | 'fixed';
+type SyncMode = 'original' | 'adaptive' | 'phrase' | 'fixed';
 let mode: { user: string | null; value: SyncMode } | undefined;
 
 export function readSyncMode(): SyncMode {
@@ -16,7 +17,7 @@ export function readSyncMode(): SyncMode {
   try {
     const saved = accountLocalStorage.getItem(modeKey);
     // Legacy 'auto' was the default, not a request to split the tracks.
-    return saved === 'adaptive' || saved === 'fixed' ? saved : 'original';
+    return saved === 'phrase' || saved === 'adaptive' || saved === 'fixed' ? saved : 'original';
   } catch { return 'original'; }
 }
 
@@ -63,11 +64,12 @@ export function readDelay() {
 
 export function playbackDelay() {
   const current = readSyncMode();
-  return current === 'original' ? 0 : current === 'adaptive' ? speechLeadIn : readDelay();
+  return current === 'original' || current === 'phrase' ? 0 : current === 'adaptive' ? speechLeadIn : readDelay();
 }
 
 export function readPictureDelay() {
-  return readSyncMode() === 'fixed' ? Math.max(0, -readOffset()) : 0;
+  const mode = readSyncMode();
+  return mode === 'phrase' ? phraseStartMs : mode === 'fixed' ? Math.max(0, -readOffset()) : 0;
 }
 
 export function saveDelay(ms: number) {
