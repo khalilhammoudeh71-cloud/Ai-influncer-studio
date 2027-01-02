@@ -30,12 +30,12 @@ function testSignal(getOutputTimestamp?: () => AudioTimestamp) {
   return { input, output, meter, sample };
 }
 
-for (const ms of [5, 10, 15, 20, 60, 440]) {
+for (const ms of [1, 2, 3, 4, 5, 10, 15, 20, 60, 141, 142, 143, 440]) {
   test('measure a ' + ms + ' ms shift from samples on both sides of the speaker delay', () => {
     const { input, output, meter, sample } = testSignal();
     input.sound(101);
     output.sound(101 + ms);
-    sample(103);
+    sample(101.5); // Between the input and even the shortest 1 ms delay.
     assert.equal(meter.measured(), undefined);
     sample(110 + ms);
     assert.equal(meter.measured(), ms);

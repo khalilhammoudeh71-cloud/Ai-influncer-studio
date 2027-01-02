@@ -9,7 +9,7 @@ import { recordPerformer } from './performerClip';
 import type { PlaybackReport } from './playbackProbe';
 import './CallAvatar.css';
 
-const step = 5;
+const step = 1;
 
 type LiveQuality = Pick<ReturnType<typeof startVideo>, 'videoStats' | 'setHD' | 'checkSync' | 'stream'>;
 type Props = { quality?: LiveQuality; testing?: boolean; floating?: boolean; onAdjust?: () => void; autoDelay?: number };
@@ -214,7 +214,7 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
           </label>
           <div className="voice-delay-steps" dir="ltr">
             <button type="button" disabled={offset <= -maxPictureDelay} onClick={() => adjust(nudgeOffset(offset, -step))}
-              aria-label="Move video 5 ms later">−5</button>
+              aria-label={`Move video ${step} ms later`}>−{step}</button>
             <input id={id} type="range" min={-maxPictureDelay} max={maxDelay} step={step} value={offset}
               aria-label="Lip sync" aria-valuetext={label + ' ' + Math.abs(offset) + ' milliseconds'}
               onPointerDown={event => {
@@ -231,7 +231,7 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
               }}
               onChange={event => dragging.current ? setDraft(event.currentTarget.valueAsNumber) : adjust(event.currentTarget.valueAsNumber)} />
             <button type="button" disabled={offset >= maxDelay} onClick={() => adjust(nudgeOffset(offset, step))}
-              aria-label="Move voice 5 ms later">+5</button>
+              aria-label={`Move voice ${step} ms later`}>+{step}</button>
           </div>
           <div className="sync-actions">
             <button type="button" disabled={testing} aria-pressed={automatic}

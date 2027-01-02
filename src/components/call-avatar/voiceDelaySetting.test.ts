@@ -132,3 +132,17 @@ test('original timing replaces the legacy tracker and ignores old voice and pict
     assert.equal(readSyncMode(), 'original');
   }
 });
+
+test('one-millisecond steps persist exactly and switch tracks at zero', async () => {
+  const { nudgeOffset, saveDelay, readOffset, playbackDelay, readPictureDelay } = await import('./voiceDelaySetting');
+  const { setActiveStorageUserId } = await import('../../utils/accountStorage');
+  setActiveStorageUserId('fine-timing');
+  for (const ms of [-499, -142, -1, 0, 1, 142, 1499]) {
+    for (const step of [-1, 1]) {
+      saveDelay(nudgeOffset(ms, step));
+      assert.equal(readOffset(), ms + step);
+      assert.equal(playbackDelay(), Math.max(0, ms + step));
+      assert.equal(readPictureDelay(), Math.max(0, -(ms + step)));
+    }
+  }
+});
