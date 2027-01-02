@@ -1,7 +1,7 @@
 import type { CallReactions } from './callReactions';
 import { useRef, useState, useEffect, type RefObject } from 'react';
 import { getActiveStorageUserId } from '../../utils/accountStorage';
-import { watchVideoSetup, type VideoPreparation } from './videoSetup';
+import { videoSetupError, watchVideoSetup, type VideoPreparation } from './videoSetup';
 import { ReplyMeter, type ReplyAudio } from './replyAudio';
 import type { startVideo } from './liveVideo';
 import type { AvatarClock } from './avatarClock';
@@ -114,7 +114,7 @@ export function useLiveVideo(
       });
     }
     void start().catch(error => {
-      if (!signal.aborted) fail(error instanceof Error ? error.message : 'Couldn’t start video.');
+      if (!signal.aborted) fail(videoSetupError(error));
     });
     return close;
   }, [clock, output, image, preparation, reactions, settle, attempt]);

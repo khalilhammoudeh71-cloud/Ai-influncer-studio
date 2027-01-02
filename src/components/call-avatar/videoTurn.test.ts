@@ -460,3 +460,40 @@ test('a continuous answer has one posture opportunity measured in voiced PCM, in
     assert.equal(moves,2);
   }
 });
+
+test('a missing end signal can only retire a drained reply, once, without interrupting or replaying it', () => {
+  const states: boolean[] = [], commands: string[] = [];
+  const turn = new VideoTurn(packet => commands.push((packet as { command: string }).command), state => states.push(state));
+  const start = () => turn.read(new ArrayBuffer(640), .08);
+  const end = () => turn.read(new ArrayBuffer(10240), 0, false);
+  start(); end(); start(); end();
+  turn.finished();
+  const now = performance.now();
+  assert.equal(turn.checkPlayback(now + 5000, () => assert.fail('no early sampling')), false);
+  assert.equal(turn.checkPlayback(now + 11000, () => 'drained'), false);
+  assert.equal(turn.playbackPending, true);
+  assert.equal(turn.checkPlayback(now + 12200, () => 'drained'), false);
+  assert.equal(turn.playbackPending, false);
+  turn.finished();
+  assert.deepEqual(states, [true, true, false]);
+  assert.deepEqual(commands, ['audio','audio_end','audio','audio_end']);
+  start();
+  turn.finished();
+  assert.equal(turn.checkPlayback(now + 20000, () => assert.fail('still sending')), false);
+  assert.equal(turn.playbackPending, true);
+  end(); turn.finished();
+  assert.deepEqual(states, [true, true, false, true, false]);
+});
+
+test('a stalled reply without evidence times out and a slow audible return gets bounded grace', () => {
+  const turn = new VideoTurn(() => {}, () => {});
+  turn.read(new ArrayBuffer(640), .08);
+  turn.read(new ArrayBuffer(10240), 0, false);
+  const now = performance.now();
+  assert.equal(turn.checkPlayback(now + 12200, () => undefined), true);
+  assert.equal(turn.checkPlayback(now + 12200, () => 'pending'), false);
+  assert.equal(turn.checkPlayback(now + 17200, () => 'pending'), true);
+  assert.equal(turn.playbackPending, true);
+  turn.interrupt();
+  assert.equal(turn.checkPlayback(now + 18000, () => assert.fail('cancelled')), false);
+});

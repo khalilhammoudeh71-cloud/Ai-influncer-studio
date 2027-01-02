@@ -202,3 +202,54 @@ test('a silent output after active input never counts as a heard reply',t=>{
   assert.deepEqual(heard,[false]);
   monitor.close();
 });
+
+test('recovery needs this reply to be heard, fresh frames and sustained silence beyond speaker delay', t => {
+  t.mock.timers.enable({apis:['setInterval','setTimeout']});
+  let level = .05, delay = 0;
+  const track = {enabled:true, muted:false, readyState:'live'};
+  const ctx = {
+    state: 'running', currentTime: 0,
+    createAnalyser: () => ({ getFloatTimeDomainData(data: Float32Array) { data.fill(level); } }),
+    createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
+  };
+  const stream = {getAudioTracks: () => [track]} as unknown as MediaStream;
+  const monitor = returnedSpeech(ctx as unknown as AudioContext, stream, () => delay);
+  function tick(n: number, frames = true) {
+    let result;
+    while (n-- > 0) { ctx.currentTime += .1; result = monitor.playbackTail(frames); }
+    return result;
+  }
+  monitor.arm(() => {});
+  assert.equal(tick(1), undefined);
+  t.mock.timers.tick(20);
+  assert.equal(tick(2), 'pending');
+  level = 0;
+  assert.equal(tick(9), 'pending');
+  level = .02;
+  assert.equal(tick(1), 'pending');
+  delay = 1500;
+  level = 0;
+  assert.equal(tick(18), 'pending');
+  assert.equal(tick(12), 'drained');
+  assert.equal(tick(2, false), undefined);
+  assert.equal(tick(2), 'pending');
+  ctx.currentTime += 3; // A sleeping tab cannot prove continuous silence.
+  assert.equal(tick(1), 'pending');
+  track.muted = true;
+  assert.equal(tick(30), undefined);
+  track.muted = false;
+  ctx.state = 'suspended';
+  assert.equal(tick(30), undefined);
+  ctx.state = 'running';
+  assert.equal(tick(30), 'drained');
+  monitor.arm(() => {});
+  t.mock.timers.tick(4500);
+  assert.equal(tick(32), undefined, 'unheard reply');
+  delay = 0; level = .04;
+  monitor.arm(() => {});
+  t.mock.timers.tick(20);
+  monitor.cancel();
+  level = 0;
+  assert.equal(tick(30), undefined);
+  monitor.close();
+});

@@ -11,7 +11,8 @@ const step = 5;
 type LiveQuality = Pick<ReturnType<typeof startVideo>, 'videoStats' | 'setHD' | 'checkSync'>;
 type Props = { quality?: LiveQuality; testing?: boolean; floating?: boolean; onAdjust?: () => void; autoDelay?: number };
 
-function TimingCheck({ quality, pending, apply, undo }: {
+function TimingCheck({ quality, pending, apply, undo, automatic }: {
+  automatic: boolean;
   quality: LiveQuality; pending: boolean; apply: (ms: number) => void; undo?: () => void;
 }) {
   const [suggested, setSuggested] = useState<number>();
@@ -34,7 +35,7 @@ function TimingCheck({ quality, pending, apply, undo }: {
       <button type="button" style={{gridColumn:'1 / -1'}} disabled={checking} aria-busy={checking} onClick={() => setChecking(true)}>
         {checking ? 'Checking lip sync…' : 'Check lip sync'}
       </button>
-      {!checking && suggested != null && (
+      {!automatic && !checking && suggested != null && (
         <button type="button" style={{gridColumn:'1 / -1'}} disabled={pending}
           onClick={() => { if (!quality.videoStats()?.replyPending) apply(suggested); }}>
           Apply {Math.abs(suggested)} ms {suggested < 0 ? 'video' : 'voice'} delay
@@ -50,6 +51,7 @@ function TimingCheck({ quality, pending, apply, undo }: {
     <p className={checking || result ? 'sync-check-status' : 'quality-help'} role="status">
       {checking ? 'Listening for a reply · up to 14 seconds' : result
         ? result + (pending && suggested != null ? ' Apply between replies.' : ' Estimate excludes headphone latency.')
+        : automatic ? 'Checks the latest stable part of a reply while Track lips stays on. No recording.'
         : undo ? 'Timing saved for this browser.' : 'Checks 8 seconds from the start of speech. No recording.'}
     </p>
   </>;
@@ -111,7 +113,7 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
               ))}
             </div>
           </div>
-          {!automatic && <TimingCheck key={original ? 'original' : manual} quality={quality}
+          <TimingCheck key={automatic ? 'adaptive' : original ? 'original' : manual} quality={quality} automatic={automatic}
             pending={!!stats.replyPending}
             apply={ms => {
               setLastChange({ before: manual, original, after: ms });
@@ -122,7 +124,7 @@ export function VoiceDelayControl({ testing, floating = false, onAdjust, autoDel
               saveDelay(lastChange.before);
               if (lastChange.original) saveSyncMode('original');
               onAdjust?.();
-            } : undefined} />}
+            } : undefined} />
           <dl>
             <div><dt>Received</dt><dd>{stats.width} × {stats.height}</dd></div>
             <div><dt>Frame rate</dt><dd>{stats.fps == null ? 'Measuring…' : stats.fps + ' fps'}</dd></div>

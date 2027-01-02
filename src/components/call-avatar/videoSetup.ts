@@ -1,3 +1,12 @@
+import { isChunkLoadError } from '../../utils/chunkRecovery';
+
+export function videoSetupError(error: unknown) {
+  if (!(error instanceof Error)) return 'Couldn’t start video.';
+  // An automatic refresh here would also hang up the active voice call.
+  if (isChunkLoadError(error)) return 'The video player couldn’t load. After the call, refresh Studio and start a new video call.';
+  return error.message;
+}
+
 type SetupStep = 'access' | 'photo' | 'player' | 'audio';
 const setupMessages = {
   access: ['Checking video access…', 'Checking video access took too long.'],

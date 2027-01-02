@@ -86,6 +86,7 @@ export function watchVideoDelivery(
   let stalls = 0, stalled = false, refreshed = false, hidden = false;
   let lastRefresh = -Infinity;
   let recovering = false, lastDrop = -Infinity, recoveryMs = 1200;
+  let lastFrame = -Infinity;
   let sampleStart = last, sampleFrames = 0, presented = 0;
   let fps: number | undefined;
   let frameBase: number | undefined;
@@ -98,7 +99,7 @@ export function watchVideoDelivery(
   function advance(stamp: number) {
     if (stamp === lastMedia) return;
     lastMedia = stamp;
-    last = now();
+    lastFrame = last = now();
     if (stalled || stableSince === Infinity) stableSince = last;
     stalled = refreshed = false;
   }
@@ -122,6 +123,7 @@ export function watchVideoDelivery(
     }
     const doc = video.ownerDocument;
     if (doc?.hidden && doc.pictureInPictureElement !== video) {
+      lastFrame = -Infinity;
       hidden = true;
       return;
     }
@@ -144,7 +146,7 @@ export function watchVideoDelivery(
       const displayed = stats.totalVideoFrames - stats.droppedVideoFrames;
       if (previousDisplayed !== undefined && displayed > previousDisplayed &&
           lastMedia >= 0 && time - last >= 320) {
-        last = time;
+        lastFrame = last = time;
         if (stalled || stableSince === Infinity) stableSince = time;
         stalled = refreshed = false;
       }
@@ -206,6 +208,7 @@ export function watchVideoDelivery(
       if (!recovering) select(preferred());
     },
     stats: () => ({ hd, width: video.videoWidth, height: video.videoHeight, fps, quality, recovering }),
+    get advancing() { return !hidden && !stalled && now() - lastFrame < 500; },
     get stalls() { return stalls; },
     get stalled() { return stalled; },
     close() {

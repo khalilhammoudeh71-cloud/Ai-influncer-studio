@@ -467,3 +467,50 @@ test('large corrections require more than one loud phrase against unrelated move
   const noisy=mouth.map(([t,v],i):Sample=>[t,v+.094*Math.sin(i*4.79)]);
   assert.equal(estimateDelay(sound,noisy,true),undefined);
 });
+
+test('Track lips checks the latest stable output against shown frames without turning corrections into scores', async () => {
+  const { trackedResult } = await import('./liveTimingCheck');
+  const { sound, mouth } = greeting(0);
+  // First half leads by a different amount. Only the final setting is under test.
+  const previous: Sample[] = sound.map(([t, v]) => [t - 6200, v]);
+  const oldMouth: Sample[] = mouth.map(([t, v]) => [t - 6000, v]);
+  for (const delay of [0, 80, -105]) {
+    const appliedVoice = Math.max(0, delay);
+    const input = [...previous, ...sound.map(([t,v]): Sample => [t + appliedVoice, v])];
+    const incoming = [...oldMouth, ...mouth.map(([t,v]): Sample => [t + delay, v])];
+    const shown = (time: number) => time + Math.max(0, -delay);
+    assert.match(trackedResult(input, incoming, delay, 0, shown), /aligned/i);
+    assert.match(trackedResult(input, incoming, delay, 3700, shown), /inconclusive/i);
+    if (delay < 0) assert.match(trackedResult(input, incoming, delay, 0, () => undefined), /inconclusive/i);
+  }
+  for (const lag of [-130,150]) {
+    const observed = greeting(lag);
+    assert.match(trackedResult(observed.sound, observed.mouth, 0, -Infinity, () => undefined),
+      lag < 0 ? /video leads/i : /voice leads/i);
+  }
+});
+
+test('an adaptive check borrows the active tracker and releases both taps on cancel without suggesting a delay', async () => {
+  const { checkLiveTiming } = await import('./liveTimingCheck');
+  const abort = new AbortController();
+  const meter = {};
+  const events: string[] = [];
+  const clock = { state: 'running', sampleRate: 48000, createAnalyser: () => meter } as unknown as AudioContext;
+  const output = {
+    connect(node: unknown) { assert.equal(node, meter); events.push('listen'); },
+    disconnect(node: unknown) { assert.equal(node, meter); events.push('disconnect'); },
+  } as unknown as AudioNode;
+  const check = checkLiveTiming({} as HTMLVideoElement, {} as MediaStream, clock,
+    abort.signal, () => true, output, at => at, 80, () => assert.fail('read-only check'), () => 1, {
+      subscribe(sample) {
+        sample(140, .06);
+        events.push('observe');
+        return () => events.push('unsubscribe');
+      },
+      changedAt: () => 0, offset: () => 80,
+    });
+  assert.deepEqual(events, ['listen', 'observe']);
+  abort.abort();
+  assert.match(await check, /interrupted/i);
+  assert.deepEqual(events, ['listen', 'observe', 'disconnect', 'unsubscribe']);
+});

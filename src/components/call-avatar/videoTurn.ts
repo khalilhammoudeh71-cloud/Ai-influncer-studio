@@ -145,6 +145,21 @@ export class VideoTurn {
   stalled(now: number) {
     return this.pending > 0 && !this.transmitting && now - this.lastEnd > 12000;
   }
+  // A series of audio_end packets can outlive the remote completion
+  // notifications. Check for a real return only near the existing deadline.
+  // Never replay the audio or interrupt the next turn to clear that debt.
+  checkPlayback(now: number, tail: () => 'drained' | 'pending' | undefined) {
+    if (!this.pending || this.transmitting || now - this.lastEnd < 9000) return false;
+    const evidence = tail();
+    if (!this.stalled(now)) return false;
+    if (evidence === 'drained') {
+      this.pending = 0;
+      this.state(false);
+      return false;
+    }
+    // Allow a delayed speaker to finish, but don't mask a lost stream.
+    return evidence !== 'pending' || now - this.lastEnd >= 17000;
+  }
   interrupt() {
     const active = this.pending > 0;
     if (active) this.send({ command: 'interrupt' });

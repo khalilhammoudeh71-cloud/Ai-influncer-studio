@@ -101,6 +101,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
     if (closed) return;
     closed = true;
     observer?.abort();
+    mouthSample = undefined;
     detachReactions?.();
     window.clearTimeout(timeout);
     window.clearInterval(monitor);
@@ -144,6 +145,9 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
   let onReply: (() => void) | undefined;
   let turn: VideoTurn;
   let speakingReply = 0;
+  let mouthSample: ((time: number, opening: number) => void) | undefined;
+  let timingChangedAt = -Infinity;
+  const offset = () => (speaker?.applied() ?? 0) - picture.applied();
   let confirmTiming: ReturnType<typeof import('./liveTimingCheck').timingConsensus> | undefined;
   let checkedStalls: number | undefined;
   function playback(active: boolean) {
@@ -241,7 +245,13 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
           quality: tier => publication.setVideoQuality(layers[tier]),
           enabled: active => publication.setEnabled(active),
         }, undefined, true);
-        healthTimer = window.setInterval(delivery.check, 100);
+        const playbackTail = () => speech?.playbackTail(!!delivery?.advancing);
+        healthTimer = window.setInterval(() => {
+          if (closed) return;
+          delivery?.check();
+          if (turn.checkPlayback(performance.now(), playbackTail))
+            fail('The avatar did not confirm the end of the reply.');
+        }, 100);
       }
     } catch {
       fail('Could not start live video playback.');
@@ -393,7 +403,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
       monitor = window.setInterval(() => {
         const now = performance.now();
         if (now - alive > 22000) return fail('The avatar connection timed out.');
-        if (turn.stalled(now)) return fail('The avatar did not confirm the end of the reply.');
+        if (!delivery && turn.stalled(now)) return fail('The avatar did not confirm the end of the reply.');
         send({ command: 'heartbeat', timestamp: Date.now() });
       }, 5000);
       void attach();
@@ -420,9 +430,11 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
       if (!speaker || !(await speaker.whenReady(signal))) return 'Start again during a reply.';
       const output = speaker?.path()?.output;
       const audioMs = speaker?.applied(), pictureMs = picture.applied();
+      const automatic = readAutoSync();
+      if (automatic && !onReply) return 'Lip tracking unavailable.';
       const valid = () => !closed && start === generation && stalls === delivery?.stalls && !delivery?.stalled &&
-        speaker?.path()?.output === output && audioMs === speaker?.applied() && pictureMs === picture.applied();
-      if (readAutoSync()) return 'Turn off Track lips before checking sync.';
+        speaker?.path()?.output === output &&
+        (automatic ? !!onReply : audioMs === speaker?.applied() && pictureMs === picture.applied());
       if (!valid() || !relay || !release || (!paired() && !output)) return 'Start again during a reply.';
       const { checkLiveTiming, timingConsensus } = await import('./liveTimingCheck');
       signal.throwIfAborted();
@@ -432,12 +444,20 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
       const applied = (audioMs ?? 0) - pictureMs;
       let target: number | undefined, sampledReply: number | undefined;
       const message = await checkLiveTiming(video, stream, relay.context as AudioContext, signal, valid,
-        output, pictureMs ? picture.paintedAt : undefined, applied, (ms, reply) => {
+        output, automatic || pictureMs ? picture.paintedAt : undefined, applied, (ms, reply) => {
           target = ms;
           sampledReply = reply;
-        }, () => speakingReply);
+        }, () => speakingReply, automatic ? {
+          subscribe(sample) {
+            mouthSample = sample;
+            return () => { if (mouthSample === sample) mouthSample = undefined; };
+          },
+          offset,
+          changedAt: () => timingChangedAt,
+        } : undefined);
       signal.throwIfAborted();
       if (!valid() || confirm !== confirmTiming) return 'Check interrupted. Try again.';
+      if (automatic) return message;
       const confirmed = confirm(sampledReply ?? speakingReply, applied, target);
       if (target === undefined) return message;
       if (confirmed === undefined) return 'Possible timing shift. Check another reply to confirm.';
@@ -447,7 +467,8 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
     setHD: (enabled: boolean) => delivery?.setHD(enabled),
     videoStats: () => delivery && ({ ...delivery.stats(), ...timings.stats(), replyPending: turn?.playbackPending, replyMs: reactions?.replyMs(), voiceMs: reactions?.voiceMs(), audioRate, cueStatus, connection: room.localParticipant.connectionQuality }),
     onReply(fn?: () => void) { onReply = fn; },
-    delay: () => (speaker?.applied() ?? 0) - picture.applied(),
+    measuredMouth(time: number, opening: number) { mouthSample?.(time, opening); },
+    delay: offset,
     pictureReport: picture.report,
     get stalls() { return (delivery?.stalls ?? 0) - warmupStalls; },
     get stalled() { return !!delivery?.stalled; },
@@ -455,8 +476,10 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
     adjust(ms: number) {
       // Ignore delayed callbacks after the user restored original timing.
       if (closed || !readAutoSync()) return;
+      const before = offset();
       speaker?.set(Math.max(0, ms));
       picture.set(Math.max(0, -ms));
+      if (offset() !== before) timingChangedAt = performance.now();
     },
   };
 }

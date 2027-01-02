@@ -17,6 +17,9 @@ export function returnedSpeech(context: AudioContext, performer: MediaStream, de
   let drainMs = 0;
   let needSilence = false;
   let closed = false;
+  let heardReturn = false;
+  let quietSince: number | undefined;
+  let lastSample: number | undefined;
 
   function release() {
     const resume = reopen;
@@ -25,6 +28,8 @@ export function returnedSpeech(context: AudioContext, performer: MediaStream, de
     resume?.();
   }
   function cancel() {
+    heardReturn = false;
+    quietSince = lastSample = undefined;
     clearInterval(interval);
     clearTimeout(timeout);
     clearTimeout(deadline);
@@ -39,16 +44,47 @@ export function returnedSpeech(context: AudioContext, performer: MediaStream, de
     const heard = waiting;
     release();
     cancel();
+    heardReturn = detected && !!heard;
     heard?.(detected);
+  }
+  function isQuiet(meter: AnalyserNode) {
+    meter.getFloatTimeDomainData(samples);
+    let power = 0;
+    for (const value of samples) power += value * value;
+    return power < samples.length * .003 ** 2;
+  }
+  // Only polled for a late completion. A missing, muted or stalled track
+  // also returns zeros. None of those can establish that speech ended.
+  function playbackTail(advancing: boolean) {
+    const track = performer.getAudioTracks()[0];
+    if (!heardReturn || !analyser || !advancing || context.state !== 'running' ||
+        track?.readyState !== 'live' || !track.enabled || track.muted) {
+      quietSince = lastSample = undefined;
+      return;
+    }
+    try {
+      const now = context.currentTime;
+      if (!Number.isFinite(now) || (lastSample !== undefined && now <= lastSample)) {
+        quietSince = lastSample = undefined;
+        return;
+      }
+      if (lastSample === undefined || now - lastSample > .25) quietSince = undefined;
+      lastSample = now;
+      if (isQuiet(analyser)) quietSince ??= now;
+      else quietSince = undefined;
+      // The performer tap is upstream of any user-selected audio delay.
+      return quietSince !== undefined && (now - quietSince) * 1000 >= 1200 + Math.max(0, delayMs())
+        ? 'drained' : 'pending';
+    } catch {
+      quietSince = lastSample = undefined;
+      return;
+    }
   }
   function sample() {
     if (!analyser || !waiting) return;
     try {
       if (speaker && output?.() !== speaker.node) return finish();
-      (speaker?.meter ?? analyser).getFloatTimeDomainData(samples);
-      let power = 0;
-      for (const value of samples) power += value * value;
-      const quiet = power < samples.length * .003 ** 2;
+      const quiet = isQuiet(speaker?.meter ?? analyser);
       if (speaker) {
         if (!quiet) finish(true);
         return;
@@ -121,6 +157,7 @@ export function returnedSpeech(context: AudioContext, performer: MediaStream, de
       } catch { finish(); }
     },
     finish,
+    playbackTail,
     cancel,
     close() {
       if (closed) return;

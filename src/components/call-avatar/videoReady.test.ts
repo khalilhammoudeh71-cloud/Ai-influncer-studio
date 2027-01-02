@@ -241,3 +241,27 @@ test('late callbacks keep HD when frames are still being displayed, dropped fram
   assert.equal(d.stalls,1);
   d.close();
 });
+
+test('fresh frames for playback recovery exclude startup, stalls and hidden tabs', async () => {
+  const { watchVideoDelivery } = await import('./videoReady');
+  const { video, present } = frameVideo();
+  const doc = { hidden: false };
+  Object.assign(video, { ownerDocument: doc });
+  let time = 0;
+  const delivery = watchVideoDelivery(video, { quality() {}, enabled() {} }, () => time);
+  assert.equal(delivery.advancing, false);
+  present(.04);
+  assert.equal(delivery.advancing, true);
+  time += 510;
+  assert.equal(delivery.advancing, false);
+  present(.08);
+  doc.hidden = true;
+  delivery.check();
+  assert.equal(delivery.advancing, false);
+  doc.hidden = false;
+  delivery.check();
+  assert.equal(delivery.advancing, false);
+  present(.12);
+  assert.equal(delivery.advancing, true);
+  delivery.close();
+});

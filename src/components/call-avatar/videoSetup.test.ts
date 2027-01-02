@@ -290,3 +290,11 @@ test('show renderer setup separately from the remaining media and paint wait',()
   assert.equal(time.stats().streamMs,400);
   assert.equal(time.stats().firstFrameMs,600);
 });
+
+test('a stale video import explains how to get the latest player without reloading a live voice call', async () => {
+  const { videoSetupError } = await import('./videoSetup');
+  const stale = videoSetupError(new Error('Failed to fetch dynamically imported module: https://example.invalid/assets/portrait-abcd.js'));
+  assert.match(stale, /refresh/i);
+  assert.doesNotMatch(stale, /assets/);
+  assert.equal(videoSetupError(new Error('Bad photo')), 'Bad photo');
+});

@@ -69,6 +69,27 @@ export function timingWindow(start: number) {
   };
 }
 
+type TrackingCheck = {
+  subscribe: (sample: (time: number, opening: number) => void) => () => void;
+  offset: () => number;
+  changedAt: () => number;
+};
+
+// Measure the actual post-delay output during the most recent stable part
+// of this check. Earlier settings and unpainted canvas frames cannot vote.
+// This is read-only. Never feed a measured residual back into Track lips.
+export function trackedResult(sound: Sample[], mouth: Sample[], offset: number, changedAt: number,
+                              paintedAt: (at: number) => number | undefined) {
+  const latest = sound.filter(([time]) => time >= changedAt);
+  const shown: Sample[] = [];
+  for (const [frame, opening] of mouth) {
+    if (frame < changedAt) continue;
+    const at = offset < 0 ? paintedAt(frame) : frame;
+    if (at !== undefined) shown.push([at, opening]);
+  }
+  return checkResult(latest, shown, offset);
+}
+
 // Compare the incoming performer with displayed frames on one local clock.
 // This measures neither the user's mic nor output device latency. Keep only
 // scalar levels and mouth openings for one short, explicitly requested check.
@@ -76,11 +97,15 @@ export async function checkLiveTiming(video: HTMLVideoElement, stream: MediaStre
                                       signal: AbortSignal, valid: () => boolean,
                                       output?: AudioNode, paintedAt?: (at: number) => number | undefined,
                                       applied = 0, suggest?: (ms: number, reply?: number) => void,
-                                      currentReply?: () => number) {
+                                      currentReply?: () => number, tracking?: TrackingCheck) {
   const sound: Sample[] = [], mouth: Sample[] = [];
   let sampledReply: number | undefined;
-  const tracker = await previewTiming(video, (time, opening) => mouth.push([time, opening]), () => true, signal);
-  if (!tracker) return 'Lip tracking unavailable.';
+  const sample = (time: number, opening: number) => { mouth.push([time, opening]); };
+  // Adaptive playback already has a face tracker. A second worker can
+  // compete for frames and change the timing we're trying to measure.
+  const tracker = tracking ? undefined : await previewTiming(video, sample, () => true, signal);
+  if (!tracker && !tracking) return 'Lip tracking unavailable.';
+  let unsubscribe: (() => void) | undefined;
   let tap: ReturnType<typeof tapForCheck> | undefined;
   try {
     signal.throwIfAborted();
@@ -89,7 +114,8 @@ export async function checkLiveTiming(video: HTMLVideoElement, stream: MediaStre
     const { analyser } = tap;
     const data = new Float32Array(analyser.fftSize);
     const centerMs = data.length * 500 / context.sampleRate;
-    tracker.start();
+    unsubscribe = tracking?.subscribe(sample);
+    tracker?.start();
     const uninterrupted = await new Promise<boolean>(resolve => {
       let last = performance.now();
       const done = timingWindow(last);
@@ -121,6 +147,8 @@ export async function checkLiveTiming(video: HTMLVideoElement, stream: MediaStre
       signal.addEventListener('abort', stop, { once: true });
     });
     if (!uninterrupted) return 'Check interrupted. Try again.';
+    if (tracking && paintedAt)
+      return trackedResult(sound, mouth, tracking.offset(), tracking.changedAt(), paintedAt);
     const record = (ms: number) => suggest?.(ms, sampledReply);
     if (!paintedAt) return checkResult(sound, mouth, applied, record);
     const shown: Sample[] = [];
@@ -131,6 +159,7 @@ export async function checkLiveTiming(video: HTMLVideoElement, stream: MediaStre
     return checkResult(sound, shown, applied, record);
   } finally {
     tap?.close();
-    tracker.close();
+    unsubscribe?.();
+    tracker?.close();
   }
 }

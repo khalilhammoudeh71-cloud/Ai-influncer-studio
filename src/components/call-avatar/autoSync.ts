@@ -61,6 +61,7 @@ export function followSpeech(
     observer?.sample();
   }
   void previewTiming(video, (time, opening, queuedMs) => {
+    session.measuredMouth(time, opening);
     gate.frame(time, opening);
     sync?.opening(time, opening, queuedMs);
   }, () => gate.waiting).then(tracker => {
