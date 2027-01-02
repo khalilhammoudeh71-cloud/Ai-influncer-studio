@@ -318,13 +318,13 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
             type="button"
             disabled={isGenerating}
             onClick={() => setIsPickerOpen(true)}
-            className="px-4 py-2 rounded-xl text-xs font-bold bg-pink-500/20 hover:bg-pink-500/30 text-pink-300 border border-pink-500/30 flex items-center gap-2 transition-all shadow-lg"
+            className="px-4 py-2 rounded-xl text-xs font-bold bg-pink-500/20 hover:bg-pink-500/30 text-pink-300 border border-pink-500/30 flex items-center gap-2 transition shadow-lg"
           >
             <FolderHeart size={14} /> Choose from Asset Library
           </button>
           <button
             disabled={isGenerating} onClick={() => fileInputRef.current?.click()}
-            className="px-4 py-2 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center gap-2 transition-all"
+            className="px-4 py-2 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center gap-2 transition-colors"
           >
             <Upload size={14} /> Upload Custom Photo
           </button>
@@ -409,7 +409,7 @@ export default function InpaintStudio({ retake=false, persona, onClose, onSaveIm
 
               <button
                 onClick={clearMask}
-                className="px-3 py-1.5 rounded-xl text-xs font-bold text-white/60 hover:text-rose-400 hover:bg-rose-500/10 transition-all flex items-center gap-1.5"
+                className="px-3 py-1.5 rounded-xl text-xs font-bold text-white/60 hover:text-rose-400 hover:bg-rose-500/10 transition-colors flex items-center gap-1.5"
               >
                 <RotateCcw size={13} /> Clear
               </button>

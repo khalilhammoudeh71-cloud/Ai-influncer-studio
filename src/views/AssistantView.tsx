@@ -32,7 +32,8 @@ import { normalizeCallPreferences, withCallPreferences, type CallPreferences } f
 import { requestedCallLanguage } from '../../shared/callLanguageSwitch';
 import { VoiceRecheck, audioRecheckEnabled } from '../utils/voiceRecheck';
 import { VoiceAudioBuffer, wavDataUrl } from '../utils/voiceAudioCapture';
-import { PronunciationSettings, pronunciationApi } from '../components/PronunciationSettings';
+import { PronunciationSettings } from '../components/PronunciationSettings';
+import { pronunciationApi } from '../services/pronunciation';
 import { isPronunciationRequest } from '../../shared/pronunciation';
 import { NativeVoiceCall } from '../components/NativeVoiceCall';
 import { createStreamingSpeech } from '../utils/streamingSpeech';

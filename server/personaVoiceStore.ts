@@ -1,3 +1,4 @@
+import { runInOrder } from '../shared/orderedTasks';
 import { and, eq, like, sql } from 'drizzle-orm';
 import { db } from './db';
 import { workspaceStates, personas } from '../shared/schema';
@@ -57,10 +58,10 @@ export function ensureLegacyVoiceAccess(): Promise<void> {
       await tx.execute(sql`select pg_advisory_xact_lock(73190214)`);
       if (await readVoiceState('registry', 'legacy-bindings-v1', tx)) return;
       const existing = await tx.select().from(personas);
-      for (const row of existing) {
-        if (!row.userId || !/^[a-zA-Z0-9]{18,24}$/.test(row.voiceId || '') || (row.voiceEngine && !row.voiceEngine.startsWith('elevenlabs') && !row.voiceEngine.startsWith('eleven_'))) continue;
+      await runInOrder(existing, async (row: typeof existing[number]) => {
+        if (!row.userId || !/^[a-zA-Z0-9]{18,24}$/.test(row.voiceId || '') || (row.voiceEngine && !row.voiceEngine.startsWith('elevenlabs') && !row.voiceEngine.startsWith('eleven_'))) return;
         await writeVoiceState(row.userId, `legacy:${voiceAccount(row.voiceId)}`, { voiceId: row.voiceId, account, owner: row.userId }, tx);
-      }
+      });
       await writeVoiceState('registry', 'legacy-bindings-v1', { completedAt: new Date().toISOString() }, tx);
     });
   })().catch(error => { bootstrapPromise = undefined; throw error; });

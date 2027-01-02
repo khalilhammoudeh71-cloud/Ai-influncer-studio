@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Play, Pause, Volume2, ChevronDown, ChevronUp, Mic } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { m as motion, AnimatePresence } from 'framer-motion';
 
 interface VoiceNoteBubbleProps {
   audioUrl: string;
@@ -78,7 +78,7 @@ export default function VoiceNoteBubble({
   return (
     <div className={`flex flex-col gap-1.5 max-w-sm sm:max-w-md ${isPersona ? 'items-start' : 'items-end'}`}>
       <div 
-        className={`p-3.5 rounded-2xl border shadow-lg transition-all ${
+        className={`p-3.5 rounded-2xl border shadow-lg transition ${
           isPersona 
             ? 'bg-gradient-to-r from-[#141E30] to-[#0E1523] border-[#E7C477]/30 text-white' 
             : 'bg-[#1C283F] border-[#81D4FA]/30 text-white'
@@ -97,12 +97,12 @@ export default function VoiceNoteBubble({
         {/* Player Controls & Waveform */}
         <div className="flex items-center gap-3">
           {/* Play/Pause Button */}
-          <button
+          <button aria-label={isPlaying ? 'Pause voice note' : 'Play voice note'}
             onClick={togglePlay}
-            className={`w-10 h-10 rounded-full flex items-center justify-center transition-all shadow-md cursor-pointer flex-shrink-0 ${
+            className={`w-10 h-10 rounded-full flex items-center justify-center transition shadow-md cursor-pointer flex-shrink-0 ${
               isPersona 
-                ? 'bg-gradient-to-br from-[#F2D58D] to-[#B99655] text-[#060A13] hover:scale-105 shadow-amber-950/40' 
-                : 'bg-[#81D4FA] text-[#060A13] hover:scale-105'
+                ? 'bg-gradient-to-br from-[#F2D58D] to-[#B99655] text-[#060A13] shadow-amber-950/40'
+                : 'bg-[#81D4FA] text-[#060A13] '
             }`}
           >
             {isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" className="ml-0.5" />}
@@ -117,7 +117,7 @@ export default function VoiceNoteBubble({
               return (
                 <div
                   key={i}
-                  className="flex-1 rounded-full transition-all duration-150"
+                  className="flex-1 rounded-full transition duration-150"
                   style={{
                     height: isPlaying ? `${Math.max(20, Math.sin(Date.now() / 200 + i) * 30 + height)}%` : `${height}%`,
                     backgroundColor: isPassed 
@@ -131,30 +131,29 @@ export default function VoiceNoteBubble({
         </div>
 
         {/* Optional Transcript Accordion */}
-        {transcript && (
-          <div className="mt-2.5 pt-2 border-t border-white/10">
-            <button
-              onClick={() => setShowTranscript(!showTranscript)}
+        <div className={transcript ? "mt-2.5 pt-2 border-t border-white/10" : undefined}>
+            {transcript && <button
+              type="button" aria-expanded={showTranscript}
+              onClick={() => setShowTranscript(open => !open)}
               className="text-[10px] text-[#D9BA72] hover:text-[#F2D58D] flex items-center gap-1 font-semibold transition-colors cursor-pointer"
             >
               {showTranscript ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
               {showTranscript ? 'Hide spoken transcript' : 'Show transcript'}
-            </button>
+            </button>}
 
             <AnimatePresence>
-              {showTranscript && (
+              {transcript && showTranscript && (
                 <motion.p
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
                   className="text-xs text-[#C4C7CF] italic mt-1.5 leading-relaxed bg-black/20 p-2 rounded-xl"
                 >
                   "{transcript}"
                 </motion.p>
               )}
             </AnimatePresence>
-          </div>
-        )}
+        </div>
       </div>
     </div>
   );

@@ -239,7 +239,7 @@ export default function MotionControlStudio({ isOpen, onClose, persona }: Motion
                     <button
                       key={tab.id}
                       onClick={() => setSourceTab(tab.id as any)}
-                      className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold transition-all ${
+                      className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold transition ${
                         sourceTab === tab.id
                           ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-md'
                           : 'text-[var(--text-secondary)] hover:text-white hover:bg-white/5'

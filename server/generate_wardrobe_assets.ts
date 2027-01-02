@@ -1,3 +1,4 @@
+import { runInOrder } from '../shared/orderedTasks';
 import 'dotenv/config';
 import fs from 'fs';
 import path from 'path';
@@ -96,7 +97,7 @@ async function run() {
 
   console.log(`Generating 9:16 full-body images for ${OUTFITS.length} wardrobe items via Runware...`);
 
-  for (const item of OUTFITS) {
+  await runInOrder(OUTFITS, async (item) => {
     const targetFile = path.join(outDir, `${item.id}.jpg`);
     console.log(`\nGenerating [${item.name}] -> ${targetFile}`);
 
@@ -104,13 +105,14 @@ async function run() {
       const imgUrl = await generateWithRunware(item.prompt);
       console.log(`Generated: ${imgUrl}`);
       const imgRes = await fetch(imgUrl);
+    if (!imgRes.ok) throw new Error('Image download failed: ' + imgRes.status);
       const buffer = await imgRes.arrayBuffer();
       fs.writeFileSync(targetFile, Buffer.from(buffer));
       console.log(`✅ Saved ${targetFile} (${fs.statSync(targetFile).size} bytes)`);
     } catch (err: any) {
       console.error(`❌ Failed to generate ${item.id}:`, err.message);
     }
-  }
+  });
 
   console.log('\n✨ All 9:16 wardrobe assets generated successfully!');
 }

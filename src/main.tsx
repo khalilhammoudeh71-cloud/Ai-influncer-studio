@@ -1,8 +1,7 @@
-import { MotionConfig } from "framer-motion";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
-import App from "./App";
+import StudioSession from "./StudioSession";
 import ErrorBoundary from "./components/ErrorBoundary";
 
 const query = new URLSearchParams(location.search);
@@ -19,11 +18,9 @@ if (linkingResult && ["connected", "create", "retry", "return"].includes(linking
   window.close();
 } else createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <MotionConfig reducedMotion="user">
     <ErrorBoundary fallbackTitle="Studio Session Interrupted">
-      <App />
+      <StudioSession />
     </ErrorBoundary>
-    </MotionConfig>
   </StrictMode>
 );
 

@@ -1,7 +1,7 @@
 import {readMode} from '../components/StudioRouting';
 import {automatic} from '../../shared/studioRouting';
 import { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { m as motion, AnimatePresence } from 'framer-motion';
 import { X, Sparkles, Loader2, Download, Camera, Briefcase, Building2, TreePine, Palette } from 'lucide-react';
 import { Persona } from '../types';
 import { generateImage } from '../services/imageService';
@@ -82,7 +82,7 @@ Style: Clean, modern professional photography. Magazine-quality headshot.`,
       {/* Header */}
       <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
         <div className="flex items-center gap-3">
-          <button onClick={onClose} className="p-2 rounded-xl hover:bg-white/5 text-white/60 hover:text-white transition-all"><X size={20} /></button>
+          <button aria-label="Close" onClick={onClose} className="p-2 rounded-xl hover:bg-white/5 text-white/60 hover:text-white transition-colors"><X size={20} /></button>
           <div>
             <h1 className="text-lg font-black text-white flex items-center gap-2"><Camera size={20} className="text-blue-400" /> Pro Headshot Studio</h1>
             <p className="text-[10px] text-white/40">Professional headshots for LinkedIn, resumes & business</p>
@@ -100,7 +100,7 @@ Style: Clean, modern professional photography. Magazine-quality headshot.`,
             <div className="grid grid-cols-2 gap-2">
               {BACKGROUNDS.map(bg => (
                 <button key={bg.id} onClick={() => setBackground(bg.id)}
-                  className={cn('p-3 rounded-xl border text-left transition-all', background === bg.id ? 'border-blue-500/50 bg-blue-500/10 ring-1 ring-blue-500/20' : 'border-white/5 bg-white/[0.02] hover:border-white/15')}>
+                  className={cn('p-3 rounded-xl border text-left transition', background === bg.id ? 'border-blue-500/50 bg-blue-500/10 ring-1 ring-blue-500/20' : 'border-white/5 bg-white/[0.02] hover:border-white/15')}>
                   <div className={cn('w-8 h-8 rounded-lg bg-gradient-to-br flex items-center justify-center text-white mb-2', bg.color)}><bg.icon size={14} /></div>
                   <p className="text-xs font-bold text-white">{bg.label}</p>
                   <p className="text-[9px] text-white/30">{bg.desc}</p>
@@ -115,7 +115,7 @@ Style: Clean, modern professional photography. Magazine-quality headshot.`,
             <div className="flex flex-wrap gap-2">
               {ATTIRES.map(a => (
                 <button key={a.id} onClick={() => setAttire(a.id)}
-                  className={cn('px-3 py-2 rounded-xl border text-xs font-bold transition-all flex items-center gap-1.5', attire === a.id ? 'border-blue-500/50 bg-blue-500/10 text-blue-300' : 'border-white/5 text-white/50 hover:text-white')}>
+                  className={cn('px-3 py-2 rounded-xl border text-xs font-bold transition-colors flex items-center gap-1.5', attire === a.id ? 'border-blue-500/50 bg-blue-500/10 text-blue-300' : 'border-white/5 text-white/50 hover:text-white')}>
                   <span>{a.emoji}</span> {a.label}
                 </button>
               ))}
@@ -128,7 +128,7 @@ Style: Clean, modern professional photography. Magazine-quality headshot.`,
             <div className="space-y-2">
               {FRAMINGS.map(f => (
                 <button key={f.id} onClick={() => setFraming(f.id)}
-                  className={cn('w-full p-3 rounded-xl border text-left transition-all', framing === f.id ? 'border-blue-500/50 bg-blue-500/10' : 'border-white/5 bg-white/[0.02] hover:border-white/15')}>
+                  className={cn('w-full p-3 rounded-xl border text-left transition-colors', framing === f.id ? 'border-blue-500/50 bg-blue-500/10' : 'border-white/5 bg-white/[0.02] hover:border-white/15')}>
                   <p className="text-xs font-bold text-white">{f.label}</p>
                   <p className="text-[9px] text-white/30">{f.desc}</p>
                 </button>
@@ -137,7 +137,7 @@ Style: Clean, modern professional photography. Magazine-quality headshot.`,
           </div>
 
           <button onClick={generate} disabled={isGenerating}
-            className={cn('w-full py-3.5 rounded-xl font-bold flex items-center justify-center gap-2 transition-all', isGenerating ? 'bg-white/5 text-white/30' : 'bg-gradient-to-r from-blue-500 to-cyan-500 hover:brightness-110 text-white shadow-lg shadow-blue-500/20')}>
+            className={cn('w-full py-3.5 rounded-xl font-bold flex items-center justify-center gap-2 transition', isGenerating ? 'bg-white/5 text-white/30' : 'bg-gradient-to-r from-blue-500 to-cyan-500 hover:brightness-110 text-white shadow-lg shadow-blue-500/20')}>
             {isGenerating ? <><Loader2 size={16} className="animate-spin" /> Generating Headshot...</> : <><Camera size={16} /> Generate Professional Headshot</>}
           </button>
         </div>

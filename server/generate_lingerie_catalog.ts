@@ -1,3 +1,4 @@
+import { runInOrder } from '../shared/orderedTasks';
 import 'dotenv/config';
 import fs from 'fs';
 import path from 'path';
@@ -77,6 +78,7 @@ async function generateSingleLingerie(item: typeof LINGERIE_OUTFITS[0]) {
 
   console.log(`  -> URL: ${url}`);
   const imgRes = await fetch(url);
+    if (!imgRes.ok) throw new Error('Image download failed: ' + imgRes.status);
   const buffer = await imgRes.arrayBuffer();
 
   const targetFile1 = path.join(process.cwd(), 'public', 'wardrobe', `${item.id}.jpg`);
@@ -90,13 +92,13 @@ async function generateSingleLingerie(item: typeof LINGERIE_OUTFITS[0]) {
 
 async function main() {
   console.log('Generating 6 new distinct luxury lingerie outfits for Wardrobe Studio...');
-  for (const item of LINGERIE_OUTFITS) {
+  await runInOrder(LINGERIE_OUTFITS, async (item) => {
     try {
       await generateSingleLingerie(item);
     } catch (e) {
       console.error(`Failed to generate ${item.id}:`, e);
     }
-  }
+  });
   console.log('Done generating lingerie catalog!');
 }
 

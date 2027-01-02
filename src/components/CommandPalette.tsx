@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import StudioDialog from './StudioDialog';
+import { useState, useEffect, useRef, useMemo, useEffectEvent, useCallback } from 'react';
 import {
   Search, Users, PlusCircle, Sparkles, MessageSquare, Settings,
   Calendar, Image as ImageIcon, Video, Mic, Scissors,
@@ -30,7 +30,11 @@ interface CommandItem {
   keywords?: string[];
 }
 
-export default function CommandPalette({
+export default function CommandPalette(props: CommandPaletteProps) {
+  return props.isOpen ? <OpenPalette {...props} /> : null;
+}
+
+function OpenPalette({
   isOpen,
   onClose,
   personas,
@@ -121,19 +125,7 @@ export default function CommandPalette({
 
   const flatFiltered = displayItems;
 
-  // Reset selection when query changes
-  useEffect(() => {
-    setSelectedIndex(0);
-  }, [query]);
-
-  // Focus input when opened
-  useEffect(() => {
-    if (isOpen) {
-      setQuery('');
-      setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
-  }, [isOpen]);
+  useEffect(() => { inputRef.current?.focus(); }, []);
 
   // Scroll selected item into view
   useEffect(() => {
@@ -146,55 +138,43 @@ export default function CommandPalette({
     onClose();
   }, [onClose]);
 
-  // Keyboard navigation
+  const handleKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.isComposing || e.defaultPrevented) return;
+    if (e.target !== inputRef.current) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setSelectedIndex(i => Math.max(0, Math.min(i + 1, flatFiltered.length - 1))); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); setSelectedIndex(i => Math.max(i - 1, 0)); }
+    if (e.key === 'Enter' && flatFiltered[selectedIndex]) { e.preventDefault(); executeItem(flatFiltered[selectedIndex]); }
+  });
   useEffect(() => {
-    if (!isOpen) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { onClose(); return; }
-      if (e.key === 'ArrowDown') { e.preventDefault(); setSelectedIndex(i => Math.min(i + 1, flatFiltered.length - 1)); }
-      if (e.key === 'ArrowUp') { e.preventDefault(); setSelectedIndex(i => Math.max(i - 1, 0)); }
-      if (e.key === 'Enter' && flatFiltered[selectedIndex]) { e.preventDefault(); executeItem(flatFiltered[selectedIndex]); }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [isOpen, flatFiltered, selectedIndex, executeItem, onClose]);
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, []);
 
   if (!isOpen) return null;
 
   let flatIdx = 0;
 
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.15 }}
+      <StudioDialog onDismiss={onClose} role="dialog" aria-modal="true" aria-label="Command palette"
         className="fixed inset-0 z-[9999] flex items-start justify-center pt-[12vh]"
-        onClick={onClose}
       >
         {/* Backdrop */}
-        <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
+        <button type="button" aria-label="Close command palette" onClick={onClose} className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
 
         {/* Palette */}
-        <motion.div
-          initial={{ opacity: 0, y: -10, scale: 0.98 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -10, scale: 0.98 }}
-          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          onClick={e => e.stopPropagation()}
-          className="relative mx-4 w-full max-w-[620px] overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-elevated)]/95 shadow-2xl shadow-black/50 backdrop-blur-xl"
+        <div
+          className="relative mx-[12px] flex min-w-0 w-full max-w-[620px] max-h-[82dvh] flex-col overflow-hidden [overflow-wrap:anywhere] rounded-2xl border border-[var(--border-default)] bg-[var(--bg-elevated)]/95 shadow-2xl shadow-black/50 backdrop-blur-xl"
         >
           {/* Search Input */}
           <div className="flex items-center gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
             <WandSparkles size={18} className="shrink-0 text-[var(--accent-primary)]" />
-            <input
+            <input aria-label="Search commands"
               ref={inputRef}
               type="text"
               value={query}
-              onChange={e => setQuery(e.target.value)}
+              onChange={event => { setQuery(event.target.value); setSelectedIndex(0); }}
               placeholder="What do you want to make?"
-              className="flex-1 bg-transparent text-sm font-medium text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+              className="min-w-0 flex-1 bg-transparent text-sm font-medium text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
               autoComplete="off"
               spellCheck={false}
             />
@@ -225,19 +205,19 @@ export default function CommandPalette({
                         data-index={idx}
                         onClick={() => executeItem(item)}
                         onMouseEnter={() => setSelectedIndex(idx)}
-                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-all duration-100 ${
+                        className={`w-full flex items-center gap-[10px] px-[10px] py-2.5 rounded-xl text-left transition-colors duration-100 ${
                           isSelected
                             ? 'border border-[var(--border-strong)] bg-[var(--accent-muted)]'
                             : 'border border-transparent hover:bg-white/5'
                         }`}
                       >
-                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        <div className={`w-[32px] h-[32px] rounded-lg flex items-center justify-center shrink-0 ${
                           isSelected ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)]' : 'bg-white/5 text-[var(--text-tertiary)]'
                         }`}>
                           {item.icon}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className={`truncate text-sm font-semibold ${isSelected ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}>
+                          <p className={`text-sm font-semibold ${isSelected ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}>
                             {item.label}
                           </p>
                           {item.description && (
@@ -258,8 +238,8 @@ export default function CommandPalette({
           </div>
 
           {/* Footer Hints */}
-          <div className="flex items-center justify-between border-t border-[var(--border-subtle)] bg-black/20 px-4 py-2.5">
-            <div className="flex items-center gap-4">
+          <div className="flex flex-wrap gap-2 items-center justify-between border-t border-[var(--border-subtle)] bg-black/20 px-4 py-2.5">
+            <div className="flex items-center flex-wrap gap-3">
               <div className="flex items-center gap-1.5 text-[10px] text-[#475569] font-medium">
                 <kbd className="px-1 py-0.5 bg-white/5 border border-white/10 rounded text-[9px]">↑↓</kbd>
                 Navigate
@@ -273,8 +253,7 @@ export default function CommandPalette({
               {flatFiltered.length} result{flatFiltered.length !== 1 ? 's' : ''}
             </span>
           </div>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
+        </div>
+      </StudioDialog>
   );
 }

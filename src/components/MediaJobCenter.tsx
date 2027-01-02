@@ -210,7 +210,7 @@ export default function MediaJobCenter({ isOpen, onClose, onOpenResult, onJobCom
             aria-modal="true"
             aria-labelledby="media-job-center-title"
           >
-            <header className="flex items-start justify-between gap-4 px-5 sm:px-6 py-5 border-b border-white/10 bg-[#1d1e23]">
+            <header className="flex flex-wrap items-start justify-between gap-3 max-h-[45dvh] overflow-y-auto px-[16px] sm:px-6 py-4 [overflow-wrap:anywhere] border-b border-white/10 bg-[#1d1e23]">
               <div>
                 <div className="flex items-center gap-2 text-[#F2D58D] text-xs font-bold uppercase tracking-[0.18em]">
                   <Sparkles size={14} /> Media Job Center
@@ -241,7 +241,7 @@ export default function MediaJobCenter({ isOpen, onClose, onOpenResult, onJobCom
                   Loading your jobs…
                 </div>
               ) : jobs.length === 0 && !loadError ? (
-                <div className="h-full min-h-64 flex flex-col items-center justify-center text-center px-8">
+                <div className="min-h-full flex flex-col items-center justify-center text-center px-[12px] [overflow-wrap:anywhere]">
                   <div className="w-14 h-14 rounded-2xl bg-[#E7C477]/10 border border-[#E7C477]/20 flex items-center justify-center text-[#E7C477]">
                     <Sparkles size={24} />
                   </div>

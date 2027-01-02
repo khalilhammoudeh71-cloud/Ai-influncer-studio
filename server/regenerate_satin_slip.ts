@@ -46,6 +46,7 @@ async function generateFlawlessSatinSlip() {
 
   console.log('Generated URL:', url);
   const imgRes = await fetch(url);
+    if (!imgRes.ok) throw new Error('Image download failed: ' + imgRes.status);
   const buffer = await imgRes.arrayBuffer();
 
   const targetFile1 = path.join(process.cwd(), 'public', 'wardrobe', 'outfit-satin-slip.jpg');

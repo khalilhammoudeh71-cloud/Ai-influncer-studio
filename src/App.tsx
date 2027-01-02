@@ -1,3 +1,6 @@
+import type {User} from '@supabase/supabase-js';
+import StudioLoadingShell from './components/StudioLoadingShell';
+import {LazyMotion, MotionConfig, domAnimation} from 'framer-motion';
 import StudioRouting from './components/StudioRouting';
 import {ownerAlerts} from './utils/ownerAlerts';
 import {CompleteSignup} from './components/SignupProfile';
@@ -7,11 +10,9 @@ import {useWalletBalance} from './useWalletBalance';
 import {WalletCalls} from './components/WalletCallContext';
 import MediaResultPreview from './components/MediaResultPreview';
 import type {MediaJob} from './services/mediaJobService';
-import { withDeadline } from './utils/requestDeadline';
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { saveBrowserPreference } from './utils/browserPreferences';
-import { Toaster } from 'react-hot-toast';
 import { 
   Users, 
   Search,
@@ -44,7 +45,6 @@ const CreateView = lazy(() => import('./views/CreateView'));
 const AssistantView = lazy(() => import('./views/AssistantView'));
 const SettingsView = lazy(() => import('./views/SettingsView'));
 const GalleryView = lazy(() => import('./views/GalleryView'));
-import LandingView from './views/LandingView';
 const PersonaBuilderView = lazy(() => import('./views/PersonaBuilderView'));
 const CreatorHubView = lazy(() => import('./views/CreatorHubView'));
 const RevenueView = lazy(() => import('./views/RevenueView'));
@@ -61,16 +61,13 @@ import ModelNotifications from './components/ModelNotifications';
 const TrendView = lazy(() => import('./views/TrendView'));
 const CreatePersonaPage = lazy(() => import('./views/CreatePersonaPage'));
 import PersonaAvatar from './components/PersonaAvatar';
-import PasswordRecoveryView from './views/PasswordRecoveryView';
 import { prepareWorkspaceValueForStorage, resolveWorkspaceValueFromStorage } from './services/workspaceMediaService';
-import { setCreatorSession } from './utils/creatorProfile';
 import {
   accountStorageKey,
   configureAccountStorageSync,
   hydrateAccountLocalStorage,
   retryAccountWorkspaceSync,
   migrateLegacyAccountKey,
-  setActiveStorageUserId,
   type WorkspaceSyncStatus,
 } from './utils/accountStorage';
 import { ProModeToggle, useProMode } from './utils/useProMode';
@@ -100,53 +97,6 @@ const EMPTY_PERSONA: Persona = {
   contentGoals: '',
   personaNotes: '',
 };
-
-function StudioLoadingShell() {
-  return (
-    <div className="app-shell flex min-h-screen w-full overflow-hidden bg-[var(--bg-base)] text-[var(--text-primary)]" aria-busy="true" aria-label="Loading your studio">
-      <aside className="app-sidebar hidden w-[272px] shrink-0 border-r border-[var(--border-subtle)] lg:flex lg:flex-col">
-        <div className="flex h-20 items-center gap-3 border-b border-[var(--border-subtle)] px-4">
-          <div className="h-11 w-11 rounded-[14px] border border-[var(--border-strong)] bg-[var(--accent-muted)] p-2">
-            <img src="/logo.png" alt="" className="h-full w-full object-contain" />
-          </div>
-          <div className="space-y-2">
-            <div className="h-3 w-28 animate-pulse rounded bg-white/10" />
-            <div className="h-2 w-16 animate-pulse rounded bg-[var(--accent-muted)]" />
-          </div>
-        </div>
-        <div className="space-y-3 p-4">
-          {Array.from({ length: 7 }).map((_, index) => (
-            <div key={index} className="flex items-center gap-3 rounded-xl border border-white/[0.04] p-2.5">
-              <div className="h-9 w-9 animate-pulse rounded-xl bg-white/[0.055]" />
-              <div className="flex-1 space-y-2">
-                <div className="h-2.5 w-24 animate-pulse rounded bg-white/10" />
-                <div className="h-2 w-32 animate-pulse rounded bg-white/[0.055]" />
-              </div>
-            </div>
-          ))}
-        </div>
-      </aside>
-      <div className="min-w-0 flex-1">
-        <div className="flex h-16 items-center justify-between border-b border-[var(--border-subtle)] px-5">
-          <div className="h-9 w-full max-w-md animate-pulse rounded-xl bg-white/[0.055]" />
-          <div className="ml-4 h-9 w-36 animate-pulse rounded-xl bg-[var(--accent-muted)]" />
-        </div>
-        <main className="mx-auto max-w-7xl space-y-6 p-5 sm:p-8">
-          <div className="flex items-center gap-3 text-sm font-semibold text-[var(--text-secondary)]">
-            <Sparkles size={18} className="animate-pulse text-[var(--accent-primary)]" />
-            Loading your studio…
-          </div>
-          <div className="h-48 animate-pulse rounded-3xl border border-[var(--border-subtle)] bg-white/[0.035]" />
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {Array.from({ length: 4 }).map((_, index) => (
-              <div key={index} className="aspect-[4/3] animate-pulse rounded-2xl border border-[var(--border-subtle)] bg-white/[0.035]" />
-            ))}
-          </div>
-        </main>
-      </div>
-    </div>
-  );
-}
 
 const SECTION_LABELS: Record<Tab, string> = {
   personas: 'Personas',
@@ -225,18 +175,10 @@ function migrateMatchingLegacyPersonaCache(userId: string, serverPersonas: Perso
 import { supabase } from './lib/supabase';
 import toast from 'react-hot-toast';
 
-function App() {
+function App({user,setUser}: {user: User; setUser: React.Dispatch<React.SetStateAction<User | null>>}) {
   const [isProMode, setIsProMode] = useProMode();
-  const [user, setUser] = useState<any>(null);
-  const [authLoading, setAuthLoading] = useState(true);
   const [billingInfo, setBillingInfo] = useState<any>(null);
-  const [forceLanding, setForceLanding] = useState(localStorage.getItem('force_landing') === 'true');
   const [verificationResendLoading, setVerificationResendLoading] = useState(false);
-  const [isPasswordRecovery, setIsPasswordRecovery] = useState(() => {
-    const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-    return params.get('type') === 'recovery';
-  });
-
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [showMediaJobCenter, setShowMediaJobCenter] = useState(false);
@@ -262,50 +204,10 @@ function App() {
     return () => window.removeEventListener('workspace-sync-status', handleWorkspaceSyncStatus);
   }, []);
 
-  // Keep the app in sync with the real Supabase authentication session.
-  useEffect(() => {
-    let cancelled = false;
-    let receivedAuthEvent = false;
-
-    withDeadline(supabase.auth.getSession(), 'Session restoration timed out. Please sign in again.').then(({ data, error }) => {
-      if (cancelled || receivedAuthEvent) return;
-      if (error) console.error('[Auth] Could not restore session:', error.message);
-      const sessionUser = data?.session?.user ?? null;
-      setActiveStorageUserId(sessionUser?.id);
-      setCreatorSession(sessionUser);
-      setUser(sessionUser);
-      setAuthLoading(false);
-    }).catch((error) => {
-      if (cancelled || receivedAuthEvent) return;
-      console.error('[Auth] Could not restore session:', error);
-      setActiveStorageUserId(null);
-      setCreatorSession(null);
-      setUser(null);
-      setAuthLoading(false);
-    });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (cancelled) return;
-      receivedAuthEvent = true;
-      if (event === 'PASSWORD_RECOVERY') setIsPasswordRecovery(true);
-      if (event === 'SIGNED_OUT') setIsPasswordRecovery(false);
-      const sessionUser = session?.user ?? null;
-      setActiveStorageUserId(sessionUser?.id);
-      setCreatorSession(sessionUser);
-      setUser(sessionUser);
-      setAuthLoading(false);
-    });
-
-    return () => {
-      cancelled = true;
-      subscription.unsubscribe();
-    };
-  }, []);
-
   useWalletBalance(user && (user.email_confirmed_at || user.confirmed_at) ? user.id : undefined,
     api.billing.get, setBillingInfo);
 
-  const userId = typeof user?.id === 'string' ? user.id : null;
+  const userId = user.id;
   const alerted = useRef(new Set<string>());
   useEffect(() => {
     if (!userId || !billingInfo?.isCreator) return;
@@ -434,7 +336,7 @@ function App() {
     return {result:params.get('stripe_checkout'),session:params.get('session_id')};
   });
   useEffect(() => {
-    if (!userId || authLoading || !['success','cancel','upgrade'].includes(checkoutReturn.result || '')) return;
+    if (!userId || !['success','cancel','upgrade'].includes(checkoutReturn.result || '')) return;
     const url=new URL(window.location.href);
     url.searchParams.delete('stripe_checkout');
     url.searchParams.delete('session_id');
@@ -474,7 +376,7 @@ function App() {
     }
     void check(0);
     return ()=>{stopped=true;window.clearTimeout(timer);};
-  },[userId,authLoading,checkoutReturn,replaceView]);
+  },[userId,checkoutReturn,replaceView]);
   const [personas, setPersonasLocal] = useState<Persona[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -805,36 +707,6 @@ function App() {
     });
   }, [replaceView]);
 
-  if (authLoading) {
-    return <StudioLoadingShell />;
-  }
-
-  if (isPasswordRecovery && user) {
-    const clearRecoveryUrl = () => {
-      const cleanUrl = new URL(window.location.href);
-      ['code', 'type', 'token', 'token_hash', 'error', 'error_code', 'error_description'].forEach((key) => {
-        cleanUrl.searchParams.delete(key);
-      });
-      cleanUrl.hash = '';
-      window.history.replaceState({}, document.title, `${cleanUrl.pathname}${cleanUrl.search}`);
-      setIsPasswordRecovery(false);
-    };
-
-    return (
-      <PasswordRecoveryView
-        onComplete={clearRecoveryUrl}
-        onCancel={async () => {
-          await supabase.auth.signOut();
-          clearRecoveryUrl();
-        }}
-      />
-    );
-  }
-
-  if (!user || forceLanding) {
-    return <LandingView onGetStarted={() => { localStorage.removeItem('force_landing'); setForceLanding(false); }} />;
-  }
-
   // Email verification gate
   const isConfirmed = !!user.email_confirmed_at || !!user.confirmed_at;
   if (!isConfirmed) {
@@ -875,7 +747,7 @@ function App() {
                 setVerificationResendLoading(true);
                 const { error } = await supabase.auth.resend({
                   type: 'signup',
-                  email: user.email,
+                  email: user.email ?? '',
                   options: {
                     emailRedirectTo: `${window.location.origin}${window.location.pathname}`,
                   },
@@ -1059,8 +931,8 @@ function App() {
         <div className="ambient-glow top-0 left-1/2 -translate-x-1/2 w-[600px] h-[300px] bg-white/[0.015] blur-[100px] rounded-full pointer-events-none" />
 
       {/* ── Top app bar ─────────────────────────────────────────── */}
-      <header className="app-topbar relative z-[9999] h-16 max-w-full flex-none border-b border-[var(--border-subtle)]">
-        <div className="flex items-center justify-between gap-2 px-3 sm:px-4 md:px-6 h-full max-w-full">
+      <header className="app-topbar relative z-[60] min-h-16 flex items-center max-w-full flex-none border-b border-[var(--border-subtle)]">
+        <div className="studio-actions flex w-full flex-wrap items-center justify-between gap-2 px-3 py-1 sm:px-4 md:px-6">
           
           {/* Left: Universal Search Field & Back Button */}
           <div className="flex min-w-0 max-w-xl flex-1 items-center gap-2 sm:gap-3.5">
@@ -1110,7 +982,7 @@ function App() {
             <button
               type="button"
               onClick={() => setShowCommandPalette(true)}
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-all hover:border-[var(--border-strong)] hover:text-[var(--accent-primary)] lg:hidden"
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--accent-primary)] lg:hidden"
               title="Find a tool or describe your idea"
               aria-label="Open creation command bar"
             >
@@ -1125,7 +997,7 @@ function App() {
             <button
               type="button"
               onClick={() => setShowMediaJobCenter(true)}
-              className="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-all hover:border-[var(--border-strong)] hover:text-[var(--accent-primary)]"
+              className="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--accent-primary)]"
               title="View generation progress"
               aria-label="View generation progress"
             >
@@ -1352,7 +1224,7 @@ function App() {
     <CreditChoices returning={!!checkoutReturn.result} key={userId} account={billingInfo}
       checkout={async(id,type,cents)=>{window.location.assign((await api.billing.createCheckout(id,type,cents)).url)}}
       portal={async()=>{window.location.assign((await api.billing.portal()).url)}}/>
-    <Toaster position="top-right" containerStyle={{ zIndex: 999999 }} toastOptions={{ duration: 4000, style: { background: '#1c1d22', color: '#fff', border: '1px solid rgba(255, 255, 255, 0.12)' } }} />
+
       <CommandPalette
         isOpen={showCommandPalette}
         onClose={() => setShowCommandPalette(false)}
@@ -1511,4 +1383,8 @@ function getLocalStoragePlans(personaList: Persona[], userId: string): Record<st
   return result;
 }
 
-export default App;
+export default function Workspace(props: React.ComponentProps<typeof App>) {
+  return <MotionConfig reducedMotion="user"><LazyMotion features={domAnimation}>
+    <App {...props} />
+  </LazyMotion></MotionConfig>;
+}

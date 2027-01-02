@@ -217,14 +217,14 @@ export default function ExtendVideoModal({
               <div className="flex gap-3">
                 <button
                   onClick={handleSaveToVault}
-                  className="flex-1 py-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center justify-center gap-2 transition-all"
+                  className="flex-1 py-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center justify-center gap-2 transition-colors"
                 >
                   <FolderPlus size={14} /> Save Extended Video to Vault
                 </button>
                 <a
                   href={extendedStitchedUrl}
                   download="extended_video_seamless.mp4"
-                  className="flex-1 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-500/20"
+                  className="flex-1 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black flex items-center justify-center gap-2 transition shadow-lg shadow-emerald-500/20"
                 >
                   <Download size={14} /> Download Stitched MP4
                 </a>
@@ -266,7 +266,7 @@ export default function ExtendVideoModal({
             onClick={handleRunExtension}
             disabled={isExtending || isExtractingFrame}
             className={cn(
-              'w-full py-4 rounded-xl font-black flex items-center justify-center gap-2 transition-all shadow-xl',
+              'w-full py-4 rounded-xl font-black flex items-center justify-center gap-2 transition shadow-xl',
               isExtending || isExtractingFrame
                 ? 'bg-white/5 text-white/30 cursor-not-allowed'
                 : 'bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:brightness-110 text-black shadow-amber-500/20'

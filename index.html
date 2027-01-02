@@ -7,9 +7,12 @@
     <meta name="theme-color" content="#111111" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <link rel="apple-touch-icon" href="/logo.png" />
-    <link rel="icon" type="image/png" href="/logo.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Manrope:wght@400;500;600;650;700;800&display=swap" rel="stylesheet">
+    <link rel="icon" type="image/png" href="/welcome/favicon.png" />
+    <link rel="preload" href="/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/fonts/dmserifdisplay-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" as="image" type="image/webp" fetchpriority="high"
+      imagesrcset="/welcome/portrait-1-480.webp 480w, /welcome/portrait-1-768.webp 768w, /welcome/portrait-1-1024.webp 1024w"
+      imagesizes="(max-width: 640px) calc(100vw - 36px), (max-width: 900px) calc(48vw - 46px), (max-width: 1264px) calc(48vw - 69px), 534px">
     <meta name="description" content="Create AI influencers, make photos and videos, and organize your content in one guided creative studio." />
     <link rel="canonical" href="https://ai-influencerstudio.com/" />
     <meta property="og:type" content="website" />

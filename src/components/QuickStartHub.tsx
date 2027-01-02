@@ -116,7 +116,7 @@ export default function QuickStartHub({ activeCapability, onSelectCapability }: 
               transition={{ delay: index * 0.035, duration: 0.2 }}
               onClick={() => onSelectCapability(capability.id)}
               aria-pressed={active}
-              className={`group relative cursor-pointer overflow-hidden rounded-2xl border text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+              className={`group relative cursor-pointer overflow-hidden rounded-2xl border text-left transition duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                 active
                   ? 'border-[var(--gold-border-active)] bg-[var(--accent-muted)] shadow-[0_18px_48px_rgba(0,0,0,0.34)]'
                   : 'border-[var(--border-subtle)] bg-[var(--bg-input)] hover:-translate-y-1 hover:border-[var(--gold-border-active)] hover:shadow-[0_18px_48px_rgba(0,0,0,0.3)]'

@@ -32,7 +32,7 @@ export default function MobileNavigation({ activeTab, onNavigate, onOpenMenu, ne
             onClick={() => onNavigate(item.tab)}
             aria-current={active ? 'page' : undefined}
             className={cn(
-              'relative flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors',
+              'relative flex min-w-0 flex-col items-center justify-center gap-[4px] text-[11px] font-semibold transition-colors',
               active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-tertiary)]',
             )}
           >
@@ -57,9 +57,9 @@ export default function MobileNavigation({ activeTab, onNavigate, onOpenMenu, ne
       <button
         type="button"
         onClick={onOpenMenu}
-        className="flex flex-col items-center justify-center gap-1 text-[11px] font-semibold text-[var(--text-tertiary)]"
+        className="flex flex-col items-center justify-center gap-[4px] text-[11px] font-semibold text-[var(--text-tertiary)]"
       >
-        <span className="grid h-8 w-10 place-items-center rounded-xl">
+        <span className="grid h-[32px] w-[40px] max-w-full place-items-center rounded-xl">
           <Menu size={18} strokeWidth={1.8} />
         </span>
         <span>More</span>

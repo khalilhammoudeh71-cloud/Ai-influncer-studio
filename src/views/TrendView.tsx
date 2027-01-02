@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { motion } from 'framer-motion';
+import { keyedRows } from '../utils/keyedRows';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlertCircle,
   ArrowUpRight,
@@ -56,9 +56,11 @@ const REGIONS = [
   { code: 'AE', label: 'United Arab Emirates' },
 ];
 
+const compactCount = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+
 function formatMetric(value: number | null): string {
   if (value === null) return 'Not returned';
-  return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
+  return compactCount.format(value);
 }
 
 function formatCollectedAt(value?: string): string {
@@ -87,31 +89,35 @@ export default function TrendView({ persona: activePersona, nav }: TrendViewProp
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [scriptLoading, setScriptLoading] = useState(false);
-  const [scriptResult, setScriptResult] = useState<TrendScriptResult | null>(null);
-  const [copied, setCopied] = useState<string | null>(null);
+  const latest = useRef(0);
 
   const loadTrends = useCallback(async (force = false) => {
+    const request = ++latest.current;
     force ? setRefreshing(true) : setInitialLoading(true);
     setLoadError(null);
     try {
       const response = await api.social.getTrends({ platform, region, refresh: force });
+      if (request !== latest.current) return;
       setData(response);
       setSelectedTrendId(current => response.trends.some(item => item.id === current) ? current : response.trends[0]?.id || null);
       setSelectedCreatorId(current => response.creators.some(item => item.id === current) ? current : response.creators[0]?.id || null);
       if (force) toast.success('Live social signals refreshed');
     } catch (error) {
+      if (request !== latest.current) return;
       const message = error instanceof Error ? error.message : 'Unable to load live social data.';
       setLoadError(message);
       setData(null);
     } finally {
-      setInitialLoading(false);
-      setRefreshing(false);
+      if (request === latest.current) {
+        setInitialLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [platform, region]);
 
   useEffect(() => {
     void loadTrends(false);
+    return () => { latest.current++; };
   }, [loadTrends]);
 
   const selectedTrend = useMemo(
@@ -123,32 +129,6 @@ export default function TrendView({ persona: activePersona, nav }: TrendViewProp
     () => data?.creators.find(item => item.id === selectedCreatorId) || data?.creators[0] || null,
     [data, selectedCreatorId],
   );
-
-  const handleGenerateBrief = async (trend: SocialTrend) => {
-    setScriptLoading(true);
-    setScriptResult(null);
-    try {
-      const result = await api.social.generateTrendScript({
-        trendName: trend.title,
-        trendDescription: `${trend.description}\nSource: ${trend.sourceUrl}\nObserved public metrics: ${formatMetric(trend.views)} views, ${formatMetric(trend.likes)} likes, ${formatMetric(trend.comments)} comments.`,
-        trendNiche: `${platformLabel(trend.platform)}${trend.region ? ` · ${trend.region}` : ''}`,
-        persona: activePersona,
-      });
-      setScriptResult(result);
-      toast.success('Content brief created from the live signal');
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to create the content brief');
-    } finally {
-      setScriptLoading(false);
-    }
-  };
-
-  const copyToClipboard = async (text: string, key: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopied(key);
-    toast.success('Copied');
-    window.setTimeout(() => setCopied(current => current === key ? null : current), 1_500);
-  };
 
   return (
     <div className="mx-auto max-w-7xl space-y-7 p-6 select-none">
@@ -289,7 +269,7 @@ export default function TrendView({ persona: activePersona, nav }: TrendViewProp
                         <button
                           type="button"
                           key={trend.id}
-                          onClick={() => { setSelectedTrendId(trend.id); setScriptResult(null); }}
+                          onClick={() => { setSelectedTrendId(trend.id); }}
                           className={cn(
                             'group relative overflow-hidden rounded-2xl border p-4 text-left transition',
                             isSelected
@@ -323,66 +303,8 @@ export default function TrendView({ persona: activePersona, nav }: TrendViewProp
               </div>
 
               {selectedTrend && (
-                <div className="premium-card space-y-6 border border-[#E7C477]/20 p-5">
-                  <div className="flex flex-col gap-4 border-b border-white/[0.07] pb-5 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <span className="text-[9px] font-black uppercase tracking-[0.2em] text-[#E7C477]">Selected live signal</span>
-                      <h2 className="mt-1 text-lg font-bold text-white">{selectedTrend.title}</h2>
-                      <p className="mt-1 text-xs text-zinc-400">By @{selectedTrend.authorHandle} · {formatMetric(selectedTrend.views)} views · {selectedTrend.engagementRate ?? '—'}% public engagement</p>
-                    </div>
-                    <div className="flex gap-2">
-                      <a href={selectedTrend.sourceUrl} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl border border-white/10 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/5">
-                        View source <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                      <button
-                        type="button"
-                        disabled={scriptLoading}
-                        onClick={() => void handleGenerateBrief(selectedTrend)}
-                        className="premium-button flex items-center gap-2 px-5 py-2.5 text-xs font-black"
-                      >
-                        {scriptLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                        Build my version
-                      </button>
-                    </div>
-                  </div>
-
-                  {scriptLoading && (
-                    <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
-                      <Loader2 className="h-7 w-7 animate-spin text-[#E7C477]" />
-                      <p className="text-xs font-bold text-zinc-400">Turning this live signal into an original brief for {activePersona?.name || 'your studio'}…</p>
-                    </div>
-                  )}
-
-                  {!scriptLoading && scriptResult && (
-                    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
-                      <div className="rounded-2xl border border-[#E7C477]/15 bg-[#E7C477]/[0.05] p-4">
-                        <p className="text-[9px] font-black uppercase tracking-wider text-[#E7C477]">Concept</p>
-                        <p className="mt-2 text-sm font-bold leading-relaxed text-[#F5F1E8]">{scriptResult.concept}</p>
-                      </div>
-
-                      <CopyBlock label="Opening hook" value={scriptResult.hook} copyKey="hook" copied={copied} onCopy={copyToClipboard} />
-                      <CopyBlock label="Vertical video script" value={scriptResult.voiceoverScript} copyKey="script" copied={copied} onCopy={copyToClipboard} multiline />
-
-                      <div>
-                        <p className="mb-3 text-[10px] font-black uppercase tracking-wider text-zinc-500">Visual prompts</p>
-                        <div className="grid gap-3 md:grid-cols-3">
-                          {scriptResult.visualPrompts?.map((prompt, index) => (
-                            <CopyBlock key={`${prompt}-${index}`} label={`Scene ${index + 1}`} value={prompt} copyKey={`visual-${index}`} copied={copied} onCopy={copyToClipboard} />
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-4">
-                        <div className="flex flex-wrap gap-1.5">
-                          {scriptResult.hashtags?.map(tag => <span key={tag} className="rounded-md border border-[#E7C477]/15 bg-[#E7C477]/[0.05] px-2.5 py-1 text-[10px] font-bold text-[#F0D48A]">{tag}</span>)}
-                        </div>
-                        <button type="button" onClick={() => nav.push({ view: 'create', subView: 'image' })} className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[#E7C477]">
-                          Open Create <ArrowUpRight className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </motion.div>
-                  )}
-                </div>
+                <TrendBrief key={JSON.stringify([activePersona?.id, selectedTrend.id])}
+                  selectedTrend={selectedTrend} activePersona={activePersona} nav={nav} />
               )}
             </div>
 
@@ -530,7 +452,7 @@ function ChannelAnalyzer({ region }: { region: string }) {
       )}
 
       {analysis && (
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-6 p-5">
+        <div className="space-y-6 p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <div className="flex flex-wrap items-center gap-2">
@@ -581,7 +503,7 @@ function ChannelAnalyzer({ region }: { region: string }) {
           </div>
 
           <p className="border-t border-white/[0.06] pt-4 text-[10px] leading-relaxed text-zinc-500">{analysis.methodology}</p>
-        </motion.div>
+        </div>
       )}
 
       {!loading && !analysis && !error && (
@@ -701,5 +623,103 @@ function CreatorDetails({ creator }: { creator: SocialCreatorSignal }) {
         </a>
       </div>
     </div>
+  );
+}
+
+function TrendBrief({selectedTrend, activePersona, nav}: {
+  selectedTrend: SocialTrend;
+  activePersona: Persona | null;
+  nav: NavActions;
+}) {
+  const [scriptLoading, setScriptLoading] = useState(false);
+  const [scriptResult, setScriptResult] = useState<TrendScriptResult | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const handleGenerateBrief = async (trend: SocialTrend) => {
+    setScriptLoading(true);
+    setScriptResult(null);
+    try {
+      const result = await api.social.generateTrendScript({
+        trendName: trend.title,
+        trendDescription: `${trend.description}\nSource: ${trend.sourceUrl}\nObserved public metrics: ${formatMetric(trend.views)} views, ${formatMetric(trend.likes)} likes, ${formatMetric(trend.comments)} comments.`,
+        trendNiche: `${platformLabel(trend.platform)}${trend.region ? ` · ${trend.region}` : ''}`,
+        persona: activePersona,
+      });
+      setScriptResult(result);
+      toast.success('Content brief created from the live signal');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to create the content brief');
+    } finally {
+      setScriptLoading(false);
+    }
+  };
+
+  const copyToClipboard = async (text: string, key: string) => {
+    await navigator.clipboard.writeText(text);
+    setCopied(key);
+    toast.success('Copied');
+    window.setTimeout(() => setCopied(current => current === key ? null : current), 1_500);
+  };
+
+  return (
+                <div className="premium-card space-y-6 border border-[#E7C477]/20 p-5">
+                  <div className="flex flex-col gap-4 border-b border-white/[0.07] pb-5 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <span className="text-[9px] font-black uppercase tracking-[0.2em] text-[#E7C477]">Selected live signal</span>
+                      <h2 className="mt-1 text-lg font-bold text-white">{selectedTrend.title}</h2>
+                      <p className="mt-1 text-xs text-zinc-400">By @{selectedTrend.authorHandle} · {formatMetric(selectedTrend.views)} views · {selectedTrend.engagementRate ?? '—'}% public engagement</p>
+                    </div>
+                    <div className="flex gap-2">
+                      <a href={selectedTrend.sourceUrl} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl border border-white/10 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/5">
+                        View source <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                      <button
+                        type="button"
+                        disabled={scriptLoading}
+                        onClick={() => void handleGenerateBrief(selectedTrend)}
+                        className="premium-button flex items-center gap-2 px-5 py-2.5 text-xs font-black"
+                      >
+                        {scriptLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                        Build my version
+                      </button>
+                    </div>
+                  </div>
+
+                  {scriptLoading && (
+                    <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+                      <Loader2 className="h-7 w-7 animate-spin text-[#E7C477]" />
+                      <p className="text-xs font-bold text-zinc-400">Turning this live signal into an original brief for {activePersona?.name || 'your studio'}…</p>
+                    </div>
+                  )}
+
+                  {!scriptLoading && scriptResult && (
+                    <div className="space-y-5">
+                      <div className="rounded-2xl border border-[#E7C477]/15 bg-[#E7C477]/[0.05] p-4">
+                        <p className="text-[9px] font-black uppercase tracking-wider text-[#E7C477]">Concept</p>
+                        <p className="mt-2 text-sm font-bold leading-relaxed text-[#F5F1E8]">{scriptResult.concept}</p>
+                      </div>
+
+                      <CopyBlock label="Opening hook" value={scriptResult.hook} copyKey="hook" copied={copied} onCopy={copyToClipboard} />
+                      <CopyBlock label="Vertical video script" value={scriptResult.voiceoverScript} copyKey="script" copied={copied} onCopy={copyToClipboard} multiline />
+
+                      <div>
+                        <p className="mb-3 text-[10px] font-black uppercase tracking-wider text-zinc-500">Visual prompts</p>
+                        <div className="grid gap-3 md:grid-cols-3">
+                          {keyedRows(scriptResult.visualPrompts, String)?.map(({ value: prompt, rowKey }, index) => (
+                            <CopyBlock key={rowKey} label={`Scene ${index + 1}`} value={prompt} copyKey={`visual-${index}`} copied={copied} onCopy={copyToClipboard} />
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-4">
+                        <div className="flex flex-wrap gap-1.5">
+                          {scriptResult.hashtags?.map(tag => <span key={tag} className="rounded-md border border-[#E7C477]/15 bg-[#E7C477]/[0.05] px-2.5 py-1 text-[10px] font-bold text-[#F0D48A]">{tag}</span>)}
+                        </div>
+                        <button type="button" onClick={() => nav.push({ view: 'create', subView: 'image' })} className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[#E7C477]">
+                          Open Create <ArrowUpRight className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
   );
 }

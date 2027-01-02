@@ -597,8 +597,9 @@ export async function faceSwap(
   swapMode: 'face' | 'head' | 'body' = 'face',
   checkMode?:CheckMode
 ): Promise<{ imageUrl: string; model: string }> {
-  const compressedTarget = await compressForUpload(targetImage);
-  const compressedSwap = await compressForUpload(swapImage);
+  const [compressedTarget, compressedSwap] = await Promise.all([
+    compressForUpload(targetImage), compressForUpload(swapImage),
+  ]);
   const response = await authFetch('/api/face-swap', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -606,9 +607,8 @@ export async function faceSwap(
   });
   const contentType = response.headers.get('content-type');
   if (!contentType || !contentType.includes('application/json')) {
-    const text = await response.text().catch(() => '');
     if (response.status === 413) throw new Error('Request too large — try with smaller images.');
-    throw new Error(text ? `Server error (${response.status}): ${text.substring(0, 150)}` : `Server error (${response.status}). Please try again.`);
+    throw new Error(`Unexpected server response (HTTP ${response.status}). Please try again.`);
   }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Swap failed.');
@@ -633,9 +633,8 @@ export async function lookSwap(params: {
   });
   const contentType = response.headers.get('content-type');
   if (!contentType || !contentType.includes('application/json')) {
-    const text = await response.text().catch(() => '');
     if (response.status === 413) throw new Error('Request too large — try with smaller images.');
-    throw new Error(text ? `Server error (${response.status}): ${text.substring(0, 150)}` : `Server error (${response.status}). Please try again.`);
+    throw new Error(`Unexpected server response (HTTP ${response.status}). Please try again.`);
   }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Look swap failed.');
@@ -651,9 +650,8 @@ export async function removeBackground(image: string): Promise<{ imageUrl: strin
   });
   const contentType = response.headers.get('content-type');
   if (!contentType || !contentType.includes('application/json')) {
-    const text = await response.text().catch(() => '');
     if (response.status === 413) throw new Error('Request too large — try with a smaller image.');
-    throw new Error(text ? `Server error (${response.status}): ${text.substring(0, 150)}` : `Server error (${response.status}).`);
+    throw new Error(`Unexpected server response (HTTP ${response.status}). Please try again.`);
   }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Background removal failed.');
@@ -752,8 +750,9 @@ export async function virtualTryOn(
   garmentImage: string,
   garmentDescription?: string
 ): Promise<{ imageUrl: string; model: string }> {
-  const compressedPerson = await compressForUpload(personImage);
-  const compressedGarment = await compressForUpload(garmentImage);
+  const [compressedPerson, compressedGarment] = await Promise.all([
+    compressForUpload(personImage), compressForUpload(garmentImage),
+  ]);
   const response = await authFetch('/api/virtual-tryon', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -761,9 +760,8 @@ export async function virtualTryOn(
   });
   const contentType = response.headers.get('content-type');
   if (!contentType || !contentType.includes('application/json')) {
-    const text = await response.text().catch(() => '');
     if (response.status === 413) throw new Error('Request too large — try with smaller images.');
-    throw new Error(text ? `Server error (${response.status}): ${text.substring(0, 150)}` : `Server error (${response.status}).`);
+    throw new Error(`Unexpected server response (HTTP ${response.status}). Please try again.`);
   }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Virtual try-on failed.');
@@ -784,9 +782,8 @@ export async function generateMotionControl(params: {
   });
   const contentType = response.headers.get('content-type');
   if (!contentType || !contentType.includes('application/json')) {
-    const text = await response.text().catch(() => '');
     if (response.status === 413) throw new Error('Request too large — try with smaller assets.');
-    throw new Error(text ? `Server error (${response.status}): ${text.substring(0, 150)}` : `Server error (${response.status}).`);
+    throw new Error(`Unexpected server response (HTTP ${response.status}). Please try again.`);
   }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Motion control generation failed.');

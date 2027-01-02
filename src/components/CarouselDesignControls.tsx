@@ -1,14 +1,7 @@
 import React from 'react';
 import {CarouselSlide,CarouselLayout} from '../../shared/carousel';
 import CarouselPhotoPicker from './CarouselPhotoPicker';
-export const LAYOUTS:{id:CarouselLayout;name:string;description:string}[]=[
- {id:'editorial',name:'Mini guide',description:'A photo followed by a clear headline and useful advice.'},
- {id:'full-photo',name:'Photo diary',description:'Full-frame photos with your story on top.'},
- {id:'scrapbook',name:'Scrapbook',description:'Two tilted photo prints on a shared background.'},
- {id:'split',name:'Side by side',description:'Compare two looks, moments, or before-and-after photos.'},
- {id:'panorama',name:'Seamless panorama',description:'One wide photo continues across every swipe.'},
- {id:'minimal',name:'Bold text',description:'A clean text-led story, ranking, or list of tips.'}
-];
+import {LAYOUTS} from '../utils/carouselLayouts';
 export default function CarouselDesignControls({slide,photos,onChange,onPanorama,photosOnly=false,format}:{format:'instagram'|'tiktok';photosOnly?:boolean;slide:CarouselSlide;photos:string[];onChange:(s:Partial<CarouselSlide>)=>void;onPanorama:()=>void}){
  return <section className="space-y-4 rounded-xl border border-white/15 p-4" aria-label="Slide styling"><h3 className="font-semibold">Style this slide</h3>
  <label className="block text-xs">Layout<select className="luxury-input w-full mt-2 p-3" value={photosOnly&&(!slide.layout||['editorial','minimal'].includes(slide.layout))?'full-photo':slide.layout||'editorial'} onChange={e=>onChange({layout:e.target.value as CarouselLayout})}>{LAYOUTS.filter(l=>!photosOnly||!['minimal','editorial'].includes(l.id)).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>

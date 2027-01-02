@@ -208,7 +208,7 @@ class VisualGeneratorErrorBoundary extends React.Component<{ children: React.Rea
           </div>
           <button
             onClick={() => window.location.reload()}
-            className="px-5 py-2.5 bg-[#00D4FF] hover:bg-[#00F5C2] text-[#0B0F17] font-black rounded-xl text-xs uppercase tracking-wider transition-all shadow-lg hover:shadow-[#00F5C2]/20"
+            className="px-5 py-2.5 bg-[#00D4FF] hover:bg-[#00F5C2] text-[#0B0F17] font-black rounded-xl text-xs uppercase tracking-wider transition shadow-lg hover:shadow-[#00F5C2]/20"
           >
             Reload AI Studio
           </button>

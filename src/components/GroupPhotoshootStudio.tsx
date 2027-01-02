@@ -224,7 +224,7 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
           <button
             onClick={handleGeneratePhotoshoot}
             disabled={isGenerating || reading || selectedPersonaIds.length < 2}
-            className="px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 text-white font-black text-xs uppercase tracking-wider hover:opacity-90 transition-all shadow-lg shadow-teal-500/20 flex items-center gap-2 shrink-0 disabled:opacity-50 cursor-pointer"
+            className="px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 text-white font-black text-xs uppercase tracking-wider hover:opacity-90 transition shadow-lg shadow-teal-500/20 flex items-center gap-2 shrink-0 disabled:opacity-50 cursor-pointer"
           >
             {isGenerating ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />}
             {isGenerating ? 'Generating Group Shot...' : 'Generate Crossover Shoot'}
@@ -338,7 +338,7 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
                   <button
                     key={preset.id}
                     onClick={() => { setSelectedPresetId(preset.id); setCustomConcept(''); setCustomSetting(''); }}
-                    className={`p-3.5 rounded-xl border text-left transition-all ${
+                    className={`p-3.5 rounded-xl border text-left transition ${
                       isSelected
                         ? 'bg-teal-500/15 border-teal-500/50 shadow-md shadow-teal-500/10'
                         : 'bg-white/[0.02] border-white/5 hover:border-white/20'
@@ -365,7 +365,7 @@ export default function GroupPhotoshootStudio({ personas, activePersona }: Group
                 <button
                   key={ratio}
                   onClick={() => setAspectRatio(ratio)}
-                  className={`flex-1 py-2 rounded-xl text-xs font-bold border transition-all ${
+                  className={`flex-1 py-2 rounded-xl text-xs font-bold border transition-colors ${
                     aspectRatio === ratio
                       ? 'bg-teal-500/20 border-teal-500 text-teal-300'
                       : 'bg-white/[0.02] border-white/5 text-zinc-400 hover:text-white'

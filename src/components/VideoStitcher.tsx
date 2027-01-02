@@ -206,7 +206,7 @@ export default function VideoStitcher({ persona: activePersona, personas, onSele
                     )}
                     
                     {/* Hover add overlay */}
-                    <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-all flex flex-col justify-center items-center gap-2">
+                    <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition flex flex-col justify-center items-center gap-2">
                       <button
                         onClick={() => !isStitching && handleAddScene(item)}
                         className="p-2 rounded-full bg-cyan-400 text-black hover:scale-115 transition-all shadow-[0_0_10px_rgba(34,211,238,0.4)]"
@@ -332,7 +332,7 @@ export default function VideoStitcher({ persona: activePersona, personas, onSele
                     key={style.id}
                     onClick={() => setSelectedCaptionStyle(style.id)}
                     className={cn(
-                      "py-2 px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider text-center transition-all",
+                      "py-2 px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider text-center transition-colors",
                       selectedCaptionStyle === style.id
                         ? "border-[#00F5C2]/40 bg-[#00F5C2]/5 text-[#00F5C2]"
                         : "border-white/5 hover:border-white/10 text-zinc-400"

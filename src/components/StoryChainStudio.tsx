@@ -389,7 +389,7 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
               key={scene.id}
               onClick={() => setActiveScene(i)}
               className={cn(
-                'rounded-xl border p-3 cursor-pointer transition-all',
+                'rounded-xl border p-3 cursor-pointer transition',
                 activeScene === i
                   ? 'border-amber-500/50 bg-amber-500/10 ring-1 ring-amber-500/20'
                   : 'border-white/5 bg-white/[0.02] hover:border-white/15'
@@ -440,7 +440,7 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
               onClick={() => generateSequentialChain()}
               disabled={isGeneratingAll || isStitching || scenes.some(s => !s.description.trim())}
               className={cn(
-                'w-full py-3.5 rounded-xl font-bold flex items-center justify-center gap-2 transition-all shadow-lg',
+                'w-full py-3.5 rounded-xl font-bold flex items-center justify-center gap-2 transition shadow-lg',
                 isGeneratingAll || isStitching || scenes.some(s => !s.description.trim())
                   ? 'bg-white/5 text-white/30 cursor-not-allowed'
                   : 'bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:brightness-110 text-black shadow-amber-500/20'
@@ -457,7 +457,7 @@ export default function StoryChainStudio({ persona, onClose }: StoryChainStudioP
               <button
                 onClick={() => handleStitchVideos()}
                 disabled={isStitching || isGeneratingAll}
-                className="w-full py-3 rounded-xl border border-amber-500/40 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold text-xs flex items-center justify-center gap-2 transition-all"
+                className="w-full py-3 rounded-xl border border-amber-500/40 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold text-xs flex items-center justify-center gap-2 transition-colors"
               >
                 {isStitching ? <Loader2 size={14} className="animate-spin" /> : <Scissors size={14} />}
                 Stitch All Clips with FFmpeg

@@ -256,10 +256,10 @@ export default function PersonaBuilderView({ persona: initialPersona, onChange, 
               { num: 5, label: 'Save' }
             ].map((step, i) => (
               <div key={i} className="flex flex-col items-center gap-1 relative z-10">
-                <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold border transition-all duration-300 ${step.num === 1 ? 'bg-[#00D4FF]/10 border-[#00D4FF] text-[#00D4FF] shadow-[0_0_12px_rgba(0,212,255,0.2)]' : 'bg-[#0B0F17] border-[#334155]/60 text-[#64748B]'}`}>
+                <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold border transition duration-300 ${step.num === 1 ? 'bg-[#00D4FF]/10 border-[#00D4FF] text-[#00D4FF] shadow-[0_0_12px_rgba(0,212,255,0.2)]' : 'bg-[#0B0F17] border-[#334155]/60 text-[#64748B]'}`}>
                   {step.num}
                 </div>
-                <span className={`text-[9px] font-extrabold tracking-wider uppercase transition-all duration-300 ${step.num === 1 ? 'text-[#00D4FF]' : 'text-[#64748B]'}`}>{step.label}</span>
+                <span className={`text-[9px] font-extrabold tracking-wider uppercase transition-colors duration-300 ${step.num === 1 ? 'text-[#00D4FF]' : 'text-[#64748B]'}`}>{step.label}</span>
               </div>
             ))}
           </div>
@@ -442,7 +442,7 @@ export default function PersonaBuilderView({ persona: initialPersona, onChange, 
                     setSelectedType(type.id);
                     updateField('niche', type.label.replace('\n', ' '));
                   }}
-                  className={`relative flex flex-col items-center justify-center text-center p-2 rounded-xl border transition-all duration-300 shrink-0 select-none cursor-pointer ${
+                  className={`relative flex flex-col items-center justify-center text-center p-2 rounded-xl border transition duration-300 shrink-0 select-none cursor-pointer ${
                     selectedType === type.id 
                     ? 'bg-[#00D4FF]/10 border-[#00D4FF] shadow-md text-white' 
                     : 'bg-[#111827]/60 border-[#334155]/60 text-[#94A3B8] hover:border-[#00D4FF]/40 hover:text-[#CBD5E1]'
@@ -648,7 +648,7 @@ export default function PersonaBuilderView({ persona: initialPersona, onChange, 
 
       {/* Bottom Action Bar rendered via Portal directly into document.body */}
       {mounted && createPortal(
-        <div className="fixed bottom-0 left-0 md:left-64 right-0 z-[999] bg-[#0B0F17]/90 backdrop-blur-3xl border-t border-[#334155]/40 py-2.5 px-6 shadow-2xl select-none transition-all duration-300">
+        <div className="fixed bottom-0 left-0 md:left-64 right-0 z-[999] bg-[#0B0F17]/90 backdrop-blur-3xl border-t border-[#334155]/40 py-2.5 px-6 shadow-2xl select-none transition duration-300">
           <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
             <button onClick={onCancel} className="flex items-center gap-1.5 text-[#94A3B8] hover:text-white font-bold text-xs transition-colors uppercase tracking-wider cursor-pointer">
               <ChevronLeft size={14} /> Cancel
@@ -659,7 +659,7 @@ export default function PersonaBuilderView({ persona: initialPersona, onChange, 
                 Next step: create a consistent<br/>identity sheet from your references.
               </span>
               <div className="flex items-center gap-2.5">
-                <button onClick={() => onSave(persona)} className="flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#334155]/60 text-white hover:bg-[#1F2937]/80 hover:border-[#94A3B8]/40 transition-all duration-300 text-xs font-black uppercase tracking-wider shadow bg-[#0B0F17]/40 cursor-pointer">
+                <button onClick={() => onSave(persona)} className="flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#334155]/60 text-white hover:bg-[#1F2937]/80 hover:border-[#94A3B8]/40 transition duration-300 text-xs font-black uppercase tracking-wider shadow bg-[#0B0F17]/40 cursor-pointer">
                   <Save size={13} /> Save Draft
                 </button>
                 <button onClick={() => onSave(persona)} className="flex items-center gap-1.5 px-5 py-2 rounded-full bg-gradient-to-r from-[#00F5C2] via-[#00D4FF] to-[#B99655] text-[#0B0F17] font-black uppercase tracking-wider text-xs shadow-[0_0_16px_rgba(0,212,255,0.3)] hover:shadow-[0_0_24px_rgba(0,245,194,0.5)] hover:scale-[1.015] transition-all duration-300 cursor-pointer">

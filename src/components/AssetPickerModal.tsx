@@ -1,6 +1,7 @@
+import StudioDialog from './StudioDialog';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { m as motion, AnimatePresence } from 'framer-motion';
 import { X, Search, Image as ImageIcon, Check, FolderHeart, Sparkles } from 'lucide-react';
 import { Persona } from '../types';
 import { api } from '../services/apiService';
@@ -166,7 +167,7 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
 
   return createPortal(
     <AnimatePresence>
-      <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-xl" onClick={onClose}>
+      <StudioDialog onDismiss={onClose} role="dialog" aria-modal="true" aria-label="Choose an asset" className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-xl" onClick={onClose}>
         <motion.div
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -185,7 +186,7 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
                 <p className="text-xs text-[var(--text-tertiary)]">Select any saved persona photo or generated asset</p>
               </div>
             </div>
-            <button
+            <button aria-label="Close"
               onClick={onClose}
               className="p-2 rounded-xl text-[var(--text-tertiary)] hover:text-white hover:bg-white/10 transition-colors"
             >
@@ -198,7 +199,7 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
             <div className="flex items-center gap-1.5 p-1 bg-[var(--bg-elevated)] rounded-xl border border-[var(--border-default)] text-xs font-bold">
               <button
                 onClick={() => setActiveTab('all')}
-                className={`px-3 py-1.5 rounded-lg transition-all ${
+                className={`px-3 py-1.5 rounded-lg transition ${
                   activeTab === 'all' ? 'bg-pink-500 text-white shadow-sm' : 'text-[var(--text-tertiary)] hover:text-white'
                 }`}
               >
@@ -207,7 +208,7 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
               {currentPersona && (
                 <button
                   onClick={() => setActiveTab('persona')}
-                  className={`px-3 py-1.5 rounded-lg transition-all ${
+                  className={`px-3 py-1.5 rounded-lg transition ${
                     activeTab === 'persona' ? 'bg-pink-500 text-white shadow-sm' : 'text-[var(--text-tertiary)] hover:text-white'
                   }`}
                 >
@@ -216,7 +217,7 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
               )}
               <button
                 onClick={() => setActiveTab('gallery')}
-                className={`px-3 py-1.5 rounded-lg transition-all ${
+                className={`px-3 py-1.5 rounded-lg transition ${
                   activeTab === 'gallery' ? 'bg-pink-500 text-white shadow-sm' : 'text-[var(--text-tertiary)] hover:text-white'
                 }`}
               >
@@ -224,7 +225,7 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
               </button>
               <button
                 onClick={() => setActiveTab('presets')}
-                className={`px-3 py-1.5 rounded-lg transition-all ${
+                className={`px-3 py-1.5 rounded-lg transition ${
                   activeTab === 'presets' ? 'bg-pink-500 text-white shadow-sm' : 'text-[var(--text-tertiary)] hover:text-white'
                 }`}
               >
@@ -234,7 +235,7 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
 
             <div className="relative min-w-[200px] flex-1 max-w-xs">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]" />
-              <input
+              <input aria-label="Search assets"
                 type="text"
                 placeholder="Search assets..."
                 value={searchQuery}
@@ -257,12 +258,11 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
                 {filteredAssets.map(asset => {
                   const isSelected = selectedAssetUrl === asset.url;
                   return (
-                    <motion.div
+                    <motion.button type="button" aria-pressed={isSelected}
                       key={asset.id}
-                      whileHover={{ scale: 1.02 }}
                       whileTap={{ scale: 0.98 }}
                       onClick={() => setSelectedAssetUrl(asset.url)}
-                      className={`group relative aspect-square rounded-2xl overflow-hidden cursor-pointer border-2 transition-all shadow-md ${
+                      className={`text-left group relative aspect-square rounded-2xl overflow-hidden cursor-pointer border-2 transition shadow-md ${
                         isSelected
                           ? 'border-pink-500 ring-4 ring-pink-500/20'
                           : 'border-[var(--border-default)] hover:border-pink-500/50'
@@ -275,17 +275,17 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
 
                       {/* Top Selection Icon */}
                       {isSelected && (
-                        <div className="absolute top-2 right-2 p-1.5 rounded-full bg-pink-500 text-white shadow-lg">
+                        <span className="absolute top-2 right-2 p-1.5 rounded-full bg-pink-500 text-white shadow-lg">
                           <Check size={14} />
-                        </div>
+                        </span>
                       )}
 
                       {/* Bottom Info */}
-                      <div className="absolute bottom-2 left-2 right-2 flex flex-col gap-0.5">
+                      <span className="absolute bottom-2 left-2 right-2 flex flex-col gap-0.5">
                         <span className="text-[10px] font-bold text-white truncate drop-shadow-md">{asset.title}</span>
                         <span className="text-[9px] text-pink-300 font-medium truncate">{asset.source}</span>
-                      </div>
-                    </motion.div>
+                      </span>
+                    </motion.button>
                   );
                 })}
               </div>
@@ -312,7 +312,7 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
                     onClose();
                   }
                 }}
-                className={`px-5 py-2 rounded-xl text-xs font-bold transition-all shadow-lg flex items-center gap-2 ${
+                className={`px-5 py-2 rounded-xl text-xs font-bold transition shadow-lg flex items-center gap-2 ${
                   selectedAssetUrl
                     ? 'bg-gradient-to-r from-pink-500 to-violet-500 text-white hover:brightness-110'
                     : 'bg-white/10 text-white/40 cursor-not-allowed'
@@ -323,7 +323,7 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
             </div>
           </div>
         </motion.div>
-      </div>
+      </StudioDialog>
     </AnimatePresence>,
     document.body
   );

@@ -10,6 +10,7 @@ export function requiresTranscriptConfirmation(data:any,draft='') {
   if(probs.length && (probs.reduce((n:number,p:any)=>n+p.logprob,0)/probs.length<-.65||probs.some((p:any)=>p.logprob<-2.5)))return true;
   const original=words(draft),verified=words(data.text);
   if(original.length<3||verified.length<3)return false;
-  const shared=verified.filter(word=>original.includes(word)).length;
+  const vocabulary = new Set(original);
+  const shared = verified.filter(word => vocabulary.has(word)).length;
   return shared/Math.max(original.length,verified.length)<.25;
 }

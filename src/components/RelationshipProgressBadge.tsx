@@ -1,12 +1,14 @@
+import StudioDialog from './StudioDialog';
+import { keyedRows } from '../utils/keyedRows';
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { m as motion, AnimatePresence } from 'framer-motion';
 import { 
   Heart, Sparkles, Flame, Shield, Award, Lock, CheckCircle2, 
   ChevronRight, X, MessageSquare, Mic, Star, Smile
 } from 'lucide-react';
 import { RelationshipState, RelationshipStage, RelationshipMood } from '../types';
 
-export const STAGE_CONFIG: Record<RelationshipStage, {
+const STAGE_CONFIG: Record<RelationshipStage, {
   level: number;
   title: string;
   minScore: number;
@@ -68,7 +70,7 @@ export const STAGE_CONFIG: Record<RelationshipStage, {
   }
 };
 
-export const MOOD_CONFIG: Record<RelationshipMood, { label: string; icon: string; color: string }> = {
+const MOOD_CONFIG: Record<RelationshipMood, { label: string; icon: string; color: string }> = {
   playful: { label: 'Playful', icon: '✨', color: '#81D4FA' },
   seductive: { label: 'Seductive', icon: '💋', color: '#F06292' },
   inspired: { label: 'Inspired', icon: '💡', color: '#FFD54F' },
@@ -77,7 +79,7 @@ export const MOOD_CONFIG: Record<RelationshipMood, { label: string; icon: string
   thoughtful: { label: 'Thoughtful', icon: '🌙', color: '#B39DDB' },
 };
 
-export function calculateRelationshipStage(affinityScore: number): RelationshipStage {
+function calculateRelationshipStage(affinityScore: number): RelationshipStage {
   if (affinityScore >= 71) return 'soulmate';
   if (affinityScore >= 46) return 'confidante';
   if (affinityScore >= 21) return 'partner';
@@ -111,7 +113,7 @@ export default function RelationshipProgressBadge({
       {/* Clickable Header Badge */}
       <button
         onClick={() => setIsModalOpen(true)}
-        className="flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-[#0E1523] border hover:bg-[#141E30] transition-all cursor-pointer shadow-sm group"
+        className="flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-[#0E1523] border hover:bg-[#141E30] transition cursor-pointer shadow-sm group"
         style={{ borderColor: config.badgeBorder }}
         title="View Relationship Level & Affinity"
       >
@@ -142,7 +144,7 @@ export default function RelationshipProgressBadge({
       {/* Breakdown Modal */}
       <AnimatePresence>
         {isModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <StudioDialog onDismiss={() => setIsModalOpen(false)} role="dialog" aria-modal="true" aria-label="Relationship progress" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
             <motion.div 
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -168,7 +170,7 @@ export default function RelationshipProgressBadge({
                   </div>
                 </div>
 
-                <button 
+                <button aria-label="Close relationship details"
                   onClick={() => setIsModalOpen(false)}
                   className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-white/70 hover:text-white flex items-center justify-center cursor-pointer"
                 >
@@ -197,10 +199,8 @@ export default function RelationshipProgressBadge({
 
                 {/* Progress Bar */}
                 <div className="w-full h-2 rounded-full bg-black/40 overflow-hidden">
-                  <motion.div 
-                    initial={{ width: 0 }}
-                    animate={{ width: `${relationship.affinityScore}%` }}
-                    transition={{ duration: 0.8, ease: 'easeOut' }}
+                  <div
+                    style={{ transformOrigin: "left", transform: `scaleX(${relationship.affinityScore / 100})` }}
                     className="h-full rounded-full bg-gradient-to-r from-[#B99655] via-[#F2D58D] to-[#F06292]"
                   />
                 </div>
@@ -226,7 +226,7 @@ export default function RelationshipProgressBadge({
                   return (
                     <div 
                       key={stageKey}
-                      className={`p-3 rounded-xl border transition-all ${
+                      className={`p-3 rounded-xl border transition ${
                         isCurrent 
                           ? 'bg-[#1B263B] border-[#F2D58D]/50 shadow-md ring-1 ring-[#F2D58D]/30' 
                           : isUnlocked 
@@ -262,8 +262,8 @@ export default function RelationshipProgressBadge({
                       </div>
 
                       <ul className="text-[11px] text-[#8C909A] list-disc list-inside space-y-0.5 ml-1">
-                        {s.perks.map((p, idx) => (
-                          <li key={idx} className={isUnlocked ? 'text-[#C4C7CF]' : 'text-white/40'}>
+                        {keyedRows(s.perks, String).map(({ value: p, rowKey }, idx) => (
+                          <li key={rowKey} className={isUnlocked ? 'text-[#C4C7CF]' : 'text-white/40'}>
                             {p}
                           </li>
                         ))}
@@ -281,7 +281,7 @@ export default function RelationshipProgressBadge({
                 Close
               </button>
             </motion.div>
-          </div>
+          </StudioDialog>
         )}
       </AnimatePresence>
     </>

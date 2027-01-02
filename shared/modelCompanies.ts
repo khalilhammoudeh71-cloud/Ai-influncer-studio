@@ -28,7 +28,7 @@ export function modelCompany(model:CompanyModel):string{
 const priority=['OpenAI','Google / Gemini','ByteDance','xAI'];
 function version(model:CompanyModel){return model.name.match(/\d+(?:\.\d+)*/)?.[0]||'0'}
 export function groupCompanyModels<T extends CompanyModel>(models:T[]):{company:string;models:T[]}[]{
- const map=new Map<string,T[]>();for(const m of models){const company=modelCompany(m);map.set(company,[...(map.get(company)||[]),m])}
+ const map=new Map<string,T[]>();for(const m of models){const company=modelCompany(m);const group=map.get(company);if(group)group.push(m);else map.set(company,[m])}
  return Array.from(map,([company,items])=>({company,models:[...items].sort((a,b)=>{const nano=(m:CompanyModel)=>company==='Google / Gemini'&&/nano[ -]?banana[ -]*[2-9]/i.test(m.name)?1:0;return nano(b)-nano(a)||version(b).localeCompare(version(a),undefined,{numeric:true})||a.name.localeCompare(b.name,undefined,{numeric:true})})})).sort((a,b)=>{
  const ai=priority.indexOf(a.company),bi=priority.indexOf(b.company);return(ai<0?99:ai)-(bi<0?99:bi)||a.company.localeCompare(b.company);
  });

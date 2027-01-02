@@ -1,3 +1,4 @@
+import { keyedRows } from '../utils/keyedRows';
 import {
   ArrowRight,
   Check,
@@ -179,8 +180,8 @@ export default function GuidedCreationWorkspace({
 
           <div className="mt-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-4 sm:p-5">
             <div className="mb-4 flex flex-wrap gap-2 text-xs text-[var(--text-secondary)]" aria-label="Creation summary">
-              {[selectedOutcome?.label, selectedFormat?.label, selectedPersona?.name].filter(Boolean).map((label, index) => (
-                <span key={index} className="rounded-md bg-[var(--bg-overlay)] px-2.5 py-1.5">{label}</span>
+              {keyedRows([selectedOutcome?.label, selectedFormat?.label, selectedPersona?.name].filter(Boolean), String).map(({ value: label, rowKey }, index) => (
+                <span key={rowKey} className="rounded-md bg-[var(--bg-overlay)] px-2.5 py-1.5">{label}</span>
               ))}
             </div>
             <p className="text-sm font-medium text-[var(--text-primary)]">{estimate}</p>

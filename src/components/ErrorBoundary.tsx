@@ -61,7 +61,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-violet-600/10 blur-[120px] rounded-full pointer-events-none" />
           
           <div className="relative z-10 max-w-md w-full text-center flex flex-col items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400 shadow-lg animate-pulse">
+            <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400 shadow-lg">
               <AlertTriangle size={32} />
             </div>
 
@@ -85,13 +85,13 @@ export class ErrorBoundary extends Component<Props, State> {
             <div className="flex items-center gap-3 w-full mt-2">
               <button
                 onClick={this.handleReset}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition-all shadow-lg shadow-violet-600/30 flex items-center justify-center gap-2 cursor-pointer"
+                className="flex-1 py-2.5 px-4 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition shadow-lg shadow-violet-600/30 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <RefreshCw size={14} /> Restore View
               </button>
               <button
                 onClick={this.handleReload}
-                className="py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                className="py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Home size={14} /> Reload Studio
               </button>

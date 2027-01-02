@@ -153,6 +153,10 @@ async function scrapeCreatorsGet(path: string, params: Record<string, string | b
       },
       signal: controller.signal,
     });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      throw new Error(`Scrape Creators returned ${response.status}.`);
+    }
     const text = await response.text();
     let body: Record<string, any> = {};
     try {
@@ -161,7 +165,7 @@ async function scrapeCreatorsGet(path: string, params: Record<string, string | b
       body = {};
     }
 
-    if (!response.ok || body.success === false) {
+    if (body.success === false) {
       const providerMessage = cleanText(body.message || body.error || body.detail);
       throw new Error(providerMessage || `Scrape Creators returned ${response.status}.`);
     }
@@ -325,8 +329,10 @@ function rounded(value: number | null, digits = 0): number | null {
   return Math.round(value * scale) / scale;
 }
 
+const compactCount = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+
 function formatCount(value: number): string {
-  return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
+  return compactCount.format(value);
 }
 
 function sanitizeHandle(rawHandle: string, platform: SocialPlatform): string {

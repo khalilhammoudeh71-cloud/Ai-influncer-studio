@@ -48,7 +48,7 @@ export const ProModeToggle: React.FC<ProModeToggleProps> = ({ isPro, onToggle })
         aria-pressed={isPro}
         aria-label={`Switch to ${isPro ? 'Guided' : 'Advanced'} mode`}
         title={`Switch to ${isPro ? 'Guided' : 'Advanced'} mode`}
-        className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${isPro ? 'border-cyan-300/30 bg-cyan-400/10 text-cyan-300' : 'border-[var(--border-strong)] bg-[var(--accent-muted)] text-[var(--accent-primary)]'}`}
+        className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${isPro ? 'border-cyan-300/30 bg-cyan-400/10 text-cyan-300' : 'border-[var(--border-strong)] bg-[var(--accent-muted)] text-[var(--accent-primary)]'}`}
       >
         <span className={`h-1.5 w-1.5 rounded-full ${isPro ? 'bg-cyan-300' : 'bg-[var(--accent-primary)]'}`} />
         {isPro ? 'Advanced' : 'Guided'}

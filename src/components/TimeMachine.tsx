@@ -1,7 +1,7 @@
 import {readMode} from '../components/StudioRouting';
 import {automatic} from '../../shared/studioRouting';
 import { useState } from 'react';
-import { motion } from 'framer-motion';
+import { m as motion } from 'framer-motion';
 import { X, Sparkles, Loader2, Download, Clock } from 'lucide-react';
 import { Persona } from '../types';
 import {eraDirection} from './styleDirections';
@@ -79,7 +79,7 @@ High detail, cinematic quality, dramatic lighting appropriate to the era.`,
     <div className="fixed inset-0 z-[9999] bg-black/90 backdrop-blur-xl flex flex-col">
       <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
         <div className="flex items-center gap-3">
-          <button onClick={onClose} className="p-2 rounded-xl hover:bg-white/5 text-white/60 hover:text-white transition-all"><X size={20} /></button>
+          <button aria-label="Close" onClick={onClose} className="p-2 rounded-xl hover:bg-white/5 text-white/60 hover:text-white transition-colors"><X size={20} /></button>
           <div>
             <h1 className="text-lg font-black text-white flex items-center gap-2"><Clock size={20} className="text-purple-400" /> Time Machine</h1>
             <p className="text-[10px] text-white/40">Travel through history — same face, different era</p>
@@ -95,7 +95,7 @@ High detail, cinematic quality, dramatic lighting appropriate to the era.`,
           <div className="grid grid-cols-2 gap-2">
             {ERAS.map(era => (
               <button key={era.id} onClick={() => setSelectedEra(era.id)}
-                className={cn('p-3 rounded-xl border text-left transition-all group', selectedEra === era.id ? 'border-purple-500/50 bg-purple-500/10 ring-1 ring-purple-500/20' : 'border-white/5 bg-white/[0.02] hover:border-white/15')}>
+                className={cn('p-3 rounded-xl border text-left transition group', selectedEra === era.id ? 'border-purple-500/50 bg-purple-500/10 ring-1 ring-purple-500/20' : 'border-white/5 bg-white/[0.02] hover:border-white/15')}>
                 <div className="flex items-center gap-2 mb-1">
                   <span className="text-lg">{era.emoji}</span>
                   <div>
@@ -109,7 +109,7 @@ High detail, cinematic quality, dramatic lighting appropriate to the era.`,
           </div>
 
           <button onClick={generate} disabled={isGenerating || !selectedEra}
-            className={cn('w-full py-3.5 rounded-xl font-bold flex items-center justify-center gap-2 transition-all mt-4', isGenerating || !selectedEra ? 'bg-white/5 text-white/30' : 'bg-gradient-to-r from-purple-500 to-violet-500 hover:brightness-110 text-white shadow-lg shadow-purple-500/20')}>
+            className={cn('w-full py-3.5 rounded-xl font-bold flex items-center justify-center gap-2 transition mt-4', isGenerating || !selectedEra ? 'bg-white/5 text-white/30' : 'bg-gradient-to-r from-purple-500 to-violet-500 hover:brightness-110 text-white shadow-lg shadow-purple-500/20')}>
             {isGenerating ? <><Loader2 size={16} className="animate-spin" /> Traveling to {activeEra?.label}...</> : <><Clock size={16} /> Travel to {activeEra?.label || '...'}</>}
           </button>
         </div>

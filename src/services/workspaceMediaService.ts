@@ -5,6 +5,8 @@ const STORAGE_REFERENCE_PREFIX = 'supabase-media://';
 const SIGNED_URL_TTL_SECONDS = 60 * 60 * 24 * 7;
 
 const MIME_EXTENSIONS: Record<string, string> = {
+  'application/pdf': 'pdf',
+  'text/plain': 'txt',
   'image/avif': 'avif',
   'image/gif': 'gif',
   'image/heic': 'heic',
@@ -25,7 +27,7 @@ const MIME_EXTENSIONS: Record<string, string> = {
   'video/webm': 'webm',
 };
 
-const DATA_MEDIA_PATTERN = /^data:((?:image|audio|video)\/[a-zA-Z0-9.+-]+);base64,(.+)$/s;
+const DATA_MEDIA_PATTERN = /^data:((?:image|audio|video)\/[a-zA-Z0-9.+-]+|application\/pdf|text\/plain);base64,(.+)$/s;
 
 function storageReference(path: string): string {
   return `${STORAGE_REFERENCE_PREFIX}${path}`;
@@ -202,4 +204,8 @@ export async function resolvePersonaMediaFromStorage<T>(persona: T): Promise<T> 
 export async function persistMediaStringsForPlayback(values: string[]): Promise<string[]> {
   const stored = await Promise.all(values.map(prepareMediaString));
   return Promise.all(stored.map(resolveMediaString));
+}
+
+export async function persistWorkspaceVideo(video: Blob): Promise<string> {
+  return resolveMediaString(await uploadWorkspaceBlob(video, video.type, 'video'));
 }

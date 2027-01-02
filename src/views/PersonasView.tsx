@@ -74,9 +74,9 @@ export default function PersonasView({ personas, setPersonas, onSelectPersona, s
   return (
     <div className="personas-refined p-4 sm:p-6 lg:p-8 max-w-[1320px] mx-auto space-y-8" style={{paddingBottom:'calc(7rem + env(safe-area-inset-bottom))'}}>
       
-      <header className="flex items-center justify-between gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#F5F1E8]">Personas <span className="text-sm text-[#A1A1AA] font-normal ml-2">{activePersonas.length}</span></h1>
-        <button type="button" onClick={handleAddPersona} className="btn-gold-primary min-h-11 px-3 sm:px-4 text-sm font-semibold flex items-center gap-2 whitespace-nowrap"><Plus size={16}/>Create persona</button>
+        <button type="button" onClick={handleAddPersona} className="btn-gold-primary min-h-11 px-3 sm:px-4 text-sm font-semibold flex items-center gap-2 max-w-full [overflow-wrap:anywhere]"><Plus size={16}/>Create persona</button>
       </header>
       <div className="space-y-5">
         <div className="relative max-w-xl">

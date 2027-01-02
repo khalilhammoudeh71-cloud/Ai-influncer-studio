@@ -4,7 +4,9 @@ import { resolveVideoAspectRatio } from './videoAspectRatio';
 
 test('Wan can animate a 4:5 campaign photo by adapting to its source image', () => {
   for (const model of ['wavespeed-i2v:alibaba/wan-3.0/image-to-video', 'wavespeed-i2v:alibaba/wan-3.0-prime/image-to-video']) {
-    const payload = JSON.parse(JSON.stringify({ image: 'data:image/jpeg;base64,test', aspect_ratio: resolveVideoAspectRatio(model, '4:5', true), duration: 5, resolution: '720p' }));
+    const body = JSON.stringify({ image: 'data:image/jpeg;base64,test', aspect_ratio: resolveVideoAspectRatio(model, '4:5', true), duration: 5, resolution: '720p' });
+    assert.ok(!body.includes('aspect_ratio'));
+    const payload = JSON.parse(body);
     assert.equal('aspect_ratio' in payload, false);
     assert.equal(payload.duration, 5);
     assert.equal(payload.resolution, '720p');

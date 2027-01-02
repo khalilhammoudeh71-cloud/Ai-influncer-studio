@@ -64,8 +64,8 @@ export function buildVoiceDelivery(provider:string,model:string,text:string,pers
   text=[accent,tag,pacing,text].filter(Boolean).join(' ');
  }
  if(provider !== 'elevenlabs') {
-  const supported = provider === 'chatterbox' ? ['style'] : ['openai','openai:tts','heygen','omnivoice','wavespeed:omnivoice'].includes(provider) ? ['speed'] : [];
-  for(const key of Object.keys(settings)) if(!supported.includes(key)) { delete settings[key]; if(key !== 'use_speaker_boost') unsupported.push(key); }
+  const supported = provider === 'chatterbox' ? 'style' : ['openai','openai:tts','heygen','omnivoice','wavespeed:omnivoice'].includes(provider) ? 'speed' : undefined;
+  for(const key of Object.keys(settings)) if(key !== supported) { delete settings[key]; if(key !== 'use_speaker_boost') unsupported.push(key); }
  }
  // Other providers receive only fields supported by their adapter. No cross-provider emotion tags.
  // A seed is a best-effort repeatability hint, not a guarantee across different texts.

@@ -1,4 +1,5 @@
-import { motion } from 'framer-motion';
+import { keyedRows } from '../utils/keyedRows';
+import { m as motion } from 'framer-motion';
 
 interface RotatingHeroImagesProps {
   images: string[];
@@ -26,9 +27,9 @@ export function RotatingHeroImages({ images }: RotatingHeroImagesProps) {
           repeatType: 'loop',
         }}
       >
-        {continuousImages.map((src, i) => (
+        {keyedRows(continuousImages, String).map(({ value: src, rowKey }, i) => (
           <div 
-            key={`hero-${i}`} 
+            key={rowKey}
             className="flex-shrink-0 w-36 sm:w-44 h-[175px] sm:h-[195px] rounded-[24px] overflow-hidden shadow-2xl border-4 border-[var(--bg-base)] relative group"
             style={{
               transform: `rotate(${(i % images.length - images.length / 2) * 2.5}deg)`,

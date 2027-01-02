@@ -216,6 +216,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
         },
       });
     } catch (error) {
+      options?.signal?.throwIfAborted();
       lastNetworkError = error;
       if (!shouldRetryApiRequest({ method, attempt, networkError: true })) throw error;
       await new Promise(resolve => setTimeout(resolve, apiRetryDelayMs(attempt)));
@@ -419,16 +420,17 @@ export const api = {
     remixVoiceStatus: (operationId: string) => request<VoiceRemixResult>(`/voice-remixes/${encodeURIComponent(operationId)}`),
     saveRemixedVoice: (input: SaveRemixedVoiceInput) => request<SavedRemixedVoiceResult>(`/voice-remixes/${encodeURIComponent(input.operationId)}/save`, {method:'POST',body:JSON.stringify(input),signal:AbortSignal.timeout(65_000)}),
     remixedVoiceSaveStatus: (operationId: string, generatedVoiceId: string) => request<SavedRemixedVoiceResult>(`/voice-remixes/${encodeURIComponent(operationId)}/saves/${encodeURIComponent(generatedVoiceId)}`),
-    getVoices: () =>
+    getVoices: (signal?: AbortSignal) =>
       request<{ voices: Array<{
         voice_id: string;
+        readiness?: 'available' | 'processing' | 'verification_required';
         name: string;
         category: string;
         description: string;
         preview_url: string;
         labels: Record<string, string>;
         settings: { stability: number; similarity_boost: number; style: number };
-      }> }>('/elevenlabs-voices'),
+      }> }>('/elevenlabs-voices', {signal}),
     getElevenLabsVoices: () =>
       request<{ voices: Array<{
         is_owner?: boolean;
@@ -440,9 +442,10 @@ export const api = {
         labels: Record<string, string>;
         settings: { stability: number; similarity_boost: number; style: number };
       }> }>('/elevenlabs-voices'),
-    getHeyGenVoices: () =>
+    getHeyGenVoices: (signal?: AbortSignal) =>
       request<{ voices: Array<{
         voice_id: string;
+        readiness?: 'available' | 'processing' | 'verification_required';
         name: string;
         language: string;
         gender: string;

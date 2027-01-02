@@ -79,7 +79,7 @@ export function callLanguageCode(value: CallPreferences): string {
   return value.mode === 'arabic' ? 'ar' : value.mode.startsWith('english') ? 'en' : value.mode;
 }
 export function callLanguageName(value: CallPreferences): string {
-  return value.mode === 'arabic' ? 'Arabic' : value.mode.startsWith('english') ? 'English' : CALL_MODES.find(m=>m.id===value.mode)!.label;
+  return value.mode === 'arabic' ? 'Arabic' : value.mode.startsWith('english') ? 'English' : CALL_MODES.find(m=>m.id===value.mode)?.label ?? value.mode;
 }
 export function withCallPreferences<T extends {personalitySettings?: any}>(persona:T,preferences:CallPreferences):T {
   return {...persona,callPreferences:preferences,personalitySettings:{...persona.personalitySettings,language:callLanguageCode(preferences),dialect:preferences.dialect==='levantine'?'jordanian-syrian':preferences.dialect}};

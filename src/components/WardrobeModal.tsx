@@ -1,12 +1,14 @@
+import StudioDialog from './StudioDialog';
+import {useId} from 'react';
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { m as motion, AnimatePresence } from 'framer-motion';
 import { 
   Shirt, Sparkles, Check, Plus, Trash2, X, Tag, Eye, 
   Crown, Heart, Flame, Shield, Compass, Dumbbell
 } from 'lucide-react';
 import { Persona, WardrobeItem, WardrobeCategory } from '../types';
 
-export const DEFAULT_WARDROBE: WardrobeItem[] = [
+const DEFAULT_WARDROBE: WardrobeItem[] = [
   {
     id: 'outfit-scarlet-corset',
     name: 'Scarlet Satin & Chantilly Lace Corset',
@@ -147,6 +149,7 @@ export default function WardrobeModal({
   activeOutfitId,
   onGeneratePhotoshoot
 }: WardrobeModalProps) {
+  const fieldId = useId();
   const [selectedCategory, setSelectedCategory] = useState<WardrobeCategory | 'all'>('all');
   const [isAddingNew, setIsAddingNew] = useState(false);
   const [newName, setNewName] = useState('');
@@ -224,7 +227,7 @@ export default function WardrobeModal({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/85 backdrop-blur-md">
+      <StudioDialog onDismiss={onClose} role="dialog" aria-modal="true" aria-label="Wardrobe" className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/85 backdrop-blur-md">
         <motion.div 
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -253,11 +256,11 @@ export default function WardrobeModal({
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setIsAddingNew(true)}
-                className="px-3.5 py-1.5 rounded-xl bg-[#E7C477]/15 hover:bg-[#E7C477]/25 text-[#F2D58D] border border-[#E7C477]/40 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+                className="px-3.5 py-1.5 rounded-xl bg-[#E7C477]/15 hover:bg-[#E7C477]/25 text-[#F2D58D] border border-[#E7C477]/40 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Plus size={14} /> Add Outfit
               </button>
-              <button
+              <button aria-label="Close"
                 onClick={onClose}
                 className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-white/70 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
               >
@@ -275,7 +278,7 @@ export default function WardrobeModal({
                 <button
                   key={cat.id}
                   onClick={() => setSelectedCategory(cat.id)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
                     isSelected 
                       ? 'bg-gradient-to-r from-[#B99655] to-[#F2D58D] text-[#060A13] font-bold shadow-md shadow-amber-950/40' 
                       : 'bg-white/5 hover:bg-white/10 text-[#C4C7CF]'
@@ -293,9 +296,9 @@ export default function WardrobeModal({
             {/* New Outfit Form */}
             {isAddingNew && (
               <motion.form 
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
                 onSubmit={handleAddNew}
                 className="mb-6 p-5 rounded-2xl bg-[#141E30] border border-[#E7C477]/30 space-y-4 shadow-xl"
               >
@@ -314,8 +317,8 @@ export default function WardrobeModal({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
-                    <label className="text-xs font-medium text-[#8C909A] block mb-1">Outfit Name</label>
-                    <input 
+                    <label htmlFor={`${fieldId}-outfit-name`} className="text-xs font-medium text-[#8C909A] block mb-1">Outfit Name</label>
+                    <input id={`${fieldId}-outfit-name`}
                       type="text" 
                       value={newName} 
                       onChange={e => setNewName(e.target.value)}
@@ -325,8 +328,8 @@ export default function WardrobeModal({
                     />
                   </div>
                   <div>
-                    <label className="text-xs font-medium text-[#8C909A] block mb-1">Category</label>
-                    <select
+                    <label htmlFor={`${fieldId}-category`} className="text-xs font-medium text-[#8C909A] block mb-1">Category</label>
+                    <select id={`${fieldId}-category`}
                       value={newCategory}
                       onChange={e => setNewCategory(e.target.value as WardrobeCategory)}
                       className="w-full px-3.5 py-2 rounded-xl bg-[#080C14] border border-[#E7C477]/20 text-xs text-white focus:outline-none focus:border-[#E7C477]"
@@ -341,8 +344,8 @@ export default function WardrobeModal({
                     </select>
                   </div>
                   <div>
-                    <label className="text-xs font-medium text-[#8C909A] block mb-1">Thumbnail Image URL (Optional)</label>
-                    <input 
+                    <label htmlFor={`${fieldId}-thumbnail-image-url`} className="text-xs font-medium text-[#8C909A] block mb-1">Thumbnail Image URL (Optional)</label>
+                    <input id={`${fieldId}-thumbnail-image-url`}
                       type="url" 
                       value={newThumbnail} 
                       onChange={e => setNewThumbnail(e.target.value)}
@@ -353,10 +356,10 @@ export default function WardrobeModal({
                 </div>
 
                 <div>
-                  <label className="text-xs font-medium text-[#8C909A] block mb-1">
+                  <label htmlFor={`${fieldId}-visual-prompt-description`} className="text-xs font-medium text-[#8C909A] block mb-1">
                     Visual Prompt Description (How the AI renders this outfit)
                   </label>
-                  <textarea 
+                  <textarea id={`${fieldId}-visual-prompt-description`}
                     value={newDescription}
                     onChange={e => setNewDescription(e.target.value)}
                     placeholder="e.g. wearing a sculpted ruby red silk corset with diamond encrusted straps and a flowing satin floor-length slit skirt..."
@@ -378,94 +381,13 @@ export default function WardrobeModal({
             )}
 
             {/* Outfits Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-5">
-              {filteredItems.map((item) => {
-                const isEquipped = activeOutfitId === item.id;
-                return (
-                  <div
-                    key={item.id}
-                    onClick={() => handleEquip(item)}
-                    className={`group relative rounded-2xl border transition-all cursor-pointer flex flex-col overflow-hidden ${
-                      isEquipped 
-                        ? 'bg-[#151D2C] border-[#F2D58D] shadow-2xl shadow-amber-950/50 ring-2 ring-[#F2D58D]' 
-                        : 'bg-[#0E1523] border-[#E7C477]/15 hover:border-[#E7C477]/50 hover:bg-[#131B2C]'
-                    }`}
-                  >
-                    {/* True 9:16 Full Body Outfit Image */}
-                    <div className="relative w-full aspect-[9/16] overflow-hidden bg-black/60">
-                      {item.thumbnail ? (
-                        <img
-                          src={item.thumbnail}
-                          alt={item.name}
-                          className="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
-                          loading="lazy"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#101726] to-[#080C14] text-white/30 p-4">
-                          <Shirt size={40} className="text-[#E7C477]/40 mb-2" />
-                          <span className="text-[10px] font-mono uppercase tracking-widest text-[#E7C477]/70">Couture Garment</span>
-                        </div>
-                      )}
-
-                      {/* Scrim Overlay */}
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#0E1523] via-transparent to-black/60" />
-
-                      {/* Top Badges */}
-                      <div className="absolute top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-1 z-10">
-                        <span className="text-[9px] uppercase font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-black/80 backdrop-blur-md text-[#E7C477] border border-[#E7C477]/40 shadow-md">
-                          {item.category.replace('_', ' ')}
-                        </span>
-
-                        {isEquipped && (
-                          <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#B99655] to-[#F2D58D] text-[#060A13] text-[9px] font-extrabold uppercase tracking-wider flex items-center gap-1 shadow-lg shadow-black/80">
-                            <Check size={10} strokeWidth={3} /> Equipped
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Floating bottom info on image */}
-                      <div className="absolute bottom-0 left-0 right-0 p-3 bg-gradient-to-t from-[#0E1523] via-[#0E1523]/95 to-transparent flex flex-col gap-2 z-10">
-                        <div>
-                          <h4 className="text-sm font-bold text-[#F8F5EE] group-hover:text-[#F2D58D] transition-colors leading-snug">
-                            {item.name}
-                          </h4>
-                          <p className="text-[10px] text-[#8C909A] mt-0.5 line-clamp-2 leading-relaxed">
-                            {item.promptDescription}
-                          </p>
-                        </div>
-
-                        {/* Action Buttons */}
-                        <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-white/10">
-                          {item.isCustom && (
-                            <button
-                              onClick={(e) => handleDelete(item.id, e)}
-                              className="p-1.5 rounded-lg hover:bg-rose-500/20 text-rose-400 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                              title="Delete custom outfit"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleEquip(item);
-                              if (onGeneratePhotoshoot) onGeneratePhotoshoot(item);
-                            }}
-                            className="w-full py-1.5 rounded-xl bg-gradient-to-r from-[#B99655] to-[#F2D58D] hover:opacity-95 text-[#060A13] font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition-all active:scale-95 cursor-pointer"
-                            title="Virtual Try-On: Generate photoshoot wearing this outfit"
-                          >
-                            <Sparkles size={12} />
-                            <span>Try On</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <WardrobeGrid
+              filteredItems={filteredItems}
+              activeOutfitId={activeOutfitId}
+              handleEquip={handleEquip}
+              handleDelete={handleDelete}
+              onGeneratePhotoshoot={onGeneratePhotoshoot}
+            />
           </div>
 
           {/* Footer Active Summary */}
@@ -489,7 +411,7 @@ export default function WardrobeModal({
                     const activeItem = currentWardrobe.find((i: WardrobeItem) => i.id === activeOutfitId);
                     if (activeItem) onGeneratePhotoshoot(activeItem);
                   }}
-                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#B99655] to-[#F2D58D] hover:opacity-90 text-[#060A13] font-extrabold text-xs flex items-center gap-1.5 shadow-md shadow-amber-950/40 transition-all cursor-pointer active:scale-95"
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#B99655] to-[#F2D58D] hover:opacity-90 text-[#060A13] font-extrabold text-xs flex items-center gap-1.5 shadow-md shadow-amber-950/40 transition cursor-pointer active:scale-95"
                 >
                   <Sparkles size={13} />
                   <span>Generate Look in this Outfit</span>
@@ -505,7 +427,109 @@ export default function WardrobeModal({
             </div>
           </div>
         </motion.div>
-      </div>
+      </StudioDialog>
     </AnimatePresence>
+  );
+}
+
+function WardrobeGrid({
+  filteredItems, activeOutfitId, handleEquip, handleDelete, onGeneratePhotoshoot
+}: {
+  filteredItems: WardrobeItem[];
+  activeOutfitId: string | null | undefined;
+  handleEquip: (item: WardrobeItem) => void;
+  handleDelete: (id: string, e: React.MouseEvent) => void;
+  onGeneratePhotoshoot: ((outfit: WardrobeItem) => void) | undefined;
+}) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-5">
+      {filteredItems.map((item) => {
+        const isEquipped = activeOutfitId === item.id;
+        return (
+          <div
+            key={item.id}
+            className={`group relative rounded-2xl border transition cursor-pointer flex flex-col overflow-hidden ${
+              isEquipped
+                ? 'bg-[#151D2C] border-[#F2D58D] shadow-2xl shadow-amber-950/50 ring-2 ring-[#F2D58D]'
+                : 'bg-[#0E1523] border-[#E7C477]/15 hover:border-[#E7C477]/50 hover:bg-[#131B2C]'
+            }`}
+          >
+            {/* True 9:16 Full Body Outfit Image */}
+            <div className="relative w-full aspect-[9/16] overflow-hidden bg-black/60">
+              {item.thumbnail ? (
+                <img
+                  src={item.thumbnail}
+                  alt={item.name}
+                  className="w-full h-full object-cover object-center "
+                  loading="lazy"
+                />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#101726] to-[#080C14] text-white/30 p-4">
+                  <Shirt size={40} className="text-[#E7C477]/40 mb-2" />
+                  <span className="text-[10px] font-mono uppercase tracking-widest text-[#E7C477]/70">Couture Garment</span>
+                </div>
+              )}
+
+              <button type="button" className="absolute inset-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
+                aria-label={`Equip ${item.name}`} aria-pressed={isEquipped} onClick={() => handleEquip(item)} />
+              {/* Scrim Overlay */}
+              <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-[#0E1523] via-transparent to-black/60" />
+
+              {/* Top Badges */}
+              <div className="absolute pointer-events-none top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-1 z-10">
+                <span className="text-[9px] uppercase font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-black/80 backdrop-blur-md text-[#E7C477] border border-[#E7C477]/40 shadow-md">
+                  {item.category.replace('_', ' ')}
+                </span>
+
+                {isEquipped && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#B99655] to-[#F2D58D] text-[#060A13] text-[9px] font-extrabold uppercase tracking-wider flex items-center gap-1 shadow-lg shadow-black/80">
+                    <Check size={10} strokeWidth={3} /> Equipped
+                  </span>
+                )}
+              </div>
+
+              {/* Floating bottom info on image */}
+              <div className="absolute pointer-events-none bottom-0 left-0 right-0 p-3 bg-gradient-to-t from-[#0E1523] via-[#0E1523]/95 to-transparent flex flex-col gap-2 z-10">
+                <div>
+                  <h4 className="text-sm font-bold text-[#F8F5EE] group-hover:text-[#F2D58D] transition-colors leading-snug">
+                    {item.name}
+                  </h4>
+                  <p className="text-[10px] text-[#8C909A] mt-0.5 line-clamp-2 leading-relaxed">
+                    {item.promptDescription}
+                  </p>
+                </div>
+
+                {/* Action Buttons */}
+                <div className="flex pointer-events-auto items-center justify-between gap-1.5 pt-1.5 border-t border-white/10">
+                  {item.isCustom && (
+                    <button
+                      onClick={(e) => handleDelete(item.id, e)}
+                      className="p-1.5 rounded-lg hover:bg-rose-500/20 text-rose-400 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 transition-opacity cursor-pointer"
+                      title="Delete custom outfit"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleEquip(item);
+                      if (onGeneratePhotoshoot) onGeneratePhotoshoot(item);
+                    }}
+                    className="w-full py-1.5 rounded-xl bg-gradient-to-r from-[#B99655] to-[#F2D58D] hover:opacity-95 text-[#060A13] font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition active:scale-95 cursor-pointer"
+                    title="Virtual Try-On: Generate photoshoot wearing this outfit"
+                  >
+                    <Sparkles size={12} />
+                    <span>Try On</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
   );
 }

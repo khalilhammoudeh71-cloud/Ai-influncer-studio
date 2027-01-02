@@ -11,6 +11,6 @@ export function normalizeCoverChoices(value:any):CoverChoices{
  const result:CoverChoices={};for(const key of Object.keys(COVER_LIBRARY) as (keyof CoverChoices)[]){if(COVER_LIBRARY[key].some(p=>p.id===value?.[key]))result[key]=value[key];}return result;
 }
 export function coverGenerationPrompt(description:string,choices:CoverChoices){
- const selected=normalizeCoverChoices(choices);const directions=(Object.keys(selected) as (keyof CoverChoices)[]).map(k=>COVER_LIBRARY[k].find(p=>p.id===selected[k])!.prompt);
+ const selected=normalizeCoverChoices(choices);const directions=(Object.keys(selected) as (keyof CoverChoices)[]).map(k=>COVER_LIBRARY[k].find(p=>p.id===selected[k])?.prompt).filter(Boolean);
  return `Create a new cover photograph using the reference photo for the person's identity, not as the finished composition. Preserve facial identity. Change the styling and scene according to the instructions below. For unspecified details, keep the reference appearance. Style choices: ${directions.join('; ')||'keep reference styling'}. User's desired photo: ${description.trim()||'Create a polished, natural portrait with the selected styling.'}. User details take priority if they conflict with a style choice. Return one photograph, with no added text, watermarks, borders, or collage.`;
 }

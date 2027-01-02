@@ -82,40 +82,12 @@ export default function PasswordRecoveryView({ onComplete, onCancel }: PasswordR
             </p>
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label htmlFor="new-password" className="text-[10px] font-bold text-[var(--accent-primary)] uppercase tracking-wider block mb-1.5">
-                  New password
-                </label>
-                <input
-                  id="new-password"
-                  aria-invalid={fieldError?.field === 'password'}
-                  aria-describedby={fieldError?.field === 'password' ? 'password-error' : undefined}
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  required
-                  minLength={8}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  className="luxury-input w-full px-4 py-3.5 text-sm"
-                />
-              </div>
-              <div>
-                <label htmlFor="confirm-password" className="text-[10px] font-bold text-[var(--accent-primary)] uppercase tracking-wider block mb-1.5">
-                  Confirm new password
-                </label>
-                <input
-                  id="confirm-password"
-                  aria-invalid={fieldError?.field === 'confirm'}
-                  aria-describedby={fieldError?.field === 'confirm' ? 'confirm-error' : undefined}
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  required
-                  minLength={8}
-                  value={confirmPassword}
-                  onChange={(event) => setConfirmPassword(event.target.value)}
-                  className="luxury-input w-full px-4 py-3.5 text-sm"
-                />
-              </div>
+              <PasswordField id="new-password" label="New password" shown={showPassword}
+                invalid={fieldError?.field === 'password'} errorId="password-error"
+                value={password} onChange={setPassword} />
+              <PasswordField id="confirm-password" label="Confirm new password" shown={showPassword}
+                invalid={fieldError?.field === 'confirm'} errorId="confirm-error"
+                value={confirmPassword} onChange={setConfirmPassword} />
               {fieldError && <p id={fieldError.field === 'password' ? 'password-error' : fieldError.field === 'confirm' ? 'confirm-error' : 'recovery-error'} role="alert" className="text-sm text-rose-300">{fieldError.message}</p>}
               <button type="button" onClick={() => setShowPassword(value => !value)} aria-pressed={showPassword} className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}{showPassword ? 'Hide passwords' : 'Show passwords'}</button>
               <div className="flex items-center gap-2 text-xs text-white/45 pt-1">
@@ -142,6 +114,21 @@ export default function PasswordRecoveryView({ onComplete, onCancel }: PasswordR
           </>
         )}
       </main>
+    </div>
+  );
+}
+
+function PasswordField({id, label, shown, invalid, errorId, value, onChange}: {
+  id: string; label: string; shown: boolean; invalid: boolean;
+  errorId: string; value: string; onChange(value: string): void;
+}) {
+  return (
+    <div>
+      <label htmlFor={id} className="text-[10px] font-bold text-[var(--accent-primary)] uppercase tracking-widest mb-1.5 block">{label}</label>
+      <input id={id} aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined}
+        type={shown ? 'text' : 'password'} autoComplete="new-password" required minLength={8}
+        value={value} onChange={event => onChange(event.target.value)}
+        className="luxury-input w-full px-4 py-3.5 text-sm" />
     </div>
   );
 }

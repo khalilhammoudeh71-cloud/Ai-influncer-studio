@@ -1,6 +1,8 @@
+import StudioDialog from './StudioDialog';
+import { keyedRows } from '../utils/keyedRows';
 import { authFetch } from '../services/imageService';
 import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { m as motion, AnimatePresence } from 'framer-motion';
 import { 
   Sparkles, 
   TrendingUp, 
@@ -39,7 +41,21 @@ interface ViralPredictorModalProps {
   onApplyEnhancedCaption?: (newCaption: string) => void;
 }
 
-export default function ViralPredictorModal({
+async function predictScore(body: string, signal: AbortSignal): Promise<ViralAnalysis> {
+  const response = await authFetch('/api/predict-viral-score', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal,
+  });
+  if (!response.ok) throw new Error('Analysis failed');
+  return response.json();
+}
+
+export default function ViralPredictorModal(props: ViralPredictorModalProps) {
+  if (!props.isOpen) return null;
+  const { prompt, caption, platform, personaName } = props;
+  return <ScoreSession key={JSON.stringify([prompt, caption, platform, personaName])} {...props} />;
+}
+
+function ScoreSession({
   isOpen,
   onClose,
   prompt,
@@ -48,36 +64,22 @@ export default function ViralPredictorModal({
   personaName = 'Influencer',
   onApplyEnhancedCaption
 }: ViralPredictorModalProps) {
-  const [analysis, setAnalysis] = useState<ViralAnalysis | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [analysis, setAnalysis] = useState<ViralAnalysis | null>();
+  const isLoading = analysis === undefined;
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
-      fetchAnalysis();
-    } else {
+    const controller = new AbortController();
+    const { signal } = controller;
+    predictScore(JSON.stringify({ prompt, caption, platform, personaName }), signal).then(result => {
+      if (!signal.aborted) setAnalysis(result);
+    }).catch(() => {
+      if (signal.aborted) return;
       setAnalysis(null);
-    }
-  }, [isOpen, prompt, caption]);
-
-  const fetchAnalysis = async () => {
-    setIsLoading(true);
-    try {
-      const res = await authFetch('/api/predict-viral-score', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, caption, platform, personaName })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to predict viral score');
-      setAnalysis(data);
-    } catch (err: any) {
-      console.error(err);
-      toast.error('Viral score analysis failed. Using offline engine.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+      toast.error('Viral score analysis failed. Please try again.');
+    });
+    return () => controller.abort();
+  }, [prompt, caption, platform, personaName]);
 
   const handleCopyCaption = () => {
     if (analysis?.enhancedCaption) {
@@ -100,7 +102,7 @@ export default function ViralPredictorModal({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+      <StudioDialog onDismiss={onClose} role="dialog" aria-modal="true" aria-label="Post analysis" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
         <motion.div
           initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
@@ -111,7 +113,7 @@ export default function ViralPredictorModal({
           <div className="flex items-center justify-between pb-4 border-b border-white/10">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-emerald-500/20">
-                <Flame className="w-5 h-5 text-white animate-pulse" />
+                <Flame className="w-5 h-5 text-white" />
               </div>
               <div>
                 <h3 className="text-lg font-black tracking-tight text-white flex items-center gap-2">
@@ -123,7 +125,7 @@ export default function ViralPredictorModal({
                 <p className="text-xs text-zinc-400">Analyzing post engagement, hook strength & algorithm compatibility</p>
               </div>
             </div>
-            <button
+            <button aria-label="Close"
               onClick={onClose}
               className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-colors"
             >
@@ -206,8 +208,8 @@ export default function ViralPredictorModal({
                   <Zap size={14} /> AI Reach Optimization Recommendations
                 </h4>
                 <div className="space-y-2">
-                  {analysis.recommendations.map((rec, i) => (
-                    <div key={i} className="flex items-start gap-2 text-xs text-zinc-300">
+                  {keyedRows(analysis.recommendations, String).map(({ value: rec, rowKey }, i) => (
+                    <div key={rowKey} className="flex items-start gap-2 text-xs text-zinc-300">
                       <CheckCircle2 size={14} className="text-emerald-400 shrink-0 mt-0.5" />
                       <span>{rec}</span>
                     </div>
@@ -256,13 +258,13 @@ export default function ViralPredictorModal({
           <div className="pt-4 border-t border-white/10 flex justify-end">
             <button
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-white/10 text-xs font-bold text-white hover:bg-white/20 transition-all"
+              className="px-4 py-2 rounded-xl bg-white/10 text-xs font-bold text-white hover:bg-white/20 transition-colors"
             >
               Close Window
             </button>
           </div>
         </motion.div>
-      </div>
+      </StudioDialog>
     </AnimatePresence>
   );
 }

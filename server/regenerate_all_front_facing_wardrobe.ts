@@ -1,3 +1,4 @@
+import { runInOrder } from '../shared/orderedTasks';
 import 'dotenv/config';
 import fs from 'fs';
 import path from 'path';
@@ -82,6 +83,7 @@ async function generateSingleOutfit(item: typeof ALL_OTHER_OUTFITS[0]) {
 
   console.log(`  -> URL: ${url}`);
   const imgRes = await fetch(url);
+    if (!imgRes.ok) throw new Error('Image download failed: ' + imgRes.status);
   const buffer = await imgRes.arrayBuffer();
 
   const targetFile1 = path.join(process.cwd(), 'public', 'wardrobe', `${item.id}.jpg`);
@@ -95,13 +97,13 @@ async function generateSingleOutfit(item: typeof ALL_OTHER_OUTFITS[0]) {
 
 async function main() {
   console.log('Regenerating all other wardrobe categories to be 100% front-facing...');
-  for (const item of ALL_OTHER_OUTFITS) {
+  await runInOrder(ALL_OTHER_OUTFITS, async (item) => {
     try {
       await generateSingleOutfit(item);
     } catch (e) {
       console.error(`Failed to generate ${item.id}:`, e);
     }
-  }
+  });
   console.log('All wardrobe categories are now front-facing!');
 }
 

@@ -1,3 +1,4 @@
+import { leaseObjectUrl } from './objectUrl';
 /**
  * Image Processing Utility
  * Handles iOS HEIC conversion, resizing, and normalization for all uploads.
@@ -25,7 +26,7 @@ export function processImageFile(
   return new Promise((resolve, reject) => {
     // Step 1: Create an object URL (works with HEIC on iOS Safari)
     // Object URLs are more reliable than FileReader for HEIC files
-    const objectUrl = URL.createObjectURL(file);
+    const lease = leaseObjectUrl(file);
 
     const img = new Image();
     // Do NOT set crossOrigin='anonymous' for blob URLs, it causes the browser to reject loading local files.
@@ -48,7 +49,7 @@ export function processImageFile(
 
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          URL.revokeObjectURL(objectUrl);
+          lease.release();
           reject(new Error('Could not get canvas context'));
           return;
         }
@@ -59,7 +60,7 @@ export function processImageFile(
         const dataUrl = canvas.toDataURL('image/jpeg', quality);
         
         // Cleanup
-        URL.revokeObjectURL(objectUrl);
+        lease.release();
         canvas.width = 0;
         canvas.height = 0;
 
@@ -70,13 +71,13 @@ export function processImageFile(
 
         resolve(dataUrl);
       } catch (err) {
-        URL.revokeObjectURL(objectUrl);
+        lease.release();
         reject(err);
       }
     };
 
     img.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
+      lease.release();
       // Fallback: try FileReader for non-image files or broken object URLs
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result as string);
@@ -84,7 +85,8 @@ export function processImageFile(
       reader.readAsDataURL(file);
     };
 
-    img.src = objectUrl;
+    try { img.src = lease.url; }
+    catch (error) { lease.release(); reject(error); }
   });
 }
 

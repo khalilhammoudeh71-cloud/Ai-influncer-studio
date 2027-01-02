@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 interface PersonaAvatarProps {
   src?: string | null;
@@ -16,15 +16,19 @@ export default function PersonaAvatar({
   fallbackSrc,
 }: PersonaAvatarProps) {
   const sources = Array.from(new Set([src, fallbackSrc, DEFAULT_FALLBACK].filter(Boolean))) as string[];
-  const sourceKey = sources.join('|');
+  return <AvatarImage key={JSON.stringify(sources)} sources={sources} alt={alt} className={className} />;
+}
+
+function AvatarImage({sources, alt, className}: Pick<PersonaAvatarProps, 'alt' | 'className'> & {sources: string[]}) {
   const [sourceIndex, setSourceIndex] = useState(0);
-
-  useEffect(() => {
-    setSourceIndex(0);
-  }, [sourceKey]);
-
   const currentSrc = sources[sourceIndex];
-  if (!currentSrc) return null;
+  if (!currentSrc) return (
+    <span role="img" aria-label={alt || 'Persona'} className={className}>
+      <span className="grid h-full w-full place-items-center bg-white/5 text-[12px] font-semibold">
+        {Array.from(alt?.trim() || '?')[0]}
+      </span>
+    </span>
+  );
 
   return (
     <img

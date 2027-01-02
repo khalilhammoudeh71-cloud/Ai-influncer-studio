@@ -1,6 +1,9 @@
+import StudioDialog from './StudioDialog';
+import { useStudioVoicePreview } from '../hooks/useStudioVoicePreview';
+import {useId} from 'react';
 import { authFetch } from '../services/imageService';
 import React, { useState, useRef, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { m as motion, AnimatePresence } from 'framer-motion';
 import { X, Mic, Play, Pause, Download, Loader2, Volume2, Send, Sparkles, AlertTriangle } from 'lucide-react';
 import { Persona } from '../types';
 import { textToSpeech, TTS_VOICES } from '../services/imageService';
@@ -14,7 +17,12 @@ interface VoiceStudioProps {
   onSendToTalkingHead?: (audioUrl: string, script: string) => void;
 }
 
-export default function VoiceStudio({ isOpen, onClose, persona, initialScript, onSendToTalkingHead }: VoiceStudioProps) {
+export default function VoiceStudio(props: VoiceStudioProps) {
+  return <VoiceStudioSession key={props.persona?.id} {...props} />;
+}
+
+function VoiceStudioSession({ isOpen, onClose, persona, initialScript, onSendToTalkingHead }: VoiceStudioProps) {
+  const fieldId = useId();
   const [script, setScript] = useState(initialScript || '');
   const [selectedVoice, setSelectedVoice] = useState<string>(TTS_VOICES[3].id); // Kore default
   const [speed, setSpeed] = useState(1.0);
@@ -23,8 +31,7 @@ export default function VoiceStudio({ isOpen, onClose, persona, initialScript, o
   const [isPlaying, setIsPlaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [scriptGenerating, setScriptGenerating] = useState(false);
-  const [previewingVoice, setPreviewingVoice] = useState<string | null>(null);
-  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const {previewingVoice, handleVoicePreview, stopPreview} = useStudioVoicePreview(isOpen);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
@@ -32,14 +39,16 @@ export default function VoiceStudio({ isOpen, onClose, persona, initialScript, o
   }, [initialScript]);
 
   useEffect(() => {
-    if (!isOpen) {
-      setIsPlaying(false);
-      if (audioRef.current) audioRef.current.pause();
-    }
-  }, [isOpen]);
+    const audio = audioRef.current;
+    return () => {
+      audio?.pause();
+      if (audio) setIsPlaying(false);
+    };
+  }, [isOpen, audioUrl]);
 
   const handleGenerate = async () => {
     if (!script.trim()) return;
+    stopPreview();
     setIsGenerating(true);
     setError(null);
     setAudioUrl(null);
@@ -75,59 +84,16 @@ export default function VoiceStudio({ isOpen, onClose, persona, initialScript, o
     }
   };
 
-  const handleVoicePreview = async (voiceId: string) => {
-    if (previewingVoice === voiceId) {
-      if (previewAudioRef.current) {
-        previewAudioRef.current.pause();
-        previewAudioRef.current = null;
-      }
-      setPreviewingVoice(null);
-      return;
-    }
-
-    if (previewAudioRef.current) {
-      previewAudioRef.current.pause();
-    }
-
-    setPreviewingVoice(voiceId);
-    
-    try {
-      const voice = TTS_VOICES.find(v => v.id === voiceId);
-      if (!voice) return;
-
-      const res = await authFetch('/api/generate-speech', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: `Hi! I am ${voice.name}. This is how I sound.`,
-          voice: voice.id,
-          engine: (voice as any).engine || 'openai'
-        })
-      });
-
-      const data = await res.json();
-      if (data.audioUrl) {
-        const audio = new Audio(data.audioUrl);
-        previewAudioRef.current = audio;
-        audio.onended = () => setPreviewingVoice(null);
-        audio.play().catch(() => setPreviewingVoice(null));
-      } else {
-        setPreviewingVoice(null);
-      }
-    } catch (err) {
-      console.error('[Preview] Voice preview failed:', err);
-      setPreviewingVoice(null);
-    }
-  };
-
   const togglePlayback = () => {
     if (!audioRef.current || !audioUrl) return;
     if (isPlaying) {
       audioRef.current.pause();
       setIsPlaying(false);
     } else {
-      audioRef.current.play();
-      setIsPlaying(true);
+      stopPreview();
+      void audioRef.current.play().catch(error => {
+        if (error.name !== 'AbortError') toast.error('Could not play this recording.');
+      });
     }
   };
 
@@ -142,8 +108,8 @@ export default function VoiceStudio({ isOpen, onClose, persona, initialScript, o
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 lg:left-16 z-[70] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={onClose} />
+    <StudioDialog onDismiss={onClose} role="dialog" aria-modal="true" aria-label="Voice studio" className="fixed inset-0 lg:left-16 z-[70] flex items-center justify-center p-4">
+      <button type="button" aria-label="Close dialog" className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={onClose} />
 
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
@@ -162,7 +128,7 @@ export default function VoiceStudio({ isOpen, onClose, persona, initialScript, o
               <p className="text-[10px] text-cyan-300/80">AI Text-to-Speech • Gemini TTS</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 hover:bg-white/10 rounded-full transition-colors">
+          <button aria-label="Close" onClick={onClose} className="p-2 hover:bg-white/10 rounded-full transition-colors">
             <X size={18} className="text-[var(--text-secondary)]" />
           </button>
         </div>
@@ -171,7 +137,7 @@ export default function VoiceStudio({ isOpen, onClose, persona, initialScript, o
           {/* Script Input */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-[10px] font-black uppercase tracking-widest text-[var(--text-tertiary)]">Script</label>
+              <label htmlFor={`${fieldId}-script`} className="text-[10px] font-black uppercase tracking-widest text-[var(--text-tertiary)]">Script</label>
               {persona && (
                 <button
                   onClick={handleGenerateScript}
@@ -183,7 +149,7 @@ export default function VoiceStudio({ isOpen, onClose, persona, initialScript, o
                 </button>
               )}
             </div>
-            <textarea
+            <textarea id={`${fieldId}-script`}
               value={script}
               onChange={e => setScript(e.target.value)}
               placeholder="Type or paste your script here... The AI will convert it to natural speech."
@@ -194,13 +160,13 @@ export default function VoiceStudio({ isOpen, onClose, persona, initialScript, o
 
           {/* Voice Selector */}
           <div className="space-y-2">
-            <label className="text-[10px] font-black uppercase tracking-widest text-[var(--text-tertiary)]">Voice</label>
+            <h3 className="text-[10px] font-black uppercase tracking-widest text-[var(--text-tertiary)]">Voice</h3>
             <div className="grid grid-cols-5 gap-2">
               {TTS_VOICES.map(voice => (
                 <div key={voice.id} className="relative group">
                   <button
                     onClick={() => setSelectedVoice(voice.id)}
-                    className={`w-full p-3 rounded-xl border-2 text-center transition-all h-full flex flex-col justify-center items-center ${
+                    className={`w-full p-3 rounded-xl border-2 text-center transition h-full flex flex-col justify-center items-center ${
                       selectedVoice === voice.id
                         ? 'border-cyan-500 bg-cyan-500/10 shadow-lg shadow-cyan-500/10'
                         : 'border-[var(--border-default)] hover:border-[var(--border-strong)] bg-[var(--bg-elevated)]'
@@ -210,9 +176,9 @@ export default function VoiceStudio({ isOpen, onClose, persona, initialScript, o
                     <p className="text-[8px] text-[var(--text-muted)] mt-0.5 uppercase tracking-wider font-bold">{voice.gender}</p>
                     <p className="text-[7px] text-cyan-400/60 mt-0.5 italic">{voice.desc}</p>
                   </button>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); handleVoicePreview(voice.id); }}
-                    className={`absolute -top-2 -right-2 w-6 h-6 rounded-full flex items-center justify-center transition-all shadow-xl z-20 ${
+                  <button aria-label={`Preview ${voice.name}`}
+                    onClick={(e) => { e.stopPropagation(); audioRef.current?.pause(); handleVoicePreview(voice.id); }}
+                    className={`absolute -top-2 -right-2 w-6 h-6 rounded-full flex items-center justify-center transition focus-visible:opacity-100 shadow-xl z-20 ${
                       previewingVoice === voice.id
                         ? 'bg-cyan-500 text-white scale-110'
                         : 'bg-black/60 text-white/40 hover:text-white hover:bg-cyan-500 opacity-0 group-hover:opacity-100'
@@ -228,10 +194,10 @@ export default function VoiceStudio({ isOpen, onClose, persona, initialScript, o
           {/* Speed Control */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-[10px] font-black uppercase tracking-widest text-[var(--text-tertiary)]">Speed</label>
+              <label htmlFor={`${fieldId}-speed`} className="text-[10px] font-black uppercase tracking-widest text-[var(--text-tertiary)]">Speed</label>
               <span className="text-xs font-mono text-cyan-300 bg-cyan-500/10 px-2 py-0.5 rounded-full">{speed.toFixed(1)}x</span>
             </div>
-            <input
+            <input id={`${fieldId}-speed`}
               type="range"
               min={0.5}
               max={2.0}
@@ -274,7 +240,7 @@ export default function VoiceStudio({ isOpen, onClose, persona, initialScript, o
                 {Array.from({ length: 60 }).map((_, i) => (
                   <div
                     key={i}
-                    className={`w-1 rounded-full transition-all duration-300 ${isPlaying ? 'bg-cyan-400' : 'bg-cyan-500/30'}`}
+                    className={`w-1 rounded-full transition-colors duration-300 ${isPlaying ? 'bg-cyan-400' : 'bg-cyan-500/30'}`}
                     style={{
                       height: `${Math.random() * 100}%`,
                       minHeight: '4px',
@@ -285,9 +251,9 @@ export default function VoiceStudio({ isOpen, onClose, persona, initialScript, o
               </div>
 
               <div className="flex items-center gap-3">
-                <button
+                <button aria-label={isPlaying ? 'Pause speech' : 'Play speech'}
                   onClick={togglePlayback}
-                  className="w-10 h-10 rounded-full bg-cyan-500 hover:bg-cyan-400 flex items-center justify-center text-white shadow-lg shadow-cyan-500/30 transition-all active:scale-95"
+                  className="w-10 h-10 rounded-full bg-cyan-500 hover:bg-cyan-400 flex items-center justify-center text-white shadow-lg shadow-cyan-500/30 transition active:scale-95"
                 >
                   {isPlaying ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />}
                 </button>
@@ -300,7 +266,7 @@ export default function VoiceStudio({ isOpen, onClose, persona, initialScript, o
                 {onSendToTalkingHead && (
                   <button
                     onClick={() => onSendToTalkingHead(audioUrl, script)}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-pink-500 to-violet-500 text-xs font-bold text-white flex items-center gap-2 shadow-lg hover:brightness-110 transition-all"
+                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-pink-500 to-violet-500 text-xs font-bold text-white flex items-center gap-2 shadow-lg hover:brightness-110 transition"
                   >
                     <Send size={14} /> Send to Talking Head
                   </button>
@@ -310,6 +276,8 @@ export default function VoiceStudio({ isOpen, onClose, persona, initialScript, o
               <audio
                 ref={audioRef}
                 src={audioUrl}
+                onPlaying={() => setIsPlaying(true)}
+                onPause={() => setIsPlaying(false)}
                 onEnded={() => setIsPlaying(false)}
                 preload="auto"
               />
@@ -322,7 +290,7 @@ export default function VoiceStudio({ isOpen, onClose, persona, initialScript, o
           <button
             onClick={handleGenerate}
             disabled={isGenerating || !script.trim()}
-            className={`w-full py-3.5 rounded-xl font-bold flex items-center justify-center gap-2 transition-all shadow-lg ${
+            className={`w-full py-3.5 rounded-xl font-bold flex items-center justify-center gap-2 transition shadow-lg ${
               isGenerating || !script.trim()
                 ? 'bg-white/5 text-white/30'
                 : 'bg-gradient-to-r from-cyan-500 to-blue-500 hover:brightness-110 text-white'
@@ -336,6 +304,6 @@ export default function VoiceStudio({ isOpen, onClose, persona, initialScript, o
           </button>
         </div>
       </motion.div>
-    </div>
+    </StudioDialog>
   );
 }

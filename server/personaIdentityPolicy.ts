@@ -12,8 +12,11 @@ export function bindPersonaIdentity<T extends Record<string,any>>(body:T, person
  else if(!body.video && !body.heygenAvatarId)bound.portraitImage=body.portraitImage || reference;
  return bound as T & Record<string,any>;
 }
-export function assertReferenceModel(locked:boolean,model:{hasReferenceImage?:boolean;hasEditVariant?:boolean;editApiPath?:string;type?:string}) {
- if(locked && !model.hasReferenceImage && !model.hasEditVariant && !model.editApiPath && !['image-to-video','reference-to-video','video-to-video'].includes(model.type || ''))
+export function supportsReference(model:{hasReferenceImage?:boolean;hasEditVariant?:boolean;editApiPath?:string;type?:string}) {
+ return Boolean(model.hasReferenceImage || model.hasEditVariant || model.editApiPath || ['image-to-video','reference-to-video','video-to-video'].includes(model.type || ''));
+}
+export function assertReferenceModel(locked:boolean,model:Parameters<typeof supportsReference>[0]) {
+ if(locked && !supportsReference(model))
   throw new Error('This model cannot preserve a persona reference. Choose a model with image reference support.');
 }
 export class VisualReviewError extends Error {

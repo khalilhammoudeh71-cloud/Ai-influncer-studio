@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import { useEffect, useRef, useState } from 'react';
 import CarouselPhotoPicker from './CarouselPhotoPicker';
 import {processImageFile} from '../utils/imageProcessing';
 export default function CarouselImageDialog({personaPhotos,libraryPhotos,value,format,onChoose,onUploadReferences,onClose,purpose='slide',referenceGroups,uploadGroup,loading=false,libraryError}:{purpose?:'slide'|'reference';personaPhotos:string[];libraryPhotos:string[];value?:string;format:'instagram'|'tiktok';onChoose:(image:string|undefined)=>void;onUploadReferences?:(photos:{url:string;name:string}[])=>void|Promise<void>;onClose:()=>void;referenceGroups?:{id:string;name:string;photos:string[]}[];uploadGroup?:string;loading?:boolean;libraryError?:string}) {

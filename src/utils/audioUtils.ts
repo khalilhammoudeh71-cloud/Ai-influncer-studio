@@ -105,6 +105,7 @@ export async function trimAudioBase64To10Sec(dataUrl: string): Promise<string> {
   if (!dataUrl) return '';
   try {
     const response = await fetch(dataUrl);
+    if (!response.ok) return dataUrl;
     const arrayBuffer = await response.arrayBuffer();
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
     if (!AudioCtx) return dataUrl;

@@ -1,7 +1,7 @@
 import {readMode} from '../components/StudioRouting';
 import {automatic} from '../../shared/studioRouting';
 import { useState } from 'react';
-import { motion } from 'framer-motion';
+import { m as motion } from 'framer-motion';
 import { X, Sparkles, Loader2, Download, Scissors } from 'lucide-react';
 import { Persona } from '../types';
 import { generateImage } from '../services/imageService';
@@ -86,7 +86,7 @@ Lighting: Soft professional beauty lighting highlighting the hair texture and sh
     <div className="fixed inset-0 z-[9999] bg-black/90 backdrop-blur-xl flex flex-col">
       <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
         <div className="flex items-center gap-3">
-          <button onClick={onClose} className="p-2 rounded-xl hover:bg-white/5 text-white/60 hover:text-white transition-all"><X size={20} /></button>
+          <button aria-label="Close" onClick={onClose} className="p-2 rounded-xl hover:bg-white/5 text-white/60 hover:text-white transition-colors"><X size={20} /></button>
           <div>
             <h1 className="text-lg font-black text-white flex items-center gap-2"><Scissors size={20} className="text-pink-400" /> Hairstyle Try-On</h1>
             <p className="text-[10px] text-white/40">Preview different haircuts & colors before you commit</p>
@@ -104,7 +104,7 @@ Lighting: Soft professional beauty lighting highlighting the hair texture and sh
             <div className="grid grid-cols-3 gap-2">
               {HAIRSTYLES.map(s => (
                 <button key={s.id} onClick={() => setStyle(s.id)}
-                  className={cn('p-2.5 rounded-xl border text-center transition-all', style === s.id ? 'border-pink-500/50 bg-pink-500/10 ring-1 ring-pink-500/20' : 'border-white/5 bg-white/[0.02] hover:border-white/15')}>
+                  className={cn('p-2.5 rounded-xl border text-center transition', style === s.id ? 'border-pink-500/50 bg-pink-500/10 ring-1 ring-pink-500/20' : 'border-white/5 bg-white/[0.02] hover:border-white/15')}>
                   <span className="text-lg block mb-0.5">{s.emoji}</span>
                   <p className="text-[10px] font-bold text-white">{s.label}</p>
                 </button>
@@ -118,7 +118,7 @@ Lighting: Soft professional beauty lighting highlighting the hair texture and sh
             <div className="grid grid-cols-4 gap-2">
               {COLORS.map(c => (
                 <button key={c.id} onClick={() => setColor(c.id)}
-                  className={cn('rounded-xl border p-1.5 transition-all flex flex-col items-center gap-1', color === c.id ? 'border-pink-500/50 ring-1 ring-pink-500/20' : 'border-white/5 hover:border-white/20')}>
+                  className={cn('rounded-xl border p-1.5 transition flex flex-col items-center gap-1', color === c.id ? 'border-pink-500/50 ring-1 ring-pink-500/20' : 'border-white/5 hover:border-white/20')}>
                   <div className={cn('w-8 h-8 rounded-lg border', c.color)} />
                   <p className="text-[8px] font-bold text-white/50">{c.label}</p>
                 </button>
@@ -127,7 +127,7 @@ Lighting: Soft professional beauty lighting highlighting the hair texture and sh
           </div>
 
           <button onClick={generate} disabled={isGenerating}
-            className={cn('w-full py-3.5 rounded-xl font-bold flex items-center justify-center gap-2 transition-all', isGenerating ? 'bg-white/5 text-white/30' : 'bg-gradient-to-r from-pink-500 to-rose-500 hover:brightness-110 text-white shadow-lg shadow-pink-500/20')}>
+            className={cn('w-full py-3.5 rounded-xl font-bold flex items-center justify-center gap-2 transition', isGenerating ? 'bg-white/5 text-white/30' : 'bg-gradient-to-r from-pink-500 to-rose-500 hover:brightness-110 text-white shadow-lg shadow-pink-500/20')}>
             {isGenerating ? <><Loader2 size={16} className="animate-spin" /> Generating Preview...</> : <><Scissors size={16} /> Preview This Look</>}
           </button>
         </div>

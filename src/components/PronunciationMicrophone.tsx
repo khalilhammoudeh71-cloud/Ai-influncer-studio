@@ -1,18 +1,30 @@
+import {useCommittedRef} from '../utils/useCommittedRef';
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Mic, Square } from 'lucide-react';
 import { getAuthHeaders } from '../services/apiService';
 import { VoiceAudioBuffer, wavDataUrl } from '../utils/voiceAudioCapture';
 
 /** Short, editable dictation. Never saves a pronunciation or sends a chat turn. */
-export function PronunciationMicrophone({ personaId, disabled, onText, onBusy, maxLength = 160, fieldLabel = 'word or phrase' }: {
-  personaId?: string; maxLength?: number; fieldLabel?: string; disabled?: boolean; onText(text: string): void; onBusy(busy:boolean):void;
-}) {
+type MicrophoneProps = {
+  personaId?: string;
+  maxLength?: number;
+  fieldLabel?: string;
+  disabled?: boolean;
+  onText(text: string): void;
+  onBusy(busy: boolean): void;
+};
+
+export function PronunciationMicrophone(props: MicrophoneProps) {
+  return <DictationSession key={props.personaId} {...props} />;
+}
+
+function DictationSession({ personaId, disabled, onText, onBusy, maxLength = 160, fieldLabel = 'word or phrase' }: MicrophoneProps) {
   const [phase, setPhase] = useState<'idle'|'starting'|'recording'|'transcribing'>('idle');
   const [message, setMessage] = useState('');
   const current = useRef<AbortController|null>(null);
   const capture = useRef<{stream?: MediaStream; context: AudioContext; node?: AudioWorkletNode; source?: MediaStreamAudioSourceNode; buffer: VoiceAudioBuffer; timer?: ReturnType<typeof setTimeout>}|null>(null);
-  const receive = useRef(onText); receive.current = onText;
-  useEffect(()=>{onBusy(phase!=='idle');return()=>onBusy(false);},[phase,onBusy]);
+  const receive = useCommittedRef(onText);
+  const reportBusy = useCommittedRef(onBusy);
   function release() {
     const value = capture.current; capture.current = null;
     if (!value) return;
@@ -21,7 +33,13 @@ export function PronunciationMicrophone({ personaId, disabled, onText, onBusy, m
     value.node?.port.close(); value.node?.disconnect(); value.source?.disconnect();
     value.buffer.clear(); void value.context.close().catch(()=>{});
   }
-  useEffect(()=>()=>{current.current?.abort();current.current=null;release();},[personaId]);
+  useEffect(() => () => {
+    const session = current.current;
+    current.current = null;
+    session?.abort();
+    release();
+    if (session) reportBusy.current(false);
+  }, [reportBusy]);
   async function finish(controller: AbortController) {
     if (current.current!==controller || controller.signal.aborted || !capture.current) return;
     const wav = capture.current?.buffer.wavSince(0);
@@ -43,13 +61,13 @@ export function PronunciationMicrophone({ personaId, disabled, onText, onBusy, m
     } catch (error) {
       if (!controller.signal.aborted && current.current===controller) setMessage(error instanceof Error?error.message:'Could not transcribe. Please try again.');
     } finally {
-      if(current.current===controller){current.current=null;setPhase('idle');}
+      if(current.current===controller){current.current=null;setPhase('idle'); reportBusy.current(false);}
     }
   }
   async function start() {
     if (current.current) return;
     const controller = new AbortController(); current.current = controller;
-    setMessage(''); setPhase('starting');
+    setMessage(''); setPhase('starting'); reportBusy.current(true);
     try {
       // Create/resume inside the click gesture, including Safari's audio permission model.
       const context = new AudioContext();
@@ -69,7 +87,7 @@ export function PronunciationMicrophone({ personaId, disabled, onText, onBusy, m
       value.timer=setTimeout(()=>void finish(controller),15000);
     } catch(error) {
       if(current.current!==controller)return;
-      release();current.current=null;setPhase('idle');
+      release();current.current=null;setPhase('idle'); reportBusy.current(false);
       setMessage(error instanceof DOMException&&error.name==='NotAllowedError'?'Allow microphone access to dictate the word.':'Could not open the microphone. Please try again.');
     }
   }

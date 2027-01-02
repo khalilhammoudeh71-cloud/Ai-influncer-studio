@@ -208,8 +208,9 @@ export function parseMediaQualityReport(raw: string, expectedNames: string[], at
     check.satisfied === true && (check.confidence || 0) >= 0.72,
   );
   const rawTemporalChecks=Array.isArray(parsed.temporalChecks)?parsed.temporalChecks:[];
+  const expectedPeople = new Set(expectedNames);
   const temporalChecks:TemporalIdentityCheck[]=rawTemporalChecks.flatMap((x:any)=>{
-    if(!x || !expectedNames.includes(x.name) || !['beginning','middle','end'].includes(x.segment))return [];
+    if(!x || !expectedPeople.has(x.name) || !['beginning','middle','end'].includes(x.segment))return [];
     return [{name:x.name,segment:x.segment,verdict:normalizeVerdict(x.verdict),confidence:clampConfidence(x.confidence),faceVisible:typeof x.faceVisible==='boolean'?x.faceVisible:null}];
   });
   let temporalStatus:ReviewStatus|'not-requested'='not-requested';

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import {
   Radio,
   BarChart3,
@@ -132,7 +131,7 @@ export default function LeftSidebar({
         onClick={() => handleNavigate(item.tabTarget, item.toolMedia ? { toolMedia: item.toolMedia } : undefined)}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'group relative flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-all duration-200',
+          'group relative flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition duration-200',
           active
             ? 'border-[var(--border-strong)] bg-[var(--accent-subtle)] text-[var(--text-primary)] shadow-[0_12px_30px_rgba(0,0,0,0.16)]'
             : 'border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-white/[0.035] hover:text-[var(--text-primary)]',
@@ -181,7 +180,7 @@ export default function LeftSidebar({
             className="flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1 text-left transition-colors hover:bg-white/[0.035]"
           >
             <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-[14px] border border-[var(--border-strong)] bg-[#090a0c] p-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.35)]">
-              <img src="/logo.png" alt="" className="h-full w-full object-contain" />
+              <img src="/welcome/logo.webp" alt="" className="h-full w-full object-contain" />
             </span>
             <span className="min-w-0">
               <span className="block truncate font-sans text-[13px] font-bold tracking-[0.02em] text-[var(--text-primary)]">
@@ -213,7 +212,7 @@ export default function LeftSidebar({
             onClick={() => setMoreOpen((open) => !open)}
             aria-expanded={moreOpen}
             className={cn(
-              'flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-all',
+              'flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors',
               hasActiveSecondaryItem
                 ? 'border-[var(--border-strong)] bg-[var(--accent-subtle)] text-[var(--text-primary)]'
                 : 'border-transparent text-[var(--text-secondary)] hover:bg-white/[0.035] hover:text-[var(--text-primary)]',
@@ -229,21 +228,15 @@ export default function LeftSidebar({
             <ChevronDown size={15} className={cn('transition-transform', moreOpen && 'rotate-180')} />
           </button>
 
-          <AnimatePresence initial={false}>
             {moreOpen && (
-              <motion.div
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: 'auto', opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.2 }}
+              <div
                 className="overflow-hidden"
               >
                 <div className="mt-1 space-y-1 border-l border-[var(--border-subtle)] pl-2">
                   {secondaryItems.map(renderNavigationItem)}
                 </div>
-              </motion.div>
+              </div>
             )}
-          </AnimatePresence>
         </nav>
 
         <div className="border-t border-[var(--border-subtle)] p-3">
@@ -253,7 +246,7 @@ export default function LeftSidebar({
             onClick={() => handleNavigate('settings')}
             aria-current={activeTab === 'settings' ? 'page' : undefined}
             className={cn(
-              'flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-all',
+              'flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors',
               activeTab === 'settings'
                 ? 'border-[var(--border-strong)] bg-[var(--accent-subtle)] text-[var(--text-primary)]'
                 : 'border-transparent text-[var(--text-secondary)] hover:bg-white/[0.035] hover:text-[var(--text-primary)]',

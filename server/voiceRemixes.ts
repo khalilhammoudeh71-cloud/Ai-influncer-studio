@@ -180,7 +180,12 @@ export function createVoiceRemixRouter(deps: { service: VoiceRemixes; apiKey(): 
     catch (error) { return failure(res, error); }
   });
   router.post('/:operationId/save', async (req: AuthenticatedRequest, res) => {
-    try { return res.json(await deps.service.save(req.user.id, deps.apiKey(), { ...req.body, operationId: String(req.params.operationId) })); }
+    try {
+      const {name, description, generatedVoiceId, retryRejected} = req.body ?? {};
+      return res.json(await deps.service.save(req.user.id, deps.apiKey(), {
+        operationId: String(req.params.operationId), name, description, generatedVoiceId, retryRejected
+      }));
+    }
     catch (error) { return failure(res, error); }
   });
   router.get('/:operationId/saves/:generatedVoiceId', async (req: AuthenticatedRequest, res) => {

@@ -1,3 +1,4 @@
+import { runInOrder } from '../../../shared/orderedTasks';
 import pLimit from "p-limit";
 import pRetry, { AbortError } from "p-retry";
 
@@ -142,8 +143,7 @@ export async function batchProcessWithSSE<T, R>(
   const results: R[] = [];
   let errors = 0;
 
-  for (let index = 0; index < items.length; index++) {
-    const item = items[index];
+  await runInOrder(items, async (item, index) => {
     sendEvent({ type: "processing", index, item });
 
     try {
@@ -174,7 +174,7 @@ export async function batchProcessWithSSE<T, R>(
         error: error instanceof Error ? error.message : "Processing failed",
       });
     }
-  }
+  });
 
   sendEvent({ type: "complete", processed: items.length, errors });
   return results;

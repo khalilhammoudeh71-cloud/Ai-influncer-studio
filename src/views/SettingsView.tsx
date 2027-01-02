@@ -377,7 +377,7 @@ export default function SettingsView({ initialBilling, initialSection, nav, pers
                           target.src = '/api' + primaryPhoto;
                         } else if (!target.dataset.fallback) {
                           target.dataset.fallback = 'true';
-                          target.src = '/logo.png';
+                          target.src = '/welcome/logo.webp';
                         }
                       }}
                     />
@@ -577,7 +577,7 @@ export default function SettingsView({ initialBilling, initialSection, nav, pers
                             target.src = '/api' + photoUrl;
                           } else if (!target.dataset.fallback) {
                             target.dataset.fallback = 'true';
-                            target.src = '/logo.png';
+                            target.src = '/welcome/logo.webp';
                           }
                         }}
                       />

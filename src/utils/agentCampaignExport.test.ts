@@ -29,3 +29,26 @@ test('unfinished, failed quality checks and failed downloads never produce a com
  await assert.rejects(buildCampaignArchive(campaign,steps,async()=>new Response('<html>login</html>',{headers:{'content-type':'text/html'}})),/media file/);
  await assert.rejects(buildCampaignArchive(campaign,steps,async()=>new Response('large',{headers:{'content-type':'image/jpeg','content-length':'999999999'}})),/too large/);
 });
+
+test('canceling a campaign ZIP aborts the active request and prevents stale archive creation', async () => {
+  const controller = new AbortController();
+  let aborted = false;
+  const task = buildCampaignArchive(campaign, steps, async (_, init) => {
+    init?.signal?.addEventListener('abort', () => { aborted = true; });
+    controller.abort();
+    return new Response(new Uint8Array([1]), {headers: {'content-type': 'image/jpeg'}});
+  }, controller.signal);
+  await assert.rejects(task, {name: 'AbortError'});
+  assert.equal(aborted, true);
+});
+
+test('a canceled campaign never begins another asset download', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  let downloads = 0;
+  await assert.rejects(buildCampaignArchive(campaign, steps, async () => {
+    downloads++;
+    throw new Error('Unexpected download');
+  }, controller.signal), {name: 'AbortError'});
+  assert.equal(downloads, 0);
+});

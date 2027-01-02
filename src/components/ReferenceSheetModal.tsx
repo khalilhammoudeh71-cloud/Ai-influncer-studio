@@ -299,7 +299,7 @@ export default function ReferenceSheetModal({ persona, onClose }: Props) {
         {isRunning ? (
           <button
             onClick={() => { abortRef.current = true; setIsRunning(false); setStatusText('Stopping…'); }}
-            className="flex-1 flex items-center justify-center gap-2 py-4 bg-rose-600 hover:bg-rose-500 rounded-2xl font-bold text-white transition-all active:scale-95"
+            className="flex-1 flex items-center justify-center gap-2 py-4 bg-rose-600 hover:bg-rose-500 rounded-2xl font-bold text-white transition active:scale-95"
           >
             <Square size={16} />
             Stop Generation
@@ -307,7 +307,7 @@ export default function ReferenceSheetModal({ persona, onClose }: Props) {
         ) : (
           <button
             onClick={runGeneration}
-            className="flex-1 flex items-center justify-center gap-2 py-4 bg-fuchsia-600 hover:bg-fuchsia-500 rounded-2xl font-bold text-white transition-all active:scale-95 shadow-lg shadow-fuchsia-600/25"
+            className="flex-1 flex items-center justify-center gap-2 py-4 bg-fuchsia-600 hover:bg-fuchsia-500 rounded-2xl font-bold text-white transition active:scale-95 shadow-lg shadow-fuchsia-600/25"
           >
             <Sparkles size={16} />
             {anyDone ? 'Regenerate All' : 'Generate 9 Angles'}
@@ -344,21 +344,21 @@ export default function ReferenceSheetModal({ persona, onClose }: Props) {
                 <>
                   {actionError && <p className="text-xs text-rose-400 text-center">{actionError}</p>}
                   <div className="grid grid-cols-2 gap-2">
-                    <button onClick={() => { setActionSheetMode('edit'); setActionError(null); }} className="flex items-center justify-center gap-2 py-3.5 bg-white/8 hover:bg-white/12 rounded-2xl font-semibold text-sm transition-all active:scale-95">
+                    <button onClick={() => { setActionSheetMode('edit'); setActionError(null); }} className="flex items-center justify-center gap-2 py-3.5 bg-white/8 hover:bg-white/12 rounded-2xl font-semibold text-sm transition active:scale-95">
                       <Pencil size={15} /> Edit
                     </button>
-                    <button onClick={() => { setActionSheetMode('upscale'); setActionError(null); }} className="flex items-center justify-center gap-2 py-3.5 bg-white/8 hover:bg-white/12 rounded-2xl font-semibold text-sm transition-all active:scale-95">
+                    <button onClick={() => { setActionSheetMode('upscale'); setActionError(null); }} className="flex items-center justify-center gap-2 py-3.5 bg-white/8 hover:bg-white/12 rounded-2xl font-semibold text-sm transition active:scale-95">
                       <ArrowUpCircle size={15} /> Upscale
                     </button>
                     <button
                       onClick={() => { regenerateCell(selectedIndex); closeActionSheet(); }}
-                      className="flex items-center justify-center gap-2 py-3.5 bg-white/8 hover:bg-white/12 rounded-2xl font-semibold text-sm transition-all active:scale-95"
+                      className="flex items-center justify-center gap-2 py-3.5 bg-white/8 hover:bg-white/12 rounded-2xl font-semibold text-sm transition active:scale-95"
                     >
                       <RefreshCw size={15} /> Regenerate
                     </button>
                     <button
                       onClick={() => { setCell(selectedIndex, { status: 'idle', imageUrl: null, error: null }); closeActionSheet(); }}
-                      className="flex items-center justify-center gap-2 py-3.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 rounded-2xl font-semibold text-sm transition-all active:scale-95"
+                      className="flex items-center justify-center gap-2 py-3.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 rounded-2xl font-semibold text-sm transition active:scale-95"
                     >
                       <Trash2 size={15} /> Delete
                     </button>
