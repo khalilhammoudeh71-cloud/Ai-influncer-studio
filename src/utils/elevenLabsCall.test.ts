@@ -649,3 +649,65 @@ test('a laugh consumes part of the returned audio before the first words',()=>{
   assert.equal(d.excerpt(840),undefined);
   assert.equal(d.excerpt(2250)?.content,'Wait did…');
 });
+
+test('video gives the host one private, bounded cue before a typed turn, preserving transcript and delivery on failure',async t=>{
+  permission(t,async()=>({getTracks:()=>[]}));
+  const sent:string[]=[],messages:any[]=[];
+  let options:any;
+  const call=new ElevenLabsCall({...callbacks(),message:m=>messages.push(m)},async o=>{
+    options=o;
+    o.onConnect?.({conversationId:'fixture'});
+    return {endSession:async()=>{},setMicMuted(){},setVolume(){},
+      sendContextualUpdate:(note:string)=>{sent.push(note); if(sent.length>2)throw Error('unavailable');},
+      sendUserMessage:(text:string)=>sent.push(text)};
+  });
+  call.prepareVideo(Promise.resolve());
+  await call.start(async()=>({token:'fixture'}));
+  const first='Milo ran into traffic. We are already looking for him and he is still missing.';
+  assert.ok(call.sendText(first));
+  assert.equal(sent.length,2);
+  assert.doesNotMatch(sent[0],/Milo|traffic|already looking/);
+  assert.match(sent[0],/search/i);
+  assert.equal(sent[1],first);
+  assert.equal(messages.length,1);
+  options.onMessage({role:'user',message:first,event_id:1});
+  options.onModeChange({mode:'speaking'});
+  options.onMessage({role:'agent',message:'Stay safe.',event_id:2});
+  options.onModeChange({mode:'listening'});
+  assert.ok(call.sendText('Tell the story back to me in three sentences.'));
+  assert.match(sent[2],/duration/i);
+  assert.equal(sent[3],'Tell the story back to me in three sentences.');
+  await call.end();
+});
+
+test('a video reply can guide the next spoken turn without sending tentative words or extra messages',async t=>{
+  permission(t,async()=>({getTracks:()=>[]}));
+  for(const video of [true,false]){
+    const notes:string[]=[];
+    let options:any;
+    const call=new ElevenLabsCall(callbacks(),async o=>{
+      options=o;
+      o.onConnect?.({conversationId:'fixture'});
+      return {endSession:async()=>{},setMicMuted(){},setVolume(){},sendContextualUpdate:(s:string)=>notes.push(s)};
+    });
+    if(video)call.prepareVideo(Promise.resolve());
+    await call.start(async()=>({token:'fixture'}));
+    options.onIncomingEvent({type:'tentative_user_transcript',tentative_user_transcription_event:{event_id:1,user_transcript:'Milo ran into traffic'}});
+    assert.equal(notes.length,0);
+    options.onMessage({role:'agent',event_id:2,message:'Okay, no jokes. Is anyone looking for Milo and where did he go?'});
+    options.onMessage({role:'agent',event_id:2,message:'Okay, no jokes. Is anyone looking for Milo and where did he go?'});
+    assert.equal(notes.length,video?1:0);
+    if(video){assert.doesNotMatch(notes[0],/Milo/);assert.match(notes[0],/question/i);}
+    await call.end();
+  }
+});
+
+test('video context treats a threat differently from the caller looking for someone', async()=>{
+  const {beforeVideoMessage,afterVideoReply}=await import('../../shared/videoConversation');
+  assert.match(beforeVideoMessage('The police are looking for me.') ?? '', /danger/);
+  assert.match(beforeVideoMessage('He ran into traffic. We’ve been looking for him and he’s still missing.') ?? '', /search in progress/);
+  assert.match(beforeVideoMessage('We found him safe!') ?? '', /relief/);
+  assert.equal(beforeVideoMessage('I am looking for a restaurant.'),undefined);
+  assert.equal(afterVideoReply('No kidding! That is amazing.'),undefined);
+  assert.match(afterVideoReply('He got a promotion.', 'amused') ?? '', /serious/);
+});

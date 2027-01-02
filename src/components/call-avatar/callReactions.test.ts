@@ -1125,3 +1125,90 @@ test('an old smile sample, a stale worker result or a missing face never drives 
   r.interrupt();
   assert.equal(r.watchExpression(),false);
 });
+
+test('the second clause after laughter gets one short shoulder movement even before playout',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let now=0;
+  const r=createCallReactions(()=>now), poses:string[]=[];
+  r.enable(true);
+  t.after(()=>r.enable(false));
+  r.attach(async (cue,_,pose,gesture)=>{poses.push(cue+pose+(gesture?' accent':''));});
+  r.listen('We both cracked up!',true);
+  await tick();
+  const hear=r.whenHeard();
+  now=1550;
+  r.phraseBreak();
+  await tick();
+  assert.equal(poses.at(-1),'warm0 accent');
+  hear(true);
+  r.sustainedSpeech();
+  await tick();
+  t.mock.timers.tick(1500);
+  await tick();
+  assert.deepEqual(poses,['amused0','warm0 accent','warm0']);
+  r.interrupt();
+  now=22000;
+  r.listen('She ran into traffic!',true);
+  r.whenHeard()(true);
+  r.sustainedSpeech();
+  await tick();
+  assert.equal(poses.filter(p=>p.includes('accent')).length,1);
+});
+
+test('continuous speech permits a single shift but never drives idle or interrupted motion',async t=>{
+  const r=createCallReactions(), poses:string[]=[];
+  r.enable(true);
+  t.after(()=>r.enable(false));
+  r.attach(async (cue,_,pose,gesture)=>{poses.push(cue+pose+(gesture?' accent':''));});
+  r.listen('Tell me about the garden.',true);
+  await tick();
+  r.sustainedSpeech();
+  assert.ok(!poses.some(p=>p.includes('accent')));
+  r.whenHeard()(true);
+  await tick();
+  r.sustainedSpeech();
+  await tick();
+  assert.equal(poses.at(-1),'conversational1 accent');
+  r.sustainedSpeech();
+  r.interrupt();
+  r.sustainedSpeech();
+  await tick();
+  assert.equal(poses.filter(p=>p.includes('accent')).length,1);
+});
+
+test('a listening preview or another audio segment cannot confirm a timing change twice for the same reply',async t=>{
+  const r=createCallReactions();
+  r.enable(true);
+  t.after(()=>r.enable(false));
+  r.listen('First turn',true);
+  const id=r.replyId();
+  r.whenHeard()(true);
+  r.playback(false);
+  r.whenHeard()(true);
+  r.playback(false);
+  r.attend();
+  assert.equal(r.replyId(),id);
+  r.listen('Next turn',true);
+  assert.notEqual(r.replyId(),id);
+});
+
+test('close framing allows the next shoulder movement sooner without repeating during rapid turns',async t=>{
+  for(const close of [true,false]){
+    let now=0,accents=0;
+    const r=createCallReactions(()=>now);
+    r.enable(true);
+    t.after(()=>r.enable(false));
+    r.attach(async (_cue,_signal,_pose,gesture)=>{if(gesture)accents++;},close);
+    for(const time of [0,5000,13000]){
+      now=time;
+      r.listen('Tell me about the garden.',true);
+      r.whenHeard()(true);
+      await tick();
+      r.phraseBreak();
+      await tick();
+      r.interrupt();
+      await tick();
+    }
+    assert.equal(accents,close?2:1);
+  }
+});

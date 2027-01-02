@@ -47,7 +47,7 @@ export function followSpeech(
       }
       observer?.close();
       connected = path.input;
-      sync = new LipSyncCheck({ leadIn: speechLeadIn, current: session.delay, apply: ms => { if (!gate.waiting) adjust(ms); } });
+      sync = new LipSyncCheck({ leadIn: speechLeadIn, measuredLeadIn: 0, current: session.delay, apply: ms => { if (!gate.waiting) adjust(ms); } });
       observer = observeAudio(path.input, path.output, (time, rms) => {
         if (stalls !== session.stalls) {
           stalls = session.stalls;

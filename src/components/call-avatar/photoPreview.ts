@@ -86,7 +86,7 @@ export async function previewPhoto(
     sync.settleOpening(ms);
   });
   const sync = new LipSyncCheck(automatic ? {
-    leadIn: speechLeadIn,
+    leadIn: speechLeadIn, measuredLeadIn: 0,
     current: () => session?.delay() ?? initial,
     apply: ms => {
       if (!changed && !gate.waiting) {

@@ -579,3 +579,19 @@ test('video delivery avoids repeating a stacked check-in and a familiar superlat
   assert.doesNotMatch(JSON.stringify(live),/Milo|Forget the joke|door still/);
   assert.equal(JSON.parse((await begin(false)).dynamicVariables.call_context).recentPatterns,undefined);
 });
+
+test('video history recognizes a double check-in with only one question mark and topic announcements', async()=>{
+  for (const answer of ['Is anyone looking right now, and where did he run from?', 'Okay, no jokes. Take a breath.', 'Do you have the keys and is the door still locked?','All jokes aside, this matters.']){
+    const history=[{role:'user',content:'The street is empty.'},{role:'model',content:answer}];
+    const data=await prepareElevenLabsCall('owner',{personaId:'owned',history,preferences:{videoCall:true}},videoDeps);
+    const live=JSON.parse(data.dynamicVariables.call_context);
+    assert.ok(live.recentPatterns?.includes('stacked questions or topic announcement'),answer);
+    assert.equal(live.history[1].content,undefined);
+    assert.equal(data.videoQuotes?.[0],answer);
+  }
+  for (const answer of ['Tea or coffee?', 'So, where did he go?', 'Did she run and hide?', 'I was home, and who called?']){
+    const history=[{role:'user',content:'The street is empty.'},{role:'model',content:answer}];
+    const live=JSON.parse((await prepareElevenLabsCall('owner',{personaId:'owned',history,preferences:{videoCall:true}},videoDeps)).dynamicVariables.call_context);
+    assert.ok(!live.recentPatterns?.length,answer);
+  }
+});

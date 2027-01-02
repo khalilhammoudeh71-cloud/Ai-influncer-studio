@@ -9,6 +9,7 @@ export class VideoTurn {
   private leadBytes = 0;
   private quiet = 0;
   private voicedMs = 0;
+  private continuousMs = 0;
   private pauseMs = 0;
   private resumedMs?: number;
   private onsetPeak = 0;
@@ -24,6 +25,7 @@ export class VideoTurn {
     private state: (playing: boolean) => void,
     private readonly sampleRate: 16000 | 24000 = 16000,
     private readonly phraseBreak?: () => void,
+    private readonly sustainedSpeech?: () => void,
   ) {}
   private audio(bytes: ArrayBuffer) {
     this.send({
@@ -95,7 +97,7 @@ export class VideoTurn {
       else this.quiet += durationMs;
       if (this.quiet >= (sourceActive === false ? 320 : 800)) {
         this.transmitting = false;
-        this.voicedMs = this.pauseMs = 0;
+        this.continuousMs = this.voicedMs = this.pauseMs = 0;
         this.send({ command: 'audio_end' });
         this.lastEnd = performance.now();
         return;
@@ -109,8 +111,14 @@ export class VideoTurn {
         this.resumedMs = undefined;
         this.voicedMs = 0;
         this.resetEmphasis();
+        this.continuousMs = 0;
         this.phraseBreak?.();
       }
+      // Count actual speech once per uninterrupted stretch. Silence and
+      // time spent waiting on the renderer do not count as body movement.
+      const before = this.continuousMs;
+      this.continuousMs += durationMs;
+      if (before < 2400 && this.continuousMs >= 2400) this.sustainedSpeech?.();
       this.voicedMs += durationMs;
       this.pauseMs = 0;
       this.quiet = 0;
@@ -145,7 +153,7 @@ export class VideoTurn {
     this.onsetPeak = this.pending = this.quiet = 0;
     this.resetEmphasis();
     this.resumedMs = undefined;
-    this.voicedMs = this.pauseMs = 0;
+    this.continuousMs = this.voicedMs = this.pauseMs = 0;
     this.silentBytes = 0;
     // The worklet generation rejects stale packets, even for quiet replies.
     this.lead.length = this.leadBytes = 0;

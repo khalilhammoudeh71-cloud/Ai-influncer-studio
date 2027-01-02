@@ -379,3 +379,51 @@ test('manual checks stay inconclusive for changing lag, long tracking gaps and r
     assert.match(checkResult(sound,mouth,0,()=>assert.fail('unstable recommendation')),/inconclusive/i);
   }
 });
+
+test('confirmed live measurements replace the opening allowance, including on a long reply',()=>{
+  let current=speechLeadIn;
+  const sync=new LipSyncCheck({leadIn:speechLeadIn,measuredLeadIn:0,current:()=>current,apply:ms=>{current=ms;}});
+  for(const [i,lead] of [30,30,100,100,30,30].entries()){
+    const {sound,mouth}=greeting(lead);
+    let j=0;
+    for(const [t,v] of sound){
+      while(j<mouth.length && mouth[j][0]<=t){
+        const [at,open]=mouth[j++];
+        sync.opening(i*5808+at,open);
+      }
+      sync.level(i*5808+t,v);
+    }
+    assert.ok(Math.abs(current-lead)<=15,'measured '+lead+', applied '+current);
+  }
+});
+
+test('a large or reversed live correction needs another independent reply on the same settings',async()=>{
+  const {timingConsensus}=await import('./liveTimingCheck');
+  const confirm=timingConsensus();
+  assert.equal(confirm(1,65,-150),undefined);
+  assert.equal(confirm(1,65,-150),undefined);
+  assert.equal(confirm(2,65,125),undefined,'conflicting measurements');
+  assert.equal(confirm(3,65,135),130);
+  assert.equal(confirm(4,65,-150),undefined);
+  assert.equal(confirm(5,0,-140),undefined,'different starting offset');
+  assert.equal(confirm(6,0,-130),-135);
+  assert.equal(confirm(7,65,120),120);
+  assert.equal(confirm(8,65,-15),undefined);
+  confirm(9,65,undefined);
+  assert.equal(confirm(10,65,-15),undefined,'uncertain or aligned checks clear pending changes');
+});
+
+test('automatic tracking cannot reverse playback by counting the same short tail twice during silence',()=>{
+  let current=speechLeadIn;
+  const sync=new LipSyncCheck({leadIn:speechLeadIn,measuredLeadIn:0,current:()=>current,apply:ms=>{current=ms;}});
+  const {sound,mouth}=greeting(-150);
+  let i=0;
+  for (const [t,v] of sound) {
+    while (i<mouth.length && mouth[i][0]<=t) {
+      const [at,aperture]=mouth[i++];
+      sync.opening(at,at<1650?aperture:.04);
+    }
+    sync.level(t,t<1800?v:0);
+  }
+  assert.equal(current,speechLeadIn);
+});

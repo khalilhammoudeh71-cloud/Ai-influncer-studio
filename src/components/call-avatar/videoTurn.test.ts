@@ -439,3 +439,24 @@ test('low consonants during speech and short quiet onsets retain the entire lead
   push(90);
   assert.deepEqual(sent,[0,1,2,3,4,5,90]);
 });
+
+test('a continuous answer has one posture opportunity measured in voiced PCM, independent of sample rate',()=>{
+  for (const rate of [16000,24000] as const) {
+    let moves=0;
+    const turn=new VideoTurn(()=>{},()=>{},rate,undefined,()=>moves++);
+    const feed=(count:number,level:number)=>{for(let i=0;i<count;i++) turn.read(new ArrayBuffer(rate/25),level,true);};
+    feed(100,.1);
+    feed(150,0);
+    assert.equal(moves,0);
+    turn.interrupt();
+    feed(35,.1);
+    assert.equal(moves,0);
+    feed(90,.1);
+    assert.equal(moves,1);
+    feed(300,.1);
+    assert.equal(moves,1);
+    feed(50,0);
+    feed(125,.1);
+    assert.equal(moves,2);
+  }
+});

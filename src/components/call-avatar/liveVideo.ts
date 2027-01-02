@@ -142,8 +142,14 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
   let awaitingDrain = false;
   let onReply: (() => void) | undefined;
   let turn: VideoTurn;
+  let speakingReply = 0;
+  let confirmTiming: ReturnType<typeof import('./liveTimingCheck').timingConsensus> | undefined;
+  let checkedStalls: number | undefined;
   function playback(active: boolean) {
     if (active) {
+      // Several PCM segments may belong to one reply. A listening preview
+      // or a long pause must not turn the same evidence into a second vote.
+      speakingReply = reactions?.replyId() ?? speakingReply + 1;
       // Re-enable decoding first. An interrupted speaker stays muted until
       // the monitor has checked for leftover sound on the returning track.
       if (interruptedAudio) interruptedAudio.enabled = true;
@@ -260,6 +266,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
         previewContext ? 'preview' : 'call', originalMute);
       if (reactions) speech = returnedSpeech(relay!.context as AudioContext, stream, () => speaker?.applied() ?? 0);
       const updateTiming = () => {
+        confirmTiming = undefined;
         if (paired()) {
           picture.set(0);
           speaker?.original();
@@ -330,7 +337,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
     const rate = audioSampleRate === 24000 ? 24000 : 16000;
     if (!closed && rate === 24000) relay!.port.postMessage({ sampleRate: rate });
     audioRate = rate;
-    turn = new VideoTurn(send, playback, rate, () => reactions?.phraseBreak());
+    turn = new VideoTurn(send, playback, rate, () => reactions?.phraseBreak(), () => reactions?.sustainedSpeech());
     const channel = (ws = new WebSocket(socket));
     channel.onopen = () => {
       if (closed) {
@@ -361,7 +368,7 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
             cueStatus = 'unavailable';
             throw err;
           }
-        });
+        }, closeUp);
       }
       alive = performance.now();
       monitor = window.setInterval(() => {
@@ -410,10 +417,25 @@ export function startVideo({ dialStartedAt, photo, frame, video, reactions, clos
         speaker?.path()?.output === output && audioMs === speaker?.applied() && pictureMs === picture.applied();
       if (readAutoSync()) return 'Turn off Track lips before checking sync.';
       if (!valid() || !relay || !release || (!paired() && !output)) return 'Start again during a reply.';
-      const { checkLiveTiming } = await import('./liveTimingCheck');
+      const { checkLiveTiming, timingConsensus } = await import('./liveTimingCheck');
       signal.throwIfAborted();
-      return checkLiveTiming(video, stream, relay.context as AudioContext, signal, valid,
-        output, pictureMs ? picture.paintedAt : undefined, (audioMs ?? 0) - pictureMs, suggest);
+      if (stalls !== checkedStalls) confirmTiming = undefined;
+      checkedStalls = stalls;
+      const confirm = confirmTiming ??= timingConsensus();
+      const applied = (audioMs ?? 0) - pictureMs;
+      let target: number | undefined, sampledReply: number | undefined;
+      const message = await checkLiveTiming(video, stream, relay.context as AudioContext, signal, valid,
+        output, pictureMs ? picture.paintedAt : undefined, applied, (ms, reply) => {
+          target = ms;
+          sampledReply = reply;
+        }, () => speakingReply);
+      signal.throwIfAborted();
+      if (!valid() || confirm !== confirmTiming) return 'Check interrupted. Try again.';
+      const confirmed = confirm(sampledReply ?? speakingReply, applied, target);
+      if (target === undefined) return message;
+      if (confirmed === undefined) return 'Possible timing shift. Check another reply to confirm.';
+      suggest?.(confirmed);
+      return message;
     },
     setHD: (enabled: boolean) => delivery?.setHD(enabled),
     videoStats: () => delivery && ({ ...delivery.stats(), ...timings.stats(), replyPending: turn?.playbackPending, replyMs: reactions?.replyMs(), voiceMs: reactions?.voiceMs(), audioRate, cueStatus, connection: room.localParticipant.connectionQuality }),

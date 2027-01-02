@@ -44,6 +44,7 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
   let ambiguous = false;
   let playing = false;
   let turn = 0;
+  let replyId = 0;
   let requested: { turn: number; at: number; sentAt?: number } | undefined;
   let replyMs: number | undefined;
   let voiceMs: number | undefined;
@@ -73,6 +74,19 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
   }
   function emphasizing() {
     return accent?.turn === turn && poseCue() === accent.cue;
+  }
+  let gestureInterval = 18000;
+  function emphasize() {
+    const cue = poseCue();
+    if (canGesture(cue) && now() - lastGesture >= gestureInterval) {
+      endAccent();
+      lastGesture = now();
+      accent = { turn, cue, timer: setTimeout(() => {
+        const restore = emphasizing();
+        endAccent();
+        if (restore) publish?.();
+      }, 1400) };
+    }
   }
   // Redialing the same conversation should not replay every first pose.
   // Retain only a rotation index, never the last emotion or any dialogue.
@@ -201,6 +215,7 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
       publish?.();
       resetAfter(10000);
     },
+    replyId: () => replyId,
     replyMs: () => replyMs,
     voiceMs: () => voiceMs,
     enable(value: boolean) {
@@ -217,7 +232,10 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
       current = listening = 'neutral';
       playing = false;
     },
-    attach(send: Publisher) {
+    attach(send: Publisher, closeUp = false) {
+      // Close portraits use shoulders and posture only. Keep larger
+      // waist-up gestures farther apart across replies.
+      gestureInterval = closeUp ? 12000 : 18000;
       detach?.();
       const controller = new AbortController();
       // Only advance on a real, accepted change. Retransmission, audio packets
@@ -318,6 +336,7 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
     listen(text: string, typed = false) {
       if (!enabled) return;
       turn++;
+      replyId++;
       requested = { turn, at: now() };
       replyMs = voiceMs = undefined;
       endAccent();
@@ -393,6 +412,12 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
       const send = publish;
       if (send) queueMicrotask(send);
     },
+    sustainedSpeech() {
+      // A connected sentence can lack a distinct accent. Give it a single
+      // shift, without scheduling another one for each packet or phrase.
+      if (shift?.turn === turn || distress(listening)) return;
+      this.phraseBreak();
+    },
     phraseBreak() {
       // Pauses come from outgoing PCM. The renderer can already be on the
       // second phrase before we hear the first. Only act on this turn's PCM.
@@ -419,6 +444,9 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
           clearTimeout(transition);
           softened = current;
           current = beat[1];
+          // Match the new clause with a brief movement on the softened
+          // expression. Restoring it must not replay the emotional peak.
+          emphasize();
           publish?.();
           return;
         }
@@ -435,16 +463,7 @@ export function createCallReactions(now = () => performance.now(), firstPose = 0
       if (current === 'attentive' ? preparing !== turn : !canShift(current)) return;
       shift = { turn, at: now() };
       postureVersion++;
-      const cue = poseCue();
-      if (canGesture(cue) && now() - lastGesture >= 18000) {
-        endAccent();
-        lastGesture = now();
-        accent = { turn, cue, timer: setTimeout(() => {
-          const restore = emphasizing();
-          endAccent();
-          if (restore) publish?.();
-        }, 1400) };
-      }
+      emphasize();
       publish?.();
     },
     whenHeard() {

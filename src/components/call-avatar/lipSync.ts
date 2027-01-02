@@ -74,7 +74,7 @@ export function offsetLabel(ms: number) {
   return (ms < 0 ? 'video delay' : 'voice delay') + ' · ' + Math.abs(ms) + ' ms';
 }
 
-type Adjustment = { leadIn?: number; current: () => number; apply: (ms: number) => void; observed?: (ms: number) => void };
+type Adjustment = { leadIn?: number; measuredLeadIn?: number; current: () => number; apply: (ms: number) => void; observed?: (ms: number) => void };
 
 // Inspect the audio at the speaker's read position, which can be hundreds of
 // milliseconds behind the input. Move only inside a continuous quiet interval.
@@ -112,6 +112,7 @@ export class LipSyncCheck {
   private lastVoice = -Infinity;
   private nextCheck = 0;
   private previous?: number;
+  private evidenceThrough = -Infinity;
   private applied?: number;
   private anchor?: number;
   private openingExpires?: number;
@@ -122,6 +123,11 @@ export class LipSyncCheck {
   private initialQueue?: number;
   private shift = 0;
   constructor(private adjustment?: Adjustment) {}
+  // The opening guard protects the first syllable while evidence is sparse.
+  // Live tracking can retire it once speech matches the visible mouth.
+  private get measuredMargin() {
+    return this.adjustment?.measuredLeadIn ?? this.adjustment?.leadIn ?? 0;
+  }
 
   // The video buffer can change during a quiet turn. Measurements from the
   // previous reply must not override the new opening or its first pause.
@@ -131,6 +137,7 @@ export class LipSyncCheck {
     this.displayed = [];
     this.lastVoice = -Infinity;
     this.nextCheck = 0;
+    this.evidenceThrough = -Infinity;
     this.previous = this.anchor = this.applied = this.openingExpires = undefined;
     this.confirmedAt = -Infinity;
     this.confirmedFloor = undefined;
@@ -207,23 +214,34 @@ export class LipSyncCheck {
       // audio time to appear on video, then fall back to the longer sample
       // for sparse speech or an unusually large offset.
       let estimate: number | undefined;
+      let evidence = this.sound;
       if (time - this.lastVoice < 2000) {
         const recent = this.sound.filter(([t]) => t > time - 4800 && t < time - 600);
-        estimate = this.estimate(recent) ?? this.estimate(this.sound);
+        estimate = this.estimate(recent);
+        if (estimate === undefined) estimate = this.estimate(this.sound);
+        else evidence = recent;
       }
       // Apply the margin once to measured peaks. Startup and queue changes
       // already use absolute delays, so never accumulate it across pauses.
-      if (estimate !== undefined) estimate += this.adjustment.leadIn ?? 0;
+      if (estimate !== undefined) estimate += this.measuredMargin;
       const projected = estimate === undefined ? undefined : this.delayAtPlayout(estimate);
       if (projected !== undefined) this.adjustment.observed?.(projected);
-      if (estimate !== undefined && projected !== undefined && this.previous !== undefined &&
+      // The rolling windows overlap. Silence or late frames can produce
+      // the same match again, even though no new words have been spoken.
+      // Count only fresh voiced samples actually used in this estimate.
+      const fresh = evidence.filter(([t, rms]) => t > this.evidenceThrough && rms >= .003);
+      const enoughNewSpeech = fresh.length >= 4 && fresh[fresh.length - 1][0] - fresh[0][0] >= 240;
+      if (enoughNewSpeech && estimate !== undefined && projected !== undefined && this.previous !== undefined &&
         Math.abs(this.previous - projected) <= 50) {
         this.anchor = estimate;
         this.confirmedAt = time;
-        this.confirmedFloor = Math.min(this.adjustment.leadIn ?? 0, Math.max(this.previous, projected));
+        this.confirmedFloor = Math.min(this.measuredMargin, Math.max(this.previous, projected));
         this.openingExpires = undefined;
       }
-      this.previous = projected;
+      if (projected === undefined || this.previous === undefined || enoughNewSpeech) {
+        this.previous = projected;
+        this.evidenceThrough = time;
+      }
     }
     const current = this.adjustment.current();
     if (this.openingExpires !== undefined && time >= this.openingExpires) {
@@ -252,7 +270,7 @@ export class LipSyncCheck {
   }
   result() {
     const raw = this.estimate(this.sound);
-    const suggested = raw === undefined ? undefined : this.delayAtPlayout(raw + (this.adjustment?.leadIn ?? 0));
+    const suggested = raw === undefined ? undefined : this.delayAtPlayout(raw + this.measuredMargin);
     if (this.applied !== undefined) {
       return { suggested: this.applied, message: 'Auto sync adjusted the ' + offsetLabel(this.applied) };
     }

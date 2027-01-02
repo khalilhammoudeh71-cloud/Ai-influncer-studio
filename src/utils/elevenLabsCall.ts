@@ -1,3 +1,4 @@
+import { afterVideoReply, beforeVideoMessage } from '../../shared/videoConversation';
 import { hostedDelivery, vocalLeadMs, HostedDeliveryStream } from './hostedDelivery';
 import { interruptVideoReply, routedToVideo, videoReplyPending } from './avatarPlayback';
 import { Conversation, type PartialOptions } from '@elevenlabs/client';
@@ -12,7 +13,7 @@ function silence(text: string) {
 function asksToPause(text: string) {
   return /^(?:(?:hey|please|okay|ok)[,\s]+)?(?:stop(?: talking)?|hold on|hang on|wait(?: (?:a |one )?(?:sec(?:ond)?|minute|moment))?|pause)[\s,.!?…]*$/i.test(text.trim());
 }
-type Session = { endSession(): Promise<void>; setMicMuted(value: boolean): void; setVolume(value: { volume: number }): void; sendUserMessage?(text: string): void; getOutputByteFrequencyData?(): Uint8Array; getOutputVolume?(): number };
+type Session = { endSession(): Promise<void>; setMicMuted(value: boolean): void; setVolume(value: { volume: number }): void; sendUserMessage?(text: string): void; sendContextualUpdate?(text: string, options?: { contextId: string }): void; getOutputByteFrequencyData?(): Uint8Array; getOutputVolume?(): number };
 type Connect = (options: PartialOptions) => Promise<Session>;
 export class ElevenLabsCall {
   private closed = false;
@@ -38,6 +39,14 @@ export class ElevenLabsCall {
   private returnedAt?: number;
   private onVideoSpeech?: () => void;
   private correctionAliases = new Map<number, string>();
+  private lastGuidedReply?: string;
+  private guideReply(note?: string) {
+    if (!note || !this.videoCall || this.closed) return;
+    try {
+      this.session?.sendContextualUpdate?.('Next reply only, if relevant. Follow the caller’s request and prioritize safety. ' + note,
+        { contextId: 'video-turn-style' });
+    } catch { /* An optional context update must never block the caller. */ }
+  }
   private beginVideoReply() {
     // The provider can switch to listening before the avatar drains.
     // Starting a new turn retires any completed transcript from that gap.
@@ -216,6 +225,11 @@ export class ElevenLabsCall {
             if (this.replacing || this.videoCut) this.resumeReplacement();
             const streamed = this.delivery.finish(event_id, responseId);
             if (this.videoCall && reaction && streamed !== reaction) this.callbacks.reaction?.(reaction);
+            const replyKey = responseId ?? (event_id === undefined ? undefined : String(event_id));
+            if (this.videoCall && replyKey !== undefined && replyKey !== this.lastGuidedReply) {
+              this.lastGuidedReply = replyKey;
+              this.guideReply(afterVideoReply(text, reaction ?? streamed));
+            }
             message = text;
           }
           const providerKey = String(event_id ?? `local-${++this.counter}`);
@@ -301,6 +315,7 @@ export class ElevenLabsCall {
     const key = `typed-${++this.counter}`;
     // Hand the text to the provider before discarding current playback. A
     // synchronous send failure must leave the draft and old reply intact.
+    if (this.videoCall) this.guideReply(beforeVideoMessage(text));
     this.session.sendUserMessage(text);
     if (speaking) {
       this.replacing = true;
